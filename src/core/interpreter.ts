@@ -1,0 +1,1160 @@
+// ─────────────────────────────────────────────────────────────
+// INTERPRETER — incremental semantic interpretation
+// Utterance → Intents. Runs on every interim speech result, so it
+// must be fast, forgiving, and order-tolerant. Rule-based by
+// design: swappable for an LLM behind the same signature later.
+// ─────────────────────────────────────────────────────────────
+
+import type { Interpretation, Intent, Mode, Environment, SubjectKind, WorldState, Perspective, OptGoal } from './types';
+import { findEntity, COLORS } from './world';
+import { parseAssumption } from '../sim/run';
+import { rocketScope } from '../construct/rocketAssembly';
+
+const PERSPECTIVES: Record<string, Perspective> = {
+  observer: 'observer', owner: 'owner', founder: 'owner',
+  customer: 'customer', guest: 'customer', visitor: 'customer', client: 'customer', diner: 'customer', passerby: 'customer',
+  architect: 'architect', designer: 'architect', planner: 'architect',
+  character: 'character', investor: 'investor', employee: 'employee', staff: 'employee', worker: 'employee', chef: 'employee',
+  'future self': 'future-self',
+};
+
+const COLOR_RE = new RegExp(`\\b(${[...COLORS].join('|')})\\b`);
+
+const norm = (s: string) =>
+  s.toLowerCase().replace(/[“”]/g, '"').replace(/[’]/g, "'").replace(/\s+/g, ' ').trim();
+const match = (t: string, re: RegExp) => t.match(re);
+
+const TIMES: Array<[RegExp, NonNullable<Environment['timeOfDay']>]> = [
+  [/\b(sunrise|dawn|daybreak|first light)\b/, 'dawn'],
+  [/\b(morning|breakfast|coffee in the morning|brunch|a\.m\.)\b/, 'morning'],
+  [/\b(noon|midday|lunch)\b/, 'midday'],
+  [/\bafternoon\b/, 'afternoon'],
+  [/\b(golden hour|magic hour|late light)\b/, 'golden-hour'],
+  [/\b(dusk|sunset|twilight|sundown)\b/, 'dusk'],
+  [/\b(evening|wine at night|dinner|tonight|friday night|saturday night)\b/, 'evening'],
+  [/\b(night|nighttime|dark|midnight|late)\b/, 'night'],
+];
+
+const WEATHERS: Array<[RegExp, NonNullable<Environment['weather']>]> = [
+  [/\b(rain|raining|rainy|drizzle|pouring)\b/, 'rain'],
+  [/\b(snow|snowing|snowy|winter)\b/, 'snow'],
+  [/\b(fog|foggy|mist|misty|haze)\b/, 'fog'],
+  [/\b(storm|stormy|thunder|lightning)\b/, 'storm'],
+  [/\b(overcast|grey|gray|cloudy|gloomy)\b/, 'overcast'],
+  [/\b(sunny|sunshine|blue sky|clear(?!\s+(?:the|of|out|it|a|an|my|our|up)))\b/, 'clear'],
+];
+
+const KIND_PATTERNS: Array<[RegExp, SubjectKind]> = [
+  [/\b(restaurant|café|cafe|coffee shop|bar|bakery|bistro|diner|shop|store|hotel|salon|gallery|gym|studio|office|restaurant)\b/, 'business'],
+  [/\b(house|home|cabin|apartment|loft|building|tower|castle|cottage|villa|mansion|church|library|museum|school|hospital)\b/, 'place'],
+  [/\b(man|woman|boy|girl|person|founder|chef|artist|child|kid|detective|traveler|traveller|couple|family)\b/, 'character'],
+  [/\b(phone|device|car|vehicle|chair|lamp|table|machine|robot|product|watch|instrument|tool|rocket|missile|drone|satellite|spacecraft|booster)\b/, 'object'],
+  [/\b(city|town|village|street|park|forest|beach|coast|mountain|desert|island|garden|room|kitchen|ocean|river|lake|world|landscape|scene)\b/, 'scene'],
+];
+
+const OBJECT_WORDS =
+  /\b(fireplace|bar|counter|tables?|chairs?|stools?|sofa|couch|piano|bookshelf|shelves|plants?|trees?|fountain|pool|stage|chandelier|candles?|windows?|skylight|terrace|patio|balcony|garden|kitchen|oven|espresso machine|wine rack|menu|sign|neon|artwork|paintings?|mirrors?|curtains?|rugs?|lamps?|car|bike|bicycle|motorcycle|suitcase|dog|cat|piano|fire|stairs|staircase|elevator|rooftop|awning|mailbox|bench|booth|booths|desk|screen|projector|hologram|bed|bathtub|sauna|vinyl|jukebox|records?|bottle|cap|lid|label|box|packaging|handle|strap|lens|button|base|top|shelf|jar|cup|glass|mug|bag|tag|liquid|logo|wrapper|crate|can|tube)\b/g;
+
+const MATERIALS = /\b(marble|wood|wooden|oak|walnut|brass|copper|steel|glass|concrete|leather|velvet|linen|stone|brick|terra ?cotta|ceramic|iron|gold|silver|chrome)\b/g;
+
+const STYLE_RE = /\b(french|italian|japanese|mediterranean|scandinavian|moroccan|mexican|american|european|english|parisian|tuscan|nordic|minimal|minimalist|modern|contemporary|brutalist|industrial|rustic|vintage|retro|art ?deco|mid-?century|victorian|gothic|colonial|bauhaus|wabi-?sabi|futurist|cyberpunk|cozy|cosy|luxurious|luxury|elegant|moody|airy|bright)\b/g;
+
+const SCALE_WORDS: Array<[RegExp, 'smaller' | 'larger' | 'intimate' | 'grand']> = [
+  [/\b(smaller|tiny|small|compact|little)\b/, 'smaller'],
+  [/\b(bigger|larger|huge|vast|enormous|massive|expansive)\b/, 'larger'],
+  [/\b(intimate|cozy|cosy|snug)\b/, 'intimate'],
+  [/\b(grand|majestic|monumental|epic)\b/, 'grand'],
+];
+
+const DENSITY: Array<[RegExp, 'few' | 'some' | 'crowded']> = [
+  [/\b(crowded|packed|busy|full of people|bustling|alive)\b/, 'crowded'],
+  [/\b(a few|couple of|some)\b/, 'few'],
+];
+
+// Split an utterance into clauses; "actually/but instead/instead" marks a correction.
+function clauses(text: string): { parts: string[]; correction: boolean } {
+  const t = norm(text);
+  const correction = /\b(actually|instead|wait|no,? |rather|change that|scratch that)\b/.test(t);
+  const parts = t
+    .split(/\b(?:actually|but instead|instead|and then|then|wait,?)\b|\.(?!\d)|;|,(?!\d)|(?:\.\.\.)/)
+    .map((p) => p.replace(/^(change that|scratch that)\s*/,'').trim())
+    .filter(Boolean);
+  return { parts: parts.length ? parts : [t], correction };
+}
+
+function detectMode(t: string): Mode | null {
+  if (/\b(story|once upon|there was|there were|years ago|he |she |they )\b/.test(t) && /\b(was|were|left|drove|went|came|met|found|started|moved)\b/.test(t)) return 'story';
+  if (/\bfuture\b|years from now|my life|could look like|if my|succeeds|possible future|scenario/.test(t)) return 'future';
+  if (/\b(business|company|startup|open a|launch|square-?foot|sq ?ft|customers|revenue)\b/.test(t)) return 'business';
+  return null;
+}
+
+function extractSubject(part: string): { subject: string; kind: SubjectKind } | null {
+  const m = match(part, /(?:imagining|imagine|pictur(?:e|ing)|thinking (?:of|about)|dreaming of|want|open|build|create|design|see|show me|idea for|have an idea(?: for| of)?|idea is|concept for|invent)(?:ing)?\s+(?:a|an|the|my|some|something)?\s*(.+)/);
+  if (!m) return null;
+  let subject = m[1].replace(/^(?:to\s+)?(?:open|create|build|design|launch)\s+(?:a\s+|an\s+)?/, '')
+    .replace(/^me\s+/, '')
+    .replace(/\s+(?:designed|built|made)\s+to\s+.+$/, '')      // "a rocket designed to reach…" → the rocket
+    .replace(/\b(in(?!\s+(?:under|over|less|more|no\s+more|within|\d))|at(?!\s+least)|on|near|by|with(?!\s+(?:a\s+|an\s+)?\d|capacity|the ability))\s+.+$/,'').trim();
+  subject = subject.replace(/^(that|this)\s+/,'');
+  if (!subject || subject.length < 2 || /^(it|that|this|there|what|how|when|why|where|which|is|are|was|were)\b/.test(subject)) return null;
+  let kind: SubjectKind = 'concept';
+  for (const [re, k] of KIND_PATTERNS) if (re.test(subject.normalize('NFD').replace(/[\u0300-\u036f]/g, ''))) { kind = k; re.lastIndex = 0; break; }
+  return { subject, kind };
+}
+
+function extractLocation(part: string): string | null {
+  const m = match(part, /\b(?:in|at|near|by|on the coast of|outside|downtown)\s+([a-z][a-z .'-]{1,40}?)(?:\s+(?:with|where|that|and|it|which)\b|$)/);
+  if (!m) return null;
+  const loc = m[1].replace(/\s+at\s+(?:midnight|night|dawn|noon|sunset).*$/, '').trim();
+  // filter out non-places
+  if (/\b(the morning|the air|side|front|inside|mind|head)\b/.test(loc)) return null;
+  return loc.replace(/\bthe\b/g,'the').replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+function extractObjects(part: string, intents: Intent[]) {
+  const objs = part.match(OBJECT_WORDS) ?? [];
+  const mats = part.match(MATERIALS) ?? [];
+  const descriptors = part.match(/\b(long|short|tall|small|large|big|round|square|wooden|marble|brass|leather|velvet|stone|glass|open|hidden|antique|modern|minimal|white|black|red|blue|green|silver|gold|golden|pink|purple|orange|yellow|brown|grey|gray|cream|ivory|navy|teal|maroon|beige|charcoal|amber|copper|bronze|crimson|scarlet|violet)\b/g) ?? [];
+  for (const o of new Set(objs)) {
+    const name = o.replace(/s$/, (s) => (o === 'blinds' || o === 'stairs' || o === 'glass' || o === 'lens' ? s : ''));
+    intents.push({
+      type: 'add-object',
+      object: { kind: 'object', name, descriptors, material: mats[0] },
+    });
+  }
+}
+
+interface Ctx { mode: Mode; hasSubject: boolean; world?: WorldState; names?: string[]; selected?: { id: string; name: string } }
+
+// proper names are captured BEFORE normalization lowercases everything
+function extractNames(raw: string): string[] {
+  const skip = new Set(['I','The','A','An','It','He','She','They','We','You','My','What','Show','Make','There','Actually','But','And','Then','Now','This','That','Imagine','Yes','No','If','When','Where','How','Why','In','On','At','To','For','With','From','Keep','Give','Go','Put','Take','Let','Its','His','Her','Their','Our','Your','One','Two','Three','Monday','Tuesday','Wednesday','Thursday','Friday','Saturday','Sunday','January','February','March','April','May','June','July','August','September','October','November','December']);
+  const names: string[] = [];
+  for (const m of raw.matchAll(/\b([A-Z][a-z]{2,})\b/g)) {
+    const name = m[1];
+    if (skip.has(name)) continue;
+    // sentence-initial common words are unreliable; keep mid-sentence names
+    // and names followed by a verb
+    const before = raw.slice(0, m.index).trim();
+    const after = raw.slice((m.index ?? 0) + name.length);
+    const verbAfter = /^\s+(walks?|walked|sat|sits|stood|stands?|enters?|entered|drove|goes|went|leaves?|left|runs?|ran|opens?|opened|starts?|started|works?|worked|lives?|lived|arrives?|arrived|sees?|saw|meets?|met|finds?|found|buys?|bought|sells?|sold|builds?|built|moves?|moved|takes?|took|gets?|got|has|had|is|was|looks?)\b/i.test(after);
+    const possessive = /^'s\b/.test(after);
+    if ((verbAfter || possessive) && !/\b(?:in|at|to|from|of|near)\s*$/i.test(before)) names.push(name);
+  }
+  return [...new Set(names)];
+}
+
+const ORDINALS: Record<string, number> = {
+  first: 0, '1st': 0, one: 0, 'number one': 0, 'option one': 0,
+  second: 1, '2nd': 1, two: 1, 'number two': 1, 'option two': 1,
+  third: 2, '3rd': 2, three: 2, 'number three': 2, 'option three': 2,
+  fourth: 3, '4th': 3, four: 3, 'number four': 3, 'option four': 3,
+};
+function parseOrdinals(t: string): number[] {
+  const out: number[] = [];
+  for (const m of t.matchAll(/\b(first|second|third|fourth|1st|2nd|3rd|4th|one|two|three|four)\b/g))
+    if (ORDINALS[m[1]] !== undefined && !out.includes(ORDINALS[m[1]])) out.push(ORDINALS[m[1]]);
+  const nums = t.match(/\b([1-4])\s*(?:and|,|\+)\s*([1-4])\b/);
+  if (nums) { const a = +nums[1] - 1, b = +nums[2] - 1; if (!out.includes(a)) out.push(a); if (!out.includes(b)) out.push(b); }
+  return out.sort();
+}
+
+const FACET_WORDS: Record<string, string> = {
+  furniture: 'objects', object: 'objects', objects: 'objects', bar: 'objects', counter: 'objects',
+  table: 'objects', tables: 'objects', chairs: 'objects',
+  lighting: 'lighting', light: 'lighting', lights: 'lighting',
+  time: 'time', morning: 'time', night: 'time', evening: 'time',
+  people: 'people', crowd: 'people', customers: 'people', characters: 'people',
+  weather: 'weather', rain: 'weather',
+  location: 'location', place: 'location',
+  style: 'style', colors: 'style', palette: 'style',
+  camera: 'camera', angle: 'camera', shot: 'camera', view: 'camera',
+};
+
+// "go back to before the lighting change" → label anchor
+function rewindTarget(t: string): string | undefined {
+  const m = match(t, /\b(?:before|version before|back to|return to|restore)\s+(?:the\s+)?(?:version (?:where|with|before)\s+)?(?:the\s+)?(.+?)(?:\s+(?:change|edit|version|part|one))?$/)
+    ?? match(t, /\bbefore (?:the|i|we)\s+(.+)/);
+  let raw = m?.[1]?.trim();
+  if (!raw) return undefined;
+  for (let i = 0; i < 3; i++) raw = raw.replace(/^(added?|adding|the|changed?|made|making|before|version)\s+/, '');
+  return raw.replace(/\s+(change|edit|addition|version)$/,'').replace(/^the\s+/,'');
+}
+
+function interpretPart(part: string, ctx: Ctx, intents: Intent[]): string | undefined {
+  let caption: string | undefined;
+  const t = part;
+  const w = ctx.world;
+  const inside = match(t, /^(?:show me|let'?s see|take me (?:to|into)|go (?:to|into))\s+(?:the\s+)?(kitchen|entrance|courtyard|dining room|bedroom|garden|terrace|lobby|back|front)$/);
+  if (inside && ctx.hasSubject) {
+    intents.push({ type: 'set-representation', kind: 'scene', facet: inside[1] });
+    if (!/^(back|front)$/.test(inside[1])) intents.push({ type: 'set-interior', interior: !/garden|terrace|courtyard/.test(inside[1]) });
+    return `the ${inside[1]}`;
+  }
+  const contextView = match(t, /^(?:what would (?:this|it) look like|show (?:me )?(?:this|it))\s+(?:in|on|at)\s+(.+)$/);
+  if (contextView && ctx.hasSubject) {
+    intents.push({ type: 'set-location', location: toTitle(contextView[1]) });
+    return `same idea — ${contextView[1]}`;
+  }
+  if (/^(?:make|render|show) (?:it|this) (?:photorealistic|realistic|as a photograph|photographic)$/.test(t)) {
+    intents.push({ type: 'restyle', style: 'photographic' });
+    return 'photographic';
+  }
+  // photographic request — "show me a premium campaign photograph",
+  // "product shot" — switches to the image channel; the live scene
+  // frame goes along as reference so the photo stays THIS product
+  if (/\b(?:photograph|photography|product shot|hero shot|packshot|campaign (?:photo(?:graph)?|shot|image)|editorial shot|commercial photo)\b/.test(t)) {
+    intents.push({ type: 'restyle', style: 'photographic' });
+    return 'photographic';
+  }
+
+  // ── interaction commands first ──────────────────────────
+  if (/\bundo\b|\btake (that|it) back\b|\bundo that\b/.test(t)) { intents.push({ type: 'undo' }); return 'undone'; }
+  if (/\bredo\b|\bdo it again\b/.test(t)) { intents.push({ type: 'redo' }); return 'redone'; }
+  // experiment explanation — "why did the second run reach a
+  // higher altitude", "why did this configuration perform
+  // differently" — must precede alternates/explain, the answer
+  // is measured, not invented
+  if (/\brestore\s+(?:the\s+)?(?:baseline|original|default)s?\b|\bback to (?:the\s+)?baseline\b|\breset\s+(?:the\s+)?(?:model|parameters?|design|rocket|configuration|baseline)\b|\brevert\s+(?:the\s+)?(?:model|parameters?|design|configuration|baseline)\b/.test(t)) {
+    intents.push({ type: 'sim-reset' });
+    return 'baseline restored';
+  }
+  // restore the winner of the last optimization — "restore the
+  // best", "use the best design", "go back to the best result"
+  if (/\b(?:restore|use|adopt|keep|revert to|go back to|apply|take)\s+(?:the\s+)?best\b|\bbest[- ](?:performing|feasible|candidate)\b|\bthe winner\b/.test(t)) {
+    intents.push({ type: 'sim-restore', index: 'best' });
+    return 'restoring the best feasible design';
+  }
+  // restore a specific recorded run's configuration — "go back to
+  // run 2", "restore the first run's config", "use run three"
+  const restoreRun = match(t, /\b(?:restore|revert to|go back to|return to|use|reload)\s+(?:the\s+)?(?:(\w+)(?:'s)?\s+)?(?:run|experiment|flight|simulation|configuration)s?\s*(?:#|no\.?\s*|number\s*)?(\d+|first|second|third|fourth|last|previous)?\b/);
+  if (restoreRun && /run|experiment|flight|configuration/.test(t)) {
+    const word = restoreRun[2] ?? restoreRun[1] ?? '';
+    const idx = word === 'last' || word === 'previous' ? -1
+      : word === 'first' ? 0 : word === 'second' ? 1 : word === 'third' ? 2 : word === 'fourth' ? 3
+      : word ? parseInt(word, 10) - 1 : -1;
+    if (Number.isFinite(idx)) { intents.push({ type: 'sim-restore', index: idx }); return `restoring run ${idx < 0 ? 'latest' : idx + 1}`; }
+  }
+  if (/\bcompare\s+(?:the\s+)?(?:last two|two|recent|previous|last|latest|first)?\s*(?:runs?|sims?|simulations?|experiments?|versions?|trajector(?:y|ies))\b|\b(?:what|how) (?:changed|differs?|is different) between (?:the )?(?:runs?|versions?|experiments?)\b|\bwhy did (?:the )?(?:second|last|new|latest|first|previous|other|next|this|that|baseline)?\s*(?:run|design|configuration|simulation|version|flight|rocket|baseline)\b|\bwhy (?:does|did|do|is|was|would) (?:this|the|it|that|the second|the first|the last|the new) (?:run|design|version|flight|one|configuration)\b/.test(t)) {
+    intents.push({ type: 'sim-analyze', about: 'compare' });
+    return 'comparing the runs';
+  }
+  // inspect the assembly — "show me the components", "what's it made of"
+  if (ctx.hasSubject && /\bshow me (?:the\s+|its\s+)?components?\b|\blist (?:the\s+|its\s+)?components?\b|\bwhat (?:are|is) (?:the|its)\s+(?:components|parts|structure|assembly)\b|\bwhat'?s (?:it|this) made (?:of|up of)\b|\bthe (?:component|part) (?:list|hierarchy|tree)\b/.test(t)) {
+    intents.push({ type: 'explain', about: 'components' });
+    return 'the assembly';
+  }
+  if (/\b(explain|what am i looking at|what is this|describe (this|the scene)|what are the assumptions|what did you assume|why does it look)\b/.test(t)) {
+    const about = match(t, /assumptions?/) ? 'assumptions' : undefined;
+    intents.push({ type: 'explain', about });
+    return 'explaining';
+  }
+  if (/\b(go back|rewind|previous|earlier|revert)\b/.test(t) && !/\bredo\b|\bbaseline\b|\bdefault/.test(t)) {
+    const toLabel = rewindTarget(t);
+    const n = match(t, /\b(?:back|rewind)\s+(\d+|two|three)\b/);
+    const steps = n ? (parseInt(n[1]) || { two: 2, three: 3 }[n[1]] || 1) : 1;
+    intents.push({ type: 'rewind', steps, toLabel });
+    return toLabel ? `back to before ${toLabel}` : 'went back';
+  }
+  // branch housekeeping — must precede the alternates rule, which
+  // would otherwise swallow the word "direction"
+  const rename = match(t, /\b(?:call|name|rename)\s+(?:this|the)\s+(?:direction|branch|version|alternate)\s+(?:to|as\s+)?["']?(.+?)["']?$/)
+    ?? match(t, /\b(?:name|call)\s+this\s+(?:direction|branch)\s+["']?(.+?)["']?$/);
+  if (rename) { intents.push({ type: 'rename-branch', name: rename[1].trim() }); return `direction — ${rename[1].trim()}`; }
+  if (/\b(?:delete|drop|discard|remove)\s+(?:this|the|that)\s+(?:direction|branch|version|alternate)\b/.test(t)) {
+    intents.push({ type: 'delete-branch' });
+    return 'direction removed';
+  }
+  if (/\b(another version|other version|different version|try again|reimagine|something else|another possible|directions?|options|alternatives|other (?:building|one|design|concept|idea)|variation|architectures?|approaches?|configurations?)\b|\bbranch (?:from here|off|this)\b/.test(t)) {
+    const count = /\bthree\b/.test(t) ? 3 : /\btwo\b/.test(t) ? 2 : /\bfour\b/.test(t) ? 4 : 1;
+    const named = [...t.matchAll(/\b(?:one|a)\s+(?:that'?s\s+|is\s+)?([a-z-]+(?:\s[a-z-]+)?)/g)]
+      .map((m) => m[1].trim())
+      .filter((d) => d.length > 2 && !/^(version|direction|option|way|that|like)$/.test(d));
+    intents.push({ type: 'alternate', count: Math.max(count, Math.min(named.length, 3) || 1), directions: named.length ? named : undefined });
+    return named.length > 1 ? `branched: ${named.join(' · ')}` : count > 1 ? `branched ${count} directions` : 'branched a new version';
+  }
+  if (/\bmore (expensive|upscale|luxurious|premium|high-?end|fancy|elaborate|ambitious)\s+(version|one)?\b/.test(t)) {
+    intents.push({ type: 'describe', descriptors: ['upscale', 'luxurious'] });
+    intents.push({ type: 'set-lighting', lighting: 'warm' });
+    return 'more luxurious';
+  }
+  if (/\bmore (casual|relaxed|laid-?back|rustic|simple|minimal|affordable|modest)\s+(version|one)?\b/.test(t)) {
+    intents.push({ type: 'describe', descriptors: ['casual', 'understated'] });
+    return 'more understated';
+  }
+  if (/\b(save|bookmark|come back (to this|tomorrow|later)|continue (this|later|tomorrow)|pick this up later)\b|^(?:keep|remember) (?:this|it)(?:\s+(?:version|one))?$/.test(t)) {
+    const n = match(t, /save (?:this|it) (?:as|called)\s+(.+)/);
+    intents.push({ type: 'save', name: n?.[1] });
+    return 'saved';
+  }
+  // memory retrieval — "bring back the café idea", "reopen the bottle concept"
+  const recall = match(t, /\b(?:bring back|reopen|resume|pull up|retrieve)\s+(?:the\s+|my\s+|that\s+)?(.+?)\s+(idea|concept|project|thought|design)\b/);
+  if (recall) {
+    intents.push({ type: 'load', name: recall[1] });
+    return `bringing back ${recall[1]}`;
+  }
+  // ── development / action engine ──
+  // "make it real", "make this production-ready", "start with the bottle"
+  if (/\b(make (?:it|this) real|materiali[sz]e|production[- ]ready|develop (?:this|it)|how do (?:i|we) (?:build|make) this)\b/.test(t)) {
+    intents.push({ type: 'materialize' });
+    return 'the path to real';
+  }
+  // development questions — routed to the engine's dev-query control
+  if (/\b(what should (?:i|we) do first|what'?s next|next (?:step|action)|where do (?:i|we) start|highest[- ]leverage)\b/.test(t)) {
+    intents.push({ type: 'develop-query', query: 'next' });
+    return 'what matters next';
+  }
+  if (/\b(what'?s blocking|blockers?|stuck|hold(?:ing)? (?:this|it) up)\b/.test(t)) {
+    intents.push({ type: 'develop-query', query: 'blocked' });
+    return 'what\u2019s in the way';
+  }
+  if (/\b(what am i missing|what'?s missing|what don'?t (?:i|we) know|define what we (?:still )?don'?t know|what else)\b/.test(t)) {
+    intents.push({ type: 'develop-query', query: 'missing' });
+    return 'what\u2019s missing';
+  }
+  if (/\b(what do (?:i|we) need|what needs to happen|development path|road ?map|how do (?:i|we) build|what would it take|research this)\b/.test(t)) {
+    intents.push({ type: 'develop-query', query: 'plan' });
+    return 'what it takes';
+  }
+  if (/\bfastest (?:path|way|route)\b|\bquickest (?:path|way)\b/.test(t)) {
+    intents.push({ type: 'develop-query', query: 'fastest' });
+    return 'the fastest path';
+  }
+  if (/\bcheapest (?:path|way|route)\b|\blowest cost\b|\bmost affordable\b/.test(t)) {
+    intents.push({ type: 'develop-query', query: 'cheapest' });
+    return 'the cheapest path';
+  }
+  // action requests — "build the website", "find a manufacturer",
+  // "create the packaging specification", "send this to the designer"
+  const runAct = match(t, /\b(?:build|create|make|produce|draft|generate|prepare|define|design|write|develop)\s+(?:the\s+|a\s+)?(.+(?:specification|spec|website|packaging|label|logo|prototype|document|assets?|campaign|package|brand|menu|plan|outline|script))\b/)
+    ?? match(t, /\b(?:find|source|locate)\s+(?:a\s+|an\s+)?(manufacturer|supplier|printer|developer|designer|architect|contractor|photographer|vendor)s?\b/)
+    ?? match(t, /\bsend (?:this|it) to\s+(?:the\s+|a\s+)?(\w[\w ]*)/);
+  if (runAct) {
+    intents.push({ type: 'run-action', match: runAct[1].trim() });
+    return `working on — ${runAct[1].trim()}`;
+  }
+  const devFocus = match(t, /\b(?:start with|begin with|work on|develop|focus on|finalize|finish)\s+(?:the\s+)?(.+)/)
+    ?? match(t, /\b(?:the\s+)?(\w[\w ]+?)\s+first\b/);
+  if (devFocus && !/\bfirst[\s-]?(?:pass|class|attempt|draft|order|stage)\b/.test(t)) {
+    const f = devFocus[1].replace(/\bfirst\b/g, '').trim();
+    if (f && !/^(this|it|that)$/.test(f)) {
+      intents.push({ type: 'materialize', focus: f });
+      return `starting with the ${f}`;
+    }
+  }
+
+  // exploration primitives — surprise, compare, rehearse
+  if (/\bsurprise me\b|\bsomething unexpected\b|\bimpress me\b/.test(t)) {
+    intents.push({ type: 'alternate', count: 1, directions: ['unexpected'] });
+    return 'a surprise';
+  }
+  if (/\b(compare|the differences?|side by side|what'?s the diff|show me the diff|how are they different|which (?:one |direction |has the )?(?:makes more sense|is best|strongest|best feasibility|feasibility profile)|which has the strongest)\b/.test(t)) {
+    // experiment comparison is measured — don't treat it as an
+    // alternates comparison
+    if (/\bruns?|sims?|simulations?|experiments?|trajector(?:y|ies)|designs?|configs?|parameters?\b/.test(t)) {
+      intents.push({ type: 'sim-analyze', about: 'compare' });
+      return 'comparing the runs';
+    }
+    intents.push({ type: 'compare' });
+    return 'comparing';
+  }
+  const rehearse = match(t, /\b(walk me through|run through|rehearse|roleplay|role-?play|pretend (?:you'?re|you are)|practice|simulate|let me experience|experience the|put me inside|step inside|take me inside|opening night|launch day|first day|what happens when)\b\s*(.*)/);
+  if (rehearse) {
+    intents.push({ type: 'rehearse', scenario: (rehearse[2] || rehearse[1]).trim() });
+    return `inside it — ${rehearse[1]}`;
+  }
+
+  // inviting others — "bring my brother in", "invite Sarah"
+  const inv = match(t, /\b(?:bring|invite)\s+(?:my\s+)?(brother|sister|friend|friends|mom|dad|mother|father|wife|husband|partner|team|colleague|boss|investor|client|roommate|cousin|[a-z]+)\s*(?:in|into|here|to this|along)?\s*$/)
+    ?? match(t, /\bshare (?:this|it) with\s+(?:my\s+)?(.+)/);
+  if (inv) {
+    const name = inv[1].trim().replace(/\s+(in|into|here|along)$/, '');
+    if (name && !/^(the|a|an|it|this|that)$/.test(name)) {
+      intents.push({ type: 'invite', name: toTitle(name), role: 'collaborator' });
+      return `${toTitle(name)} is noted here — live sharing is not connected`;
+    }
+  }
+
+  // ── taste — qualitative judgment, structured ────────────────
+  // "warmer", "too busy", "less gold", "more intimate". Each
+  // correction says what to add and what to take away; repeated
+  // leans accumulate into world.taste so the idea learns them.
+  if (ctx.hasSubject) {
+    const TASTE: Record<string, { adds?: string[]; removes?: string[]; lighting?: string; scale?: 'smaller' | 'larger' | 'intimate' | 'grand' }> = {
+      warm: { lighting: 'warm' }, warmer: { lighting: 'warm' }, cool: { lighting: 'cool' }, cooler: { lighting: 'cool' },
+      bright: { lighting: 'bright' }, brighter: { lighting: 'bright' }, dim: { lighting: 'dim' }, dimmer: { lighting: 'dim' },
+      moody: { lighting: 'moody' }, moodier: { lighting: 'moody' }, darker: { lighting: 'dim' }, dramatic: { lighting: 'dramatic' }, cinematic: { lighting: 'dramatic', adds: ['cinematic'] },
+      premium: { adds: ['premium', 'refined'] }, luxurious: { adds: ['luxurious', 'refined'] }, luxury: { adds: ['luxurious'] },
+      elegant: { adds: ['elegant'] }, upscale: { adds: ['upscale', 'refined'] }, refined: { adds: ['refined'] },
+      sophisticated: { adds: ['sophisticated'] }, classier: { adds: ['refined'] },
+      clean: { adds: ['clean'] }, cleaner: { adds: ['clean', 'restrained'] }, simple: { adds: ['simple'] }, simpler: { adds: ['simpler', 'restrained'] },
+      minimal: { adds: ['minimal'] }, quieter: { adds: ['quiet', 'calm'] }, calm: { adds: ['calm'] }, calmer: { adds: ['calm'] },
+      intimate: { adds: ['intimate'], scale: 'intimate' }, cozy: { adds: ['cozy', 'intimate'], scale: 'intimate' }, cozier: { adds: ['cozy', 'intimate'], scale: 'intimate' },
+      authentic: { adds: ['authentic'] }, honest: { adds: ['honest'] }, handmade: { adds: ['handmade'] }, artisanal: { adds: ['artisanal'] },
+      timeless: { adds: ['timeless'], removes: ['modern'] }, classic: { adds: ['classic', 'timeless'] },
+      modern: { adds: ['modern'] }, contemporary: { adds: ['contemporary'] }, sleek: { adds: ['sleek'] }, sleeker: { adds: ['sleek'] },
+      playful: { adds: ['playful'] }, fun: { adds: ['playful'] }, whimsical: { adds: ['whimsical'] },
+      romantic: { adds: ['romantic'], lighting: 'warm' }, airy: { adds: ['airy', 'spacious'] }, spacious: { adds: ['spacious'] },
+      nostalgic: { adds: ['nostalgic'] }, vintage: { adds: ['vintage'] }, retro: { adds: ['retro'] },
+      futuristic: { adds: ['futuristic'] }, rustic: { adds: ['rustic'] }, natural: { adds: ['natural'] }, organic: { adds: ['organic'] },
+      rugged: { adds: ['rugged'] }, industrial: { adds: ['industrial'] },
+      expensive: { adds: ['upscale', 'premium'] }, 'high-end': { adds: ['high-end', 'premium'] }, fancy: { adds: ['elegant', 'upscale'] },
+      elaborate: { adds: ['elaborate'] }, ambitious: { adds: ['ambitious'] },
+      casual: { adds: ['casual'] }, relaxed: { adds: ['relaxed'] }, modest: { adds: ['modest'] }, understated: { adds: ['understated'] },
+    };
+    const TOO: Record<string, { adds?: string[]; removes?: string[]; lighting?: string }> = {
+      busy: { adds: ['uncluttered', 'restrained'] }, cluttered: { adds: ['uncluttered', 'restrained'] }, loud: { adds: ['quiet', 'restrained'] },
+      modern: { removes: ['modern'], adds: ['timeless', 'classic'] }, cold: { lighting: 'warm' }, dark: { lighting: 'bright' },
+      bright: { lighting: 'dim' }, warm: { lighting: 'cool' }, sterile: { adds: ['warm', 'lived-in'] }, generic: { adds: ['specific', 'distinctive'] },
+      plain: { adds: ['distinctive'] }, fussy: { adds: ['restrained', 'simple'] }, much: { adds: ['restrained'] },
+    };
+    const too = match(t, /^(?:it'?s |that'?s |a (?:bit|little) )?too\s+(\w[\w -]{0,20})$/);
+    const less = match(t, /^(?:a (?:bit|little) )?(?:less|fewer)\s+(\w[\w -]{0,20})$/) ?? match(t, /^(?:not so much|not as much|drop the|lose the|ease up on the|ease up on)\s+(\w[\w -]{0,20})$/);
+    const more = match(t, /^(?:a (?:bit|little) )?(?:more|feel|feels?)\s+(\w[\w -]{0,20})$/)
+      ?? match(t, /^(?:make (?:it|this|them|the space|the room|the place))\s+(\w[\w -]{0,20})$/)
+      ?? match(t, /^(\w+er)$/);
+    const strip = (x: string) => x.replace(/^more\s+/, '').replace(/^(the|a|an|of|that)\s+/, '').replace(/\s+(please|though|vibe|feel|feeling)$/, '').trim();
+    if (too) {
+      const x = strip(too[1]);
+      const d = TOO[x] ?? { adds: ['restrained'] };
+      intents.push({ type: 'refine', ...d });
+      return `eased — ${x}`;
+    }
+    if (less) {
+      const x = strip(less[1]);
+      const d = TASTE[x] ? { adds: TASTE[x].adds ? [] : undefined, removes: [x] } : { removes: [x] };
+      intents.push({ type: 'refine', ...d });
+      return `less ${x}`;
+    }
+    if (more) {
+      const x = strip(more[1]);
+      const d = TASTE[x];
+      if (d) { intents.push({ type: 'refine', ...d }); return `more ${x}`; }
+      // unknown adjective still lands as a descriptor — taste learns.
+      // time/weather/scale words have dedicated rules downstream — don't eat them
+      if (x.length > 2 && !TIMES.some(([re]) => re.test(x)) && !WEATHERS.some(([re]) => re.test(x))
+        && !/\b(watercolor|painting|illustration|cartoon|anime|pixel|storybook|gouache|charcoal|pastel|noir|photograph(?:y|ic)?|realistic|photorealistic|stylized|sketch)\b/.test(x)
+        && !/\b(version|one|thing|stuff|room|space|light|time|people|money|seats?|tables?|rooms?|of|the|and|to|smaller|bigger|larger|taller|shorter|longer|wider|narrower|nighttime|night|darker)\b/.test(x)) {
+        intents.push({ type: 'describe', descriptors: [x] });
+        return `more ${x}`;
+      }
+    }
+  }
+
+  // product components — "give it a silver cap", "add a gold lid", "a minimal label"
+  const comp = match(t, /\b(?:give (?:it|him|her|them|the \w+)|add|with|use|has|have|needs?)\s+(?:a\s+|an\s+|the\s+)?([a-z]+\s+)?(cap|lid|label|handle|strap|lens|screen|button|base|top|box|packaging|wrapper|tag|logo|sleeve|nozzle|spout|cord|stand)\b/);
+  if (comp) {
+    const desc = comp[1]?.trim().split(/\s+/).filter(Boolean) ?? [];
+    const color = desc.find((d) => COLORS.has(d));
+    const mats: string[] = t.match(MATERIALS) ?? [];
+    const material = desc.find((d) => mats.includes(d));
+    intents.push({ type: 'add-component', name: comp[2], material: material ?? color, descriptors: desc });
+    return `added ${desc.join(' ')} ${comp[2]}`.trim();
+  }
+
+  // "give it red liquid" / "give the product a wooden handle" —
+  // color+component (with or without the article)
+  const give = match(t, /\bgive\s+(?:it|the\s+\w+|him|her|them)\s+(?:a\s+|an\s+)?(\w+\s+)?(\w+)\b/);
+  if (give && !COLORS.has(give[2])) {
+    const color = give[1] && COLORS.has(give[1].trim()) ? give[1].trim() : undefined;
+    intents.push({ type: 'add-component', name: give[2], material: undefined, descriptors: color ? [color] : [] });
+    return `${give[2]} ${color ? `(${color}) ` : ''}added`;
+  }
+
+  // backdrop — "make the sky crimson", "red background", "the sky
+  // midnight". The sky is environment, not an entity — intercept
+  // before the entity color rules so "the sky" isn't a component.
+  const bd = match(t, /\b(?:background|backdrop|sky|horizon)\b\s*(?:is|be|to|as|in|of|like|make)?\s*([a-z]+(?:\s+[a-z]+)?)\s*$/)
+    ?? match(t, /\b([a-z]+(?:\s+[a-z]+)?)\s+(?:background|backdrop|sky)\s*$/);
+  if (bd) {
+    const word = bd[1].trim().replace(/^(?:a|an|the|more|very|to|be)\s+/, '').trim();
+    if (COLOR_RE.test(word) || /^(?:midnight|sunset|dusk|dawn)$/.test(word)) {
+      intents.push({ type: 'set-backdrop', backdrop: word });
+      return `sky → ${word}`;
+    }
+  }
+
+  const targeted = match(t, /^make\s+(the\s+\w+|that\s+\w+|him|her|them)\s+(\w+)(?:\s+and\s+(\w+))?$/);
+  if (targeted && !/\b(lighting|lights?|mood|weather|time|palette|atmosphere)\b/.test(targeted[1]) && !/^(a|an|the)$/.test(targeted[2])) {
+    for (const value of targeted.slice(2).filter(Boolean))
+      intents.push(COLORS.has(value) ? { type: 'set-color', match: targeted[1], color: value } : { type: 'modify-entity', match: targeted[1], attribute: value });
+    return `${targeted[1]} → ${targeted.slice(2).filter(Boolean).join(' + ')}`;
+  }
+
+  // colors — "make the cap silver", "a white bottle", "red liquid"
+  const colTarget = match(t, /\b(?:make|give|paint|color|colour|turn|dye)\s+(?:the\s+|it\s+|him\s+|her\s+|them\s+)?(\w+)?\s*(white|black|red|blue|green|silver|gold|golden|pink|purple|orange|yellow|brown|grey|gray|cream|ivory|navy|teal|maroon|beige|charcoal|amber|copper|bronze|crimson|scarlet|violet)\b/);
+  if (colTarget && !/lighting|light|mood|feel|vibe/.test(colTarget[1] ?? '')) {
+    intents.push({ type: 'set-color', match: colTarget[1] ?? 'it', color: colTarget[2] });
+    return `${colTarget[1] ?? 'it'} → ${colTarget[2]}`;
+  }
+
+  // answering an open decision — "12 oz", "go with premium".
+  // Late in the chain: mutation commands must win over decision capture.
+  const hasOpenDecisions = ctx.world?.development?.decisions?.some((d) => d.status === 'open');
+  if (hasOpenDecisions) {
+    const open = ctx.world!.development!.decisions.filter((d) => d.status === 'open');
+    const optionWords = open.flatMap((d) => d.options?.map((o) => o.label) ?? []);
+    const measure = match(t, /\b(\d+(?:\.\d+)?\s*(?:oz|ml|l|cl|g|kg|lb|seats|rooms|floors|months?|weeks?|years?|%|percent|k|m))\b/);
+    const picked = match(t, /\b(?:choose|pick|go with|select|i'?ll take|make it|use)\s+(?:the\s+)?(\w[\w -]*?)\s*(?:one|option|version)?\s*$/);
+    const bare = /^[a-z0-9][\w .-]{0,30}$/.test(t) ? t : undefined;
+    const answer = measure?.[1] ?? picked?.[1] ?? bare;
+    const ordinal = picked && ORDINALS[picked[1].trim().toLowerCase()] !== undefined;
+    if (answer && !ordinal) {
+      const clean = answer.trim().toLowerCase();
+      const option = optionWords.find((o) => o.toLowerCase() === clean);
+      // explicit verb phrases accept free-form answers; bare words must
+      // name an option so commands aren't swallowed while decisions wait
+      if (measure || option || picked) {
+        intents.push({ type: 'decide', value: option ?? answer.trim() });
+        return `decided — ${option ?? answer.trim()}`;
+      }
+    }
+  }
+  // picking an option — "the second one", "I like number two"
+  const pick = match(t, /\b(?:i like|i prefer|i choose|i want|i'?ll take|go with|pick|keep|use|the best is)\s+(?:the\s+)?(first|second|third|fourth|1st|2nd|3rd|4th|one|two|three|four|number [1-4]|option [1-4]|version [1-4]|direction [1-4])\b/)
+    ?? match(t, /\b(?:the\s+)?(first|second|third|fourth|1st|2nd|3rd|4th)\s+(one|option|version|direction|branch)\b/);
+  if (pick) {
+    const word = pick[1].replace(/^(number|option|version|direction)\s+/, '');
+    const idx = ORDINALS[word] ?? ORDINALS[pick[1]] ?? ({'1':0,'2':1,'3':2,'4':3} as Record<string,number>)[word];
+    if (idx !== undefined) { intents.push({ type: 'choose', index: idx }); return `chose ${pick[1]}`; }
+  }
+  // letters work too — "choose B", "let's go with option C"
+  const letter = match(t, /\b(?:choose|pick|go with|let'?s (?:go with|pick|choose)|take|select)\s+(?:option\s+|version\s+|direction\s+|branch\s+)?([a-d])\b(?!\w)/i);
+  if (letter) { intents.push({ type: 'choose', index: letter[1].toLowerCase().charCodeAt(0) - 97 }); return `chose ${letter[1].toUpperCase()}`; }
+  // combining — "combine one and three", "merge the first two"
+  if (/\b(combine|merge|mix|blend)\b/.test(t)) {
+    const idxs = parseOrdinals(t);
+    if (idxs.length >= 2) { intents.push({ type: 'combine', indices: idxs.slice(0, 3) }); return `combined ${idxs.map((i) => i + 1).join(' + ')}`; }
+  }
+  // "I liked the previous one better" → rewind
+  if (/\b(previous|last|earlier) (version|one|image|result) (was|is|looked|feels)?\s*(better|nicer|stronger|good)\b|\bi liked (the|that) (previous|earlier|last)\b/.test(t)) {
+    intents.push({ type: 'rewind', steps: 1 });
+    return 'back to the better one';
+  }
+  // "the opposite" → inverted direction branch
+  if (/\b(the opposite|do the opposite|invert|reverse|flip) (it|this|that|the concept)?\b|\bwhat if (?:i|we) did the opposite\b/.test(t)) {
+    intents.push({ type: 'alternate', count: 1, directions: ['opposite'] });
+    return 'the opposite direction';
+  }
+
+  // facets — "show me the menu", "the branding", "how it works", "customer experience"
+  const facet = match(t, /\b(?:show me|see|what does|what would|look at)\s+(?:the\s+|my\s+|this\s+)?(menu|branding|brand|logo|packaging|customer experience|experience|operations|workflow|layout|floor ?plan|floorplan|exterior|interior|sign|signage)\b/)
+    ?? match(t, /\bhow (?:does|do|would|might|could|can|will)\s+[\w\s]{0,30}?\bworks?\b/);
+  if (facet) {
+    const f = facet[1] ?? 'operations';
+    const diagramFacets = new Set(['operations', 'workflow', 'layout', 'floor plan', 'floorplan']);
+    const brandFacets = new Set(['menu', 'branding', 'brand', 'logo', 'packaging', 'sign', 'signage']);
+    const kind = diagramFacets.has(f) ? 'diagram' : brandFacets.has(f) ? 'brand' : 'scene';
+    intents.push({ type: 'set-representation', kind, facet: f });
+    return f === 'operations' ? 'how it works' : `the ${f}`;
+  }
+  if (/\bhow (?:this|it|the business) works\b/.test(t)) {
+    intents.push({ type: 'set-representation', kind: 'diagram', facet: 'operations' });
+    return 'how it works';
+  }
+
+  // perspective — "from the customer's perspective", "what the
+  // investor sees", "through a chef's eyes". Same subject, new eyes.
+  const persp = match(t, /\b(?:from|through)\s+(?:the\s+|a\s+|an\s+)?([\w -]+?)(?:'s|s')?\s+(?:perspective|point of view|eyes)\b/)
+    ?? match(t, /\bwhat (?:the\s+|a\s+)?(\w[\w ]*?)\s+(?:sees|would see|experiences)\b/)
+    ?? match(t, /\bwhat does (?:the\s+|a\s+)?(\w+)\s+see\b/)
+    ?? match(t, /\bas (?:the|a|an)\s+(customer|owner|founder|architect|designer|investor|employee|staff|worker|chef|character|guest|visitor|client|passerby|future self)\b/);
+  if (persp && ctx.hasSubject) {
+    const p = PERSPECTIVES[persp[1].toLowerCase().trim()] ?? 'observer';
+    intents.push({ type: 'set-perspective', perspective: p });
+    return `${p === 'observer' ? 'an outside' : `the ${p}`} perspective`;
+  }
+
+  // removals — "remove the bar", "take out the fireplace", "no chairs"
+  const rm = match(t, /\b(?:remove|take out|take away|get rid of|delete|lose|drop)\s+(?:the\s+|a\s+|an\s+)?(.+)/)
+    ?? match(t, /\bno\s+(more\s+)?(?:the\s+)?(.+?)$/);
+  if (rm && !/\bpeople|that|it|everything\b/.test(rm[1]) && !/^(i|we|you|he|she|they)\b/.test(rm[1].trim())) {
+    const name = rm[1].trim().replace(/\bplease\b/, '').replace(/s$/, '');
+    intents.push({ type: 'remove-object', match: name });
+    return `removed ${name}`;
+  }
+
+  // measured moves — "shift the table 2 meters left" — the same
+  // intent a pointer drag releases, reachable by voice too
+  const shove = match(t, /\b(?:shift|slide|move|drag|nudge|relocate)\s+(?:the\s+|a\s+|that\s+|this\s+)?(\w[\w ]*?)\s+(\d+(?:\.\d+)?)\s*(?:m|meters?|metres?)\s+(left|right|forward|back|backward|closer|away)/);
+  if (shove) {
+    const n = +shove[2], dir = shove[3];
+    const dx = /left/.test(dir) ? -n : /right/.test(dir) ? n : 0;
+    const dz = /forward|closer/.test(dir) ? n : /back|away/.test(dir) ? -n : 0;
+    intents.push({ type: 'move-entity', match: shove[1].trim(), delta: [dx, 0, dz] });
+    return `moved ${shove[1].trim()}`;
+  }
+  // measured scale — "make the table 1.5x bigger" / "twice as big"
+  const scl = match(t, /\bmake\s+(?:the\s+|a\s+)?(\w[\w ]*?)\s+(\d+(?:\.\d+)?)\s*(?:x|×|times)\s+(bigger|larger|smaller)/)
+    ?? match(t, /\b(?:scale|resize|grow)\s+(?:the\s+|a\s+)?(\w[\w ]*?)\s+(?:by|to)\s+(\d+(?:\.\d+)?)\s*(?:x|×|times)/);
+  if (scl) {
+    const n = +scl[2];
+    intents.push({ type: 'resize-entity', match: scl[1].trim(), factor: /smaller/.test(scl[3] ?? '') ? 1 / n : n });
+    return `resized ${scl[1].trim()}`;
+  }
+
+  // put a thing on a thing — the drop-on-target gesture, spoken
+  const placeOn = match(t, /\b(?:put|place|set|rest)\s+(?:the\s+|a\s+|that\s+|this\s+)?(\w[\w ]*?)\s+on(?:to)?\s+(?:the\s+|a\s+|that\s+|top of the\s+)?(\w[\w ]*?)\s*$/);
+  if (placeOn) {
+    const e = w ? findEntity(w, placeOn[1]) : null;
+    const surf = w ? findEntity(w, placeOn[2]) : null;
+    const eo = e?.kind === 'object' ? w!.objects.find((o) => o.name === e.name) : null;
+    const so = surf?.kind === 'object' ? w!.objects.find((o) => o.name === surf.name) : null;
+    if (eo && so && eo.id !== so.id) {
+      intents.push({ type: 'place-on', id: eo.id, targetId: so.id });
+      return `${eo.name} on the ${so.name}`;
+    }
+  }
+
+  // measured turns — "turn the table 45 degrees" — the ring-drag, spoken
+  const spin = match(t, /\b(?:turn|rotate|spin)\s+(?:the\s+|a\s+|that\s+|this\s+)?(\w[\w ]*?)\s+(\d+(?:\.\d+)?)\s*(?:degrees?|°)\s*$/)
+    ?? match(t, /\b(?:turn|rotate|spin)\s+(?:the\s+|a\s+|that\s+|this\s+)?(\w[\w ]*?)\s+(a quarter|halfway|half)\s*(?:turn|around)?\s*$/);
+  if (spin) {
+    const deg = spin[2] && /\d/.test(spin[2]) ? +spin[2] : /half/.test(spin[2] ?? '') ? 180 : 90;
+    const e = w ? findEntity(w, spin[1]) : null;
+    const eo = e?.kind === 'object' ? w!.objects.find((o) => o.name === e.name) : null;
+    if (eo) {
+      intents.push({ type: 'rotate-entity', id: eo.id, delta: +(deg * Math.PI / 180).toFixed(4) });
+      return `turned ${eo.name} ${deg}°`;
+    }
+  }
+
+  // "another table" / "duplicate the bar" — the alt-drag, spoken.
+  // only fires when the named thing exists; otherwise "another X"
+  // stays an ordinary add through the normal rules
+  const dupWord = match(t, /\b(?:duplicate|copy|clone)\s+(?:the\s+|a\s+|an\s+)?(\w[\w ]*?)\s*$/)
+    ?? match(t, /\b(?:another|one more|an extra|a second|a third)\s+(\w[\w ]*?)\s*$/);
+  if (dupWord) {
+    const e = w ? findEntity(w, dupWord[1]) : null;
+    const eo = e?.kind === 'object' ? w!.objects.find((o) => o.name === e.name) : null;
+    if (eo) {
+      intents.push({ type: 'duplicate-entity', id: eo.id });
+      return `another ${eo.name}`;
+    }
+  }
+
+  // moves — "move the bar outside", "put the counter in the corner", "move it inside"
+  const mv = match(t, /\b(?:move|put|place|drag|shift|relocate)\s+(the|a|an|that|it|him|her)\s*(.*?)\s+(?:to|into|in|on|near|by|against)\s+(.+)/)
+    ?? match(t, /\b(?:move|put|place|drag|shift|relocate)\s+(the|a|an|that|it|him|her)\s*(.*?)\s+(outside|inside|outdoors?|indoors?|upstairs|downstairs)\b/);
+  if (mv) {
+    const ref = (mv[1] + ' ' + mv[2]).trim() || mv[1];
+    const e = w ? findEntity(w, ref) : null;
+    const to = mv[3].trim();
+    if (/outside|street|patio|terrace/.test(to) && (!e || e.kind === 'subject')) {
+      intents.push({ type: 'set-interior', interior: false });
+      return 'moved outside';
+    }
+    if (/inside|interior|indoors/.test(to) && (!e || e.kind === 'subject')) {
+      intents.push({ type: 'set-interior', interior: true });
+      return 'moved inside';
+    }
+    if (e?.kind === 'subject') {
+      // "put it on a grocery shelf" — place the whole thing somewhere
+      intents.push({ type: 'set-location', location: toTitle(to) });
+      return `put it in ${to}`;
+    }
+    if (e?.kind === 'character') {
+      // "put him in New York" — relocate the character's scene
+      intents.push({ type: 'set-location', location: toTitle(to) });
+      intents.push({ type: 'narrate', text: t });
+      return `${e.name} → ${toTitle(to)}`;
+    }
+    if (e) {
+      intents.push({ type: 'move-object', match: e.name, to });
+      return `moved the ${e.name}`;
+    }
+    if (/outside|inside/.test(to)) {
+      intents.push({ type: 'set-interior', interior: /inside/.test(to) });
+      return `moved ${to}`;
+    }
+    const name = ref.replace(/^(the|a|an|that)\s+/, '').trim();
+    if (ctx.hasSubject && name && !/^(it|him|her)$/.test(name)) {
+      intents.push({ type: 'move-object', match: name, to });
+      return `${name} — ${to}`;
+    }
+  }
+
+  // reframing — "same concept from the street", "close up", "from above", "wider shot"
+  if (/\b(turn (?:it|this|that|her|him|them|the \w+) around|spin (?:it|this|that)(?: around)?|flip (?:it|this|that)(?: around)?|rotate (?:it|this|that))\b/.test(t)) {
+    intents.push({ type: 'set-shot', shot: 'back' });
+    return 'turned around';
+  }
+  if (/\b(every angle|all sides|from all sides|all the way around|look around it|see it from)\b/.test(t)) {
+    intents.push({ type: 'set-shot', shot: 'side' });
+    return 'another angle — drag the view for the rest';
+  }
+  if (/\b(from behind|behind it|behind this|the back of|rear view|back view|the rear)\b/.test(t)) {
+    intents.push({ type: 'set-shot', shot: 'back' });
+    return 'from behind';
+  }
+  if (/\b(from the side|side view|profile view|the side of)\b/.test(t)) {
+    intents.push({ type: 'set-shot', shot: 'side' });
+    return 'from the side';
+  }
+  if (/\b(from the street|street level|from outside|same concept from)\b/.test(t)) {
+    intents.push({ type: 'set-interior', interior: false });
+    intents.push({ type: 'set-shot', shot: 'exterior' });
+    return 'from the street';
+  }
+  if (/\b(close up|close-up|look at the|focus on|zoom into|detail of|macro)\b/.test(t)) {
+    const f = match(t, /(?:look at|focus on|close up on|zoom into|detail of)\s+(?:the\s+)?(.+)/);
+    if (f) intents.push({ type: 'focus', match: f[1] });
+    else intents.push({ type: 'set-shot', shot: 'close', zoom: 0.85 });
+    return 'closer look';
+  }
+  if (/\bwide shot|pull back|whole (thing|place|scene)|full view|establishing\b/.test(t)) {
+    intents.push({ type: 'set-shot', shot: 'wide', zoom: 0.2 });
+    return 'wide shot';
+  }
+
+  // ── simulation — a scenario is assumptions; RUN yields consequences.
+  // economic hypotheticals ("what if rent goes up 15%") are stated
+  // assumptions on the idea, not visual branches
+  if (/\b(?:run|simulate|compute|work out|do)\s+(?:it|this|that|the (?:scenario|simulation|numbers?|economics|math|model|forecast))\b|\brun it\b|\b(?:what would (?:this|it) (?:actually )?(?:cost|make)|would (?:this|it) make money|does the math work|the unit economics|the economics)\b|\bstress\s*test\b|\bfeasib(?:le|ility)\b|\bfirst[\s-]?pass (?:model|analysis|feasibility)\b/.test(t)) {
+    intents.push({ type: 'sim-run' });
+    return 'run the numbers';
+  }
+  // optimize — typed goal extraction. Whatever can't be parsed
+  // stays absent; the world layer asks rather than guessing.
+  if (/\boptimi[sz]e\b|\bfind (?:the\s+)?(lightest|heaviest|cheapest|fastest|strongest)\b|\b(?:the\s+)?(?:lightest|cheapest|fastest)\s+(?:design|configuration|version|rocket|vehicle)\b/.test(t)) {
+    const opt: OptGoal = {};
+    // constraint — "that reaches 40 km", "to reach 30 km", "while staying under 400 kg"
+    const reach = match(t, /(?:reach(?:es|ing)?|hit|attain|get to|fly to)\s*(?:an?\s*)?(?:altitude\s*(?:of)?\s*)?(\d[\d,]*)\s*(km|kilometers?|kilometres|m)\b/i);
+    if (reach) opt.constraint = { metric: 'apogee', op: 'at_least', value: +reach[1].replace(/,/g, '') * (/^k/i.test(reach[2]) ? 1000 : 1) };
+    const cap = match(t, /(?:without|while|but)\s+(?:exceeding|going (?:over|above)|surpassing|more than)\s*(?:a\s+(?:total\s+)?(?:mass|weight)\s+of\s+)?(\d[\d,]*)\s*(kg|tonnes?|t)\b/i);
+    if (cap) opt.constraint = { metric: 'totalMass', op: 'at_most', value: +cap[1].replace(/,/g, '') * (/t|tonne/.test(cap[2]) ? 1000 : 1) };
+    // objective — the quantity being traded up or down
+    if (/lightest|least (?:mass|weight)|minimi[sz]e (?:the\s+)?(?:total\s+|vehicle\s+)?mass|lowest (?:mass|weight)|lighter/.test(t))
+      opt.objective = { metric: 'totalMass', direction: 'min' };
+    else if (/least (?:fuel|propellant)|minimi[sz]e (?:the\s+)?(?:fuel|propellant)|most efficient|efficien/.test(t))
+      opt.objective = { metric: 'propUsed', direction: 'min' };
+    else if (/highest|higher|altitude|farther|further|taller|maximi[sz]e|highest altitude|reach|apogee|best/.test(t))
+      opt.objective = { metric: 'apogee', direction: 'max' };
+    else if (/fastest|quickest|velocity|speed/.test(t))
+      opt.objective = { metric: 'vmax', direction: 'max' };
+    else if (/cheap|cost/.test(t))
+      opt.objective = { metric: 'propUsed', direction: 'min' };
+    const g = match(t, /optimi[sz]e\s+(?:for\s+)?(?:the\s+)?(\w[\w ]{0,20})?/);
+    intents.push({ type: 'sim-optimize', goal: g?.[1]?.trim() || undefined, opt });
+    return 'optimizing — bounded search';
+  }
+  // "why was that candidate rejected" — reasons live on the records
+  if (/\bwhy\s+(?:was|were|did|didn'?t|wasn'?t|is|isn'?t)\s+(?:the\s+|that\s+|this\s+)?(?:candidate|design|configuration|option|result)s?\s+(?:rejected|dropped|skipped|chosen|selected|picked|accepted|kept|the best|better|worse)\b|\bwhy (?:is|was) (?:that|this|it) (?:the )?best\b|\bwhy did (?:it|you) (?:pick|choose|select|reject)\b/.test(t)) {
+    intents.push({ type: 'sim-analyze', about: 'optimize' });
+    return 'the candidate verdicts';
+  }
+  // where it breaks — "where does this fail", "the failure point"
+  if (/\b(?:where|what|how)\s+(?:does|would|might|could|will)\s+(?:this|it|the \w+)\s+(?:fail|break|fall apart|go wrong|struggle|die)\b|\bwhat'?s most likely to (?:fail|break|go wrong)\b|\b(?:show me|the)\s+(?:failure point|weak(?:est)? (?:point|part|link))\b|\bshow me the (?:constraint|bottleneck)\b/.test(t)) {
+    intents.push({ type: 'sim-analyze', about: 'failure' });
+    return 'where it fails';
+  }
+  // what moves the answer — "most sensitive assumption", "biggest lever"
+  if (/\bmost sensitive\b|\bsensitivit|\bwhat moves the (?:answer|needle|number|model|outcome)\b|\bbiggest (?:lever|driver|swing)\b|\bwhich (?:assumption|variable|input) matters most\b/.test(t)) {
+    intents.push({ type: 'sim-analyze', about: 'sensitivity' });
+    return 'what moves the answer';
+  }
+  // what would have to be true — the requirements themselves
+  if (/\bwhat (?:would|needs? to|has to|must)\s+(?:have to\s+)?be true\b|\bwhat are the (?:requirements|constraints|specs?|assumptions)\b|\bshow me the (?:requirements|constraints)\b/.test(t)) {
+    intents.push({ type: 'sim-analyze', about: 'requirements' });
+    return 'what would have to be true';
+  }
+  // feasibility questions — "what's the dominant constraint",
+  // "what breaks first", "the failure point"
+  if (/\b(?:dominant|biggest|main|binding|limiting|key)\s+(?:constraint|variable|bottleneck|limit)\b|\bwhat'?s the (?:constraint|bottleneck|limit|weakest (?:link|part)|failure point)\b|\bwhat (?:breaks|fails|gives) first\b|\bfailure point\b|\bweakest (?:link|part)\b/.test(t)) {
+    intents.push({ type: 'sim-analyze' });
+    return 'the dominant constraint';
+  }
+  // "what do you need to know" — surface the missing inputs
+  if (/\bwhat do you need(?: to know| from me)?\b|\bwhat (?:else )?(?:do|would) (?:you|we|i) need(?: to know)?\b|\bwhat'?s missing\b|\bwhat (?:information|data|numbers?|inputs?) do you need\b/.test(t)) {
+    intents.push({ type: 'sim-analyze', about: 'missing' });
+    return 'what the model needs';
+  }
+  // "could this work" / "is it viable" — the plain feasibility ask
+  if (/\b(?:could|can|would|will)\s+(?:this|it|that)\s+(?:really\s+|actually\s+|possibly\s+)?(?:work|fly|hold up|succeed|make it|be built)\b|\bis (?:this|it)\s+(?:feasible|viable|possible|realistic|doable)\b/.test(t)) {
+    intents.push({ type: 'sim-run' });
+    return 'could it work';
+  }
+  // "what should we test next" — the validation step
+  if (/\bwhat should (?:i|we)\s+(?:test|try|check|validate|measure|prototype)(?:\s+next|\s+first)?\b|\bnext (?:test|step|validation|move)\b|\bwhat'?s the next (?:test|step)\b/.test(t)) {
+    intents.push({ type: 'sim-analyze' });
+    return 'the next useful test';
+  }
+  // robustness — "which is more robust" → sensitivity view (compare
+  // across assumption changes is what sensitivities already show)
+  if (/\b(?:more|most) robust\b|\brobustness\b|\bholds up (?:better|best)\b/.test(t)) {
+    intents.push({ type: 'sim-analyze', about: 'sensitivity' });
+    return 'the more robust option';
+  }
+  // break-even questions — "what occupancy breaks even",
+  // "what rate makes this work", "at what price does it work"
+  const solve = match(t, /\b(?:what|at what)\s+(\w[\w ]*?)\s+(?:breaks? even|makes? (?:it|this) (?:work|pencil)|do(?:es)? (?:we|it) need|is needed)\b/);
+  if (solve) {
+    intents.push({ type: 'sim-solve', param: solve[1].trim(), goal: 'break-even' });
+    return `solve for ${solve[1].trim()}`;
+  }
+  const simHit = parseAssumption(t);
+  if (simHit) {
+    // selection scopes the edit: a clicked stage/engine component
+    // targets that stage's keys — unless the utterance already named
+    // a stage ("first-stage thrust" carries its own scope)
+    const scope = ctx.selected ? rocketScope(ctx.selected.name) : null;
+    const scoped = scope && simHit.candidates.every((c) => !/^s\d\./.test(c)) ? scope : undefined;
+    intents.push({ type: 'sim-assume', text: t, label: simHit.description, scope: scoped });
+    caption ??= `assuming — ${scoped ? `${ctx.selected!.name}: ` : ''}${simHit.label}`;
+  }
+
+  // hypotheticals → scenario assumptions
+  const whatIf = match(t, /\bwhat if\s+(.+)/)
+    ?? match(t, /\b(?:would|could|might) (?:this|it|the \w+|we|i) (?:look|be|become|turn) like? if\s+(.+)/)
+    ?? match(t, /\bif (?:we|it|the business|i)\s+(doubled?|had|expanded?|grew|added?|became|opened?)\s+(.+)/);
+  if (whatIf && !simHit) {
+    const assumption = (whatIf[2] ? `${whatIf[1]} ${whatIf[2]}` : whatIf[1]).replace(/[?.]$/, '').trim();
+    // "what if we built a hotel on mars" with nothing yet imagined —
+    // the hypothetical IS the idea. Name it, then set it somewhere.
+    if (!ctx.hasSubject) {
+      const built = match(assumption, /(?:built?|build|made?|open(?:ed)?|design(?:ed)?|created?|started?|owned|had|lived in|bought)\s+(?:a|an|the|some|our|my)?\s*(.+)/);
+      if (built) {
+        const raw = built[1].trim();
+        const locM = match(raw, /\b(?:in|at|on|near|under|above|beneath)\s+(.+)$/);
+        const subj = (locM ? raw.slice(0, locM.index) : raw).trim();
+        if (subj && subj.length > 2) {
+          let kind: SubjectKind = 'concept';
+          for (const [re, k] of KIND_PATTERNS) if (re.test(subj)) { kind = k; break; }
+          intents.push({ type: 'imagine', subject: subj, kind });
+          if (locM) intents.push({ type: 'set-location', location: toTitle(locM[1]) });
+        }
+      }
+      intents.push({ type: 'scenario', assumption, newBranch: false });
+      return `what if — ${assumption}`;
+    }
+    intents.push({ type: 'scenario', assumption, newBranch: true });
+    // "what if this were in New York" → same imagination, different place
+    const loc = match(assumption, /\b(?:in|to|at|near|from)\s+([a-z][a-z ]{2,30}?)(?:\s*$|\s+(?:instead|too|as))/);
+    if (loc && !/\b(higher|lower|bigger|smaller|more|less|earlier|later|advance|advance)\b/.test(loc[1]))
+      intents.push({ type: 'set-location', location: toTitle(loc[1]) });
+    // the hypothetical is lived inside the branch — "what if the
+    // bottle were black" changes the branch's bottle, not the original
+    const cf = match(assumption, /\b(\w[\w ]*?)\s+(?:were|was|became|becomes?|turned|looked)\s+(.+)/);
+    if (cf && !/^(in|at|to|on)\b/.test(cf[2].trim())) {
+      const what = cf[1].replace(/^(this|it|the)\s+/, '').trim() || 'it';
+      const to = cf[2].trim();
+      const color = to.match(COLOR_RE);
+      const scale = to.match(/\b(bigger|larger|smaller|taller|shorter)\b/);
+      const mat = to.match(MATERIALS);
+      if (color) intents.push({ type: 'set-color', match: what, color: color[0] });
+      else if (scale) intents.push({ type: 'modify-entity', match: what, attribute: scale[1] });
+      else if (mat) intents.push({ type: 'modify-entity', match: what, attribute: mat[0] });
+    }
+    return `what if — ${assumption}`;
+  }
+
+  if (/^(?:start over|reset|new idea|something completely different|clear|clear it|clear this|clear the idea)\s*$/.test(t)) {
+    intents.push({ type: 'clear' });
+    return 'cleared';
+  }
+  if (/\b(zoom in|closer|get closer|move in)\b/.test(t)) { intents.push({ type: 'zoom', direction: 'in' }); return 'moved closer'; }
+  if (/\b(zoom out|further|farther|pull back|wider|step back|from above|aerial|bird's eye)\b/.test(t)) {
+    if (/\b(above|aerial|bird)\b/.test(t)) intents.push({ type: 'set-shot', shot: 'aerial' });
+    intents.push({ type: 'zoom', direction: 'out' });
+    return 'pulled back';
+  }
+  if (/\b(inside|interior|go inside|the inside)\b/.test(t)) { intents.push({ type: 'set-interior', interior: true }); caption ??= 'moved inside'; }
+  if (/\b(outside|exterior|facade|façade|street view|from the street)\b/.test(t)) { intents.push({ type: 'set-interior', interior: false }); caption ??= 'moved outside'; }
+
+  // ── future / scenario ───────────────────────────────────
+  const fut = match(t, /(\w+\s+years? from now|in (\w+) years?|next year|someday|ten years from now|five years from now)/);
+  const assume = match(t, /\bif\s+(.+?)(?:\bwhat|show|,|$)/) ?? match(t, /\bassuming\s+(.+)/);
+  const facetM = match(t, /\b(?:my|the|this)\s+(office|company|life|tuesday|monday|morning routine|home|house|team|store|restaurant|product|wedding|studio|career|day)\b/);
+  const futureSignal = fut || assume || /\b(future|could look like|possible future|scenario|years from now)\b/.test(t);
+  if (!simHit && (futureSignal || (ctx.mode === 'future' && facetM))) {
+    intents.push({
+      type: 'scenario',
+      horizon: fut?.[0],
+      assumption: assume?.[1]?.trim(),
+      facet: facetM?.[1],
+      newBranch: /\banother|different|else\b/.test(t),
+    });
+    caption = facetM ? `possible future — ${facetM[1]}` : 'possible future';
+  } else if (facetM && /\b(show me|see|look at|inside|inside of)\b/.test(t)) {
+    // look at a facet of the current world ("show me the kitchen")
+    intents.push(ctx.hasSubject ? { type: 'set-representation', kind: 'scene', facet: facetM[1] } : { type: 'imagine', subject: facetM[1], kind: 'scene' });
+    caption ??= facetM[1];
+  }
+
+  // ── story beats ─────────────────────────────────────────
+  const mode = detectMode(t) ?? ctx.mode;
+  // named characters — "John walks into the restaurant"
+  for (const name of ctx.names ?? []) {
+    if (new RegExp(`\\b${name.toLowerCase()}\\b`).test(t)) {
+      intents.push({ type: 'add-character', character: { kind: 'person', name, descriptors: [] } });
+      const act = match(t, /\b(walks?|walked|enters?|entered|drove|goes|went|sits?|sat|stood|stands?|leaves?|left|arrives?|arrived)\s+(.+)/);
+      if (act) intents.push({ type: 'narrate', text: `${name} ${act[1]} ${act[2]}` });
+      caption ??= name;
+    }
+  }
+  const person = match(t, /\b(?:a|the)\s+(young|old|tall)?\s*(man|woman|boy|girl|founder|chef|artist|detective|traveler|couple|family|child)\b/);
+  if (person && (mode === 'story' || /\bthere (was|were|is)\b/.test(t))) {
+    intents.push({
+      type: 'add-character',
+      character: {
+        kind: 'person',
+        name: person[2],
+        descriptors: person[1] ? [person[1]] : [],
+      },
+    });
+  }
+  const left = match(t, /\b(left|leaves|leaving)\s+([A-Za-z][a-z .'-]+?)(?:\s+(?:with|for|to|and|in)\b|$)/);
+  const went = match(t, /\b(drove|went|goes?|moved|traveled|travelled|flew|headed|heads?|sailed|walked|ran)\s+(?:to|toward|towards|into|across)\s+([A-Za-z][a-z .'-]+)/);
+  if (left) {
+    intents.push({ type: 'set-location', location: toTitle(left[2]) });
+    intents.push({ type: 'narrate', text: t });
+    caption ??= `${left[1]} ${toTitle(left[2])}`;
+  }
+  if (went) {
+    intents.push({ type: 'set-location', location: toTitle(went[2]) });
+    intents.push({ type: 'narrate', text: t });
+    caption ??= `${went[1]} to ${toTitle(went[2])}`;
+  }
+
+
+  // ── new subject ─────────────────────────────────────────
+  if (/\b(imagining|imagine|pictur|i want|open|thinking (?:of|about)|dreaming of|show me|i have an idea|idea for|idea is|concept for|invent|build me|create|design)\b/.test(t)) {
+    const s = extractSubject(t);
+    if (s && !(ctx.hasSubject && (futureSignal || facetM))) {
+      intents.push({ type: 'imagine', subject: s.subject, kind: s.kind, mode: mode ?? undefined });
+      caption ??= s.subject;
+    }
+  }
+
+  // ── environment ─────────────────────────────────────────
+  for (const [re, timeOfDay] of TIMES)
+    if (re.test(t) && !/^dark\s+(wood|oak|walnut|marble|leather|stone)\b/.test(t)) { intents.push({ type: 'set-time', timeOfDay }); caption ??= timeOfDay; break; }
+  for (const [re, weather] of WEATHERS)
+    if (re.test(t)) { intents.push({ type: 'set-weather', weather }); caption ??= weather; break; }
+  const loc = extractLocation(t);
+  if (loc && /\b(in|at|near|coast|outside|downtown|to|from)\b/.test(t) && !left && !went) {
+    // avoid capturing times/objects as locations
+    if (!TIMES.some(([re]) => re.test(loc.toLowerCase())))
+      intents.push({ type: 'set-location', location: loc });
+  }
+  // place nouns that ARE the setting — "on a launch pad", "at the
+  // spaceport", "background like a SpaceX liftoff pad". These read
+  // as environment, not entities to move or colors to set.
+  const place = match(t, /\b(?:on|onto|at|to|from)\s+(?:a|an|the)\s+((?:launch|lift-?off|landing)\s*pad|launchpad|launch site|spaceport|cape canaveral|starbase|boca chica|runway|helipad)\b/i)
+    ?? match(t, /\b(?:background|backdrop|setting|scene|environment)\b[\w' -]{0,24}?\b((?:launch|lift-?off|landing)\s*pad|launchpad|launch site|spaceport|cape canaveral|starbase|boca chica|runway|helipad|space|orbit|desert|ocean|sea|beach|meadow|field)\b/i);
+  if (place) intents.push({ type: 'set-location', location: toTitle(place[1]) });
+  const era = match(t, /\b(\d{4}s|19\d0s|medieval|victorian|edwardian|fifties|sixties|seventies|eighties|nineties|1920s|1950s|1960s|1970s|1980s|1990s|future|futuristic|ten years from now)\b/);
+  if (era) intents.push({ type: 'set-era', era: era[1] });
+
+  // ── attributes / objects / people ───────────────────────
+  for (const [re, scale] of SCALE_WORDS)
+    if (re.test(t)) { intents.push({ type: 'set-scale', scale }); break; }
+  if (t.match(MATERIALS) && !t.match(OBJECT_WORDS) && t.split(/\s+/).length <= 4)
+    intents.push({ type: 'describe', descriptors: [t] });
+  const styles = t.match(STYLE_RE);
+  if (styles) intents.push({ type: 'describe', descriptors: [...new Set(styles)] });
+
+  // explicit artistic style — "make it a watercolor", "in the style of
+  // a comic", "pixel art style". Restyle wins over the realism default.
+  const artStyle = match(t, /\b(?:in|as|like|into|style of|make it|render(?:ed)?(?: as| into)?|drawn|hand[- ]drawn|a|an)\s+.{0,10}?(watercolor|oil painting|oil paint|illustration|cartoon|anime|pixel art|impressionism|impressionist|storybook|concept art|pop art|comic(?: book)?|gouache|charcoal|pastel|ink drawing|line art|art nouveau|noir|cel[- ]shad(?:ed|ing)|stylized)\b/i)
+    ?? match(t, /\b(watercolor|oil painting|illustration|cartoon|anime|pixel art|storybook|concept art|pop art|gouache|charcoal|art nouveau|noir|cel[- ]shad(?:ed|ing))\s+style\b/i);
+  if (artStyle) intents.push({ type: 'restyle', style: artStyle[1].toLowerCase() });
+  const warm = match(t, /\b(warm|warmer|cool|cooler|dim|dimmer|brighter|bright|soft|moody|golden|candlelit|neon|dramatic) (light|lighting|glow)\b/) ??
+    match(t, /\b(?:lighting|light|lights?)\s*(?:is |be |more |gets? )?(warm|warmer|cool|cooler|dim|bright|soft|moody|golden|dramatic)\b/) ??
+    match(t, /\bmake (?:the )?(?:lighting|light|it) (warm|warmer|cooler|dim|brighter|soft|moody|golden|dramatic)\b/);
+  if (warm) intents.push({ type: 'set-lighting', lighting: warm[1] });
+  else if (/\b(candlelight|candlelit|firelight)\b/.test(t)) intents.push({ type: 'set-lighting', lighting: 'candlelit' });
+  else if (/\bneon\b/.test(t)) intents.push({ type: 'set-lighting', lighting: 'neon' });
+
+  const atmo = match(t, /\b(feels?|feeling|vibe|atmosphere|mood)\s+(?:like|of|is)?\s*(cozy|busy|quiet|alive|calm|electric|romantic|melancholy|peaceful|energetic|dreamy|tense|festive|lively|serene|empty|still)\b/) ??
+    match(t, /\b(cozy|alive|electric|romantic|dreamy|lively|serene|peaceful|bustling)\b/);
+  if (atmo) intents.push({ type: 'set-atmosphere', atmosphere: atmo[1] });
+
+  // material commands — "use brushed stainless steel" restyles the body;
+  // "walnut accents" / "add brass accents" restyle only the details
+  const accents = match(t, /^(?:add|with)\s+(.+?)\s+accents?\s*$/) ?? match(t, /^([a-z ]+?)\s+accents?\s*$/);
+  const useM = !accents ? match(t, /^use\s+(.+?)\s*$/) : null;
+  const matText = (accents?.[1] ?? useM?.[1] ?? '').trim();
+  if (matText && /wood|walnut|oak|steel|stainless|alumin|titan|brass|copper|bronze|chrome|glass|crystal|leather|suede|fabric|linen|velvet|marble|stone|concrete|ceramic|porcelain|plastic|rubber|silicone|metal|iron|gold|silver|paper|cardboard|matte|satin|polished|brushed|smoked|lacquer|enamel/.test(matText)) {
+    intents.push({ type: 'use-material', material: matText, scope: accents ? 'accents' : 'all' });
+    caption ??= accents ? `${matText} accents` : `in ${matText}`;
+    return caption;
+  }
+
+  // additions: "add X", "there's a X", "with X", bare "white bottle" / "red liquid",
+  // or a bare noun-phrase riff — "marble bar", "stone fireplace"
+  const objWords = t.match(OBJECT_WORDS);
+  const bareNoun = !!objWords && t.split(/\s+/).length <= 4
+    && !/\b(is|are|was|were|be|been|looks?|feels?|should|could|would|will|make|makes|put|move|go|goes|show|see|want|need|like|love|hate|run|open|close|change|imagine|what|how|why)\b/.test(t);
+  if (/\b(add|there'?s|there is|there are|with|has|have|put|place|include|filled with|full of|sitting|standing)\b/.test(t)
+    || bareNoun
+    || (objWords && (COLOR_RE.test(t) || /^[a-z]+ (bottle|cap|lid|label|liquid)$/.test(t.trim()))))
+    extractObjects(t, intents);
+  // a comparative riff on a named thing is a mutation — "longer bar"
+  const compNoun = match(t, /^(\w+er)\s+(?:the\s+|a\s+)?(\w+?)s?$/);
+  if (compNoun && objWords?.includes(compNoun[2])) intents.push({ type: 'modify-entity', match: compNoun[2], attribute: compNoun[1] });
+
+  // bare product fragment with no subject → that IS the idea ("white bottle")
+  if (!ctx.hasSubject && intents.length === 0 && objWords && t.split(/\s+/).length <= 4) {
+    intents.push({ type: 'imagine', subject: t.trim(), kind: 'object' });
+    caption ??= t.trim();
+  }
+
+  if (/\b(people|customers|guests|crowd|locals|students|workers|employees|staff|friends|family|diners|patrons)\b/.test(t) &&
+      /\b(add|put|inside|sitting|there|fill|with|some|are|walking|working|talking|eating|drinking|dancing|playing)\b/.test(t)) {
+    const density = DENSITY.find(([re]) => re.test(t))?.[1] ?? 'some';
+    const act = match(t, /\b(sitting|standing|walking|working|talking|eating|drinking|dancing|playing|reading|waiting|laughing)\s*(outside|inside|around|at tables|at the bar)?\b/);
+    intents.push({ type: 'add-people', activity: act?.[0], density });
+    caption ??= 'people arrived';
+  }
+
+  // characters referenced mid-story ("he", "she") carry context via narrative state;
+  // a fresh person mention is captured above.
+
+  // replacements: "he doesn't go to X, he goes to Y" / "not X but Y" / "make it Y instead"
+  const rep = match(t, /\b(?:doesn't|does not|don't|not|no longer)\s+(.+?)\s*(?:but|,)?\s*(?:he|she|it|they)?\s*(?:goes|go|is|has|becomes)?\s*(?:to)?\s+(.+)/) ??
+    match(t, /\binstead of\s+(.+?)\s*(?:,|make it|use)\s+(.+)/);
+  if (rep && /\binstead|doesn't|don't|not\b/.test(t)) {
+    intents.push({ type: 'replace', what: rep[1].trim(), withWhat: rep[2].trim() });
+    caption ??= `changed direction`;
+  }
+
+  // entity attributes — "make him taller", "make the bar bigger",
+  // "make the bottle tall and white" (both adjectives apply).
+  // Emit unconditionally: unknown entities get created in world.ts
+  // rather than polluting the subject's descriptors.
+  const modE = match(t, /\bmake\s+(him|her|them|it|the\s+\w+|that\s+\w+)\s+(\w+)(?:\s+and\s+(\w+))?\b/);
+  // world facets (lighting, mood, palette…) have dedicated rules —
+  // they're not entities and must not spawn objects
+  const FACET = /^(?:the\s+|that\s+)?(?:lighting|light|lights|mood|atmosphere|palette|colors?|time|weather|camera|temperature|ambiance|ambience)$/i;
+  if (modE && !FACET.test(modE[1]) && !/^(a|an|the)$/i.test(modE[2]) && !TIMES.some(([re]) => re.test(modE[2])) && !/^\d/.test(modE[2])) {
+    intents.push({ type: 'modify-entity', match: modE[1], attribute: modE[2].trim() });
+    if (modE[3]) {
+      if (COLORS.has(modE[3])) intents.push({ type: 'set-color', match: modE[1], color: modE[3] });
+      else intents.push({ type: 'modify-entity', match: modE[1], attribute: modE[3] });
+    }
+    caption ??= `${modE[1]} → ${modE.slice(2).filter(Boolean).join(' + ')}`;
+  }
+
+  if (/\bmake it\b|\bmake the\b/.test(t) && intents.length === 0) {
+    // "make it" + adjective we didn't catch — treat rest as descriptor
+    const rest = t.replace(/\bmake (it|the|them|this|that|more|less)\b/g, '').trim();
+    if (rest) intents.push({ type: 'describe', descriptors: [rest] });
+  }
+
+  // story opening — "a man walks into a train station": the place
+  // becomes the subject, the actor becomes a character, the line a beat.
+  const beat = match(t, /^(?:a|an|the)\s+(\w[\w ]{0,24}?)\s+(walks?|runs?|steps?|enters?|arrives?|stands?|sits?|waits?|wanders?|drives?|rides?)\s+(?:into|in|at|to|inside|through|onto)\s+(?:the\s+|a\s+|an\s+)?(.+)$/);
+  if (beat && (!ctx.hasSubject || mode === 'story')) {
+    const who = beat[1].trim(), where = beat[3].replace(/[.!?]+$/, '').replace(/\s+(?:in|at)\s+.+$/, '').trim();
+    if (!ctx.hasSubject) {
+      intents.push({ type: 'imagine', subject: where, kind: 'place', mode: 'story' });
+      intents.push({ type: 'add-character', character: { kind: 'character', name: who, descriptors: [] } });
+    }
+    intents.push({ type: 'narrate', text: t });
+    return `${who} → ${where}`;
+  }
+
+  // story mode: an unmatched clause is a narrative beat
+  if (mode === 'story' && (intents.length === 0 || /^(he|she|they)\b/.test(t)) && t.length > 3)
+    intents.push({ type: 'narrate', text: t });
+
+  return caption;
+}
+
+// A bare noun-phrase opening — "a city in 2100", "a pair of wireless
+// earbuds", "a spec home in the hills" — IS the idea. No verb needed.
+function bareSubject(t: string): { subject: string; kind: SubjectKind; era?: string } | null {
+  let s = t.replace(/^(?:i'?m (?:thinking of|imagining|picturing)|let'?s (?:do|make|build|imagine)|how about|what about)\s+/, '')
+    .replace(/^(?:a|an|the|some|my|our)\s+(?:pair of|set of|line of)?\s*/, '').trim();
+  const year = s.match(/\s+in\s+((?:19|20|21)\d{2})\s*$/);
+  s = (year ? s.slice(0, year.index) : s).trim();
+  if (s.length < 3 || s.length > 60) return null;
+  if (/^(i|we|you|he|she|they|it|make|show|go|run|what|how|why|where|when|which|who|let|put|take|give|add|remove|delete|undo|redo|save|compare|choose|pick|zoom|turn|move|start|open|close|bring|invite|explain|tell|list|help|stop|wait|actually|yes|no|ok|okay|sure|please|can|could|would|should|is|are|was|were|do|does|did|that|this|there|here|now|then|and|but|or|so|if)\b/.test(s)) return null;
+  const subject = s.replace(/\s+(?:in|at|on|near|by|under|above|beneath)\s+(?:the\s+)?[a-z][a-z .'-]+$/i, '').trim() || s;
+  if (subject.length < 3 || COLORS.has(subject) || STYLE_RE.test(subject) || TIMES.some(([re]) => re.test(subject))) return null;
+  let kind: SubjectKind = 'concept';
+  const low = subject.normalize('NFD').replace(/[̀-ͯ]/g, '');
+  for (const [re, k] of KIND_PATTERNS) { re.lastIndex = 0; if (re.test(low)) { kind = k; break; } }
+  if (kind === 'concept' && /\b(brand|product|device|gadget|bottle|mug|chair|watch|phone|earbuds?|headphones?|machine|tool|vehicle|car|shoe|bag|jacket|packaging|label|perfume|speaker|camera|drone|robot)\b/.test(low)) kind = 'object';
+  else if (kind === 'concept' && subject.split(/\s+/).length <= 4) kind = 'object';
+  return { subject, kind, era: year?.[1] };
+}
+
+function toTitle(s: string) {
+  return s.trim().replace(/\b\w/g, (c) => c.toUpperCase()).replace(/\b(The|Of|On|In|At|To|A|An)\b/g, (w) => w.toLowerCase() === w ? w : w);
+}
+
+// "don't change the furniture" / "keep everything else the same" → protected facets
+function extractScope(text: string): string[] | undefined {
+  const scope = new Set<string>();
+  for (const m of text.matchAll(/(?:but\s+)?(?:don'?t|do not|dont|without|never)\s+(?:change|changing|touch|touching|move|moving|alter|altering|lose|losing)\s+(?:the\s+)?(\w+)/g))
+    if (FACET_WORDS[m[1]]) scope.add(FACET_WORDS[m[1]]);
+  for (const m of text.matchAll(/keep\s+(?:the\s+)?(\w+)\s+(?:the\s+)?(?:same|as (?:is|they are))/g))
+    if (FACET_WORDS[m[1]]) scope.add(FACET_WORDS[m[1]]);
+  if (/\bkeep (everything|all of it|it all) else\b|\beverything else the same\b/.test(text))
+    return ['*']; // total preservation except the explicit change — handled upstream
+  return scope.size ? [...scope] : undefined;
+}
+
+// Public API — interpret one utterance (interim or final).
+export function interpret(text: string, ctx: Ctx): Interpretation {
+  const t0 = norm(text).replace(/[!?]+$/, '');
+  const scope = extractScope(t0);
+  const fullCtx: Ctx = { ...ctx, names: extractNames(text) };
+  const scopedText = t0.replace(/\s*(?:but\s+)?(?:don't|do not|without)\s+(?:change|changing|touch|touching|alter|altering)\s+.+$/, '').replace(/\s*(?:but\s+)?keep everything else.*$/, '');
+  const { parts, correction } = clauses(scopedText);
+  const intents: Intent[] = [];
+  let caption: string | undefined;
+
+  for (const part of parts) {
+    const c = interpretPart(part, fullCtx, intents);
+    if (c) caption = c;
+  }
+
+  // direction enumerations span clauses: "three directions, one X, one Y, one Z"
+  const alt = intents.find((i) => i.type === 'alternate') as Extract<Intent, { type: 'alternate' }> | undefined;
+  if (alt) {
+    const named = [...t0.matchAll(/\b(?:one|a)\s+(?:that'?s\s+|is\s+)?([a-z][a-z-]*(?:\s[a-z-]+)?)/g)]
+      .map((m) => m[1].trim())
+      .filter((d) => d.length > 2 && !/^(version|direction|option|way|that|like|different|other)$/.test(d) && !/^(of|the|and)\b/.test(d));
+    if (named.length) {
+      alt.directions = named.slice(0, 4);
+      alt.count = Math.max(alt.count, Math.min(named.length, 3));
+      caption = `branched: ${named.join(' · ')}`;
+    }
+    // strip stray describe intents leaked by enumeration clauses ("one modern")
+    for (const name of named) {
+      for (const word of name.split(/\s+/)) {
+        const idx = intents.findIndex((i) => i.type === 'describe' && i.descriptors.length === 1 && i.descriptors[0] === word);
+        if (idx >= 0) intents.splice(idx, 1);
+      }
+    }
+  }
+
+  // de-dupe identical intents
+  const seen = new Set<string>();
+  const unique = intents.filter((i) => {
+    const k = JSON.stringify(i);
+    if (seen.has(k)) return false;
+    seen.add(k);
+    return true;
+  });
+
+  // bare noun-phrase opening — "a city in 2100" IS the idea.
+  // Fires only when nothing substantive was understood and there's
+  // no subject yet: modifier intents (location, time, style) still
+  // apply to the thing being named.
+  const MODIFIER = new Set(['set-location', 'set-time', 'set-weather', 'set-era', 'set-lighting', 'describe', 'set-atmosphere', 'add-object']);
+  if (!ctx.hasSubject && !unique.some((i) => i.type === 'imagine') && unique.every((i) => MODIFIER.has(i.type))) {
+    const bs = bareSubject(t0);
+    if (bs) {
+      unique.unshift({ type: 'imagine', subject: bs.subject, kind: bs.kind });
+      if (bs.era) unique.push({ type: 'set-era', era: bs.era });
+      caption ??= bs.subject;
+    }
+  }
+
+  return { intents: unique, caption, correction, scope };
+}

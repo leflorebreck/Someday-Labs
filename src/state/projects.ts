@@ -1,0 +1,99 @@
+// ─────────────────────────────────────────────────────────────
+// PROJECTS — saved ideas as durable artifacts.
+// A saved project bundles the world state, its version graph,
+// frames, and assumptions — resumable, exportable, validated.
+// Storage: localStorage (browser-scoped, no cloud sync claimed).
+// ─────────────────────────────────────────────────────────────
+
+import type { WorldState } from '../core/types';
+import type { VersionNode, History } from '../core/history';
+import * as H from '../core/history';
+
+export interface SavedProject {
+  id: string;
+  name: string;
+  mode: WorldState['mode'];
+  createdAt: number;
+  updatedAt: number;
+  /** the user's original concept (first utterance) */
+  concept?: string;
+  /** latest committed world */
+  world: WorldState;
+  /** current branch + head */
+  branch: string;
+  headId: string;
+  /** the full version graph for resume */
+  nodes: VersionNode[];
+  /** assumptions (future scenarios) */
+  assumptions: string[];
+  /** best available frame */
+  frame?: string;
+}
+
+const KEY = 'imagine.projects.v1';
+
+function readAll(): SavedProject[] {
+  try {
+    const raw = localStorage.getItem(KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter(validateProject) : [];
+  } catch { return []; }
+}
+
+function writeAll(p: SavedProject[]) {
+  try { localStorage.setItem(KEY, JSON.stringify(p)); return true; }
+  catch {
+    // storage pressure — drop frames and retry
+    try { localStorage.setItem(KEY, JSON.stringify(p.map((x) => ({ ...x, frame: undefined, nodes: x.nodes.map((n) => ({ ...n, frame: undefined })) })))); return true; }
+    catch { /* give up */ return false; }
+  }
+}
+
+export function validateProject(p: unknown): p is SavedProject {
+  if (!p || typeof p !== 'object') return false;
+  const o = p as Record<string, unknown>;
+  return typeof o.id === 'string' && typeof o.name === 'string' &&
+    !!o.world && typeof o.world === 'object' && Array.isArray(o.nodes) &&
+    typeof o.headId === 'string' && typeof o.branch === 'string';
+}
+
+export function listProjects(): SavedProject[] {
+  return readAll().sort((a, b) => b.updatedAt - a.updatedAt);
+}
+
+export function saveProject(name: string | undefined, history: History, world: WorldState): SavedProject | null {
+  const head = H.head(history);
+  if (!head) return null;
+  const all = readAll();
+  const first = [...history.nodes.values()].sort((a, b) => a.createdAt - b.createdAt)[0];
+  const id = `p_${Date.now().toString(36)}`;
+  const project: SavedProject = {
+    id,
+    name: name?.trim() || head.label || 'untitled',
+    mode: world.mode,
+    createdAt: Date.now(),
+    updatedAt: Date.now(),
+    concept: first?.utterance,
+    world: JSON.parse(JSON.stringify(world)),
+    branch: head.branch,
+    headId: head.id,
+    nodes: [...history.nodes.values()].map((n) => ({ ...n })),
+    assumptions: world.scenario?.assumptions ?? [],
+    frame: head.frame,
+  };
+  all.push(project);
+  return writeAll(all) ? project : null;
+}
+
+export function deleteProject(id: string) {
+  writeAll(readAll().filter((p) => p.id !== id));
+}
+
+/** Rebuild a History from a saved project so work can resume. */
+export function projectToHistory(p: SavedProject): History {
+  return {
+    nodes: new Map(p.nodes.map((n) => [n.id, { ...n }])),
+    headId: p.headId,
+    counter: p.nodes.length,
+  };
+}

@@ -1,0 +1,13 @@
+import { chromium } from '@playwright/test';
+import { existsSync } from 'node:fs';
+const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'], ...(existsSync(chrome) ? { executablePath: chrome } : {}) });
+const page = await browser.newPage();
+const errs: string[] = [];
+page.on('pageerror', (e) => errs.push(e.message));
+page.on('console', (m) => { if (m.type() === 'error') errs.push('console: ' + m.text()); });
+await page.goto('http://localhost:5173');
+await page.waitForTimeout(4000);
+console.log('errors:', errs.length ? errs.join('\n') : 'none');
+console.log('input present:', await page.getByRole('textbox').count());
+await browser.close();

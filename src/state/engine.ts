@@ -1,0 +1,1538 @@
+// ─────────────────────────────────────────────────────────────
+// ENGINE — Imagine Core. Framework-agnostic orchestrator:
+//
+//   speech stream → interpret → world state → render → history
+//
+// UI subscribes to snapshots; all mutation goes through here.
+// ─────────────────────────────────────────────────────────────
+
+import type { WorldState, Mode, Intent, FailureKind, RenderOperation, RepresentationRecord, Simulation } from '../core/types';
+import { interpret } from '../core/interpreter';
+import { semanticInterpret, activeInterpreterId } from '../core/semantic';
+import { applyIntents, emptyWorld, cloneWorld, restyleProductComponents } from '../core/world';
+import * as H from '../core/history';
+import type { VersionNode } from '../core/history';
+import { compilePrompt, represent } from '../generation/prompt';
+import type { VisualProvider, ProviderCapability } from '../generation/provider';
+import { ProviderFailure } from '../generation/provider';
+import { selectProvider, registry as visualRegistry } from '../generation';
+import { paintWorld } from '../generation/procedural';
+import { representationChannel, type Channel } from '../space/strategy';
+import { classifyMutation } from './router';
+import { ImageJobQueue, pickFromMask, type ImageJob, type JobResult } from './jobs';
+import { hybridEnabled, hybridSettleMs } from './flags';
+import { appearanceHash } from '../core/hash';
+import { createPlayback } from '../motion/playback';
+import { poseFor, type Pose } from '../motion/pose';
+import { hybridStateOf, type HybridVisualState } from './visual';
+import { SpeechEngine } from '../speech/speech';
+import * as Projects from '../state/projects';
+import { analyzeDevelopment } from '../develop/analyze';
+import { registry } from '../develop/registry';
+import { CollabSession, ensureSpace, spaceUrl, spaceId, rename as renamePeer, collabSupported } from '../collab/session';
+import type { PeerIdentity, PresenceInfo } from '../collab/session';
+
+export interface VersionView { id: string; label: string; index: number; saved: boolean; active: boolean; branch: string }
+export interface BranchView { id: string; count: number; active: boolean; headId: string; label: string }
+export interface ProjectView { id: string; name: string; mode: string; updatedAt: number; frame?: string }
+
+export interface Snapshot {
+  world: WorldState;
+  frame: string | null;
+  frameKind: 'sketch' | 'final' | null;
+  materializing: boolean;
+  renderError: string | null;
+  caption: string | null;
+  hint: string | null;
+  transcript: string;
+  listening: boolean;
+  orbState: 'idle' | 'listening' | 'interpreting' | 'imagining' | 'error';
+  micSupported: boolean;
+  versions: VersionView[];
+  branches: BranchView[];
+  alternates: VersionNode[] | null;   // freshly created branch options
+  canUndo: boolean;
+  canRedo: boolean;
+  projects: ProjectView[];
+  hasWorld: boolean;
+  providerName: string;
+  interpreterId: string;
+  assumptions: string[];
+  direction?: string;
+  participants: { name: string; role: string }[];
+  development?: import('../develop/types').DevelopmentState;
+  devOpen: boolean;
+  /** typed failure — a provider problem is never a product problem */
+  failure: { kind: FailureKind; detail: string } | null;
+  /** representation strategy — spatial (structural 3D) or image (photoreal) */
+  channel: Channel;
+  /** shared space — live when a session is attached */
+  spaceId: string | null;
+  collab: boolean;
+  collabSupported: boolean;
+  me: { id: string; name: string };
+  presence: PresenceInfo[];          // who else is here right now
+  talk: TalkLine[];                  // the conversation, attached to the idea
+  simulation: Simulation | null;     // latest scenario run
+  simRuns: Simulation[];             // run history for the open panel
+  simOpen: boolean;
+  simDraft: { label: string; value: string }[]; // assumptions waiting to run
+  /** hybrid hero image: show photo only when 'ready' — else live 3D */
+  hero: 'none' | 'pending' | 'ready' | 'stale' | 'unavailable';
+  /** the photo itself — null unless a job resolved for this subject */
+  heroUrl: string | null;
+  /** name of the clicked entity — selection never mutates the world */
+  selected: string | null;
+  /** the picked entity's canonical id — the adornment and gesture
+      path key off identity, not display name */
+  selectedId: string | null;
+  /** shared simulation clock — the one sim time viewport, charts,
+      readouts, and the event timeline all read. Null when no run
+      is playing back. Derived state: never canonical, never hashed. */
+  playback: { runId: string; t: number; duration: number; playing: boolean; speed: number } | null;
+  /** deterministic pose of the vehicle at playback.t — entity ids to
+      lift, hide (separated stages), and mark burning */
+  pose: Pose | null;
+  /** the latest optimization session — candidates live in simRuns;
+      this is the search record: request, verdicts, stop reason */
+  opt: import('../core/types').OptRun | null;
+  /** the unified representation — spatial truth + validated appearance.
+      `hero`/`heroUrl` are display projections of this state */
+  hybrid: HybridVisualState | null;
+}
+
+export interface TalkLine { who: string; text: string; at: number; local: boolean }
+
+// One line in the observability log — what was said, inferred,
+// applied, requested, rendered, or failed. Persisted so a session
+// can be debugged after the fact.
+export interface TraceEntry { t: number; kind: string; detail: string }
+
+type Listener = (s: Snapshot) => void;
+
+const WORLD = (w: WorldState) => JSON.stringify(w);
+const CONTROL = new Set(['rewind', 'alternate', 'save', 'load', 'clear', 'undo', 'redo', 'explain', 'clarify', 'choose', 'combine', 'compare', 'develop-query', 'run-action', 'decide', 'rename-branch', 'delete-branch']);
+
+const FAILURE_TEXT: Record<string, string> = {
+  provider_unauthorized: 'The image service denied the request — no authorized model is connected.',
+  provider_rate_limited: 'The image service is limiting requests right now.',
+  provider_unavailable: 'The image service isn’t reachable.',
+  provider_unsupported: 'This provider can’t do that yet.',
+  representation_failed: 'The view couldn’t be generated.',
+  persistence_failed: 'This browser couldn’t keep the latest change.',
+};
+
+// semantic direction templates — each produces a genuinely different world
+const DIRECTION_RECIPES: Array<[RegExp, (w: WorldState) => void]> = [
+  [/conservative|classic|traditional|understated|quiet|timeless/i, (w) => {
+    w.descriptors.push('classic', 'understated');
+    w.lighting.push('warm'); w.style.push('traditional materials', 'muted palette');
+    w.environment.atmosphere = [...(w.environment.atmosphere ?? []), 'calm'];
+  }],
+  [/modern|contemporary|minimal|sleek|clean|scandinavian/i, (w) => {
+    w.descriptors.push('modern', 'minimal');
+    w.lighting.push('bright'); w.style.push('contemporary design', 'clean lines');
+    w.environment.atmosphere = [...(w.environment.atmosphere ?? []), 'airy'];
+  }],
+  [/unexpected|wild|bold|experimental|avant|surreal|dramatic/i, (w) => {
+    w.descriptors.push('bold', 'unexpected');
+    w.lighting.push('dramatic'); w.style.push('experimental design', 'striking contrasts');
+    w.environment.atmosphere = [...(w.environment.atmosphere ?? []), 'electric'];
+  }],
+  [/rustic|warm|cozy|country|homely/i, (w) => {
+    w.descriptors.push('rustic', 'warm'); w.style.push('natural wood', 'handcrafted details');
+    w.lighting.push('warm');
+  }],
+  [/luxur|premium|upscale|elegant|refined|expensive/i, (w) => {
+    w.descriptors.push('luxurious', 'refined'); w.style.push('premium materials', 'marble and brass');
+    w.lighting.push('candlelit');
+  }],
+  [/industrial|raw|loft|warehouse/i, (w) => {
+    w.descriptors.push('industrial'); w.style.push('exposed brick', 'raw concrete', 'steel fixtures');
+  }],
+  [/warm/i, (w) => { w.lighting.push('warm'); w.descriptors.push('warm'); }],
+  [/mood|dark|dim/i, (w) => { w.lighting.push('dim'); w.descriptors.push('moody'); }],
+  [/bright|light|airy/i, (w) => { w.lighting.push('bright'); w.descriptors.push('bright'); }],
+  [/different|other|new|another/i, (w) => { w.style.push('reinterpreted'); }],
+  [/opposite|inverse|reverse/i, (w) => {
+    // invert the visual tone rather than just renaming
+    w.descriptors.push('inverse');
+    w.style.push('opposite approach');
+    w.lighting = w.lighting.map((l) => /warm/.test(l) ? 'cool' : /cool/.test(l) ? 'warm' : l);
+    if (w.environment.timeOfDay === 'night') w.environment.timeOfDay = 'midday';
+    else if (w.environment.timeOfDay) w.environment.timeOfDay = 'night';
+  }],
+];
+
+function applyDirection(w: WorldState, name: string) {
+  const recipe = DIRECTION_RECIPES.find(([re]) => re.test(name));
+  if (recipe) recipe[1](w);
+  else w.descriptors.push(name);
+  restyleProductComponents(w, name);
+  w.direction = name;
+  w.stateVersion = (w.stateVersion ?? 0) + 1;
+}
+
+export class ImagineEngine {
+  private history: H.History = H.emptyHistory();
+  private working: WorldState = emptyWorld();
+  private listeners = new Set<Listener>();
+  private speech = new SpeechEngine();
+  private frame: string | null = null;
+  private frameKind: 'sketch' | 'final' | null = null;
+  private materializing = false;
+  private renderError: string | null = null;
+  private caption: string | null = null;
+  private hint: string | null = null;
+  private transcript = '';
+  private listening = false;
+  private renderAbort: AbortController | null = null;
+  private renderSeq = 0;
+  private lastPrompt = '';
+  private commitTimer: ReturnType<typeof setTimeout> | null = null;
+  private pendingLabel: string | null = null;
+  private alternates: VersionNode[] | null = null;
+  private playbackSession: { runId: string; clock: ReturnType<typeof createPlayback> } | null = null;
+  private playbackRaf = 0;
+  private playbackLast = 0;
+  private providerName = 'Sketch';
+  private hintTimer: ReturnType<typeof setTimeout> | null = null;
+  private undoStack: WorldState[] = [];
+  private redoStack: WorldState[] = [];
+  private recent: string[] = [];
+  private inputSeq = 0;
+  private inputQueue: Promise<void> = Promise.resolve();
+  private branchRenders = new Map<string, AbortController>();
+  private frameKey = '';
+  private interpreting = false;
+  private previewing = false;
+  private devOpen = false;
+  private failure: { kind: FailureKind; detail: string } | null = null;
+  private lastSubjectId: string | undefined;
+  private repSeq = 0;
+  private traceLog: TraceEntry[] = [];
+  private session: CollabSession | null = null;
+  private presence: PresenceInfo[] = [];
+  private talk: TalkLine[] = [];
+  private simOpen = false;
+  private simViewId: string | null = null;   // which run the open panel shows — viewing never mutates the run
+  private lastHeadSent: string | null = null;
+  // hybrid pipeline — image jobs shadow the spatial channel. The queue
+  // owns settle/supersede/cache; the engine only hears job status and
+  // ready results, and only reads them for display when flagged on.
+  private jobs = new ImageJobQueue({
+    settleMs: hybridSettleMs,
+    onJob: (j) => this.onJobUpdate(j),
+    onResult: (r) => this.onJobResult(r),
+  });
+  private latestJob: JobResult | null = null;   // newest ready image for the working subject
+  private jobStatus: ImageJob['status'] | null = null;
+  private selectedId: string | null = null;      // picked entity — UI state, not world state
+
+  private readonly resolveProvider: (needs?: ProviderCapability[]) => Promise<VisualProvider>;
+
+  constructor(resolveProvider: (needs?: ProviderCapability[]) => Promise<VisualProvider> = selectProvider) {
+    this.resolveProvider = resolveProvider;
+    const restored = H.restore();
+    if (restored) {
+      this.history = restored;
+      this.working = cloneWorld(H.head(restored)?.world ?? emptyWorld());
+      this.frame = H.head(restored)?.frame ?? null;
+      this.frameKind = this.frame ? H.head(restored)?.frameKind ?? 'sketch' : null;
+      this.frameKey = this.frame ? this.visualKey(this.working) : '';
+      if (this.frameKind === 'final') { this.lastPrompt = this.frameKey; this.lastSubjectId = this.working.subjectId; }
+    }
+    this.trace('open', this.working.subject ? `resumed ${this.working.subject}` : 'new session');
+    this.speech.on((e) => {
+      if (e.type === 'start') { this.listening = true; this.notify(); }
+      if (e.type === 'end') {
+        this.listening = false; this.transcript = '';
+        if (this.previewing) { this.previewing = false; void this.render(this.working); }
+        this.notify();
+      }
+      if (e.type === 'interim') { this.transcript = e.text; this.onUtterance(e.text, true); }
+      if (e.type === 'final') { this.transcript = ''; this.onUtterance(e.text, false); }
+      if (e.type === 'error') this.flashHint(e.error === 'mic-denied' ? 'microphone blocked — press / to type' : e.error);
+    });
+    if (this.working.subject && !this.frame) this.renderPreview(this.working);
+    this.materializing = false;
+  }
+
+  subscribe(l: Listener): () => void { this.listeners.add(l); l(this.snap()); return () => this.listeners.delete(l); }
+  private notify() {
+    const s = this.snap();
+    this.listeners.forEach((l) => l(s));
+    // presence says what you're looking at — keep it truthful
+    const head = this.history.headId;
+    if (this.session && head !== this.lastHeadSent) {
+      this.lastHeadSent = head;
+      const h = head ? this.history.nodes.get(head) : null;
+      this.session.setViewing(h ? h.world.direction ?? h.label : undefined);
+    }
+  }
+
+  private snap(): Snapshot {
+    const tl = H.timeline(this.history);
+    const headId = this.history.headId;
+    const brs = H.branches(this.history);
+    const headNode = H.head(this.history);
+    return {
+      world: this.working,
+      frame: this.frame,
+      frameKind: this.frameKind,
+      materializing: this.materializing,
+      renderError: this.renderError,
+      caption: this.caption,
+      hint: this.hint,
+      transcript: this.transcript,
+      listening: this.listening,
+      orbState: this.renderError ? 'error'
+        : this.listening ? 'listening'
+        : this.transcript || this.interpreting ? 'interpreting'
+        : this.materializing ? 'imagining'
+        : 'idle',
+      micSupported: SpeechEngine.supported(),
+      versions: tl.map((n) => ({ id: n.id, label: n.label, index: n.index, saved: !!n.saved, active: n.id === headId, branch: n.branch })),
+      branches: [...brs.entries()].map(([id, nodes]) => ({ id, count: nodes.length, active: nodes.some((n) => n.id === headId), headId: nodes[nodes.length - 1].id, label: nodes[nodes.length - 1].world.direction ?? (id === 'main' ? 'Original' : nodes[nodes.length - 1].label) })),
+      alternates: this.alternates,
+      canUndo: this.undoStack.length > 0,
+      canRedo: this.redoStack.length > 0,
+      projects: Projects.listProjects().map((p) => ({ id: p.id, name: p.name, mode: p.mode, updatedAt: p.updatedAt, frame: p.frame })),
+      hasWorld: !!this.working.subject || this.working.objects.length > 0 || this.working.characters.length > 0 || !!this.working.scenario,
+      providerName: this.providerName,
+      interpreterId: activeInterpreterId(),
+      assumptions: this.working.scenario?.assumptions ?? [],
+      direction: headNode?.world.direction ?? this.working.direction,
+      participants: this.working.participants.map((p) => ({ name: p.name, role: p.role })),
+      development: this.devOpen ? this.working.development : undefined,
+      devOpen: this.devOpen,
+      failure: this.failure,
+      channel: representationChannel(this.working),
+      spaceId: this.session?.space ?? spaceId(),
+      collab: !!this.session,
+      collabSupported: collabSupported(),
+      me: this.session?.me ?? { id: 'you', name: 'You' },
+      presence: this.presence,
+      talk: this.talk.slice(-6),
+      simulation: this.simOpen
+        ? this.working.simulations?.find((s) => s.id === this.simViewId) ?? this.working.simulations?.at(-1) ?? null
+        : null,
+      simRuns: this.simOpen ? (this.working.simulations ?? []).slice(-6) : [],
+      simOpen: this.simOpen,
+      playback: this.playbackSession && this.playbackSim()
+        ? { runId: this.playbackSession.runId, t: this.playbackSession.clock.time,
+            duration: this.playbackSession.clock.duration,
+            playing: this.playbackSession.clock.playing, speed: this.playbackSession.clock.speed }
+        : null,
+      pose: poseFor(this.working, this.playbackSim(), this.playbackSession?.clock.time ?? 0),
+      opt: this.simOpen ? this.working.optRuns?.at(-1) ?? null : null,
+      simDraft: (this.working.simDraft ?? []).map((d) => ({ label: d.label, value: d.value })),
+      hero: this.heroState(),
+      heroUrl: this.latestJob && this.latestJob.job.entityId === this.working.subjectId ? this.latestJob.url : null,
+      selected: this.selectedName(),
+      selectedId: this.selectedId,
+      hybrid: hybridEnabled() ? hybridStateOf(this.working, this.latestJob, this.jobs.jobFor?.(this.working.subjectId ?? '') ?? null) : null,
+    };
+  }
+
+  private heroState(): Snapshot['hero'] {
+    if (!hybridEnabled() || !this.working.subjectId) return 'none';
+    if (this.latestJob && this.latestJob.job.entityId === this.working.subjectId)
+      return this.latestJob.job.stateHash === appearanceHash(this.working) ? 'ready' : 'stale';
+    if (this.jobStatus === 'unavailable' || this.jobStatus === 'failed') return 'unavailable';
+    if (this.jobStatus) return 'pending';
+    return 'none';
+  }
+
+  private selectedName(): string | null {
+    if (!this.selectedId) return null;
+    if (this.selectedId === this.working.subjectId) return this.working.subject;
+    return this.working.objects.find((o) => o.id === this.selectedId)?.name
+      ?? this.working.characters.find((c) => c.id === this.selectedId)?.name
+      ?? null;
+  }
+
+  // ── trajectory playback — one clock, three readers ─────────
+  // The run is an immutable record: scrubbing reads it, never
+  // writes. Pose and time are derived — no canonical field, no
+  // hash input, no commit. A design edit during playback leaves
+  // the recorded run untouched and keeps playing it.
+  private playbackSim(): Simulation | null {
+    const id = this.playbackSession?.runId;
+    if (!id) return null;
+    return this.working.simulations?.find((s) => s.id === id && (s.trajectory?.length ?? 0) > 0) ?? null;
+  }
+
+  playSim(runId?: string): boolean {
+    const sim = runId
+      ? this.working.simulations?.find((s) => s.id === runId)
+      : this.working.simulations?.filter((s) => (s.trajectory?.length ?? 0) > 0).at(-1);
+    if (!sim?.trajectory?.length) return false;
+    if (!this.playbackSession || this.playbackSession.runId !== sim.id)
+      this.playbackSession = { runId: sim.id, clock: createPlayback(sim.trajectory, sim.events ?? []) };
+    this.playbackSession.clock.play();
+    this.pumpPlayback();
+    this.notify();
+    return true;
+  }
+  pauseSim() { this.playbackSession?.clock.pause(); this.notify(); }
+  seekSim(t: number) { this.playbackSession?.clock.seek(t); this.notify(); }
+  seekSimEvent(kind: string, occurrence = 0) { if (this.playbackSession?.clock.seekEvent(kind, occurrence)) this.notify(); }
+  setSimSpeed(x: number) { this.playbackSession?.clock.setSpeed(x); this.notify(); }
+  stopSim() {
+    this.playbackSession = null;
+    if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.playbackRaf);
+    this.notify();
+  }
+  /** advance the shared clock — called by the rAF pump in the
+      browser, directly in tests. Returns current sim time. */
+  tickPlayback(wallMs: number): number {
+    const t = this.playbackSession?.clock.tick(wallMs) ?? 0;
+    this.notify();
+    return t;
+  }
+  private pumpPlayback() {
+    if (typeof requestAnimationFrame !== 'function') return;
+    cancelAnimationFrame(this.playbackRaf);
+    this.playbackLast = performance.now();
+    const step = (now: number) => {
+      const c = this.playbackSession?.clock;
+      if (!c?.playing) return;
+      c.tick(now - this.playbackLast);
+      this.playbackLast = now;
+      this.notify();
+      this.playbackRaf = requestAnimationFrame(step);
+    };
+    this.playbackRaf = requestAnimationFrame(step);
+  }
+
+  /** click an entity — on the live canvas (raycast id) or on the
+      photo (idMask pixel). Selection is display state, never a
+      world mutation: no version bump, no hash change, no commit. */
+  selectEntity(id: string | null) {
+    const valid = id && (id === this.working.subjectId
+      || this.working.objects.some((o) => o.id === id)
+      || this.working.characters.some((c) => c.id === id)) ? id : null;
+    if (valid === this.selectedId) return;
+    this.selectedId = valid;
+    this.trace('select', this.selectedName() ?? 'cleared');
+    this.notify();
+  }
+
+  /** a click on the photo — the stored ID mask maps the pixel back
+      to the entity that generated that region of the scene */
+  pickHero(fx: number, fy: number) {
+    const r = this.latestJob;
+    if (!r?.mask || !r.idMap) return;
+    if (r.job.entityId !== this.working.subjectId) return;
+    if (r.job.stateHash !== appearanceHash(this.working)) return;
+    this.selectEntity(pickFromMask(r.idMap, r.mask, fx, fy));
+  }
+
+  /** a released drag — the gesture's intents land through the same
+      reducer, undo stack, commit coalescing and render path a
+      spoken change takes. One drag → one commit. */
+  gesture(intents: Intent[], label: string) {
+    const next = applyIntents(this.working, intents);
+    if (next.stateVersion === this.working.stateVersion) return;
+    this.undoStack.push(this.working);
+    if (this.undoStack.length > 50) this.undoStack.shift();
+    this.redoStack = [];
+    this.working = next;
+    this.caption = label;
+    this.pendingLabel = label;
+    this.trace('gesture', label);
+    this.scheduleCommit(`gesture:${label}`);
+    this.render(this.working);
+    this.notify();
+  }
+
+  // ── observability ───────────────────────────────────────
+  private trace(kind: string, detail: string) {
+    this.traceLog.push({ t: Date.now(), kind, detail });
+    if (this.traceLog.length > 300) this.traceLog.shift();
+  }
+  getTrace(): TraceEntry[] { return [...this.traceLog]; }
+  private persistTrace() {
+    try { localStorage.setItem('imagine.trace.v1', JSON.stringify(this.traceLog.slice(-120))); } catch { /* observability is best-effort */ }
+  }
+
+  // representation provenance — every frame/failure ties back to
+  // the entities it depicts and the representation it continued from
+  private recordRep(target: WorldState, rec: Omit<RepresentationRecord, 'id' | 'createdAt' | 'parentId'>) {
+    const parentId = (target.representations ?? []).at(-1)?.id;
+    const r: RepresentationRecord = { ...rec, id: `rep_${++this.repSeq}_${Date.now().toString(36)}`, parentId, createdAt: Date.now() };
+    target.representations = [...(target.representations ?? []).slice(-29), r];
+    return r;
+  }
+
+  private flashHint(text: string, ms = 2600) {
+    this.hint = text;
+    if (this.hintTimer) clearTimeout(this.hintTimer);
+    this.hintTimer = setTimeout(() => { this.hint = null; this.notify(); }, ms);
+    this.notify();
+  }
+
+  // ── input ────────────────────────────────────────────────
+  onUtterance(text: string, interim: boolean, from?: PeerIdentity) {
+    const t = text.trim();
+    if (!t) return;
+    const seq = this.inputSeq;
+
+    if (interim) {
+      // preview path stays synchronous + free — the world forms under speech
+      const { intents, caption, scope } = interpret(t, this.ctx());
+      const worldOps = intents.filter((i) => !CONTROL.has(i.type));
+      if (worldOps.length) {
+        const preview = applyIntents(this.working, worldOps, scope);
+        this.previewing = true;
+        this.renderPreview(preview);
+        this.caption = caption ?? this.caption;
+        this.notify();
+      }
+      return;
+    }
+
+    // the idea remembers its conversation — local goes out, remote came in
+    if (from) this.pushTalk(from.name, t, false);
+    else {
+      this.pushTalk(this.session?.me.name ?? 'You', t, true);
+      this.session?.say(t, this.history.headId);
+    }
+
+    // final: route through the semantic adapter chain (LLM if configured, rules always)
+    this.inputQueue = this.inputQueue.then(async () => {
+      if (seq !== this.inputSeq) return;
+      this.interpreting = true;
+      this.notify();
+      this.trace('utterance', t);
+      const { intents, caption, correction, scope } = await semanticInterpret(t, this.ctx());
+      this.interpreting = false;
+      this.previewing = false;
+      this.trace('interpret', intents.map((i) => i.type).join(', ') + (caption ? ` → ${caption}` : '') || 'nothing recognized');
+      if (seq !== this.inputSeq) return; // superseded by a newer utterance
+      this.recent.push(t);
+      if (this.recent.length > 8) this.recent.shift();
+
+      const worldOps = intents.filter((i) => !CONTROL.has(i.type));
+      const control = intents.filter((i) => CONTROL.has(i.type));
+      for (const i of control) this.runControl(i, t);
+      if (!worldOps.length) {
+        if (!control.length) {
+          this.flashHint('Tell me a little more about what you want to see or change.');
+          if (this.frameKey !== this.visualKey(this.working)) void this.render(this.working);
+        }
+        this.notify(); return;
+      }
+      this.alternates = null;
+      this.flushCommit();
+
+      // future scenarios fork instead of overwriting the present branch
+      const hasScenario = worldOps.some((i) => i.type === 'scenario');
+      const base = H.head(this.history);
+      const branch = hasScenario && base && (this.working.mode !== 'future' || worldOps.some((i) => i.type === 'scenario' && i.newBranch))
+        ? `future·${this.history.counter}` : undefined;
+
+      const prev = this.working;
+      const next = applyIntents(this.working, worldOps, scope);
+      // constraint-bearing words feed the feasibility models —
+      // "carry 20 lb for 40 min" is a requirement, not a description.
+      // pure sim utterances ("add 20 seats") are assumptions applied
+      // to the model, not base requirements — keep them out.
+      const simOnly = worldOps.every((i) => i.type.startsWith('sim'));
+      if (!simOnly && /\d|\bunder\b|\bover\b|\babove\b|\bbelow\b|at least|less than|more than|carry|weigh|\bcost\b|breaks? even/i.test(t))
+        next.requirements = [...(next.requirements ?? []), t].slice(-8);
+      this.trace('mutation', `applied ${worldOps.length} intent(s)${scope?.length ? ` (protected: ${scope.join('/')})` : ''}`);
+      if (worldOps.some((i) => i.type === 'invite')) this.flashHint('They’re on the local list. Share a copy to show them; live collaboration isn’t connected.', 6500);
+      const changed = WORLD(next) !== WORLD(prev);
+      if (worldOps.some((i) => i.type === 'materialize')) this.devOpen = true;
+      const simGrew = (next.simulations?.length ?? 0) > (this.working.simulations?.length ?? 0);
+      if (simGrew) { this.simOpen = true; this.simViewId = next.simulations!.at(-1)!.id; }
+      else if (worldOps.some((i) => i.type === 'sim-analyze' && i.about === 'compare') && (next.simulations?.length ?? 0) > 1)
+        this.simOpen = true;   // "compare the runs" — the answer's already measured
+      else if (worldOps.some((i) => i.type === 'sim-run' || i.type === 'sim-solve' || i.type === 'sim-analyze' || i.type === 'sim-optimize'))
+        this.flashHint('No first-pass model for this idea yet — the thought is still on record.');
+      if (changed || correction) {
+        this.undoStack.push(prev);
+        if (this.undoStack.length > 50) this.undoStack.shift();
+        this.redoStack = [];
+        this.working = next;
+        // selection safety — a deleted/replaced entity can't stay
+        // scoped; point the cursor back at nothing rather than a ghost
+        if (this.selectedId && this.selectedId !== next.subjectId
+          && !next.objects.some((o) => o.id === this.selectedId)
+          && !next.characters.some((c) => c.id === this.selectedId)) this.selectedId = null;
+        if (correction) this.working.corrections.push(t);
+        this.caption = caption ?? null;
+        this.pendingLabel = caption ?? firstWords(t);
+        if (branch && base) {
+          H.commit(this.history, this.working, t, this.pendingLabel, { branch, forkFromId: base.id });
+          this.pendingLabel = null;
+          H.persist(this.history);
+        } else this.scheduleCommit(t);
+        this.render(this.working);
+        this.maybeRouteJob(this.working, worldOps);
+      } else if (this.frameKey !== this.visualKey(this.working) || this.materializing && this.frameKind === 'sketch') {
+        void this.render(this.working);
+      }
+      this.notify();
+    }).catch(() => {
+      this.interpreting = false;
+      this.flashHint('I couldn’t make that change. Your idea is still here.');
+    });
+  }
+
+  private ctx() {
+    const selected = this.selectedId && this.selectedName()
+      ? { id: this.selectedId, name: this.selectedName()! }
+      : undefined;
+    return { mode: this.working.mode as Mode, hasSubject: !!this.working.subject, world: this.working, recent: this.recent, selected };
+  }
+
+  private commitNow(utterance: string) {
+    const node = H.commit(this.history, this.working, utterance, this.pendingLabel ?? undefined);
+    this.pendingLabel = null;
+    if (this.frame && this.frameKind && this.frameKey === this.visualKey(node.world)) H.attachFrame(this.history, node.id, this.frame, this.frameKind);
+    if (!H.persist(this.history)) this.flashHint('Your idea is here, but browser storage is full. Keep this tab open.', 6000);
+    this.notify();
+  }
+
+  // Land any coalesced commit before a timeline operation (undo/redo/rewind/
+  // branch) so the version graph reflects what the user actually saw.
+  private flushCommit(utterance = '') {
+    if (!this.commitTimer) return;
+    clearTimeout(this.commitTimer);
+    this.commitTimer = null;
+    this.commitNow(utterance);
+  }
+
+  private scheduleCommit(utterance: string) {
+    if (this.commitTimer) clearTimeout(this.commitTimer);
+    this.commitTimer = setTimeout(() => { this.commitTimer = null; this.commitNow(utterance); }, 900); // coalesce rapid utterances into one version
+  }
+
+  private runControl(i: Intent, utterance: string) {
+    this.trace('control', i.type);
+    switch (i.type) {
+      case 'rename-branch': {
+        // name the direction the head node belongs to
+        const head = H.head(this.history);
+        this.working.direction = i.name;
+        if (head) { head.world.direction = i.name; H.persist(this.history); }
+        this.flashHint(`direction — ${i.name}`);
+        break;
+      }
+      case 'delete-branch': {
+        // remove the current possibility; the original is never deleted
+        this.flushCommit(utterance);
+        const head = H.head(this.history);
+        if (!head || head.branch === 'main') { this.flashHint('the original stays'); break; }
+        const doomed = head.branch;
+        const back = head.parentId && this.history.nodes.get(head.parentId)
+          ? head.parentId
+          : ([...this.history.nodes.values()].find((n) => n.branch === 'main')?.id ?? null);
+        for (const [id, n] of this.history.nodes) if (n.branch === doomed) this.history.nodes.delete(id);
+        this.history.headId = back;
+        const target = back ? this.history.nodes.get(back) : null;
+        this.working = target ? cloneWorld(target.world) : emptyWorld();
+        this.alternates = null;
+        this.cancelRenders();
+        this.frame = target?.frame ?? null;
+        this.frameKind = this.frame ? target?.frameKind ?? 'sketch' : null;
+        this.frameKey = this.frame ? this.visualKey(this.working) : '';
+        this.lastPrompt = this.frameKind === 'final' ? this.frameKey : '';
+        this.lastSubjectId = this.frameKind === 'final' ? this.working.subjectId : undefined;
+        this.render(this.working);
+        H.persist(this.history);
+        this.flashHint('direction removed');
+        break;
+      }
+      case 'undo': {
+        this.flushCommit(utterance);
+        const prev = this.undoStack.pop();
+        if (prev) {
+          this.redoStack.push(cloneWorld(this.working));
+          this.working = cloneWorld(prev);
+          this.caption = null;
+          this.pendingLabel = 'undone';
+          this.lastSubjectId = undefined; // frame provenance uncertain after semantic undo
+          this.scheduleCommit(utterance);
+          this.render(this.working);
+          this.flashHint('undone');
+        } else this.flashHint('nothing to undo');
+        break;
+      }
+      case 'redo': {
+        this.flushCommit(utterance);
+        const next = this.redoStack.pop();
+        if (next) {
+          this.undoStack.push(cloneWorld(this.working));
+          this.working = cloneWorld(next);
+          this.pendingLabel = 'redone';
+          this.lastSubjectId = undefined;
+          this.scheduleCommit(utterance);
+          this.render(this.working);
+          this.flashHint('redone');
+        } else this.flashHint('nothing to redo');
+        break;
+      }
+      case 'rewind': {
+        this.flushCommit(utterance);
+        let target: VersionNode | null = null;
+        if (i.toLabel) {
+          // "back to before the lighting change" — walk labels backwards
+          const tl = H.timeline(this.history);
+          for (let k = tl.length - 1; k >= 0; k--) {
+            if (tl[k].label.toLowerCase().includes(i.toLabel.toLowerCase().slice(0, 12))) {
+              target = tl[Math.max(0, k - 1)] ?? tl[k];
+              break;
+            }
+          }
+          if (!target) { this.flashHint(`no version matching "${i.toLabel}"`); break; }
+          this.history.headId = target.id;
+        } else {
+          target = H.rewind(this.history, i.steps);
+        }
+        if (target) {
+          this.working = cloneWorld(target.world);
+          this.cancelRenders();
+          this.frame = target.frame ?? null;
+          this.frameKind = this.frame ? target.frameKind ?? 'sketch' : null;
+          this.frameKey = this.frame ? this.visualKey(this.working) : '';
+          this.lastPrompt = this.frameKind === 'final' ? this.frameKey : '';
+          this.lastSubjectId = this.frameKind === 'final' ? this.working.subjectId : undefined;
+          this.render(this.working);
+          H.persist(this.history);
+          this.flashHint(i.toLabel ? `back to before ${i.toLabel}` : 'went back');
+        }
+        break;
+      }
+      case 'alternate': {
+        // base on latest committed version; if none exists yet, commit the
+        // working world now so rapid follow-ups still branch correctly
+        this.flushCommit(utterance);
+        let base = H.head(this.history);
+        if (!base && this.working.subject) {
+          if (this.commitTimer) { clearTimeout(this.commitTimer); this.commitTimer = null; }
+          base = H.commit(this.history, this.working, utterance || 'concept', this.pendingLabel ?? undefined);
+        }
+        if (!base) { this.flashHint('imagine something first'); break; }
+        this.alternates = [];
+        const names = i.directions?.length ? i.directions : [];
+        const n = Math.max(Math.min(i.count, 3), Math.min(names.length, 3));
+        const fallback = ['classic', 'modern', 'unexpected'];
+        for (let k = 0; k < Math.max(n, 1); k++) {
+          const direction = names[k] ?? fallback[k];
+          const branchId = H.fork(this.history);
+          const variant = cloneWorld(base.world);
+          variant.seed = Math.floor(Math.random() * 1e6);
+          applyDirection(variant, direction);
+          const node = H.commit(this.history, variant, utterance, direction, { branch: branchId, forkFromId: base.id });
+          this.alternates.push(node);
+        }
+        this.history.headId = base.id;
+        H.persist(this.history);
+        this.notify();
+        const options = [...this.alternates];
+        void (async () => { for (const nd of options) {
+          if (this.alternates !== null && this.history.nodes.has(nd.id)) await this.render(nd.world, nd.id);
+        } })();
+        this.flashHint(names.length > 1 ? `${names.join(' · ')}` : 'another version');
+        break;
+      }
+      case 'choose': {
+        const pool = this.alternates ?? [...H.branches(this.history).values()].map((b) => b[b.length - 1]);
+        const target = pool[i.index];
+        if (target) {
+          if (this.alternates) this.chooseAlternate(target.id);
+          else this.restoreVersion(target.id);
+          // the idea remembers what was weighed and what was let go
+          const chosen = target.world.direction ?? target.label;
+          const rejected = pool.filter((p) => p !== target).map((p) => p.world.direction ?? p.label);
+          const nx = cloneWorld(this.working);
+          (nx.decisions ??= []).push({ id: `dec_${Date.now().toString(36)}`, question: 'which direction', chosen, rejected: rejected.slice(0, 4), at: Date.now() });
+          nx.narrative.events.push(`chose ${chosen}${rejected.length ? ` over ${rejected.slice(0, 3).join(', ')}` : ''}`);
+          this.pushWorld(nx, `chose ${chosen}`);
+        } else this.flashHint('nothing to choose yet');
+        break;
+      }
+      case 'combine': {
+        const pool = this.alternates ?? [...H.branches(this.history).values()].map((b) => b[b.length - 1]);
+        const picks = i.indices.map((k) => pool[k]).filter(Boolean) as VersionNode[];
+        if (picks.length < 2) { this.flashHint('need at least two versions to combine'); break; }
+        const merged = cloneWorld(picks[0].world);
+        merged.seed = Math.floor(Math.random() * 1e6);
+        merged.direction = `combined ${i.indices.map((k) => k + 1).join(' + ')}`;
+        for (const p of picks.slice(1)) {
+          for (const d of p.world.descriptors) if (!merged.descriptors.includes(d)) merged.descriptors.push(d);
+          for (const s of p.world.style) if (!merged.style.includes(s)) merged.style.push(s);
+          for (const l of p.world.lighting) if (!merged.lighting.includes(l)) merged.lighting.push(l);
+          for (const o of p.world.objects) if (!merged.objects.some((x) => x.name === o.name)) merged.objects.push({ ...o });
+          for (const c of p.world.characters) if (!merged.characters.some((x) => x.name === c.name)) merged.characters.push({ ...c });
+        }
+        const branchId = H.fork(this.history);
+        H.commit(this.history, merged, utterance, `combined ${i.indices.map((k) => k + 1).join(' + ')}`, { branch: branchId, forkFromId: picks[0].id });
+        this.working = cloneWorld(merged);
+        this.alternates = null;
+        this.render(merged);
+        H.persist(this.history);
+        this.flashHint(`combined ${i.indices.map((k) => k + 1).join(' + ')}`);
+        break;
+      }
+      case 'compare': {
+        const heads = [...H.branches(this.history).values()].map((b) => b[b.length - 1]).slice(-3);
+        if (heads.length >= 2) { this.alternates = heads; this.flashHint('compare'); }
+        else this.flashHint('only one direction exists — try "three directions"');
+        break;
+      }
+      case 'explain': {
+        const w = this.working;
+        const bits: string[] = [];
+        if (i.about === 'components') {
+          const comps = w.objects.filter((o) => o.parent === w.subjectId || o.kind === 'component');
+          const label = (o: (typeof w.objects)[number]) =>
+            `${o.name}${o.parent && o.parent !== w.subjectId ? ` ⊂ ${w.objects.find((p) => p.id === o.parent)?.name ?? '?'}` : ''}`;
+          this.flashHint(comps.length ? comps.map(label).join(' · ') : 'no components — just the subject', 5200);
+          break;
+        }
+        if (i.about === 'assumptions' || w.scenario?.assumptions.length) {
+          const a = w.scenario?.assumptions ?? [];
+          this.flashHint(a.length ? `assuming: ${a.join(' · ')}` : 'no assumptions on record', 4200);
+          break;
+        }
+        if (w.subject) bits.push(`${w.descriptors.slice(-3).join(' ')} ${w.subject}`.trim());
+        if (w.environment.location) bits.push(`in ${w.environment.location}`);
+        if (w.environment.timeOfDay) bits.push(`at ${w.environment.timeOfDay.replace('-', ' ')}`);
+        if (w.objects.length) bits.push(`with ${w.objects.slice(-4).map((o) => o.name).join(', ')}`);
+        this.flashHint(bits.join(' ') || 'a blank canvas', 4200);
+        break;
+      }
+      case 'clarify':
+        this.flashHint(i.question, 4000);
+        break;
+      case 'develop-query': {
+        const dev = this.working.development ?? analyzeDevelopment(this.working, i.focus);
+        const act = (id?: string) => dev.actions.find((a) => a.id === id);
+        switch (i.query) {
+          case 'next': {
+            const r = dev.recommendation;
+            const a = act(r?.actionId);
+            this.flashHint(a ? `next — ${lower(a.description)}. ${r?.reason ?? ''}` : 'nothing actionable yet', 5200);
+            break;
+          }
+          case 'blocked': {
+            const b = dev.blockers.filter((x) => !x.resolved);
+            this.flashHint(b.length ? b.slice(0, 2).map((x) => x.description).join(' · ') : 'nothing is blocking', 5200);
+            break;
+          }
+          case 'missing': {
+            const d = dev.decisions.filter((x) => x.status === 'open');
+            this.flashHint(d.length ? `undecided: ${d.map((x) => x.question).join(' · ')}` : 'nothing obvious missing', 5200);
+            break;
+          }
+          case 'plan':
+            this.flashHint(`needs: ${dev.requirements.slice(0, 5).map((r) => r.description.toLowerCase()).join(' · ')}`, 5200);
+            break;
+          case 'fastest': {
+            const ready = dev.actions.filter((a) => a.status === 'ready' && a.executionMode === 'internal');
+            this.flashHint(ready.length
+              ? `fastest — ${ready.length} step${ready.length > 1 ? 's' : ''} can run now: ${ready.slice(0, 3).map((a) => lower(a.description)).join(' · ')}`
+              : 'fastest — nothing internal left to run; the gate is a decision or an external provider', 5200);
+            break;
+          }
+          case 'cheapest': {
+            const internal = dev.actions.filter((a) => a.executionMode === 'internal' && a.status !== 'complete');
+            const external = dev.actions.filter((a) => a.executionMode === 'external');
+            this.flashHint(`cheapest — ${internal.length} step${internal.length > 1 ? 's' : ''} happen in here; ${external.length} need outside providers`, 5200);
+            break;
+          }
+        }
+        this.devOpen = true;
+        break;
+      }
+      case 'run-action': {
+        void this.executeAction(i.match);
+        break;
+      }
+      case 'decide': {
+        const dev = this.working.development;
+        const open = dev?.decisions.filter((x) => x.status === 'open') ?? [];
+        const dec = i.decisionId ? open.find((x) => x.id === i.decisionId)
+          : open.find((x) => x.options?.some((o) => o.label.toLowerCase() === i.value.toLowerCase())) ?? open[0];
+        if (!dev || !dec) { this.flashHint('nothing waiting on a decision'); break; }
+        const next = cloneWorld(this.working);
+        const d = next.development!;
+        const target = d.decisions.find((x) => x.id === dec.id)!;
+        let opt = target.options?.find((o) => o.label.toLowerCase() === i.value.toLowerCase());
+        if (!opt) {
+          opt = { id: `${target.id}o${(target.options?.length ?? 0) + 1}`, label: i.value };
+          (target.options ??= []).push(opt);
+        }
+        target.selectedOptionId = opt.id;
+        target.status = 'resolved';
+        this.recomputeDev(d);
+        (next.decisions ??= []).push({ id: `dec_${Date.now().toString(36)}`, question: target.question, chosen: opt.label, at: Date.now() });
+        next.narrative.events.push(`decided: ${opt.label}`);
+        this.pushWorld(next, `decided — ${opt.label}`);
+        this.flashHint(`decided — ${opt.label}`);
+        void this.autoRun();
+        break;
+      }
+      case 'save': {
+        this.flushCommit();
+        const project = Projects.saveProject(i.name ?? this.pendingLabel ?? undefined, this.history, this.working);
+        if (project) {
+          const n = H.head(this.history);
+          if (n) { H.markSaved(this.history, n.id); H.persist(this.history); }
+          this.flashHint(`saved — ${project.name}`);
+        } else this.flashHint(this.working.subject ? 'Couldn’t save to this browser. Keep this tab open and check available storage.' : 'nothing to save yet');
+        break;
+      }
+      case 'load': {
+        const found = i.name
+          ? Projects.listProjects().find((p) => p.name.toLowerCase().includes(i.name!.toLowerCase()))
+          : Projects.listProjects()[0];
+        if (found) { this.resumeProject(found.id); }
+        else this.flashHint('no saved projects');
+        break;
+      }
+      case 'clear': {
+        ++this.inputSeq;
+        this.cancelRenders();
+        if (this.commitTimer) clearTimeout(this.commitTimer);
+        this.commitTimer = null;
+        this.pendingLabel = null;
+        this.renderError = null;
+        this.failure = null;
+        this.caption = null;
+        this.transcript = '';
+        this.recent = [];
+        this.interpreting = false;
+        this.frameKey = '';
+        this.lastSubjectId = undefined;
+        this.working = emptyWorld();
+        this.frame = null;
+        this.frameKind = null;
+        this.alternates = null;
+        this.devOpen = false;
+        this.playbackSession = null;
+        this.simOpen = false;
+        this.simViewId = null;
+        this.undoStack = [];
+        this.redoStack = [];
+        this.lastPrompt = '';
+        this.history = H.emptyHistory();
+        H.persist(this.history);
+        this.flashHint('a blank canvas');
+        break;
+      }
+    }
+  }
+
+  // ── action execution ─────────────────────────────────────
+  // The boundary: internal actions run through registered providers
+  // (drafting exists); external actions are honestly not_connected.
+  private async executeAction(match: string) {
+    const w = this.working;
+    if (!w.development) {
+      const next = cloneWorld(w);
+      next.development = analyzeDevelopment(next);
+      this.pushWorld(next, 'make it real');
+      this.devOpen = true;
+    }
+    const dev = this.working.development!;
+    const m = match.toLowerCase();
+    const ALIAS: [RegExp, string][] = [
+      [/website|site/, 'launch assets'],
+      [/manufacturer|supplier|printer|vendor|contractor/, 'manufactur'],
+      [/spec(ification)?/, 'specification'],
+      [/packag/, 'packaging'],
+      [/brand|logo/, 'brand'],
+      [/designer/, 'design'],
+    ];
+    let target = dev.actions.find((a) => a.description.toLowerCase().includes(m));
+    if (!target) {
+      const alias = ALIAS.find(([re]) => re.test(m))?.[1];
+      if (alias) target = dev.actions.find((a) => a.description.toLowerCase().includes(alias));
+    }
+    if (!target) { this.flashHint(`no step matches "${match}" — try "what do I need"`, 4200); return; }
+    if (target.status === 'complete') { this.flashHint(`${lower(target.description)} — already done`); return; }
+    if (target.status === 'blocked' || target.status === 'waiting_for_input') {
+      const b = dev.blockers.find((x) => x.actionIds.includes(target.id));
+      this.flashHint(b?.description ?? `${target.description} isn't ready yet`, 4800);
+      return;
+    }
+    const provider = target.providerId ? registry.get(target.providerId) : undefined;
+    if (target.executionMode === 'external' || !provider) {
+      const ref = dev.providers.find((p) => p.integrationStatus === 'not_connected'
+        && p.capabilityIds.some((cid) => target.requirementIds.some((rid) =>
+          dev.requirements.find((r) => r.id === rid && `cap-${r.category}` === cid))));
+      this.flashHint(`${target.description} requires ${ref?.name ?? 'an external provider'} — not connected yet`, 5200);
+      return;
+    }
+
+    // execute through the registry; mutate a cloned world so undo works
+    const source = this.working;
+    const next = cloneWorld(source);
+    const d = next.development!;
+    const act = d.actions.find((x) => x.id === target!.id)!;
+    act.status = 'running';
+    const res = await provider.execute(act, { imaginationId: next.subjectId ?? 'current', imagination: next });
+    if (this.working !== source) return;
+    act.updatedAt = new Date().toISOString();
+    if (res.ok) {
+      this.applyOutcome(next, act.id, res);
+      next.narrative.events.push(`completed: ${act.description}`);
+      this.pushWorld(next, `did — ${lower(act.description)}`);
+      this.devOpen = true;
+      this.flashHint(`done — ${lower(act.description)}`);
+      void this.autoRun();
+    } else {
+      act.status = 'failed';
+      this.pushWorld(next, `failed — ${lower(act.description)}`);
+      this.flashHint(res.error ?? `${lower(act.description)} failed`, 4800);
+    }
+  }
+
+  // apply a successful ActionResult to a cloned world's dev state
+  private applyOutcome(next: WorldState, actionId: string, res: import('../develop/types').ActionResult) {
+    const d = next.development!;
+    const act = d.actions.find((x) => x.id === actionId)!;
+    act.status = 'complete';
+    for (const o of res.outputs ?? []) {
+      d.outputs.push({
+        id: `out${d.outputs.length + 1}`,
+        type: o.type === 'research' || o.type === 'decision' ? 'other' : o.type,
+        actionId: act.id,
+        description: o.description, reference: o.value,
+        entityIds: act.inputEntityIds, createdAt: act.updatedAt,
+      });
+    }
+    // closed loop — drafted specs attach back onto their entities
+    const spec = res.outputs?.find((o) => o.type === 'specification');
+    if (spec) {
+      for (const id of act.inputEntityIds) {
+        const e = next.objects.find((x) => x.id === id);
+        if (e) e.spec = spec.value ?? spec.description;
+      }
+    }
+    for (const r of d.requirements) if (act.requirementIds.includes(r.id)) r.status = 'complete';
+    this.recomputeDev(d);
+    for (const b of d.blockers) if (b.actionIds.includes(act.id)) b.resolved = true;
+  }
+
+  // re-derive action statuses after decisions/actions change
+  private recomputeDev(d: NonNullable<WorldState['development']>) {
+    for (const a of d.actions) {
+      if (a.status === 'complete' || a.status === 'failed' || a.status === 'running' || a.status === 'in_progress') continue;
+      const waiting = d.decisions.some((dec) => dec.status === 'open' && dec.affectsActionIds.includes(a.id));
+      const still = d.dependencies.some((dd) => dd.toActionId === a.id && dd.type === 'requires'
+        && d.actions.find((x) => x.id === dd.fromActionId)?.status !== 'complete');
+      a.status = waiting ? 'waiting_for_input' : still ? 'blocked' : 'ready';
+    }
+  }
+
+  // keep building: run every ready internal action in sequence —
+  // stops at the first external step or open decision, honestly.
+  private async autoRun(limit = 6) {
+    for (let n = 0; n < limit; n++) {
+      const dev = this.working.development;
+      const next2 = dev?.actions.find((a) => (a.status === 'ready' || a.status === 'in_progress') && a.providerId);
+      if (!dev || !next2) break;
+      const source = this.working;
+      const next = cloneWorld(source);
+      const d = next.development!;
+      const act = d.actions.find((x) => x.id === next2.id)!;
+      const provider = registry.get(act.providerId!)!;
+      act.status = 'running';
+      const res = await provider.execute(act, { imaginationId: next.subjectId ?? 'current', imagination: next });
+      if (this.working !== source) return;
+      act.updatedAt = new Date().toISOString();
+      if (!res.ok) { act.status = 'failed'; this.pushWorld(next, `failed — ${lower(act.description)}`); break; }
+      this.applyOutcome(next, act.id, res);
+      next.narrative.events.push(`completed: ${act.description}`);
+      this.pushWorld(next, `did — ${lower(act.description)}`);
+      this.flashHint(`done — ${lower(act.description)}`, 3200);
+    }
+    this.devOpen = true;
+    this.notify();
+  }
+
+  // shared world-update path: undo → commit → render
+  private pushWorld(next: WorldState, label: string) {
+    this.flushCommit();
+    this.undoStack.push(this.working);
+    if (this.undoStack.length > 50) this.undoStack.shift();
+    this.redoStack = [];
+    this.working = next;
+    this.pendingLabel = label;
+    this.scheduleCommit(label);
+    this.notify();
+  }
+
+  // ── rendering ────────────────────────────────────────────
+  private renderPreview(w: WorldState) {
+    this.materializing = true;
+    const canvas = paintWorld(w, 1600, 900);
+    this.frame = canvas.toDataURL('image/jpeg', 0.75);
+    this.frameKind = 'sketch';
+    this.frameKey = this.visualKey(w);
+    this.notify();
+  }
+
+  private visualKey(w: WorldState) { return `${w.seed}:${compilePrompt(w)}`; }
+
+  private cancelRenders() {
+    ++this.renderSeq;
+    this.renderAbort?.abort();
+    for (const ctl of this.branchRenders.values()) ctl.abort();
+    this.branchRenders.clear();
+    this.materializing = false;
+    if (this.working.subjectId) this.jobs.cancel(this.working.subjectId);
+  }
+
+  // ── hybrid pipeline: image job lifecycle ─────────────────
+  // Jobs are side output. They never touch world state — a result
+  // lands only when the depicted state still is the working state.
+
+  private onJobUpdate(j: ImageJob) {
+    if (j.entityId !== this.working.subjectId) return;
+    this.jobStatus = j.status;
+    if (j.status !== 'pending') this.trace('job', `${j.id} ${j.tier} → ${j.status}${j.error ? ` (${j.error})` : ''}`);
+    this.persistTrace();
+    if (j.status === 'unavailable') {
+      // the 3D frame already on screen stays the truth
+      this.materializing = false;
+      this.renderError = `image unavailable — ${j.error ?? 'no provider'}. The scene is still live.`;
+      this.notify();
+    }
+  }
+
+  private onJobResult(r: JobResult) {
+    if (r.job.entityId !== this.working.subjectId) return;
+    if (r.job.stateHash !== appearanceHash(this.working)) {
+      this.trace('job', `${r.job.id} landed after the state moved on — kept for cache, not shown`);
+      return;
+    }
+    this.latestJob = r;
+    this.frame = r.url;
+    this.frameKind = 'final';
+    this.frameKey = this.visualKey(this.working);
+    this.lastPrompt = this.frameKey;
+    this.lastSubjectId = this.working.subjectId;
+    this.materializing = false;
+    this.renderError = null;
+    this.providerName = r.providerId;
+    this.recordRep(this.working, {
+      entityIds: r.job.entityIds,
+      providerId: r.providerId,
+      operation: 'edit',
+      status: 'final',
+      nodeId: this.history.headId ?? undefined,
+    });
+    this.trace('frame', `final from ${r.providerId} (${r.job.conditioned})`);
+    H.persist(this.history);
+    this.notify();
+  }
+
+  /** queue an image job when the mutation warrants one — camera and
+      no-ops never do; everything else drafts after the settle */
+  private maybeRouteJob(w: WorldState, worldOps: Intent[]) {
+    if (!hybridEnabled()) return;
+    if (representationChannel(w) !== 'spatial' || !w.subjectId) return;
+    const cls = classifyMutation(worldOps);
+    if (cls === 'camera' || cls === 'none' || cls === 'direction') return;
+    const job = this.jobs.enqueue(w, 'draft');
+    if (job) this.trace('route', `${cls} → draft job ${job.id}`);
+  }
+
+  private async render(w: WorldState, nodeId?: string) {
+    const state = cloneWorld(w);
+    const representation = represent(state);
+    const prompt = representation.prompt;
+    const key = this.visualKey(state);
+    const entityIds = [state.subjectId, ...state.objects.map((o) => o.id), ...state.characters.map((c) => c.id)]
+      .filter((x): x is string => !!x);
+    const branch = nodeId
+      ? this.history.nodes.get(nodeId)?.branch
+      : H.head(this.history)?.branch;
+
+    // what is this request trying to do? continuity is requested
+    // when the same subject already has a resolved frame
+    const prior = !nodeId && this.frame && this.frameKind === 'final' && this.lastSubjectId && this.lastSubjectId === state.subjectId
+      ? { frame: this.frame, key: this.lastPrompt }
+      : undefined;
+    // branch variants inherit their parent's resolved frame so an
+    // alternate direction still depicts the same thing, differently
+    const parentRef = nodeId
+      ? (() => { const p = this.history.nodes.get(nodeId)?.parentId; const pn = p ? this.history.nodes.get(p) : undefined; return pn?.frameKind === 'final' && pn.frame ? { frame: pn.frame, key: this.visualKey(pn.world) } : undefined; })()
+      : undefined;
+    const reference = prior ?? parentRef;
+    const operation: RenderOperation = nodeId ? 'variant'
+      : state.facet === 'experience' || state.experience ? 'experience'
+      : prior ? 'edit' : 'generate';
+    const needs: ProviderCapability[] = operation === 'edit' ? ['image-edit']
+      : operation === 'variant' && reference ? ['image-reference'] : [];
+
+    const cached = !nodeId && [...this.history.nodes.values()].find((n) => n.frameKind === 'final' && n.frame && this.visualKey(n.world) === key);
+    if (cached) {
+      this.renderAbort?.abort(); ++this.renderSeq;
+      this.frame = cached.frame!; this.frameKind = 'final'; this.frameKey = key; this.lastPrompt = key;
+      this.lastSubjectId = state.subjectId;
+      this.renderError = null; this.failure = null; this.materializing = false; this.notify(); return;
+    }
+    if (!nodeId && key === this.lastPrompt && key === this.frameKey && this.frameKind === 'final' && this.frame) return; // identical world → keep frame
+    const seq = nodeId ? this.renderSeq : ++this.renderSeq;
+    const ctl = new AbortController();
+    if (nodeId) {
+      this.branchRenders.get(nodeId)?.abort();
+      this.branchRenders.set(nodeId, ctl);
+    } else {
+      this.renderAbort?.abort();
+      this.renderAbort = ctl;
+      this.renderError = null; this.failure = null;
+      if (!prompt && representationChannel(state) !== 'spatial') {
+        this.frame = null; this.frameKind = null; this.frameKey = ''; this.materializing = false;
+        this.notify(); return;
+      }
+      this.renderPreview(state);
+    }
+    // ── representation strategy: structural worlds take the
+    // spatial channel — scale, material, camera and scene changes
+    // are geometry, not regenerated pixels. No image model fires.
+    if (representationChannel(state) === 'spatial') {
+      const done = await this.renderSpatial(state, nodeId, entityIds, branch, operation, seq, ctl);
+      if (done) return;              // real scene rendered — honest final frame
+      // no WebGL here → fall through to the image providers, honestly
+    }
+    // hybrid pipeline: an explicit image request on a product world is
+    // a final-tier job — the pass-conditioned provider call happens in
+    // the queue, and the photo lands when it resolves
+    if (!nodeId && hybridEnabled() && representationChannel(state) === 'image' && (state.subjectKind === 'object' || state.representation === 'object') && state.subjectId) {
+      this.materializing = true;
+      this.notify();
+      this.jobs.enqueue(state, 'final');
+      return;
+    }
+    let gotFinal = false;
+    let provider: VisualProvider | null = null;
+    const attempted = new Set<string>();
+    // a provider-side failure (quota, outage, unreachable) advances to
+    // the next capable provider — a dead key shouldn't blind the canvas
+    const nextProvider = async (): Promise<VisualProvider | null> => {
+      for (const p of [...visualRegistry].sort((a, b) => (b.capabilityLevel ?? 0) - (a.capabilityLevel ?? 0))) {
+        if (attempted.has(p.id)) continue;
+        try { if (!p.available || await p.available()) return p; } catch { /* next */ }
+      }
+      return null;
+    };
+    do {
+    try {
+      provider = attempted.size ? await nextProvider() : await this.resolveProvider(needs);
+      if (!provider) break;
+      attempted.add(provider.id);
+      if (ctl.signal.aborted || (seq !== this.renderSeq && !nodeId)) return; // superseded while probing
+      if (!nodeId) this.providerName = provider.name;
+      const caps = provider.capabilities ?? [];
+      this.trace('request', `${operation} → ${provider.id} (level ${provider.capabilityLevel ?? 0})${reference ? ' with reference' : ''}${needs.length && !needs.every((c) => caps.includes(c)) ? ' — continuity requested, provider can’t honor it' : ''}`);
+      const gen = provider.render({ world: state, representation, prompt, operation, entityIds, branch, reference, width: 1600, height: 900, signal: ctl.signal });
+      for await (const frame of gen) {
+        if (ctl.signal.aborted || (seq !== this.renderSeq && !nodeId)) { frame.release?.(); return; } // stale
+        if (nodeId) {
+          H.attachFrame(this.history, nodeId, frame.url, frame.kind);
+          this.recordRep(this.history.nodes.get(nodeId)!.world, { entityIds, branch, providerId: provider.id, operation, status: frame.kind, nodeId });
+        } else {
+          this.frame = frame.url;
+          this.frameKind = frame.kind;
+          this.frameKey = key;
+          this.recordRep(this.working, { entityIds, branch, providerId: provider.id, operation, status: frame.kind, nodeId: this.history.headId ?? undefined });
+          this.trace('frame', `${frame.kind} from ${provider.id}`);
+          for (const node of this.history.nodes.values()) {
+            if (this.visualKey(node.world) === key) H.attachFrame(this.history, node.id, frame.url, frame.kind);
+          }
+        }
+        if (frame.kind === 'final') {
+          gotFinal = true;
+          if (!nodeId) {
+            this.materializing = false;
+            this.lastPrompt = key;
+            this.lastSubjectId = state.subjectId;
+          }
+          H.persist(this.history);
+        }
+        this.notify();
+      }
+    } catch (e) {
+      if (ctl.signal.aborted) return;
+      const failure: { kind: FailureKind; detail: string } = e instanceof ProviderFailure
+        ? { kind: e.kind, detail: e.message }
+        : { kind: 'provider_unavailable', detail: String((e as Error)?.message ?? e) };
+      if (!nodeId) this.failure = failure;
+      this.trace('error', `${failure.kind}: ${failure.detail}`);
+      const target = nodeId ? this.history.nodes.get(nodeId)?.world : this.working;
+      if (target) this.recordRep(target, { entityIds, branch, providerId: provider?.id ?? 'none', operation, status: 'failed', nodeId, error: failure.detail, failure: failure.kind });
+      this.persistTrace();
+      // provider-side trouble → another provider may still answer;
+      // interpretation/representation errors won't heal by switching
+      const retryable = ['provider_unavailable', 'provider_unauthorized', 'provider_rate_limited'].includes(failure.kind);
+      if (retryable) continue;
+    } finally {
+      if (nodeId && this.branchRenders.get(nodeId) === ctl) this.branchRenders.delete(nodeId);
+    }
+    break;
+    } while (!gotFinal);
+    // provider gave up before a final frame → what's on screen is a
+    // live approximation, not a generated image — say so honestly
+    if (!nodeId && seq === this.renderSeq && !ctl.signal.aborted) {
+      if (!gotFinal) this.renderError = `${this.failure ? FAILURE_TEXT[this.failure.kind] ?? this.failure.detail : 'The image couldn’t finish.'} Your idea is still here — this is a rough preview.`;
+      this.materializing = false;
+      this.notify();
+    }
+  }
+
+  // The structural channel: ImaginationState → SceneSpec → renderer.
+  // Same entity ids, same history, same provenance — the only thing
+  // that changes is that geometry replaces regenerated pixels.
+  // Returns false only when WebGL is unavailable (node tests, exotic
+  // browsers) so the caller can degrade to the image path honestly.
+  private async renderSpatial(state: WorldState, nodeId: string | undefined, entityIds: string[], branch: string | undefined, operation: RenderOperation, seq: number, ctl: AbortController): Promise<boolean> {
+    let url: string | null = null;
+    try {
+      const { renderSceneSnapshot } = await import('../space/render');
+      url = await renderSceneSnapshot(state, 1600, 900);
+    } catch { /* no WebGL — degrade */ }
+    if (ctl.signal.aborted || (seq !== this.renderSeq && !nodeId)) return true; // superseded — stay quiet
+    if (!url) return false;
+    const key = this.visualKey(state);
+    if (!nodeId) this.providerName = 'the scene itself';
+    if (nodeId) {
+      H.attachFrame(this.history, nodeId, url, 'final');
+      const node = this.history.nodes.get(nodeId);
+      if (node) this.recordRep(node.world, { entityIds, branch, providerId: 'spatial-engine', operation, status: 'final', nodeId });
+    } else {
+      this.frame = url;
+      this.frameKind = 'final';
+      this.frameKey = key;
+      this.lastPrompt = key;
+      this.lastSubjectId = state.subjectId;
+      this.materializing = false;
+      this.recordRep(this.working, { entityIds, branch, providerId: 'spatial-engine', operation, status: 'final', nodeId: this.history.headId ?? undefined });
+      for (const node of this.history.nodes.values()) {
+        if (this.visualKey(node.world) === key) H.attachFrame(this.history, node.id, url, 'final');
+      }
+    }
+    this.trace('frame', 'final from spatial-engine');
+    H.persist(this.history);
+    this.notify();
+    return true;
+  }
+
+  // ── interaction surface for UI ───────────────────────────
+  toggleMic() { this.speech.toggle(); }
+
+  type(text: string) { this.onUtterance(text, false); }
+
+  undo() { this.runControl({ type: 'undo' }, ''); }
+  redo() { this.runControl({ type: 'redo' }, ''); }
+
+  restoreVersion(id: string) {
+    const n = this.history.nodes.get(id);
+    if (!n) return;
+    this.flushCommit();
+    ++this.inputSeq;
+    this.cancelRenders();
+    this.history.headId = id;
+    this.working = cloneWorld(n.world);
+    this.frame = n.frame ?? null;
+    this.frameKind = this.frame ? n.frameKind ?? 'sketch' : null;
+    this.frameKey = this.frame ? this.visualKey(this.working) : '';
+    this.lastPrompt = this.frameKind === 'final' ? this.frameKey : '';
+    this.lastSubjectId = this.frameKind === 'final' ? this.working.subjectId : undefined;
+    this.renderError = null;
+    this.alternates = null;
+    this.render(this.working);
+    H.persist(this.history);
+    this.notify();
+  }
+
+  chooseAlternate(id: string) {
+    this.restoreVersion(id);
+    this.alternates = null;
+    // directions render 3D thumbnails while browsing; the image job
+    // fires only for the variant the user picks
+    if (hybridEnabled() && this.working.subjectId) this.jobs.enqueue(this.working, 'final');
+    this.flashHint('exploring this direction');
+  }
+
+  dismissAlternates() { this.alternates = null; this.notify(); }
+
+  dismissDevelopment() { this.devOpen = false; this.notify(); }
+
+  runAction(match: string) { void this.executeAction(match); }
+
+  decide(value: string, decisionId?: string) { this.runControl({ type: 'decide', value, decisionId }, ''); }
+
+  saveCurrent(name?: string) { this.runControl({ type: 'save', name }, ''); }
+
+  resumeProject(id: string) {
+    const p = Projects.listProjects().find((x) => x.id === id);
+    if (!p) { this.flashHint('project not found'); return; }
+    this.flushCommit();
+    ++this.inputSeq;
+    this.cancelRenders();
+    this.history = Projects.projectToHistory(p);
+    this.working = cloneWorld(p.world);
+    this.frame = p.frame?.startsWith('blob:') ? null : p.frame ?? null;
+    this.frameKind = this.frame ? H.head(this.history)?.frameKind ?? 'sketch' : null;
+    this.frameKey = this.frame ? this.visualKey(this.working) : '';
+    this.renderError = null;
+    this.alternates = null;
+    this.undoStack = [];
+    this.redoStack = [];
+    this.lastPrompt = '';
+    this.lastSubjectId = undefined;
+    this.playbackSession = null;
+    this.simViewId = null;
+    this.render(this.working);
+    H.persist(this.history);
+    this.flashHint(`resumed — ${p.name}`);
+    this.notify();
+  }
+
+  exportFrame(): string | null {
+    return this.frame;
+  }
+
+  checkpoint() { this.flushCommit(); H.persist(this.history); }
+
+  retryImage() { this.lastPrompt = ''; void this.render(this.working); }
+
+  // ── collaboration ────────────────────────────────────────
+  // One session = one shared space. Utterances are events; every
+  // peer applies them deterministically, so a mutation someone
+  // makes becomes everyone's version history.
+  private pushTalk(who: string, text: string, local: boolean) {
+    this.talk.push({ who, text, at: Date.now(), local });
+    if (this.talk.length > 60) this.talk.shift();
+    this.notify();
+  }
+
+  /** Create/join a shared space. Returns the link to hand someone. */
+  shareSpace(): string | null {
+    if (!collabSupported()) return null;
+    if (this.session) return spaceUrl(this.session.space);
+    const id = ensureSpace();
+    this.shareWith(id);
+    // an existing idea seeds the space for whoever joins
+    this.flushCommit();
+    if (this.history.nodes.size) this.session!.sendSync(H.serialize(this.history), this.history.headId, this.history.counter);
+    return spaceUrl(id);
+  }
+
+  leaveSpace() {
+    this.session?.close();
+    this.session = null;
+    this.presence = [];
+    this.lastHeadSent = null;
+    try { localStorage.removeItem('imagine.space'); } catch { /* fine */ }
+    const u = new URL(location.href); u.search = '';
+    history.replaceState(null, '', u.toString());
+    this.notify();
+  }
+
+  spaceUrl(): string | null { return this.session ? spaceUrl(this.session.space) : null; }
+
+  renameMe(name: string) {
+    const me = renamePeer(name);
+    if (this.session) {
+      const space = this.session.space;
+      this.session.close();
+      this.session = null;
+      this.presence = [];
+      this.shareWith(space);
+    }
+    this.notify();
+    return me;
+  }
+
+  /** Join a space someone else created — used on ?space= links. */
+  joinSpace(id: string) {
+    try { localStorage.setItem('imagine.space', id); } catch { /* fine */ }
+    this.shareWith(id);
+  }
+
+  private shareWith(space: string) {
+    if (!collabSupported() || this.session) return;
+    this.session = new CollabSession(space, this.sessionHandlers());
+    this.lastHeadSent = null;
+    this.notify();
+  }
+
+  private sessionHandlers(): ConstructorParameters<typeof CollabSession>[1] {
+    return {
+      onUtterance: (text, who) => {
+        this.flashHint(`${who.name} — ${text.length > 40 ? text.slice(0, 40) + '…' : text}`, 3200);
+        this.onUtterance(text, false, who);
+      },
+      onPresence: (peers) => { this.presence = peers; this.notify(); },
+      onSyncRequest: () => { this.flushCommit(); this.session?.sendSync(H.serialize(this.history), this.history.headId, this.history.counter); },
+      onSync: (data, headId, counter, from) => this.adoptSync(data, headId, counter, from),
+      onJoin: (peer) => { this.presence = this.session?.peersHere ?? []; this.flashHint(`${peer.name} is here`, 2600); },
+      onLeave: (peer) => { this.presence = this.session?.peersHere ?? []; this.flashHint(`${peer.name} left`, 2600); },
+    };
+  }
+
+  private adoptSync(data: unknown, headId: string | null, counter: number, from: PeerIdentity) {
+    const richer = counter > this.history.counter || (headId && !this.history.nodes.has(headId) && counter >= this.history.counter);
+    if (!this.history.nodes.size || richer) {
+      this.flushCommit();
+      ++this.inputSeq;
+      this.cancelRenders();
+      this.history = H.deserialize(data as { nodes: VersionNode[]; headId: string | null; counter: number });
+      this.working = cloneWorld(H.head(this.history)?.world ?? emptyWorld());
+      this.frame = H.head(this.history)?.frame ?? null;
+      this.frameKind = this.frame ? H.head(this.history)?.frameKind ?? 'sketch' : null;
+      this.frameKey = this.frame ? this.visualKey(this.working) : '';
+      this.lastPrompt = '';
+      this.lastSubjectId = undefined;
+      this.alternates = null;
+      this.undoStack = [];
+      this.redoStack = [];
+      this.render(this.working);
+      H.persist(this.history);
+      this.flashHint(`inside ${from.name}'s idea`, 3000);
+    }
+  }
+
+  dismissSimulation() { this.simOpen = false; this.notify(); }
+
+  /** switch which recorded run the panel shows — a view, not a mutation */
+  viewSim(id: string) {
+    if (this.working.simulations?.some((s) => s.id === id)) { this.simViewId = id; this.notify(); }
+  }
+
+  dispose() {
+    ++this.inputSeq;
+    this.playbackSession = null;
+    if (typeof cancelAnimationFrame === 'function') cancelAnimationFrame(this.playbackRaf);
+    this.cancelRenders();
+    this.session?.close();
+    this.session = null;
+    this.flushCommit();
+    this.trace('close', this.working.subject ?? 'empty');
+    this.persistTrace();
+    if (this.hintTimer) clearTimeout(this.hintTimer);
+    this.speech.stop();
+    this.listeners.clear();
+  }
+
+  startFresh() { this.runControl({ type: 'clear' }, ''); }
+}
+
+function firstWords(t: string) {
+  return t.split(/\s+/).slice(0, 5).join(' ');
+}
+
+function lower(s: string) {
+  return s.charAt(0).toLowerCase() + s.slice(1);
+}

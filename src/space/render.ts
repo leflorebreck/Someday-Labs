@@ -1,0 +1,1100 @@
+// ─────────────────────────────────────────────────────────────
+// SPATIAL RENDERER — the three.js adapter for SceneSpec.
+//
+// Browser-only and lazily imported: this file is never touched by
+// node tests (buildScene covers all the semantics). Two surfaces:
+//   renderSceneSnapshot(world) — offscreen render → dataURL frame
+//   createSpatialView(canvas)  — live, orbitable view of the state
+//
+// Visual target: premium product / architectural visualization.
+// PBR materials, environment reflections, soft shadows, ACES
+// tone mapping. No game aesthetics, no flat primitives.
+// ─────────────────────────────────────────────────────────────
+
+import type { WorldState } from '../core/types';
+import type { Pose } from '../motion/pose';
+import { POSE_LIFT } from '../motion/rocketPose';
+import { canMove } from '../core/manipulate';
+import { buildScene, type SceneSpec, type Part, type MaterialSpec, type Ground } from './scene';
+
+type THREE = typeof import('three') & {
+  RoundedBoxGeometry: typeof import('three/examples/jsm/geometries/RoundedBoxGeometry.js').RoundedBoxGeometry;
+};
+
+export async function three(): Promise<THREE> {
+  const [T, { RoundedBoxGeometry }] = await Promise.all([
+    import('three'),
+    import('three/examples/jsm/geometries/RoundedBoxGeometry.js'),
+  ]);
+  return { ...T, RoundedBoxGeometry };
+}
+
+// ── procedural surface grain — the difference between a solid color
+// and a material. small canvas textures, cached per kind+color ─────
+const texCache = new Map<string, InstanceType<THREE['CanvasTexture']>>();
+function surfaceTex(T: THREE, kind: NonNullable<MaterialSpec['texture']>, base: string, repeat: number): InstanceType<THREE['CanvasTexture']> {
+  const key = `${kind}:${base}:${repeat}`;
+  const hit = texCache.get(key);
+  if (hit) return hit;
+  const S = 256;
+  const c = document.createElement('canvas'); c.width = c.height = S;
+  const ctx = c.getContext('2d')!;
+  const col = new T.Color(base).convertLinearToSRGB();
+  const shade = (d: number) => `rgba(${Math.round(255 * Math.max(0, Math.min(1, col.r + d)))},${Math.round(255 * Math.max(0, Math.min(1, col.g + d)))},${Math.round(255 * Math.max(0, Math.min(1, col.b + d)))},1)`;
+  let seed = 7;
+  const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
+  ctx.fillStyle = shade(0); ctx.fillRect(0, 0, S, S);
+  if (kind === 'marble') {
+    // veins wander across the face — long bezier runs, a few thick mains
+    for (let v = 0; v < 15; v++) {
+      const main = v < 4;
+      ctx.strokeStyle = `rgba(96,96,102,${main ? 0.24 + rnd() * 0.2 : 0.05 + rnd() * 0.12})`;
+      ctx.lineWidth = main ? 1.4 + rnd() * 1.4 : 0.5 + rnd() * 0.8;
+      ctx.beginPath();
+      let x = rnd() * S, y = rnd() * S;
+      ctx.moveTo(x, y);
+      for (let sgm = 0; sgm < 4; sgm++) {
+        const nx = x + (rnd() - 0.3) * S * 0.5, ny = y + (rnd() - 0.5) * S * 0.4;
+        ctx.quadraticCurveTo(x + (rnd() - 0.5) * S * 0.4, y + (rnd() - 0.5) * S * 0.4, nx, ny);
+        x = nx; y = ny;
+      }
+      ctx.stroke();
+    }
+    for (let i = 0; i < 900; i++) {
+      ctx.fillStyle = `rgba(120,118,112,${0.02 + rnd() * 0.05})`;
+      ctx.fillRect(rnd() * S, rnd() * S, 1.5, 1.5);
+    }
+  } else if (kind === 'wood') {
+    // plank rows, each its own hue drift, streaked grain, dark seams
+    const ph = 34;
+    for (let y = 0; y < S; y += ph) {
+      ctx.fillStyle = shade((rnd() - 0.5) * 0.09);
+      ctx.fillRect(0, y, S, ph);
+      for (let g = 0; g < 9; g++) {
+        ctx.strokeStyle = `rgba(30,20,12,${0.04 + rnd() * 0.1})`;
+        ctx.lineWidth = 0.6 + rnd() * 0.9;
+        ctx.beginPath();
+        const gy = y + 3 + rnd() * (ph - 6);
+        ctx.moveTo(0, gy);
+        ctx.bezierCurveTo(S * 0.3, gy + (rnd() - 0.5) * 5, S * 0.7, gy + (rnd() - 0.5) * 5, S, gy + (rnd() - 0.5) * 4);
+        ctx.stroke();
+      }
+      ctx.fillStyle = 'rgba(24,16,10,0.5)';
+      ctx.fillRect(0, y + ph - 1, S, 1.5);
+      // plank end joints — staggered like a real floor
+      const jx = ((y / ph) % 2 ? S * 0.35 : S * 0.72) + (rnd() - 0.5) * 20;
+      ctx.fillRect(jx, y, 1.5, ph);
+    }
+  } else if (kind === 'brushed' || kind === 'grain' || kind === 'fabric' || kind === 'leather') {
+    for (let i = 0; i < 2400; i++) {
+      const x = rnd() * S, y = rnd() * S;
+      const alpha = kind === 'brushed' ? 0.035 : 0.08;
+      ctx.strokeStyle = `rgba(${rnd() > 0.5 ? '255,255,255' : '25,20,15'},${alpha})`;
+      ctx.lineWidth = kind === 'leather' ? 0.6 : 0.35;
+      ctx.beginPath(); ctx.moveTo(x, y);
+      if (kind === 'brushed') ctx.lineTo(x + 30 + rnd() * 100, y);
+      else if (kind === 'grain') ctx.bezierCurveTo(x + 50, y - 2, x + 90, y + 3, x + 140, y + 1);
+      else if (kind === 'fabric') { ctx.moveTo(Math.floor(x / 3) * 3, 0); ctx.lineTo(Math.floor(x / 3) * 3, S); ctx.moveTo(0, Math.floor(y / 3) * 3); ctx.lineTo(S, Math.floor(y / 3) * 3); }
+      else ctx.arc(x, y, 1 + rnd() * 2, 0, Math.PI * 1.4);
+      ctx.stroke();
+    }
+  } else {
+    // plaster — soft mottling, lighter and darker patches, fine speckle
+    for (let i = 0; i < 46; i++) {
+      const d = (rnd() - 0.5) * 0.05;
+      const g = ctx.createRadialGradient(rnd() * S, rnd() * S, 2, rnd() * S, rnd() * S, 20 + rnd() * 46);
+      g.addColorStop(0, `rgba(${d > 0 ? '255,250,240' : '60,52,44'},${Math.abs(d)})`);
+      g.addColorStop(1, 'rgba(0,0,0,0)');
+      ctx.fillStyle = g; ctx.fillRect(0, 0, S, S);
+    }
+    for (let i = 0; i < 1400; i++) {
+      ctx.fillStyle = `rgba(${rnd() > 0.5 ? '255,252,244' : '70,60,50'},${0.02 + rnd() * 0.04})`;
+      ctx.fillRect(rnd() * S, rnd() * S, 1, 1);
+    }
+  }
+  const tex = new T.CanvasTexture(c);
+  tex.colorSpace = T.SRGBColorSpace;
+  tex.wrapS = tex.wrapT = T.RepeatWrapping;
+  tex.repeat.set(repeat, repeat);
+  tex.anisotropy = 4;
+  texCache.set(key, tex);
+  return tex;
+}
+
+function makeMaterial(T: THREE, m: MaterialSpec, texRepeat = 1): InstanceType<THREE['MeshPhysicalMaterial']> {
+  const mat = new T.MeshPhysicalMaterial({
+    color: new T.Color(m.color),
+    roughness: m.roughness,
+    metalness: m.metalness ?? 0,
+    transparent: (m.opacity ?? 1) < 1 || (m.transmission ?? 0) > 0,
+    opacity: m.opacity ?? 1,
+    transmission: m.transmission ?? 0,
+    thickness: m.transmission ? (m.thickness ?? 0.35) : 0,
+    ior: (m.transmission ?? 0) > 0 ? 1.45 : 1.5,
+    clearcoat: m.clearcoat ?? 0,
+    clearcoatRoughness: m.clearcoatRoughness ?? 0.3,
+    // metals live on the environment map — flat light kills them;
+    // dielectrics take a gentle reflection so nothing floats glossy
+    envMapIntensity: 0.55 + (m.metalness ?? 0) * 0.9,
+  });
+  if (m.attenuationColor) { mat.attenuationColor = new T.Color(m.attenuationColor); mat.attenuationDistance = m.attenuationDistance ?? 0.5; }
+  if (m.emissive) { mat.emissive = new T.Color(m.emissive); mat.emissiveIntensity = m.emissiveIntensity ?? 0.4; }
+  if (m.texture) {
+    mat.map = surfaceTex(T, m.texture, m.color, texRepeat);
+    mat.color.set('#ffffff');
+    if (['brushed', 'leather', 'fabric', 'grain'].includes(m.texture)) {
+      mat.bumpMap = surfaceTex(T, m.texture, '#888888', texRepeat);
+      mat.bumpScale = m.texture === 'brushed' ? 0.00015 : 0.0006;
+    }
+    if (m.texture === 'brushed') { mat.anisotropy = 0.45; mat.anisotropyRotation = Math.PI / 2; }
+    if (m.texture === 'fabric') { mat.sheen = 0.3; mat.sheenColor.set(m.color); mat.sheenRoughness = 0.8; }
+  }
+  return mat;
+}
+
+function makeMesh(T: THREE, p: Part): InstanceType<THREE['Mesh']> {
+  let g: import('three').BufferGeometry;
+  switch (p.shape) {
+    case 'lathe': {
+      const pts = (p.profile ?? [[0.3, 0], [0.3, 1]]).map(([x, y]) => new T.Vector2(x, y));
+      g = new T.LatheGeometry(pts, 48); break;
+    }
+    case 'tube': g = new T.TubeGeometry(new T.CatmullRomCurve3((p.path ?? [[0, 0, 0], [0, 1, 0]]).map((v) => new T.Vector3(...v))), 48, p.radius ?? 0.01, 12, false); break;
+    case 'ring': {
+      const r = p.radius ?? 0.3, h = (p.height ?? 0.1) / 2, wall = Math.min(p.bevel ?? r * 0.12, r * 0.8);
+      g = new T.LatheGeometry([[r - wall, -h], [r, -h], [r, h], [r - wall, h], [r - wall, -h]].map(([x, y]) => new T.Vector2(x, y)), 64); break;
+    }
+    case 'cylinder': g = new T.CylinderGeometry(p.radius ?? 0.3, p.radius ?? 0.3, p.height ?? 0.6, 64); break;
+    case 'sphere': g = new T.SphereGeometry(p.radius ?? 0.3, 48, 32); break;
+    case 'capsule': g = new T.CapsuleGeometry(p.radius ?? 0.2, p.height ?? 1, 8, 24); break;
+    case 'cone': g = new T.ConeGeometry(p.radius ?? 0.3, p.height ?? 0.6, 48); break;
+    case 'plane': g = new T.PlaneGeometry(p.size?.[0] ?? 1, p.size?.[1] ?? 1); break;
+    default: {
+      const [bw, bh, bd] = p.size ?? [0.5, 0.5, 0.5];
+      // soft edges — a manufactured object is never razor-sharp
+      const r = p.bevel ?? Math.min(bw, bh, bd) * 0.1;
+      g = r > 0.004 ? new T.RoundedBoxGeometry(bw, bh, bd, 3, r) : new T.BoxGeometry(bw, bh, bd);
+    }
+  }
+  const mesh = new T.Mesh(g, makeMaterial(T, p.material));
+  mesh.name = p.name ?? '';                // part identity — lets a rebuild
+                                           // morph "the same thing" instead
+                                           // of flashing a new one
+  mesh.castShadow = p.castShadow !== false;
+  mesh.receiveShadow = true;
+  // the fill draws first, the glass shell after — transparency sorts
+  // by object center otherwise and the liquid can vanish behind itself
+  if (/liquid|wine|coffee/.test(mesh.name)) mesh.renderOrder = 1;
+  if (/^body$|flacon/.test(mesh.name) && (p.material.transmission ?? 0) > 0) mesh.renderOrder = 2;
+  if (p.offset) mesh.position.set(...p.offset);
+  if (p.rotate) mesh.rotation.set(...p.rotate);
+  if (p.size && p.shape === 'sphere') mesh.scale.set(1, p.size[1] / p.size[0], p.size[2] / p.size[0]);
+  else if (p.size && (p.shape === 'cylinder' || p.shape === 'ring')) mesh.scale.z = p.size[2] / p.size[0];
+  return mesh;
+}
+
+// soft radial contact shadow — the cheap, honest version of AO: a dark
+// gradient disc grounds the object where it meets the floor
+let shadowTex: InstanceType<THREE['Texture']> | null = null;
+function contactShadow(T: THREE, span: number): InstanceType<THREE['Mesh']> {
+  if (!shadowTex) {
+    const c = document.createElement('canvas'); c.width = c.height = 128;
+    const ctx = c.getContext('2d')!;
+    const g = ctx.createRadialGradient(64, 64, 10, 64, 64, 64);
+    g.addColorStop(0, 'rgba(30,26,20,0.38)'); g.addColorStop(0.7, 'rgba(30,26,20,0.13)'); g.addColorStop(1, 'rgba(30,26,20,0)');
+    ctx.fillStyle = g; ctx.fillRect(0, 0, 128, 128);
+    shadowTex = new T.CanvasTexture(c);
+  }
+  // a disc, not a plane — the gradient can never show a square edge
+  const m = new T.Mesh(new T.CircleGeometry(span / 2, 40),
+    new T.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }));
+  m.name = 'contact-shadow';
+  m.rotation.x = -Math.PI / 2; m.position.y = 0.006; m.renderOrder = 1;
+  m.castShadow = m.receiveShadow = false;
+  return m;
+}
+
+// the product-photography cyclorama — a floor that curves seamlessly
+// into a backdrop, so the object sits in limbo instead of on a table edge
+function cycloramaGeometry(T: THREE, size = 44, knee = -4, radius = 8) {
+  const geo = new T.PlaneGeometry(size, size, 4, 40);
+  geo.rotateX(-Math.PI / 2);
+  const pos = geo.attributes.position;
+  for (let i = 0; i < pos.count; i++) {
+    const z = pos.getZ(i);
+    if (z < knee) {
+      const ang = Math.min((knee - z) / radius, Math.PI / 2);
+      pos.setZ(i, knee - Math.sin(ang) * radius);
+      pos.setY(i, (1 - Math.cos(ang)) * radius);
+    }
+  }
+  geo.computeVertexNormals();
+  return geo;
+}
+
+// grounding/context — the environment around the subject
+function buildGround(T: THREE, ground: Ground, spec: SceneSpec, scene: InstanceType<THREE['Scene']>) {
+  const mat = (m: MaterialSpec, rep?: number) => makeMaterial(T, m, rep);
+  if (ground === 'room' && spec.room) {
+    const r = spec.room;
+    const floor = new T.Mesh(new T.PlaneGeometry(r.width, r.depth), mat(r.floorMaterial, 3));
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+    const wallGeo = new T.PlaneGeometry(r.width, r.height);
+    const back = new T.Mesh(wallGeo, mat(r.wallMaterial, 2));
+    back.position.set(0, r.height / 2, -r.depth / 2); back.receiveShadow = true; scene.add(back);
+    const side = new T.Mesh(new T.PlaneGeometry(r.depth, r.height), mat(r.wallMaterial, 2));
+    side.rotation.y = Math.PI / 2; side.position.set(-r.width / 2, r.height / 2, 0); side.receiveShadow = true; scene.add(side);
+    const side2 = side.clone(); side2.rotation.y = -Math.PI / 2; side2.position.x = r.width / 2; scene.add(side2);
+    const ceil = new T.Mesh(new T.PlaneGeometry(r.width, r.depth), mat({ ...r.wallMaterial, color: '#3a3530', texture: undefined }));
+    ceil.rotation.x = Math.PI / 2; ceil.position.y = r.height; scene.add(ceil);
+    // baseboard — the small architectural line that makes a wall read
+    // as a wall instead of an infinite plane
+    const baseMat = mat({ color: '#9a8f7f', roughness: 0.7 });
+    const base = new T.Mesh(new T.BoxGeometry(r.width, 0.14, 0.03), baseMat);
+    base.position.set(0, 0.07, -r.depth / 2 + 0.02); scene.add(base);
+    for (const sx of [-1, 1]) {
+      const sb = new T.Mesh(new T.BoxGeometry(0.03, 0.14, r.depth), baseMat);
+      sb.position.set(sx * (r.width / 2 - 0.02), 0.07, 0); scene.add(sb);
+    }
+    return;
+  }
+  if (ground === 'shelf') {
+    // a retail shelf — the hero sits on the front plank; behind it a
+    // gondola bay: uprights, decks with price rails, and mixed stock.
+    // rows sit on the far side of the camera ("turn it around" still
+    // sees product)
+    const dir = spec.camera.position[2] >= 0 ? 1 : -1;
+    const wood = mat({ color: '#8d8478', roughness: 0.7 });
+    const rail = mat({ color: '#3f3d3a', roughness: 0.5, metalness: 0.4 });
+    const frontPlank = new T.Mesh(new T.RoundedBoxGeometry(8, 0.07, 1.1, 2, 0.02), wood);
+    frontPlank.position.set(0, -0.035, 0); frontPlank.receiveShadow = true; scene.add(frontPlank);
+    // gondola uprights — the frame that keeps the decks honest
+    for (const sx of [-3.6, 3.6]) {
+      const post = new T.Mesh(new T.BoxGeometry(0.12, 3.4, 0.9), rail);
+      post.position.set(sx, 1.35, -2.1 * dir); post.castShadow = true; scene.add(post);
+    }
+    // stock varies — cans, jars, cartons, small bottles — a real shelf
+    // is never one SKU repeated. muted colors keep the hero dominant.
+    const palette = ['#4c4c48', '#5d5248', '#42504e', '#54444a', '#4e4a42', '#3f4a44'];
+    const miniBottle: [number, number][] = [[0.02, 0], [0.1, 0.01], [0.11, 0.04], [0.11, 0.22], [0.07, 0.29], [0.045, 0.36], [0.042, 0.4], [0.05, 0.41]];
+    let si = 0;
+    const stock = (i: number, j: number, py: number): InstanceType<THREE['Mesh']> => {
+      const kind = (Math.abs(j * 7 + i * 3)) % 4;
+      const color = palette[(si++) % palette.length];
+      let m: InstanceType<THREE['Mesh']>;
+      if (kind === 0) {           // carton
+        m = new T.Mesh(new T.RoundedBoxGeometry(0.3, 0.4, 0.28, 2, 0.02), mat({ color, roughness: 0.75 }));
+        m.position.set(j * 0.56, py + 0.2, (-2.1 + (Math.abs(j) % 2) * 0.07) * dir);
+      } else if (kind === 1) {    // can
+        m = new T.Mesh(new T.CylinderGeometry(0.13, 0.13, 0.3, 24), mat({ color, roughness: 0.4, metalness: 0.5 }));
+        m.position.set(j * 0.5, py + 0.15, (-2.1 + (Math.abs(j) % 3) * 0.08) * dir);
+      } else if (kind === 2) {    // small bottle
+        const pts = miniBottle.map(([x, y]) => new T.Vector2(x, y));
+        m = new T.Mesh(new T.LatheGeometry(pts, 24), mat({ color, roughness: 0.3, transmission: 0.35, opacity: 0.7 }));
+        m.position.set(j * 0.52, py, (-2.1 + (Math.abs(j) % 2) * 0.09) * dir);
+      } else {                    // tall carton
+        m = new T.Mesh(new T.RoundedBoxGeometry(0.26, 0.52, 0.24, 2, 0.02), mat({ color, roughness: 0.7 }));
+        m.position.set(j * 0.5, py + 0.26, (-2.1 + (Math.abs(j) % 3) * 0.06) * dir);
+      }
+      m.castShadow = true;
+      return m;
+    };
+    for (let i = 0; i < 4; i++) {
+      const py = 0.5 + i * 0.7;
+      const plank = new T.Mesh(new T.RoundedBoxGeometry(7.6, 0.06, 0.8, 2, 0.02), wood);
+      plank.position.set(0, py, -2.1 * dir); plank.receiveShadow = true; scene.add(plank);
+      const lip = new T.Mesh(new T.BoxGeometry(7.6, 0.05, 0.03), rail);
+      lip.position.set(0, py + 0.05, (-2.1 + 0.42) * dir); scene.add(lip);
+      for (let j = -6; j <= 6; j++) {
+        if (i === 0 && Math.abs(j) <= 1) continue; // breathing room behind the hero
+        scene.add(stock(i, j, py + 0.03));
+      }
+    }
+    // back panel closes the aisle so nothing reads as floating
+    const back = new T.Mesh(new T.PlaneGeometry(16, 4.5), mat({ color: '#b8b0a2', roughness: 0.9 }));
+    back.position.set(0, 1.6, -2.62 * dir);
+    if (dir < 0) back.rotation.y = Math.PI;
+    back.receiveShadow = true; scene.add(back);
+    const floor = new T.Mesh(new T.PlaneGeometry(26, 16), mat({ color: '#b5ada0', roughness: 0.9 }));
+    floor.rotation.x = -Math.PI / 2; floor.position.z = dir; floor.receiveShadow = true; scene.add(floor);
+    return;
+  }
+  if (ground === 'counter' || ground === 'marble') {
+    // a real counter — a slab with a softened edge carried to the floor
+    // by waterfall panels, in a room that recedes behind it. the wall
+    // always stands opposite the camera so "turn it around" never
+    // puts the viewer behind the backdrop
+    const dir = spec.camera.position[2] >= 0 ? 1 : -1;
+    const topMat = ground === 'marble'
+      ? { color: '#e9e4dc', roughness: 0.24, metalness: 0, texture: 'marble' as const }
+      : { color: '#5a4a3a', roughness: 0.6, texture: 'wood' as const };
+    const slab = new T.Mesh(new T.RoundedBoxGeometry(6, 0.12, 2.6, 3, 0.04), mat(topMat, 2));
+    slab.position.y = -0.06; slab.receiveShadow = true; slab.castShadow = false; scene.add(slab);
+    for (const sx of [-2.8, 2.8]) {
+      const panel = new T.Mesh(new T.BoxGeometry(0.14, 1.1, 2.4), mat(topMat, 2));
+      panel.position.set(sx, -0.67, 0); panel.receiveShadow = true; scene.add(panel);
+    }
+    const floor = new T.Mesh(new T.PlaneGeometry(30, 18), mat({ color: '#b5ada0', roughness: 0.9, texture: 'wood' }, 4));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = -1.22; floor.receiveShadow = true; scene.add(floor);
+    const wall = new T.Mesh(new T.PlaneGeometry(24, 6), mat({ color: '#d9d2c6', roughness: 0.9, texture: 'plaster' }, 3));
+    wall.position.set(0, 1.4, -4.2 * dir);
+    if (dir < 0) wall.rotation.y = Math.PI;
+    wall.receiveShadow = true; scene.add(wall);
+    // a quiet backsplash ledge rising from the slab's back edge —
+    // the little return real counters have
+    const lip = new T.Mesh(new T.RoundedBoxGeometry(5, 0.24, 0.08, 2, 0.02), mat(topMat, 2));
+    lip.position.set(0, 0.12, -1.26 * dir); lip.receiveShadow = true; scene.add(lip);
+  } else if (ground === 'wood') {
+    // a desk or table — the hero sits on a wood top in a furnished
+    // vignette: warm wall behind, floor below, legs to the ground
+    const dir = spec.camera.position[2] >= 0 ? 1 : -1;
+    const woodMat = mat({ color: '#6b4f36', roughness: 0.5, texture: 'wood' }, 2);
+    const top = new T.Mesh(new T.RoundedBoxGeometry(5, 0.09, 2.4, 3, 0.03), woodMat);
+    top.position.y = -0.045; top.receiveShadow = true; scene.add(top);
+    for (const sx of [-2.2, 2.2]) for (const sz of [-0.95, 0.95]) {
+      const leg = new T.Mesh(new T.CylinderGeometry(0.05, 0.04, 1.16, 16), woodMat);
+      leg.position.set(sx, -0.62, sz); leg.castShadow = true; scene.add(leg);
+    }
+    const floor = new T.Mesh(new T.PlaneGeometry(30, 18), mat({ color: '#8f8274', roughness: 0.85, texture: 'wood' }, 4));
+    floor.rotation.x = -Math.PI / 2; floor.position.y = -1.2; floor.receiveShadow = true; scene.add(floor);
+    const wall = new T.Mesh(new T.PlaneGeometry(24, 6), mat({ color: '#c9bfae', roughness: 0.9, texture: 'plaster' }, 3));
+    wall.position.set(0, 1.4, -4.2 * dir);
+    if (dir < 0) wall.rotation.y = Math.PI;
+    wall.receiveShadow = true; scene.add(wall);
+  } else if (ground === 'street') {
+    const floor = new T.Mesh(new T.PlaneGeometry(30, 30), mat({ color: '#8f8b84', roughness: 0.9 }));
+    floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
+  } else if (ground === 'pad') {
+    // a launch pad — concrete apron with a scorch-darkened center
+    // circle, a service mast off to the side, distant flat horizon.
+    const apron = new T.Mesh(new T.CylinderGeometry(7.5, 7.5, 0.08, 48), mat({ color: '#a9a49a', roughness: 0.9 }));
+    apron.position.y = -0.04; apron.receiveShadow = true; scene.add(apron);
+    const mark = new T.Mesh(new T.CircleGeometry(2.2, 40), mat({ color: '#7c766c', roughness: 0.95 }));
+    mark.rotation.x = -Math.PI / 2; mark.position.y = 0.005; mark.receiveShadow = true; scene.add(mark);
+    const dirt = new T.Mesh(new T.PlaneGeometry(60, 60), mat({ color: '#8f927f', roughness: 1 }));
+    dirt.rotation.x = -Math.PI / 2; dirt.position.y = -0.09; dirt.receiveShadow = true; scene.add(dirt);
+    // service/lightning mast — a slender tower with cross-braces
+    // and a small crane arm, the silhouette a pad needs
+    const mastMat = mat({ color: '#5f6668', roughness: 0.55, metalness: 0.6 });
+    const mast = new T.Mesh(new T.BoxGeometry(0.22, 4.4, 0.22), mastMat);
+    mast.position.set(-2.9, 2.2, -1.8); mast.castShadow = true; scene.add(mast);
+    for (let i = 0; i < 5; i++) {
+      const brace = new T.Mesh(new T.BoxGeometry(0.5, 0.05, 0.05), mastMat);
+      brace.position.set(-2.9, 0.6 + i * 0.8, -1.8); brace.rotation.z = i % 2 ? 0.5 : -0.5; scene.add(brace);
+    }
+    const arm = new T.Mesh(new T.BoxGeometry(1.5, 0.08, 0.08), mastMat);
+    arm.position.set(-2.3, 4.1, -1.8); arm.castShadow = true; scene.add(arm);
+    // distant horizon band — flat coastal plain haze
+    const horizon = new T.Mesh(new T.PlaneGeometry(80, 8), mat({ color: '#b9c4c2', roughness: 1 }));
+    horizon.position.set(0, 2.6, -26); scene.add(horizon);
+  } else if (ground === 'void') {
+    // space — no floor, a deterministic starfield, nothing to land on
+    const rng = (() => { let s = 1337; return () => (s = (s * 16807) % 2147483647) / 2147483647; })();
+    const pos = new Float32Array(420 * 3);
+    for (let i = 0; i < 420; i++) {
+      const r = 18 + rng() * 20, th = rng() * Math.PI * 2, ph = Math.acos(2 * rng() - 1);
+      pos[i * 3] = r * Math.sin(ph) * Math.cos(th);
+      pos[i * 3 + 1] = Math.abs(r * Math.cos(ph)) * 0.7 - 0.4;
+      pos[i * 3 + 2] = r * Math.sin(ph) * Math.sin(th);
+    }
+    const geo = new T.BufferGeometry();
+    geo.setAttribute('position', new T.BufferAttribute(pos, 3));
+    const stars = new T.Points(geo, new T.PointsMaterial({ color: 0xdde4f0, size: 0.06, sizeAttenuation: true }));
+    scene.add(stars);
+    const below = new T.Mesh(new T.PlaneGeometry(80, 80), mat({ color: '#0a0d16', roughness: 1 }));
+    below.rotation.x = -Math.PI / 2; below.position.y = -3; scene.add(below);
+  } else if (ground === 'desert') {
+    const sand = new T.Mesh(new T.PlaneGeometry(80, 80), mat({ color: '#d9b87c', roughness: 1 }));
+    sand.rotation.x = -Math.PI / 2; sand.position.y = -0.05; sand.receiveShadow = true; scene.add(sand);
+    for (const [x, z, s] of [[-9, -12, 5.5], [7, -16, 7], [14, -9, 4]] as const) {
+      const dune = new T.Mesh(new T.SphereGeometry(s, 24, 12), mat({ color: '#cfa96c', roughness: 1 }));
+      dune.scale.y = 0.14; dune.position.set(x, -0.05, z); scene.add(dune);
+    }
+  } else if (ground === 'ocean') {
+    const sea = new T.Mesh(new T.PlaneGeometry(90, 90), mat({ color: '#2e5d72', roughness: 0.55, metalness: 0.1 }));
+    sea.rotation.x = -Math.PI / 2; sea.position.y = -0.35; sea.receiveShadow = true; scene.add(sea);
+    const horizon = new T.Mesh(new T.PlaneGeometry(90, 6), mat({ color: '#a8bfca', roughness: 1 }));
+    horizon.position.set(0, 2.4, -30); scene.add(horizon);
+  } else if (ground === 'meadow') {
+    const grass = new T.Mesh(new T.PlaneGeometry(70, 70), mat({ color: '#7d9a6a', roughness: 1 }));
+    grass.rotation.x = -Math.PI / 2; grass.position.y = -0.02; grass.receiveShadow = true; scene.add(grass);
+    for (const [x, z, s] of [[-6, -8, 0.5], [5, -11, 0.7], [9, -5, 0.4]] as const) {
+      const rock = new T.Mesh(new T.SphereGeometry(s, 14, 10), mat({ color: '#8d8d84', roughness: 0.9 }));
+      rock.scale.y = 0.6; rock.position.set(x, s * 0.35, z); rock.castShadow = true; scene.add(rock);
+    }
+  } else {
+    // studio sweep — seamless cyclorama, a touch darker than the subject
+    // so pale objects keep their silhouette
+    const floor = new T.Mesh(cycloramaGeometry(T), mat({ color: '#c5beb0', roughness: 0.85, texture: 'plaster' }, 3));
+    floor.receiveShadow = true; scene.add(floor);
+  }
+}
+
+function applyLights(T: THREE, spec: SceneSpec, scene: InstanceType<THREE['Scene']>) {
+  const amb = new T.AmbientLight(new T.Color('#ffffff'), spec.ambient * 0.55);
+  amb.name = 'lt:ambient'; scene.add(amb);
+  let i = 0;
+  for (const l of spec.lights) {
+    const name = `lt:${i++}:${l.kind}`;
+    if (l.kind === 'ambient') {
+      const h = new T.HemisphereLight(new T.Color(l.color), new T.Color('#565048'), l.intensity);
+      h.name = name; scene.add(h);
+    } else if (l.kind === 'point') {
+      const p = new T.PointLight(new T.Color(l.color), l.intensity * 6, 14, 1.6);
+      if (l.position) p.position.set(...l.position); p.castShadow = false; p.name = name; scene.add(p);
+    } else {
+      const d = new T.DirectionalLight(new T.Color(l.color), l.intensity);
+      if (l.position) d.position.set(...l.position);
+      if (l.kind === 'key') {
+        d.castShadow = true;
+        d.shadow.mapSize.set(2048, 2048);
+        d.shadow.camera.near = 0.5; d.shadow.camera.far = 25;
+        d.shadow.camera.left = -5; d.shadow.camera.right = 5;
+        d.shadow.camera.top = 5; d.shadow.camera.bottom = -5;
+        d.shadow.bias = -0.0006; d.shadow.normalBias = 0.025; d.shadow.radius = 6;
+      }
+      d.name = name; scene.add(d);
+    }
+  }
+}
+
+// GLB/GLTF loading — real geometry lands on the entity's own node
+async function loadGlb(_T: THREE, uri: string, offset?: [number, number, number]) {
+  const { GLTFLoader } = await import('three/examples/jsm/loaders/GLTFLoader.js');
+  const gltf = await new GLTFLoader().loadAsync(uri);
+  gltf.scene.traverse((o) => {
+    const m = o as InstanceType<THREE['Mesh']>;
+    if (m.isMesh) { m.castShadow = true; m.receiveShadow = true; }
+  });
+  if (offset) gltf.scene.position.set(...offset);
+  return gltf.scene;
+}
+
+// scene nodes → groups keyed by entity id; furniture and products get
+// contact shadows, hanging fixtures carry real warm light
+async function buildNodes(T: THREE, spec: SceneSpec, scene: InstanceType<THREE['Scene']>) {
+  const groups = new Map<string, InstanceType<THREE['Group']>>();
+  for (const n of spec.nodes) {
+    const group = new T.Group();
+    group.name = n.id;               // entity id lives on the node
+    for (const p of n.parts) {
+      if (p.shape === 'glb' && p.uri) {
+        try { group.add(await loadGlb(T, p.uri, p.offset)); } catch { /* asset failed — node stays honest */ }
+      } else group.add(makeMesh(T, p));
+    }
+    const mounted = /pendant|window|sign|sconce|chandelier/.test(n.name);
+    if (spec.nodes.length === 1 && !mounted && spec.ground !== 'room' && spec.ground !== 'void') group.add(contactShadow(T, 1.1));
+    if (/pendant|lamp|sconce|chandelier/.test(n.name)) {
+      const pl = new T.PointLight(new T.Color('#ffbe78'), 5, 5.5, 1.8);
+      pl.position.set(0, 0.05, 0); group.add(pl);
+    }
+    group.position.set(...n.position);
+    group.rotation.y = n.rotationY;
+    group.scale.set(n.scale * n.widthScale, n.scale * n.heightScale, n.scale * (n.depthScale ?? 1));
+    scene.add(group);
+    groups.set(n.id, group);
+  }
+  return groups;
+}
+
+function applyAtmosphere(T: THREE, spec: SceneSpec, scene: InstanceType<THREE['Scene']>) {
+  const night = spec.mood === 'night';
+  const sky = spec.sky ?? (night ? '#141311' : spec.ground === 'room' ? '#7d7468' : '#cfc9be');
+  const bg = spec.sky ?? (night ? '#161513' : spec.ground === 'room' ? '#8a8074' : '#d3ccc0');
+  scene.fog = spec.ground === 'void' ? null : new T.Fog(new T.Color(sky), 9, 26);
+  scene.background = new T.Color(bg);
+  // the room environment is the dominant illuminant — mood means
+  // nothing unless it dims too ("make it nighttime" must read)
+  scene.environmentIntensity =
+    night ? 0.16 : spec.mood === 'golden' ? 0.75 : spec.mood === 'overcast' ? 0.7 : 1.0;
+}
+
+// full scene build — camera plus the entity-id → object map the
+// component-ID pass needs to color pixels by entity
+export async function buildAll(T: THREE, spec: SceneSpec, scene: InstanceType<THREE['Scene']>) {
+  applyAtmosphere(T, spec, scene);
+  const groups = await buildNodes(T, spec, scene);
+  buildGround(T, spec.ground, spec, scene);
+  applyLights(T, spec, scene);
+  const cam = new T.PerspectiveCamera(spec.camera.fov, 16 / 9, 0.05, 60);
+  cam.position.set(...spec.camera.position);
+  cam.lookAt(...spec.camera.target);
+  return { cam, groups };
+}
+
+export function baseRenderer(T: THREE, canvas: InstanceType<THREE['WebGLRenderer']>['domElement'] extends never ? never : HTMLCanvasElement, w: number, h: number) {
+  const r = new T.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, alpha: false });
+  r.setSize(w, h, false);
+  r.setPixelRatio(1);
+  r.outputColorSpace = T.SRGBColorSpace;
+  r.toneMapping = T.ACESFilmicToneMapping;
+  r.toneMappingExposure = 1.05;
+  r.shadowMap.enabled = true;
+  r.shadowMap.type = T.PCFSoftShadowMap;
+  return r;
+}
+
+export async function envOf(T: THREE, renderer: InstanceType<THREE['WebGLRenderer']>) {
+  const { RoomEnvironment } = await import('three/examples/jsm/environments/RoomEnvironment.js');
+  const pmrem = new T.PMREMGenerator(renderer);
+  const env = pmrem.fromScene(new RoomEnvironment(), 0.06).texture;
+  pmrem.dispose();
+  return env;
+}
+
+// ── snapshot path: world → dataURL (history/provenance frames) ──
+let snapRenderer: InstanceType<THREE['WebGLRenderer']> | null = null;
+let snapEnv: InstanceType<THREE['Texture']> | null = null;
+
+export async function renderSceneSnapshot(world: WorldState, width = 1600, height = 900): Promise<string | null> {
+  try {
+    const T = await three();
+    const canvas = document.createElement('canvas');
+    canvas.width = width; canvas.height = height;
+    if (!snapRenderer) {
+      snapRenderer = baseRenderer(T, canvas, width, height);
+      snapEnv = await envOf(T, snapRenderer);
+    } else snapRenderer.setSize(width, height, false);
+    const spec = buildScene(world);
+    const scene = new T.Scene();
+    scene.environment = snapEnv;
+    const { cam } = await buildAll(T, spec, scene);
+    cam.aspect = width / height; cam.updateProjectionMatrix();
+    snapRenderer.render(scene, cam);
+    const url = snapRenderer.domElement.toDataURL('image/jpeg', 0.88);
+    scene.traverse((o) => { const m = o as InstanceType<THREE['Mesh']>; m.geometry?.dispose(); });
+    return url;
+  } catch { return null; } // no WebGL (node tests) — caller degrades honestly
+}
+
+// ── live view: the persistent thing you can orbit ────────────
+export type DragKind = 'move' | 'scale' | 'rotate' | 'duplicate';
+export interface DragBegin { kind: DragKind; id: string }
+export interface DragDelta { dx: number; dz: number; factor: number; rad: number; droppedOn: string | null }
+export interface DragEnd { kind: DragKind; id: string; delta: [number, number, number]; factor: number; rad: number; droppedOn: string | null }
+export interface DragMods { alt?: boolean; shift?: boolean }
+export interface SpatialView {
+  setWorld(w: WorldState): void;
+  /** canvas coords in 0..1 → entity id of the hit node, or null */
+  pick(nx: number, ny: number): string | null;
+  /** apply a derived pose (trajectory playback) — lifts, hides
+      separated stages, lights burning engines, rotates rigid
+      assemblies. Null returns the assembled at-rest presentation.
+      Never mutates the world. */
+  setPose(p: Pose | null): void;
+  /** selection adornment — ring + scale handle on the picked entity */
+  setSelected(id: string | null): void;
+  /** pointer down → what did the hand catch? A drag previews on the
+      live groups only — the commit is the caller's typed intent.
+      alt → duplicate-drag; shift (or the ring) → rotate. */
+  beginDrag(nx: number, ny: number, mods?: DragMods): DragBegin | null;
+  /** live drag → the transient delta/factor/angle for the readout */
+  dragTo(nx: number, ny: number): DragDelta | null;
+  /** release → the final gesture for the caller to commit */
+  endDrag(): DragEnd | null;
+  /** aborted gesture — restores the base transform, commits nothing */
+  cancelDrag(): void;
+  dispose(): void;
+}
+
+export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState): SpatialView {
+  // a facade around the async init — callers get a working handle
+  // immediately; the latest world always reaches the real view
+  let inner: { setWorld(w: WorldState): void; dispose(): void } | null = null;
+  let latest = world;
+  let latestPose: Pose | null = null;
+  // gesture plumbing — bound once three.js is loaded; the facade
+  // forwards to these so pointer events never race the async init
+  let selected: string | null = null;
+  let beginDrag: ((nx: number, ny: number, mods?: DragMods) => DragBegin | null) | null = null;
+  let dragTo: ((nx: number, ny: number) => DragDelta | null) | null = null;
+  let endDrag: (() => DragEnd | null) | null = null;
+  let cancelDrag: (() => void) | null = null;
+  // pick raycasts the actual scene against entity-id groups — the
+  // facade is inert until init wires it
+  let livePick: ((nx: number, ny: number) => string | null) | null = null;
+  void (async () => {
+    const T = await three();
+    const { OrbitControls } = await import('three/examples/jsm/controls/OrbitControls.js');
+    const renderer = baseRenderer(T, canvas, canvas.clientWidth || 800, canvas.clientHeight || 450);
+    const env = await envOf(T, renderer);
+    let scene = new T.Scene(); scene.environment = env;
+    let spec = buildScene(latest);
+    applyAtmosphere(T, spec, scene);
+    let groups = await buildNodes(T, spec, scene);
+    buildGround(T, spec.ground, spec, scene);
+    applyLights(T, spec, scene);
+
+    // ── derived pose — trajectory playback lifts, separates, and
+    // lights engines without rebuilding the scene. Reads the shared
+    // clock's pose each frame so rebuild tweens can't fight it, and
+    // restores every touched group when playback ends. Purely
+    // presentational: no world writes, no hash inputs.
+    let baseY = new Map<string, number>(spec.nodes.map((n) => [n.id, n.position[1]]));
+    let basePos = new Map<string, [number, number, number]>(spec.nodes.map((n) => [n.id, [...n.position] as [number, number, number]]));
+    let baseRotX = new Map<string, number>(spec.nodes.map((n) => [n.id, groups.get(n.id)?.rotation.x ?? 0]));
+    type Mat = InstanceType<THREE['MeshPhysicalMaterial']>;
+    // exhaust plume — lazily built once per engine group, anchored at
+    // the group's bounding-box bottom. Length follows pose.power (the
+    // solver's thrust fraction); flicker is a deterministic function
+    // of sim time so replay is frame-identical.
+    const flameFor = (g: InstanceType<THREE['Group']>) => {
+      let f = g.userData.flame as InstanceType<THREE['Group']> | undefined;
+      if (f) return f;
+      f = new T.Group();
+      // cones hang apex-up: the flame group's origin sits at the
+      // nozzle lip and the plume extends downward. scale.y stretches
+      // it — power 1 reads as a full plume, not a glow.
+      const outer = new T.Mesh(new T.ConeGeometry(0.2, 1.3, 14, 1, true),
+        new T.MeshBasicMaterial({ color: 0xff7a20, transparent: true, opacity: 0.6, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }));
+      outer.position.y = -0.65;
+      const inner = new T.Mesh(new T.ConeGeometry(0.09, 0.8, 12, 1, true),
+        new T.MeshBasicMaterial({ color: 0xfff2c4, transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false }));
+      inner.position.y = -0.4;
+      const light = new T.PointLight(0xff9a3a, 0, 5);
+      light.position.y = -0.6;
+      outer.userData.isFlame = inner.userData.isFlame = true;
+      f.add(outer, inner, light);
+      const box = new T.Box3().setFromObject(g);
+      f.position.y = Number.isFinite(box.min.y) ? box.min.y - g.position.y : -0.1;
+      g.add(f);
+      g.userData.flame = f;
+      return f;
+    };
+    const applyPose = () => {
+      const pose = latestPose;
+      // a spin pose is a rigid-body rotation — the pivot is the
+      // contact edge the solver used, resolved from the spinning
+      // groups' own geometry (bottom, rear = the −z edge)
+      const spinPose = pose && 'spin' in pose ? pose : null;
+      const flyPose = pose && !('spin' in pose) ? pose : null;
+      let pivot: InstanceType<THREE['Vector3']> | null = null;
+      if (spinPose && spinPose.rad > 1e-6) {
+        const box = new T.Box3();
+        for (const id of spinPose.spin) { const g = groups.get(id); if (g) box.expandByObject(g); }
+        if (!box.isEmpty())
+          pivot = new T.Vector3((box.min.x + box.max.x) / 2, box.min.y, spinPose.edge === 'rear' ? box.min.z : box.max.z);
+      }
+      for (const [id, g] of groups) {
+        const inPose = !!pose && (spinPose ? spinPose.spin.includes(id) : flyPose!.lift.includes(id));
+        if (inPose && spinPose) {
+          // the whole assembly swings about the pivot — position on
+          // the arc, frame rotating with the body
+          g.visible = true;
+          const bp = basePos.get(id);
+          if (bp && pivot) {
+            const a = -spinPose.rad;      // rad>0 = tips toward the rear edge's side
+            const dy = bp[1] - pivot.y, dz = bp[2] - pivot.z;
+            g.position.set(
+              bp[0],
+              pivot.y + dy * Math.cos(a) - dz * Math.sin(a),
+              pivot.z + dy * Math.sin(a) + dz * Math.cos(a));
+            g.rotation.x = (baseRotX.get(id) ?? 0) + a;
+          }
+        } else if (inPose && flyPose) {
+          g.visible = !flyPose.hide.includes(id);
+          const by = baseY.get(id);
+          if (by !== undefined) g.position.y = by + flyPose.climb * POSE_LIFT;
+          const burning = flyPose.burn.includes(id) && g.visible;
+          // flicker from sim time — same t, same flame
+          const fl = 0.82 + 0.18 * Math.sin(flyPose.t * 43.1) * Math.sin(flyPose.t * 29.7);
+          const flame = g.userData.flame ?? (burning ? flameFor(g) : undefined);
+          if (flame) {
+            flame.visible = burning;
+            if (burning) {
+              flame.scale.set(1, (0.6 + flyPose.power * 1.4) * fl, 1);
+              const light = flame.children[2] as InstanceType<THREE['PointLight']>;
+              light.intensity = 3.2 * flyPose.power * fl;
+            }
+          }
+          g.traverse((m) => {
+            const mm = m as InstanceType<THREE['Mesh']>;
+            if (!mm.isMesh || Array.isArray(mm.material) || mm.userData.isFlame) return;
+            const mat = mm.material as Mat;
+            if (!mat.emissive) return;
+            if (mm.userData.e0 === undefined) mm.userData.e0 = { c: mat.emissive.getHex(), i: mat.emissiveIntensity };
+            if (burning) { mat.emissive.setHex(0xff8a2a); mat.emissiveIntensity = 1.6; }
+            else { mat.emissive.setHex(mm.userData.e0.c); mat.emissiveIntensity = mm.userData.e0.i; }
+          });
+        } else if (g.userData.posed) {
+          // released — back to the assembled at-rest presentation
+          g.visible = true;
+          const bp = basePos.get(id);
+          if (bp) g.position.set(bp[0], bp[1], bp[2]);
+          else { const by = baseY.get(id); if (by !== undefined) g.position.y = by; }
+          g.rotation.x = baseRotX.get(id) ?? 0;
+          const flame = g.userData.flame as InstanceType<THREE['Group']> | undefined;
+          if (flame) flame.visible = false;
+          g.traverse((m) => {
+            const mm = m as InstanceType<THREE['Mesh']>;
+            if (!mm.isMesh || Array.isArray(mm.material) || mm.userData.e0 === undefined) return;
+            const mat = mm.material as Mat;
+            mat.emissive.setHex(mm.userData.e0.c); mat.emissiveIntensity = mm.userData.e0.i;
+          });
+        }
+        g.userData.posed = inPose;
+      }
+    };
+    const cam = new T.PerspectiveCamera(spec.camera.fov, (canvas.clientWidth || 800) / (canvas.clientHeight || 450), 0.05, 60);
+    cam.position.set(...spec.camera.position);
+    const controls = new OrbitControls(cam, canvas);
+    controls.enableDamping = true; controls.dampingFactor = 0.08;
+    controls.zoomToCursor = true;            // zoom lands where the eye is
+    controls.enablePan = false;              // orbit + zoom, never lose the object
+    controls.minDistance = 0.9; controls.maxDistance = 14;
+    controls.maxPolarAngle = Math.PI * 0.52;
+    controls.target.set(...spec.camera.target);
+
+    // ── direct manipulation — the hand catches entities. The drag
+    // previews on the live groups only; the release is the caller's
+    // typed intent — the scene never writes to the world.
+    const selRing = new T.Mesh(new T.RingGeometry(0.72, 1, 48),
+      new T.MeshBasicMaterial({ color: 0xb9975b, transparent: true, opacity: 0.7, side: T.DoubleSide, depthWrite: false }));
+    selRing.rotation.x = -Math.PI / 2;
+    const selHandle = new T.Mesh(new T.SphereGeometry(0.055, 18, 18),
+      new T.MeshBasicMaterial({ color: 0xc9a86a, depthTest: false, transparent: true, opacity: 0.95 }));
+    selHandle.renderOrder = 20;
+    // drop target marker — what the held thing would land on
+    const dropRing = new T.Mesh(new T.RingGeometry(0.8, 1, 48),
+      new T.MeshBasicMaterial({ color: 0xd8cf9f, transparent: true, opacity: 0.9, side: T.DoubleSide, depthWrite: false }));
+    dropRing.rotation.x = -Math.PI / 2;
+    selRing.visible = selHandle.visible = dropRing.visible = false;
+    scene.add(selRing, selHandle, dropRing);
+    const ray = new T.Raycaster();
+    const ndc = new T.Vector2();
+    const hitAt = (nx: number, ny: number, excludeId?: string): InstanceType<THREE['Object3D']> | null => {
+      ndc.set(nx * 2 - 1, 1 - ny * 2);
+      ray.setFromCamera(ndc, cam);
+      const targets: InstanceType<THREE['Object3D']>[] = [...groups.entries()].filter(([id]) => id !== excludeId).map(([, g]) => g);
+      // invisible adornments must never eat a ray meant for an entity
+      if (selHandle.visible) targets.push(selHandle);
+      if (selRing.visible) targets.push(selRing);
+      return ray.intersectObjects(targets, true)[0]?.object ?? null;
+    };
+    const entityIdOf = (hit: InstanceType<THREE['Object3D']> | null): string | null => {
+      for (let o: InstanceType<THREE['Object3D']> | null = hit; o; o = o.parent)
+        for (const [id, g] of groups) if (g === o) return id;
+      return null;
+    };
+    const updateAdorn = () => {
+      const g = selected ? groups.get(selected) : null;
+      const show = !!g && !latestPose;
+      selRing.visible = selHandle.visible = show;
+      if (g && show) {
+        const box = new T.Box3().setFromObject(g);
+        const r = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2 + 0.07;
+        selRing.position.set((box.min.x + box.max.x) / 2, box.min.y + 0.012, (box.min.z + box.max.z) / 2);
+        selRing.scale.setScalar(r);
+        selHandle.position.set(box.max.x + 0.045, box.max.y + 0.045, box.max.z + 0.045);
+      }
+      const dt = drag && (drag.kind === 'move' || drag.kind === 'duplicate') && drag.dropId ? groups.get(drag.dropId) : null;
+      dropRing.visible = !!dt;
+      if (dt) {
+        const box = new T.Box3().setFromObject(dt);
+        const r = Math.max(box.max.x - box.min.x, box.max.z - box.min.z) / 2 + 0.09;
+        dropRing.position.set((box.min.x + box.max.x) / 2, box.max.y + 0.02, (box.min.z + box.max.z) / 2);
+        dropRing.scale.setScalar(r);
+      }
+    };
+
+    type DragState =
+      | { kind: 'move' | 'duplicate'; id: string; plane: InstanceType<THREE['Plane']>; grab: InstanceType<THREE['Vector3']>; basePos: InstanceType<THREE['Vector3']>; g: InstanceType<THREE['Object3D']>; cur: [number, number, number]; dropId: string | null }
+      | { kind: 'scale'; id: string; g: InstanceType<THREE['Object3D']>; baseScale: InstanceType<THREE['Vector3']>; centerN: InstanceType<THREE['Vector2']>; h0: number; factor: number }
+      | { kind: 'rotate'; id: string; g: InstanceType<THREE['Object3D']>; baseRot: number; centerN: InstanceType<THREE['Vector2']>; a0: number; rad: number };
+    let drag: DragState | null = null;
+
+    const screenAngle = (centerN: InstanceType<THREE['Vector2']>, nx: number, ny: number) =>
+      Math.atan2(1 - ny * 2 - centerN.y, nx * 2 - 1 - centerN.x);
+    const startRotate = (id: string, g: InstanceType<THREE['Object3D']>, nx: number, ny: number): DragBegin => {
+      const c = new T.Box3().setFromObject(g).getCenter(new T.Vector3()).project(cam);
+      const centerN = new T.Vector2(c.x, c.y);
+      drag = { kind: 'rotate', id, g, baseRot: g.rotation.y, centerN, a0: screenAngle(centerN, nx, ny), rad: 0 };
+      controls.enabled = false;
+      return { kind: 'rotate', id };
+    };
+    const startSlide = (kind: 'move' | 'duplicate', id: string, g: InstanceType<THREE['Object3D']>, nx: number, ny: number): DragBegin | null => {
+      const box = new T.Box3().setFromObject(g);
+      const plane = new T.Plane(new T.Vector3(0, 1, 0), -box.min.y);
+      const grab = new T.Vector3();
+      ndc.set(nx * 2 - 1, 1 - ny * 2);
+      ray.setFromCamera(ndc, cam);
+      if (!ray.ray.intersectPlane(plane, grab)) return null;
+      drag = { kind, id, plane, grab: grab.clone(), basePos: g.position.clone(), g, cur: [0, 0, 0], dropId: null };
+      controls.enabled = false;
+      return { kind, id };
+    };
+
+    beginDrag = (nx: number, ny: number, mods?: DragMods): DragBegin | null => {
+      if (latestPose || drag) return null;               // playback owns the transforms
+      const hit = hitAt(nx, ny);
+      if (!hit) return null;
+      // the scale handle belongs to the selection — pull it away
+      // from the entity's screen center to grow, push in to shrink
+      if (hit === selHandle && selected) {
+        const g = groups.get(selected);
+        if (!g) return null;
+        const c = new T.Box3().setFromObject(g).getCenter(new T.Vector3()).project(cam);
+        const hN = selHandle.position.clone().project(cam);
+        const centerN = new T.Vector2(c.x, c.y);
+        drag = { kind: 'scale', id: selected, g, baseScale: g.scale.clone(), centerN, h0: Math.max(1e-4, new T.Vector2(hN.x, hN.y).distanceTo(centerN)), factor: 1 };
+        controls.enabled = false;
+        return { kind: 'scale', id: selected };
+      }
+      // the ring is the rotate handle — grab it and sweep
+      if (hit === selRing && selected && canMove(latest, selected)) {
+        const g = groups.get(selected);
+        return g ? startRotate(selected, g, nx, ny) : null;
+      }
+      const id = entityIdOf(hit);
+      if (!id || !canMove(latest, id)) return null;      // synced parts & non-objects orbit instead
+      const g = groups.get(id);
+      if (!g) return null;
+      selected = id;                                     // grabbed → selected
+      if (mods?.shift) return startRotate(id, g, nx, ny);
+      return startSlide(mods?.alt ? 'duplicate' : 'move', id, g, nx, ny);
+    };
+    dragTo = (nx: number, ny: number): DragDelta | null => {
+      const d = drag;
+      if (!d) return null;
+      if (d.kind === 'scale') {
+        const dist = new T.Vector2(nx * 2 - 1, 1 - ny * 2).distanceTo(d.centerN);
+        const factor = Math.max(0.4, Math.min(2.5, dist / d.h0));
+        d.factor = factor;
+        d.g.scale.copy(d.baseScale).multiplyScalar(factor);
+        return { dx: 0, dz: 0, factor, rad: 0, droppedOn: null };
+      }
+      if (d.kind === 'rotate') {
+        const a = screenAngle(d.centerN, nx, ny);
+        let rad = a - d.a0;
+        while (rad > Math.PI) rad -= 2 * Math.PI;
+        while (rad < -Math.PI) rad += 2 * Math.PI;
+        d.rad = rad;
+        d.g.rotation.y = d.baseRot + rad;
+        return { dx: 0, dz: 0, factor: 1, rad, droppedOn: null };
+      }
+      // move | duplicate — slide on the grab plane, watch for a drop target
+      const pt = new T.Vector3();
+      ndc.set(nx * 2 - 1, 1 - ny * 2);
+      ray.setFromCamera(ndc, cam);
+      if (!ray.ray.intersectPlane(d.plane, pt)) return null;
+      const dx = pt.x - d.grab.x, dz = pt.z - d.grab.z;
+      d.cur = [dx, 0, dz];
+      d.g.position.set(d.basePos.x + dx, d.basePos.y, d.basePos.z + dz);
+      // a drop target must be a canonical entity — inferred furniture
+      // fill can't hold anything (the reducer would refuse anyway)
+      const hitId = entityIdOf(hitAt(nx, ny, d.id));
+      d.dropId = hitId && latest.objects.some((o) => o.id === hitId) ? hitId : null;
+      return { dx, dz, factor: 1, rad: 0, droppedOn: d.dropId };
+    };
+    endDrag = (): DragEnd | null => {
+      const d = drag;
+      if (!d) return null;
+      const out: DragEnd = d.kind === 'scale'
+        ? { kind: 'scale', id: d.id, delta: [0, 0, 0], factor: d.factor, rad: 0, droppedOn: null }
+        : d.kind === 'rotate'
+          ? { kind: 'rotate', id: d.id, delta: [0, 0, 0], factor: 1, rad: d.rad, droppedOn: null }
+          : { kind: d.kind, id: d.id, delta: d.cur, factor: 1, rad: 0, droppedOn: d.dropId };
+      drag = null; controls.enabled = true;
+      return out;
+    };
+    cancelDrag = () => {
+      const d = drag;
+      if (!d) return;
+      if (d.kind === 'scale') d.g.scale.copy(d.baseScale);
+      else if (d.kind === 'rotate') d.g.rotation.y = d.baseRot;
+      else d.g.position.copy(d.basePos);
+      drag = null; controls.enabled = true;
+    };
+
+    const resize = () => {
+      const w = canvas.clientWidth, h = canvas.clientHeight;
+      if (!w || !h) return;
+      renderer.setSize(w, h, false);
+      cam.aspect = w / h; cam.updateProjectionMatrix();
+    };
+    const ro = new ResizeObserver(resize); ro.observe(canvas);
+
+    // ── continuity — "the same thing becoming something else" ──
+    // a rebuild never flashes: surviving nodes inherit their previous
+    // transform and material values, then glide to the new targets;
+    // new nodes fade up, removed nodes fade out, the camera glides
+    type Tween = { t0: number; dur: number; fn: (k: number) => void; done?: () => void };
+    let tweens: Tween[] = [];
+    const ease = (t: number) => 1 - Math.pow(1 - t, 3);
+    const add = (dur: number, fn: (k: number) => void, done?: () => void) => tweens.push({ t0: performance.now(), dur, fn, done });
+    const num = (o: Record<string, number>, k: string, to: number, dur = 650) => {
+      const from = o[k]; if (Math.abs(from - to) < 1e-4) return;
+      add(dur, (t) => { o[k] = from + (to - from) * t; });
+    };
+    const vec = (v: InstanceType<THREE['Vector3']>, to: [number, number, number], dur = 850) => {
+      const f = v.clone();
+      add(dur, (t) => v.set(f.x + (to[0] - f.x) * t, f.y + (to[1] - f.y) * t, f.z + (to[2] - f.z) * t));
+    };
+    const col = (c: InstanceType<THREE['Color']>, to: InstanceType<THREE['Color']>, dur = 650) => {
+      const f = c.clone(); add(dur, (t) => c.lerpColors(f, to, t));
+    };
+    const MORPH = ['opacity', 'roughness', 'metalness', 'transmission', 'emissiveIntensity'] as const;
+    const fadeIn = (obj: InstanceType<THREE['Object3D']>, dur = 500) =>
+      obj.traverse((m) => {
+        const mm = m as InstanceType<THREE['Mesh']>;
+        if (!mm.isMesh || !mm.material || Array.isArray(mm.material)) return;
+        const mat = mm.material as Mat, target = mat.opacity;
+        mat.transparent = true; mat.opacity = 0;
+        add(dur, (t) => { mat.opacity = target * t; }, () => { mat.transparent = target < 1 || mat.transmission > 0; });
+      });
+    const morph = (group: InstanceType<THREE['Object3D']>, old: InstanceType<THREE['Object3D']>) => {
+      group.traverse((m) => {
+        const mm = m as InstanceType<THREE['Mesh']>;
+        if (!mm.isMesh || !mm.material || Array.isArray(mm.material)) return;
+        const mat = mm.material as Mat;
+        const prev = (old.getObjectByName(mm.name) as InstanceType<THREE['Mesh']>)?.material as Mat | undefined;
+        if (!prev || Array.isArray(prev)) return fadeIn(mm, 420);
+        const toC = mat.color.clone();
+        const to = MORPH.map((k) => mat[k]);
+        mat.color.copy(prev.color);
+        MORPH.forEach((k) => { mat[k] = prev[k]; });
+        if (prev.emissive && mat.emissive) mat.emissive.copy(prev.emissive);
+        mat.transparent = prev.transparent;
+        col(mat.color, toC);
+        MORPH.forEach((k, i) => num(mat as unknown as Record<string, number>, k, to[i]));
+      });
+    };
+
+    let raf = 0; let alive = true;
+    const loop = () => {
+      if (!alive) return;
+      const now = performance.now();
+      tweens = tweens.filter((tw) => {
+        const k = Math.min(1, (now - tw.t0) / tw.dur);
+        tw.fn(ease(k));
+        if (k >= 1) { tw.done?.(); return false; }
+        return true;
+      });
+      applyPose();                               // derived pose last — it wins over tweens
+      updateAdorn();                             // adornment tracks the live bounds
+      controls.update(); renderer.render(scene, cam); raf = requestAnimationFrame(loop);
+    };
+    loop();
+
+    inner = {
+      async setWorld(next: WorldState) {
+        spec = buildScene(next);
+        const prev = scene;
+        const prevGroups = new Map<string, InstanceType<THREE['Object3D']>>();
+        const prevLights = new Map<string, InstanceType<THREE['Light']>>();
+        prev.traverse((o) => {
+          const g = o as InstanceType<THREE['Group']>;
+          if (g.isGroup && g.name) prevGroups.set(g.name, g);
+          const li = o as InstanceType<THREE['Light']>;
+          if (li.isLight && li.name) prevLights.set(li.name, li);
+        });
+        const prevBg = (prev.background as InstanceType<THREE['Color']> | null)?.clone();
+        const prevFog = prev.fog ? (prev.fog as InstanceType<THREE['Fog']>).color.clone() : null;
+
+        const s2 = new T.Scene(); s2.environment = env;
+        // atmosphere seeds from the previous scene, then settles
+        applyAtmosphere(T, spec, s2);
+        const bgTo = (s2.background as InstanceType<THREE['Color']>).clone();
+        const fogTo = s2.fog ? (s2.fog as InstanceType<THREE['Fog']>).color.clone() : null;
+        const envTo = s2.environmentIntensity;
+        if (prevBg) { s2.background = prevBg; col(prevBg, bgTo, 700); }
+        if (prevFog && s2.fog && fogTo) { const fc = (s2.fog as InstanceType<THREE['Fog']>).color; fc.copy(prevFog); col(fc, fogTo, 700); }
+        s2.environmentIntensity = prev.environmentIntensity ?? envTo;
+        num(s2 as unknown as Record<string, number>, 'environmentIntensity', envTo, 800);
+
+        groups = await buildNodes(T, spec, s2);
+        baseY = new Map(spec.nodes.map((n) => [n.id, n.position[1]]));
+        basePos = new Map(spec.nodes.map((n) => [n.id, [...n.position] as [number, number, number]]));
+        baseRotX = new Map(spec.nodes.map((n) => [n.id, groups.get(n.id)?.rotation.x ?? 0]));
+        for (const n of spec.nodes) {
+          const g = groups.get(n.id)!;
+          const old = prevGroups.get(n.id);
+          if (!old) { fadeIn(g); continue; }
+          g.position.copy(old.position); g.rotation.y = old.rotation.y; g.scale.copy(old.scale);
+          vec(g.position, n.position);
+          { const f = old.rotation.y, t0 = n.rotationY; let d = t0 - f; while (d > Math.PI) d -= 2 * Math.PI; while (d < -Math.PI) d += 2 * Math.PI; add(700, (t) => { g.rotation.y = f + d * t; }); }
+          vec(g.scale, [n.scale * n.widthScale, n.scale * n.heightScale, n.scale * (n.depthScale ?? 1)], 650);
+          morph(g, old);
+        }
+        for (const [id, g] of prevGroups) {
+          if (groups.has(id)) continue;              // survived
+          s2.add(g);                                  // carry it over to say goodbye
+          g.traverse((m) => {
+            const mm = m as InstanceType<THREE['Mesh']>;
+            if (mm.isMesh && mm.material && !Array.isArray(mm.material)) {
+              const mat = mm.material as Mat; mat.transparent = true;
+              const f = mat.opacity; add(420, (t) => { mat.opacity = f * (1 - t); });
+            }
+          });
+          add(430, () => {}, () => { s2.remove(g); g.traverse((m) => (m as InstanceType<THREE['Mesh']>).geometry?.dispose()); });
+        }
+        buildGround(T, spec.ground, spec, s2);
+        applyLights(T, spec, s2);
+        s2.traverse((o) => {
+          const li = o as InstanceType<THREE['Light']>;
+          if (!li.isLight || !li.name || !li.name.startsWith('lt:')) return;
+          const pl = prevLights.get(li.name);
+          if (!pl) return;
+          const toI = li.intensity; const toC = li.color.clone();
+          li.intensity = pl.intensity; li.color.copy(pl.color); li.position.copy(pl.position);
+          num(li as unknown as Record<string, number>, 'intensity', toI, 700);
+          col(li.color, toC, 700);
+        });
+        // camera swings around the subject on a spherical arc — never
+        // cuts straight through the object the way a position lerp does
+        {
+          const t0 = controls.target.clone();
+          const t1 = new T.Vector3(...spec.camera.target);
+          const s0 = new T.Spherical().setFromVector3(cam.position.clone().sub(t0));
+          const s1 = new T.Spherical().setFromVector3(new T.Vector3(...spec.camera.position).sub(t1));
+          let dTheta = s1.theta - s0.theta;
+          while (dTheta > Math.PI) dTheta -= 2 * Math.PI;
+          while (dTheta < -Math.PI) dTheta += 2 * Math.PI;
+          const fov0 = cam.fov;
+          add(950, (k) => {
+            const tt = t0.clone().lerp(t1, k);
+            const sp = new T.Spherical(
+              s0.radius + (s1.radius - s0.radius) * k,
+              s0.phi + (s1.phi - s0.phi) * k,
+              s0.theta + dTheta * k);
+            controls.target.copy(tt);
+            cam.position.copy(tt).add(new T.Vector3().setFromSpherical(sp));
+            cam.fov = fov0 + (spec.camera.fov - fov0) * k;
+            cam.updateProjectionMatrix();
+          });
+        }
+        s2.add(selRing, selHandle, dropRing);           // adornments ride the swap
+        scene = s2;
+        // the outgoing scene is fully replaced — nodes that faded out
+        // were reparented into s2 and dispose themselves on completion
+        prev.traverse((o) => { const m = o as InstanceType<THREE['Mesh']>; m.geometry?.dispose(); (m.material as InstanceType<THREE['Material']>)?.dispose?.(); });
+      },
+      dispose() {
+        alive = false; cancelAnimationFrame(raf); ro.disconnect(); controls.dispose();
+        scene.traverse((o) => { const m = o as InstanceType<THREE['Mesh']>; m.geometry?.dispose(); });
+        renderer.dispose();
+      },
+    };
+    // click → entity: raycast the live scene, walk up to the group
+    // whose name is the entity id — same identity map the ID-mask
+    // pass uses, so photo picking and live picking agree
+    livePick = (nx: number, ny: number) => {
+      const hit = hitAt(nx, ny);
+      if (hit === selHandle || hit === selRing) return selected; // adornment taps keep the selection
+      return entityIdOf(hit);
+    };
+
+    inner.setWorld(latest); // catch up if the world moved while three loaded
+  })();
+  return {
+    setWorld: (w: WorldState) => { latest = w; inner?.setWorld(w); },
+    pick: (nx: number, ny: number) => livePick?.(nx, ny) ?? null,
+    setPose: (p: Pose | null) => { latestPose = p; },
+    setSelected: (id: string | null) => { selected = id; },
+    beginDrag: (nx: number, ny: number, mods?: DragMods) => beginDrag?.(nx, ny, mods) ?? null,
+    dragTo: (nx: number, ny: number) => dragTo?.(nx, ny) ?? null,
+    endDrag: () => endDrag?.() ?? null,
+    cancelDrag: () => { cancelDrag?.(); },
+    dispose: () => { inner?.dispose(); inner = null; },
+  };
+}

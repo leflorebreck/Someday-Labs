@@ -1,0 +1,67 @@
+{
+  "generated": "2026-10-08T23:25:36.171Z",
+  "scenarios": {
+    "mutationLatencyMs": [
+      16.67,
+      4.97,
+      0.86,
+      0.95,
+      1.65
+    ],
+    "draftLatencyMs": [
+      63,
+      64,
+      62,
+      65,
+      63
+    ],
+    "finalLatencyMs": 63,
+    "superseded": 2,
+    "supersedeCorrect": true,
+    "cacheHit": true,
+    "seedStable": true,
+    "seedPerEntity": true,
+    "retryableAttempts": 3,
+    "retryableOutcome": "failed",
+    "nonRetryableAttempts": 1,
+    "nonRetryableOutcome": "unavailable",
+    "flakyRecovery": "ready",
+    "entityIsolation": true,
+    "apiCalls": 8,
+    "jobsByStatus": {
+      "pending": 3,
+      "passes": 3,
+      "rendering": 3,
+      "validating": 3,
+      "ready": 3
+    },
+    "channels": {
+      "A_3d_only": {
+        "interactive": true,
+        "geometryFidelity": "identity (1.0)",
+        "photorealism": "pbr-limited",
+        "appearanceLatencyMs": 0,
+        "apiCallsPerMutation": 0,
+        "stalenessPossible": false
+      },
+      "B_image_only": {
+        "interactive": false,
+        "geometryFidelity": "unverifiable",
+        "photorealism": "provider output (12 results produced)",
+        "appearanceLatencyMs": 64,
+        "apiCallsPerMutation": 1,
+        "stalenessPossible": true
+      },
+      "C_hybrid": {
+        "interactive": true,
+        "geometryFidelity": "iou-gated",
+        "photorealism": "provider output (12 validated results)",
+        "appearanceLatencyMs": 64,
+        "mutationLatencyMs": 5,
+        "apiCallsPerMutation": 1.6,
+        "stalenessPossible": false,
+        "syncProof": "pass: stale jobs never land as current"
+      }
+    }
+  }
+}

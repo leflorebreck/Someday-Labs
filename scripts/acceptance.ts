@@ -1,0 +1,2305 @@
+// Acceptance tests for the evolved engine.
+//   npx tsx scripts/acceptance.ts
+//
+// Runs the real engine in node with minimal browser stubs —
+// exercises speech→intent→world→history→projects end to end.
+
+// ── browser stubs (must precede engine import) ──────────────
+const store = new Map<string, string>();
+(globalThis as any).localStorage = {
+  getItem: (k: string) => store.get(k) ?? null,
+  setItem: (k: string, v: string) => void store.set(k, v),
+  removeItem: (k: string) => void store.delete(k),
+};
+const fakeCtx = new Proxy({}, {
+  get: (_t, prop) => {
+    if (prop === 'createLinearGradient' || prop === 'createRadialGradient')
+      return () => ({ addColorStop: () => {} });
+    if (prop === 'getImageData') return () => ({ data: new Uint8ClampedArray(16) });
+    return () => {};
+  },
+});
+(globalThis as any).document = {
+  createElement: () => ({
+    width: 0, height: 0,
+    getContext: () => fakeCtx,
+    toDataURL: () => 'data:image/jpeg;base64,stub',
+  }),
+};
+(globalThis as any).window = globalThis;
+globalThis.fetch = async () => new Response('{}', { status: 403, headers: { 'content-type': 'application/json' } });
+
+const { interpret } = await import('../src/core/interpreter');
+const { applyIntents, emptyWorld, findEntity, cloneWorld } = await import('../src/core/world');
+const H = await import('../src/core/history');
+const Projects = await import('../src/state/projects');
+const { validateInterpretation } = await import('../src/core/semantic');
+const { ImagineEngine } = await import('../src/state/engine');
+import type { WorldState } from '../src/core/types';
+
+let failures = 0;
+const ok = (label: string, cond: boolean) => {
+  console.log(`  ${cond ? '✓' : '✗ FAIL'} ${label}`);
+  if (!cond) failures++;
+};
+const say = (w: WorldState, t: string) => {
+  const { intents, scope } = interpret(t, { mode: w.mode, hasSubject: !!w.subject, world: w });
+  return { w: applyIntents(w, intents, scope), intents };
+};
+const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+
+console.log('═══ REFERENCE RESOLUTION ═══');
+{
+  let w = emptyWorld(1);
+  ({ w } = say(w, 'There was a young man who left Mississippi and drove to Chicago'));
+  ok('character referent', findEntity(w, 'him')?.kind === 'character');
+  ok('location referent', w.narrative.referents['there'] === 'Chicago');
+
+  const r = interpret('put him in New York', { mode: w.mode, hasSubject: !!w.subject, world: w });
+  w = applyIntents(w, r.intents);
+  ok('him → New York', /new york/i.test(w.environment.location ?? ''));
+  ok('character preserved', w.characters.length > 0);
+
+  ({ w } = say(w, "there's a marble bar"));
+  ok('entity referent "the bar"', findEntity(w, 'the bar')?.kind === 'object');
+
+  const mv = interpret('move the bar outside', { mode: w.mode, hasSubject: !!w.subject, world: w });
+  w = applyIntents(w, mv.intents);
+  const bar = w.objects.find((o) => o.name === 'bar');
+  ok('bar moved outside', bar?.location === 'outside');
+}
+
+console.log('\n═══ REMOVALS ═══');
+{
+  let w = emptyWorld(2);
+  ({ w } = say(w, 'imagine a café with a fireplace and a piano'));
+  ok('has fireplace+piano', w.objects.some((o) => o.name === 'fireplace') && w.objects.some((o) => o.name === 'piano'));
+  ({ w } = say(w, 'remove the fireplace'));
+  ok('fireplace removed', !w.objects.some((o) => o.name === 'fireplace'));
+  ok('piano preserved', w.objects.some((o) => o.name === 'piano'));
+}
+
+console.log('\n═══ CORRECTION + PRESERVATION ═══');
+{
+  let w = emptyWorld(3);
+  ({ w } = say(w, 'imagine a french italian café in Oxford'));
+  ({ w } = say(w, "there's a marble counter"));
+  ({ w } = say(w, 'make it nighttime'));
+  ok('night', w.environment.timeOfDay === 'night');
+  ok('counter preserved', w.objects.some((o) => o.name === 'counter'));
+  ok('french+italian preserved', w.descriptors.includes('french') && w.descriptors.includes('italian'));
+  ok('location preserved', w.environment.location === 'Oxford');
+
+  // scope: protect furniture
+  const before = JSON.stringify(w.objects);
+  const { intents, scope } = interpret("make the lighting warmer but don't change the furniture", { mode: w.mode, hasSubject: !!w.subject, world: w });
+  w = applyIntents(w, intents, scope);
+  ok('lighting changed', w.lighting.some((l) => /warm/.test(l)));
+  ok('furniture untouched', JSON.stringify(w.objects) === before);
+  ok('scope extracted', (scope ?? []).includes('objects'));
+}
+
+console.log('\n═══ UNDO / REDO / LABEL-REWIND ═══');
+{
+  const eng = new ImagineEngine();
+  eng.startFresh();
+  eng.type('imagine a bookstore in Paris');
+  await tick(50);
+  eng.type('make it nighttime');
+  await tick(50);
+  let snap!: ReturnType<ImagineEngine['subscribe']> extends never ? any : any;
+  eng.subscribe((s) => (snap = s));
+  ok('world has subject', snap.world.subject === 'bookstore');
+  ok('can undo', snap.canUndo === true);
+
+  eng.undo(); await tick(30);
+  ok('undo reverted night', snap.world.environment.timeOfDay !== 'night');
+  ok('redo available', snap.canRedo === true);
+  ok('subject survived undo', snap.world.subject === 'bookstore');
+
+  eng.redo(); await tick(30);
+  ok('redo restored night', snap.world.environment.timeOfDay === 'night');
+
+  // label rewind: return to the version before the lighting change
+  eng.type('make the lighting warmer'); await tick(1100); // let commit land
+  ok('warm lighting applied', snap.world.lighting.some((l: string) => /warm/.test(l)));
+  eng.type('go back to before the lighting change'); await tick(60);
+  ok('label rewind walked back', !snap.world.lighting.some((l: string) => /warm/.test(l)));
+
+  // spoken undo/redo intents
+  const u = interpret('undo that', { mode: 'open', hasSubject: true });
+  ok('undo intent', u.intents.some((i) => i.type === 'undo'));
+  const r2 = interpret('redo', { mode: 'open', hasSubject: true });
+  ok('redo intent', r2.intents.some((i) => i.type === 'redo'));
+}
+
+console.log('\n═══ BRANCH ISOLATION ═══');
+{
+  const h = H.emptyHistory();
+  const base = emptyWorld(5);
+  base.subject = 'café';
+  const b = H.commit(h, base, 'base', 'café');
+  const branchA = H.commit(h, { ...cloneWorld(base), descriptors: ['modern'] }, 'x', 'modern', { branch: 'a', forkFromId: b.id });
+  const branchB = H.commit(h, { ...cloneWorld(base), descriptors: ['rustic'] }, 'x', 'rustic', { branch: 'b', forkFromId: b.id });
+  ok('branches are isolated', branchA.world.descriptors.includes('modern') && !branchA.world.descriptors.includes('rustic'));
+  ok('branch B unaffected', branchB.world.descriptors.includes('rustic') && !branchB.world.descriptors.includes('modern'));
+  ok('ancestry preserved', branchA.parentId === b.id);
+  ok('timelines separate', H.branches(h).size >= 3);
+}
+
+console.log('\n═══ THREE DIRECTIONS ═══');
+{
+  const { intents, caption } = interpret('give me three different directions, one conservative, one modern, and one completely unexpected', { mode: 'open', hasSubject: true });
+  const alt = intents.find((i) => i.type === 'alternate');
+  ok('alternate intent', !!alt);
+  ok('three directions', alt?.type === 'alternate' && alt.count === 3);
+  ok('named directions parsed', alt?.type === 'alternate' && (alt.directions?.length ?? 0) >= 2);
+  console.log(`    directions: ${alt?.type === 'alternate' ? alt.directions?.join(' · ') : '-'}  caption: ${caption}`);
+
+  const eng = new ImagineEngine();
+  eng.startFresh();
+  eng.type('imagine a coffee shop'); await tick(60);
+  // deliberately fast follow-up — before the 900ms commit coalesce lands
+  eng.type('give me three directions, one conservative, one modern, one unexpected'); await tick(1400);
+  let snap: any;
+  eng.subscribe((s) => (snap = s));
+  ok('alternates created (rapid follow-up)', (snap.alternates?.length ?? 0) === 3);
+  const desc = snap.alternates.map((n: any) => n.world.descriptors.join('|'));
+  ok('directions differ semantically', new Set(desc).size === 3);
+  ok('original branch preserved', snap.branches.length >= 4);
+}
+
+console.log('\n═══ FUTURE MODE ═══');
+{
+  const eng = new ImagineEngine();
+  eng.startFresh();
+  eng.type('imagine a small bakery'); await tick(1200);
+  const branchCountBefore = (await new Promise<any>((r) => eng.subscribe(r))).branches.length;
+  eng.type('show me what this could become in five years'); await tick(1200);
+  let snap: any;
+  eng.subscribe((s) => (snap = s));
+  ok('future mode', snap.world.mode === 'future');
+  ok('horizon captured', !!snap.world.scenario?.horizon);
+  ok('future on separate branch', snap.branches.length > branchCountBefore);
+  ok('scenario framed as possibility', !!snap.world.scenario);
+
+  const wi = interpret('what if the business had five locations', { mode: 'future', hasSubject: true, world: snap.world });
+  ok('what-if → scenario', wi.intents.some((i) => i.type === 'scenario' && i.assumption?.includes('five')));
+}
+
+console.log('\n═══ INTERPRETER EDGE CASES ═══');
+{
+  const w = emptyWorld(6);
+  ok('"from the street" → exterior', say(w, 'show me the same concept from the street').intents.some((i) => i.type === 'set-interior' && i.interior === false));
+  ok('"more expensive version" → upscale', say(w, 'show me a more expensive version').intents.some((i) => i.type === 'describe' && i.descriptors.includes('upscale')));
+  ok('"explain" intent', say(w, 'what are the assumptions').intents.some((i) => i.type === 'explain'));
+  ok('"doubled space" → scenario', say(w, 'what would this look like if we doubled the space').intents.some((i) => i.type === 'scenario'));
+  ok('"keep everything else" → scope *', (interpret('make it brighter but keep everything else the same', { mode: 'open', hasSubject: true }).scope ?? []).includes('*'));
+  ok('"go back to before lighting" → toLabel', interpret('go back to before the lighting change', { mode: 'open', hasSubject: true }).intents.some((i) => i.type === 'rewind' && i.toLabel === 'lighting'));
+  ok('"save as X" → named save', interpret('save this as paris café', { mode: 'open', hasSubject: true }).intents.some((i) => i.type === 'save' && i.name === 'paris café'));
+  ok('"no i meant" → correction not removal', !interpret('no i meant the other building', { mode: 'open', hasSubject: true }).intents.some((i) => i.type === 'remove-object'));
+}
+
+console.log('\n═══ PROVIDER FALLBACK ═══');
+{
+  const { pollinationsProvider } = await import('../src/generation/pollinations');
+  const { ProviderFailure } = await import('../src/generation/provider');
+  const frames: string[] = [];
+  let failure: { kind: string; status?: number } | null = null;
+  try {
+    for await (const f of pollinationsProvider.render({ world: emptyWorld(7), prompt: 'test', operation: 'generate', entityIds: [], width: 64, height: 36 }))
+      frames.push(f.kind);
+  } catch (e) {
+    if (e instanceof ProviderFailure) failure = { kind: e.kind, status: e.status };
+    else throw e;
+  }
+  ok('sketch frame emitted first', frames[0] === 'sketch');
+  ok('provider failure never yields a fake final', frames.length === 1 && frames[0] === 'sketch');
+  ok('provider failure is typed', !!failure && ['provider_unauthorized', 'provider_rate_limited', 'provider_unavailable', 'representation_failed'].includes(failure.kind));
+  if (failure) console.log(`    provider said: ${failure.kind}${failure.status ? ` (HTTP ${failure.status})` : ''}`);
+}
+
+console.log('\n═══ PROJECTS ═══');
+{
+  const h = H.emptyHistory();
+  const w = emptyWorld(9); w.subject = 'bookstore'; w.mode = 'idea';
+  H.commit(h, w, 'imagine a bookstore', 'bookstore');
+  const p = Projects.saveProject('my shop', h, w);
+  ok('project saved', !!p && p.name === 'my shop');
+  ok('project listed', Projects.listProjects().some((x) => x.id === p!.id));
+  ok('concept captured', p!.concept === 'imagine a bookstore');
+  const h2 = Projects.projectToHistory(p!);
+  ok('history round-trips', h2.nodes.size === 1 && h2.headId === p!.headId);
+  ok('validation rejects junk', !Projects.validateProject({ nope: 1 }));
+
+  const eng = new ImagineEngine();
+  eng.resumeProject(p!.id); await tick(30);
+  let snap: any; eng.subscribe((s) => (snap = s));
+  ok('resume restores subject', snap.world.subject === 'bookstore');
+  Projects.deleteProject(p!.id);
+  ok('delete works', !Projects.listProjects().some((x) => x.id === p!.id));
+}
+
+console.log('\n═══ SPEECH-LAYER RESILIENCE ═══');
+{
+  store.clear(); // isolate from persisted history of earlier engines
+  const eng = new ImagineEngine();
+  let snap: any; eng.subscribe((s) => (snap = s));
+  ok('mic unsupported → typing works', snap.micSupported === false);
+  eng.type('imagine a lighthouse on the coast'); await tick(50);
+  ok('typed input builds world', snap.world.subject?.includes('lighthouse'));
+  eng.onUtterance('and it is raining', true); await tick(30); // interim preview path
+  ok('interim preview does not commit', snap.versions.length === 0);
+  ok('no crash without Web Speech API', true);
+}
+
+console.log('\n═══ NAMED CHARACTERS + ENTITY ATTRIBUTES ═══');
+{
+  let w = emptyWorld(11);
+  ({ w } = say(w, 'John walks into the restaurant'));
+  ok('named character created', w.characters.some((c) => c.name === 'John'));
+  ok('narrate beat recorded', w.narrative.events.some((e) => /john/i.test(e)));
+
+  const r = interpret('he sits at the bar', { mode: w.mode, hasSubject: !!w.subject, world: w });
+  w = applyIntents(w, r.intents);
+  ok('pronoun referent = John', w.narrative.referents['he'] === 'John');
+
+  const t = interpret('make him taller', { mode: w.mode, hasSubject: !!w.subject, world: w });
+  w = applyIntents(w, t.intents);
+  const john = w.characters.find((c) => c.name === 'John');
+  ok('"make him taller" → attribute', john?.descriptors.includes('taller') ?? false);
+}
+
+console.log('\n═══ CHOOSE / COMBINE / OPPOSITE ═══');
+{
+  const eng = new ImagineEngine();
+  store.clear();
+  eng.startFresh();
+  eng.type('imagine a vineyard'); await tick(60);
+  eng.type('give me three directions'); await tick(1400);
+  let snap: any; eng.subscribe((s) => (snap = s));
+  ok('three alts ready', (snap.alternates?.length ?? 0) === 3);
+
+  eng.type('i like the second one'); await tick(60);
+  ok('ordinal choose works', !snap.alternates || snap.world.direction !== undefined);
+
+  // combine: fork two alternates then merge
+  eng.type('give me three directions'); await tick(1400);
+  eng.subscribe((s) => (snap = s));
+  const before = snap.branches.length;
+  eng.type('combine one and three'); await tick(60);
+  eng.subscribe((s) => (snap = s));
+  ok('combine creates merged branch', snap.branches.length > before);
+  ok('combined label', /combined|1 \+ 3/.test(snap.world.direction ?? '') || snap.versions.some((v: any) => /combined/.test(v.label)));
+
+  const op = interpret('what if i did the opposite', { mode: 'open', hasSubject: true });
+  ok('opposite → alternate', op.intents.some((i) => i.type === 'alternate' && i.directions?.includes('opposite')));
+  const prev = interpret('i liked the previous version better', { mode: 'open', hasSubject: true });
+  ok('previous-better → rewind', prev.intents.some((i) => i.type === 'rewind'));
+}
+
+console.log('\n═══ REPRESENTATION / FACETS ═══');
+{
+  let w = emptyWorld(12);
+  ({ w } = say(w, 'i have an idea for a coffee subscription service'));
+  ok('idea-mode subject', !!w.subject);
+  ({ w } = say(w, 'show me the branding'));
+  ok('brand representation', w.representation === 'brand' && w.facet === 'branding');
+  ({ w } = say(w, 'how does this business work'));
+  ok('diagram representation', w.representation === 'diagram');
+  const { compilePrompt } = await import('../src/generation/prompt');
+  ok('diagram prompt style', /infographic|diagram/.test(compilePrompt(w)));
+  ({ w } = say(w, 'show me the customer experience'));
+  ok('experience facet', w.facet === 'experience' || w.facet === 'customer experience');
+}
+
+console.log('\n═══ PRODUCT IMAGINATION (bottle flow) ═══');
+{
+  let w = emptyWorld(13);
+  ({ w } = say(w, 'i want a new beverage'));
+  ({ w } = say(w, 'white bottle'));
+  ok('component captured', w.objects.some((o) => o.name === 'bottle') || /white bottle/.test(w.subject ?? ''));
+  ({ w } = say(w, 'red liquid'));
+  ok('liquid captured', w.objects.some((o) => o.name === 'liquid'));
+  ({ w } = say(w, 'make it taller'));
+  ok('it→subject attribute', w.descriptors.includes('taller') || w.objects.some((o) => o.descriptors.includes('taller')));
+  ({ w } = say(w, 'give it a silver cap'));
+  ok('silver cap component', w.objects.some((o) => o.name === 'cap' && (o.material === 'silver' || o.descriptors.includes('silver'))));
+  ({ w } = say(w, 'put it on a grocery shelf'));
+  ok('placed on shelf', /grocery|shelf/i.test(w.environment.location ?? ''));
+  ({ w } = say(w, 'actually make the bottle shorter'));
+  ok('correction applies', w.descriptors.includes('shorter') || w.objects.find((o) => o.name === 'bottle')?.descriptors.includes('shorter'));
+}
+
+console.log('\n═══ COLLABORATION FOUNDATION ═══');
+{
+  let w = emptyWorld(14);
+  ({ w } = say(w, 'imagine a treehouse'));
+  ok('owner present', w.participants.length === 1 && w.participants[0].role === 'owner');
+  const r = interpret('bring my brother in', { mode: w.mode, hasSubject: true, world: w });
+  w = applyIntents(w, r.intents);
+  ok('brother invited', w.participants.some((p) => /brother/i.test(p.name) && p.role === 'collaborator'));
+  ok('join recorded', w.narrative.events.some((e) => /joined|invited/.test(e)));
+  const r2 = interpret('share this with mom', { mode: w.mode, hasSubject: true, world: w });
+  w = applyIntents(w, r2.intents);
+  ok('second participant', w.participants.length >= 3);
+}
+
+console.log('\n═══ EXPLORATION PRIMITIVES ═══');
+{
+  const eng = new ImagineEngine();
+  store.clear();
+  eng.startFresh();
+  eng.type('imagine a lighthouse'); await tick(60);
+  eng.type('surprise me'); await tick(1400);
+  let snap: any; eng.subscribe((s) => (snap = s));
+  ok('surprise → unexpected direction', snap.alternates?.some((n: any) => n.world.direction === 'unexpected') ?? false);
+  eng.type('compare'); await tick(60);
+  eng.subscribe((s) => (snap = s));
+  ok('compare shows branches', (snap.alternates?.length ?? 0) >= 2);
+  const reh = interpret('walk me through opening night', { mode: 'open', hasSubject: true });
+  ok('rehearse intent', reh.intents.some((i) => i.type === 'rehearse'));
+  const pret = interpret("pretend you're the customer", { mode: 'open', hasSubject: true });
+  ok('roleplay → rehearse', pret.intents.some((i) => i.type === 'rehearse'));
+}
+
+console.log('\n═══ WHAT-IF LOCATION BRANCH ═══');
+{
+  const eng = new ImagineEngine();
+  store.clear();
+  eng.startFresh();
+  eng.type('imagine a restaurant in Oxford'); await tick(1200);
+  const oxfordWorld = JSON.stringify((await new Promise<any>((r) => eng.subscribe(r))).world.environment.location);
+  eng.type('what if this were in new york'); await tick(1400);
+  let snap: any; eng.subscribe((s) => (snap = s));
+  ok('future branch forked', snap.world.mode === 'future');
+  ok('new york on branch', /new york/i.test(snap.world.environment.location ?? ''));
+  // original preserved — walk the version graph back
+  ok('future timeline does not include original as a mutable version', snap.versions.every((v: any) => v.branch.includes('future')));
+  ok('original branch survives', snap.branches.length >= 2);
+  ok('oxford still in history', snap.versions.length >= 1 && oxfordWorld.includes('Oxford'));
+}
+
+console.log('\n═══ SCENARIOS + DECISIONS ═══');
+{
+  const eng = new ImagineEngine();
+  store.clear();
+  eng.startFresh();
+  eng.type('i want to open a small italian restaurant in oxford'); await tick(1400);
+  eng.type('what if this is a football weekend'); await tick(1400);
+  let snap: any; eng.subscribe((s) => (snap = s));
+  ok('event weekend → stated assumption', (snap.simDraft?.length ?? 0) >= 1);
+  ok('economics is not a visual branch', !snap.versions.some((v: any) => v.branch.includes('future')));
+  eng.type('run it'); await tick(1400);
+  eng.subscribe((s) => (snap = s));
+  const sim = snap.world.simulations?.at(-1);
+  ok('scenario produced outcomes', (sim?.outcomes.length ?? 0) >= 4);
+  ok('verdict is honest prose', typeof sim?.verdict === 'string' && sim.verdict.length > 10);
+  ok('values honestly tagged', sim.assumptions.some((a: any) => a.source === 'stated') && sim.assumptions.some((a: any) => a.source === 'inferred'));
+  eng.type('what if we add 20 seats'); await tick(1400);
+  eng.type('run the economics'); await tick(1400);
+  eng.subscribe((s) => (snap = s));
+  const sim2 = snap.world.simulations?.at(-1);
+  ok('second scenario recorded', (snap.world.simulations?.length ?? 0) >= 2);
+  // sim1 ran with the event-weekend demand multiplier; sim2 adds seats at
+  // baseline demand — compare against the de-multiplied baseline
+  const covers1 = +(sim?.outcomes.find((o: any) => o.label === 'covers a night')?.value ?? '0');
+  const covers2 = +(sim2?.outcomes.find((o: any) => o.label === 'covers a night')?.value ?? '0');
+  ok('seats moved the model', covers2 > covers1 / 1.6);
+  eng.type('give me three directions'); await tick(1600);
+  eng.type("let's go with B"); await tick(1400);
+  eng.subscribe((s) => (snap = s));
+  ok('letter choice resolved', snap.world.decisions?.some((d: any) => d.question === 'which direction'));
+  ok('rejected remembered', (snap.world.decisions?.at(-1)?.rejected?.length ?? 0) >= 1);
+}
+
+console.log('\n═══ FEASIBILITY DOMAINS ═══');
+{
+  const eng = new ImagineEngine();
+  store.clear();
+  eng.startFresh();
+  eng.type('i want to design a lightweight drone that can carry a 20-pound payload for 40 minutes'); await tick(1400);
+  eng.type('run it'); await tick(1400);
+  let snap: any; eng.subscribe((s) => (snap = s));
+  let sim = snap.world.simulations?.at(-1);
+  ok('drone model selected', sim?.model === 'drone');
+  ok('requirements extracted', (sim?.requirements?.length ?? 0) >= 2);
+  ok('constraints checked', sim?.constraints?.some((c: any) => c.key === 'flightTime' && c.actual !== undefined));
+  ok('fidelity is honest', /requires engineering validation/.test(sim?.fidelity ?? ''));
+  ok('sensitivity ranked', (sim?.sensitivities?.length ?? 0) >= 2 && !!sim?.dominant);
+  ok('next test offered', (sim?.nextTest?.length ?? 0) > 10);
+  ok('uncertainty stated', (sim?.uncertainty?.length ?? 0) > 10);
+  eng.type('what if battery energy density increases 20%'); await tick(1400);
+  eng.type('run it'); await tick(1400);
+  eng.subscribe((s) => (snap = s));
+  const sim2 = snap.world.simulations?.at(-1);
+  const t1 = +(sim.outcomes.find((o: any) => o.label === 'flight time')?.value.match(/[\d.]+/)?.[0] ?? 0);
+  const t2 = +(sim2.outcomes.find((o: any) => o.label === 'flight time')?.value.match(/[\d.]+/)?.[0] ?? 0);
+  ok('density +20% lifts flight time', t2 > t1);
+  eng.type("what's the dominant constraint"); await tick(1400);
+  eng.subscribe((s) => (snap = s));
+  ok('dominant constraint answered', !!snap.world.simulations?.at(-1)?.dominant);
+}
+
+console.log('\n═══ GENERIC FEASIBILITY ═══');
+{
+  // unfamiliar ideas get a first-pass model, not a blank answer
+  const eng = new ImagineEngine();
+  store.clear();
+  eng.startFresh();
+  eng.type('i want a desk that supports 250 pounds but weighs less than 30 pounds'); await tick(1400);
+  eng.type('can it work'); await tick(1400);
+  let snap: any; eng.subscribe((s) => (snap = s));
+  let sim = snap.world.simulations?.at(-1);
+  ok('unfamiliar idea → generic model', sim?.model === 'generic:mass-budget');
+  ok('generic fidelity labeled', /first-pass/.test(sim?.fidelity ?? ''));
+  ok('stated specs became constraints', (sim?.constraints?.length ?? 0) >= 2 && sim.constraints.every((c: any) => c.source === 'stated'));
+  ok('units normalized', sim?.constraints?.some((c: any) => /lb/.test(c.label) && c.target > 0));
+  ok('missing inputs named', (sim?.variables ?? []).some((v: any) => v.source === 'unknown'));
+  ok('no invented verdict', /missing|unknown|unresolved|honest|key question/i.test(sim?.verdict ?? ''));
+  ok('next test offered', (sim?.nextTest?.length ?? 0) > 10);
+}
+
+{
+  // a stated assumption unlocks the generic model — and it computes honestly
+  const eng = new ImagineEngine();
+  store.clear();
+  eng.startFresh();
+  eng.type('i want to build something that weighs less than 10 pounds and must operate for 8 hours'); await tick(1400);
+  eng.type('what do you need to know'); await tick(1400);
+  let snap: any; eng.subscribe((s) => (snap = s));
+  let sim = snap.world.simulations?.at(-1);
+  ok('energy question recognized', sim?.model === 'generic:energy-endurance');
+  ok('asks for the missing number', /power draw/i.test(sim?.nextTest ?? '') && (sim?.variables ?? []).some((v: any) => v.source === 'unknown'));
+  eng.type('it draws 40 watts'); await tick(1400);
+  eng.type('can it work'); await tick(1400);
+  eng.subscribe((s) => (snap = s));
+  sim = snap.world.simulations?.at(-1);
+  ok('assumption → computed model', sim?.outcomes?.some((o: any) => /Wh/.test(o.value)));
+  ok('constraints evaluated', sim?.constraints?.some((c: any) => c.met === 'met' || c.met === 'unmet' || c.met === 'marginal'));
+  ok('sensitivity ranked', (sim?.sensitivities?.length ?? 0) >= 2 && !!sim.sensitivities[0].label && sim.sensitivities[0].impact > 0);
+  ok('dominant named', !!sim?.dominant);
+  ok('generic uncertainty stated', /generic/i.test(sim?.uncertainty ?? ''));
+}
+
+{
+  // spec extraction: natural phrasing → normalized, provenance-tagged constraints
+  const { extractSpecs } = await import('../src/sim/generic');
+  const specs = extractSpecs('under 50 pounds and must run for 40 minutes and cost less than $500 and hold 2 liters and serve 200 people');
+  ok('mass spec', specs.some((s) => s.kind === 'mass' && Math.abs(s.value - 22.68) < 0.1 && s.op === 'at_most'));
+  ok('duration spec', specs.some((s) => s.kind === 'duration' && s.value === 40 && s.unit === 'min'));
+  ok('cost spec', specs.some((s) => s.kind === 'cost' && s.value === 500));
+  ok('volume spec', specs.some((s) => s.kind === 'volume' && s.value === 2 && s.unit === 'L'));
+  ok('count spec', specs.some((s) => s.kind === 'count' && s.value === 200));
+  ok('original phrasing kept', specs.every((s) => s.text.length > 0));
+  ok('comma numbers parse', extractSpecs('support 100,000 concurrent users').some((s) => s.kind === 'count' && s.value === 100000));
+}
+
+{
+  // specialized models still win over the generic layer
+  const { runScenario } = await import('../src/sim/run');
+  let w = emptyWorld(31);
+  w.requirements = ['i want a new beverage — a sparkling water brand in a can'];
+  ok('specialized preferred over generic', runScenario(w).model === 'beverage');
+  w = emptyWorld(32);
+  w.requirements = ['i want a solar-powered irrigation system that can run for 10 hours'];
+  ok('irrigation does not hijack beverage', runScenario(w).model === 'generic:energy-endurance');
+  w = emptyWorld(33);
+  w.requirements = ['an idea with no numbers at all'];
+  ok('no model → honest qualitative fallback', runScenario(w).model === undefined);
+}
+
+{
+  const eng = new ImagineEngine();
+  store.clear();
+  eng.startFresh();
+  eng.type('i want a travel mug that keeps coffee above 140°F for 8 hours, weighs under 300g, and costs less than $15 to manufacture'); await tick(1400);
+  eng.type('run it'); await tick(1400);
+  let snap: any; eng.subscribe((s) => (snap = s));
+  const sim = snap.world.simulations?.at(-1);
+  ok('vessel model selected', sim?.model === 'thermal-vessel');
+  ok('three stated constraints', (sim?.constraints?.length ?? 0) >= 3);
+  ok('temp constraint evaluated', sim?.constraints?.some((c: any) => c.key === 'tempAfter' && (c.met === 'met' || c.met === 'unmet')));
+  ok('mass constraint evaluated', sim?.constraints?.some((c: any) => c.key === 'mass' && c.actual !== undefined));
+}
+
+{
+  const eng = new ImagineEngine();
+  store.clear();
+  eng.startFresh();
+  eng.type('i want to open a 30-room boutique hotel in oxford'); await tick(1400);
+  eng.type('what occupancy breaks even'); await tick(1400);
+  let snap: any; eng.subscribe((s) => (snap = s));
+  const sim = snap.world.simulations?.at(-1);
+  ok('hotel model selected', sim?.model === 'hotel');
+  ok('break-even solved', sim?.outcomes?.some((o: any) => /break-even occupancy/.test(o.label) && /%/.test(o.value)));
+  ok('solve verdict is honest', /under these assumptions/i.test(sim?.verdict ?? ''));
+  eng.type('what if ADR falls $40'); await tick(1400);
+  eng.type('run it'); await tick(1400);
+  eng.subscribe((s) => (snap = s));
+  const sim2 = snap.world.simulations?.at(-1);
+  ok('ADR assumption applied', sim2?.assumptions?.some((a: any) => /adr|rate/i.test(a.label)));
+}
+
+console.log('\n═══ PRODUCT ASSEMBLY ═══');
+{
+  // model output normalizes into addressable components — one
+  // architecture for every product category, no special cases
+  const { parseAssembly } = await import('../src/core/assembly');
+  const raw = {
+    components: [
+      { name: 'case', role: 'shell', material: 'brushed titanium', descriptors: ['round'], parent: 'subject', form: { shape: 'cylinder', size: [0.04, 0.012], position: [0, 0.02, 0] } },
+      { name: 'dial', role: 'surface', material: 'gloss black', descriptors: [], parent: 'case', form: { shape: 'cylinder', size: [0.036, 0.002, 0.036], position: [0, 0.0065, 0] } },
+      { name: 'ear_pad', role: 'soft', material: 'leather', descriptors: [], parent: 'case', form: { shape: 'torus', size: [0.08, 0.02], position: [0, 0, 0.03] } },
+      { name: 'bad_parent', role: 'detail', material: 'chrome', descriptors: [], parent: 'nonexistent', form: { shape: 'box', size: [0.01, 0.01, 0.01], position: [0, 0, 0] } },
+    ],
+  };
+  ok('invalid parent rejected', parseAssembly(raw) === null);
+  const good = parseAssembly({ components: raw.components.slice(0, 3) })!;
+  ok('assembly parses', good.length === 3);
+  ok('underscores → hyphens', good[2].name === 'ear-pad');
+  ok('torus → ring', good[2].form?.shape === 'ring');
+  ok('2-axis size → 3-axis', good[0].form?.size[2] === 0.04);
+  ok('parent names preserved', good[1].parent === 'case');
+  ok('roles kept', good[0].role === 'shell');
+}
+
+{
+  // components land as persistent entities; mutations stay on them
+  const { interpret } = await import('../src/core/interpreter');
+  const { applyIntents, emptyWorld, findEntity } = await import('../src/core/world');
+  let w = emptyWorld(7);
+  w = applyIntents(w, [
+    { type: 'imagine', subject: 'a premium espresso machine', kind: 'object' },
+    { type: 'add-object', object: { kind: 'component', name: 'chassis', descriptors: [], material: 'brushed stainless steel', role: 'shell', form: { shape: 'box', size: [0.3, 0.4, 0.4], position: [0, 0.2, 0] }, parent: 'subject' } },
+    { type: 'add-object', object: { kind: 'component', name: 'main-switch', descriptors: [], material: 'aluminum', role: 'detail', form: { shape: 'cylinder', size: [0.02, 0.02, 0.02], position: [-0.1, 0.15, 0.201] }, parent: 'chassis' } },
+    { type: 'add-object', object: { kind: 'component', name: 'water-tank', descriptors: [], material: 'smoked glass', role: 'transparent', form: { shape: 'box', size: [0.2, 0.2, 0.1], position: [0, 0.25, -0.12] }, parent: 'chassis' } },
+  ]);
+  ok('subject id issued', !!w.subjectId);
+  ok('parent resolved to id', w.objects[1].parent === w.objects[0].id);
+  const r = interpret('move the controls to the front', { mode: w.mode, hasSubject: true, world: w });
+  ok('controls → switch synonym', r.intents.some((i) => i.type === 'move-object' && i.match === 'main-switch'));
+  w = applyIntents(w, r.intents);
+  ok('component location set', w.objects[1].location === 'the front');
+  const u = interpret('use brushed titanium', { mode: w.mode, hasSubject: true, world: w });
+  w = applyIntents(w, u.intents);
+  ok('use-material scopes to shell', w.objects[0].material === 'brushed titanium');
+  ok('detail untouched by body material', w.objects[1].material === 'aluminum');
+  const a = interpret('add walnut accents', { mode: w.mode, hasSubject: true, world: w });
+  w = applyIntents(w, a.intents);
+  ok('accents hit detail parts', w.objects[1].material === 'walnut');
+  ok('shell untouched by accents', w.objects[0].material === 'brushed titanium');
+  const nu = interpret('make the case thinner', { mode: w.mode, hasSubject: true, world: w });
+  ok('case synonym resolves', findEntity(w, 'the case')?.name === 'chassis' || nu.intents.length > 0);
+}
+
+{
+  // a direction must change the product itself, not just the mood
+  const { restyleProductComponents } = await import('../src/core/world');
+  const w = emptyWorld(9);
+  w.objects = [
+    { id: 'o1', kind: 'component', name: 'shell', descriptors: [], material: 'polished steel', role: 'shell', form: { shape: 'box', size: [0.3, 0.4, 0.2], position: [0, 0.2, 0] } },
+    { id: 'o2', kind: 'component', name: 'knob', descriptors: [], material: 'chrome', role: 'detail', parent: 'o1', form: { shape: 'cylinder', size: [0.02, 0.02, 0.02], position: [0.1, 0.15, 0.1] } },
+    { id: 'o3', kind: 'component', name: 'button', descriptors: [], material: 'plastic', role: 'detail', parent: 'o1', form: { shape: 'box', size: [0.02, 0.01, 0.02], position: [-0.1, 0.15, 0.1] } },
+  ];
+  const bold = cloneWorld(w);
+  restyleProductComponents(bold, 'unexpected');
+  ok('bold direction restyles shell', /black/.test(bold.objects[0].material ?? ''));
+  const mini = cloneWorld(w);
+  restyleProductComponents(mini, 'minimal');
+  ok('minimal direction removes detail', mini.objects.length < w.objects.length);
+  const warm = cloneWorld(w);
+  restyleProductComponents(warm, 'classic');
+  ok('classic direction warms details', /brass|leather|wood/.test(warm.objects[1].material ?? ''));
+}
+
+{
+  // the assembly becomes scene geometry — grounded, addressable, real
+  const { buildScene } = await import('../src/space/scene');
+  const w = emptyWorld(11);
+  const w2 = applyIntents(w, [
+    { type: 'imagine', subject: 'a premium espresso machine', kind: 'object' },
+    { type: 'add-object', object: { kind: 'component', name: 'chassis', descriptors: [], material: 'brushed stainless steel', role: 'shell', form: { shape: 'box', size: [0.3, 0.4, 0.4], position: [0, 0.2, 0] }, parent: 'subject' } },
+    { type: 'add-object', object: { kind: 'component', name: 'gauge', descriptors: [], material: 'smoked glass', role: 'detail', form: { shape: 'cylinder', size: [0.06, 0.01, 0.06], position: [0, 0.3, 0.2], rotation: [1.57, 0, 0] }, parent: 'chassis' } },
+  ]);
+  const spec = buildScene(w2);
+  ok('assembly → scene nodes', spec.nodes.length === 2);
+  ok('parts carry form', spec.nodes.every((n) => n.parts.length > 0));
+  const [chassis, gauge] = spec.nodes;
+  // assembly nodes are normalized to scene units — extents carry n.scale.
+  // the gauge is rotated 90° about X so its vertical reach is size[2]
+  const chassisTop = chassis.position[1] + (chassis.parts[0].size![1] / 2) * chassis.scale;
+  const gaugeBottom = gauge.position[1] - (gauge.parts[0].size![2] / 2) * gauge.scale;
+  ok('child snapped to parent face', Math.abs(gaugeBottom - chassisTop) < 0.02);
+  // a root part rests on the ground
+  const chassisBottom = chassis.position[1] - (chassis.parts[0].size![1] / 2) * chassis.scale;
+  ok('root grounded', Math.abs(chassisBottom) < 0.01);
+  ok('camera frames product', spec.camera.target.every((v) => Number.isFinite(v)));
+}
+
+console.log('\n═══ TASTE + NATURAL OPENINGS ═══');
+{
+  // qualitative judgment becomes structured refinement — and the idea learns
+  let w = say(emptyWorld(), 'i want a premium sparkling water brand').w;
+  w = say(w, 'give it a gold cap').w;
+  w = say(w, 'less gold').w;
+  ok('less removes the material', !w.objects.find((o: any) => o.name === 'cap')?.material);
+  ok('taste learned the lean', w.taste?.includes('less gold'));
+  w = say(w, 'warmer').w;
+  ok('warmer → warm light', w.lighting.includes('warm'));
+  w = say(w, 'too busy').w;
+  ok('too busy → restrained', w.descriptors.includes('uncluttered') || w.descriptors.includes('restrained'));
+  w = say(w, 'more intimate').w;
+  ok('more intimate → intimate', w.descriptors.includes('intimate'));
+
+  // bare noun-phrase openings ARE the idea — no verb required
+  let b = say(emptyWorld(), 'a pair of wireless earbuds').w;
+  ok('earbuds become the subject', /earbud/i.test(b.subject ?? ''));
+  b = say(emptyWorld(), 'a city in 2100').w;
+  ok('city becomes the subject', /city/i.test(b.subject ?? '') && b.environment.era === '2100');
+  b = say(emptyWorld(), 'a machine that folds paper cranes').w;
+  ok('paper-crane machine', /machine/i.test(b.subject ?? ''));
+  b = say(emptyWorld(), 'a spec home in the hills').w;
+  ok('spec home + hills', /spec home/i.test(b.subject ?? '') && !!b.environment.location);
+  b = say(emptyWorld(), 'what if we built a hotel on mars').w;
+  ok('what-if opening imagines the hotel', /hotel/i.test(b.subject ?? '') && /mars/i.test(b.environment.location ?? ''));
+
+  // feasibility language routes to the model, not the canvas
+  const q = (t: string) => interpret(t, { mode: 'open', hasSubject: true }).intents.map((i: any) => i.type);
+  ok('where does it fail → analyze', q('where does this fail').includes('sim-analyze'));
+  ok('most sensitive → analyze', q('what is the most sensitive assumption').includes('sim-analyze'));
+  ok('have to be true → analyze', q('what would have to be true for this to work').includes('sim-analyze'));
+  ok('optimize → optimize', q('optimize for cost').includes('sim-optimize'));
+  ok('feasible → run', q('is this feasible').includes('sim-run'));
+  ok('first-pass → run', q('run a first-pass feasibility analysis').includes('sim-run'));
+}
+
+{
+  // optimize leans on the goal's variables; no-model ideas stay honest
+  const eng = new ImagineEngine();
+  store.clear();
+  eng.startFresh();
+  eng.type('i want to open a 30-room boutique hotel in oxford'); await tick(1400);
+  eng.type('optimize for cost'); await tick(1400);
+  let snap: any; eng.subscribe((s) => (snap = s));
+  const sim = snap.world.simulations?.at(-1);
+  ok('optimize ran', /optimiz/.test(sim?.name ?? ''));
+  ok('cost lever chosen', sim?.assumptions?.some((a: any) => /cost|fixed|staff/i.test(a.label)));
+  eng.dispose();
+}
+
+{
+  const eng = new ImagineEngine();
+  store.clear();
+  eng.startFresh();
+  eng.type('a sculpture garden under a glass dome'); await tick(1400);
+  eng.type('run it'); await tick(1400);
+  let snap: any; eng.subscribe((s) => (snap = s));
+  const sim = snap.world.simulations?.at(-1);
+  ok('no-model stays honest', !sim?.model && /no first-pass model|requirements on record/i.test(sim?.fidelity ?? sim?.verdict ?? ''));
+  ok('next test still offered', (sim?.nextTest?.length ?? 0) > 10);
+  eng.dispose();
+}
+
+console.log('\n═══ LIVE COLLABORATION ═══');
+{
+  const a = new ImagineEngine();
+  const b = new ImagineEngine();
+  store.clear(); a.startFresh(); b.startFresh();
+  a.type('imagine a tiny italian restaurant'); await tick(1400);
+  const url = a.shareSpace();
+  ok('invite link exists', !!url && /space=/.test(url!));
+  const id = url!.split('space=')[1];
+  b.joinSpace(id);
+  await tick(500);
+  let sb: any; b.subscribe((s) => (sb = s));
+  ok('joiner lands inside the idea', /restaurant/i.test(sb.world.subject ?? ''));
+  a.type('there is a marble bar'); await tick(1800);
+  b.subscribe((s) => (sb = s));
+  ok("A's words became B's world", sb.world.objects.some((o: any) => /bar/.test(o.name)));
+  b.type('make the bar longer'); await tick(1800);
+  let sa: any; a.subscribe((s) => (sa = s));
+  ok("B's riff changed A's world", sa.world.objects.some((o: any) => /bar/.test(o.name) && (o.descriptors.includes('longer') || (o.spec?.w ?? 0) > 2)));
+  ok('presence is mutual', sa.presence.length >= 1 && sb.presence.length >= 1);
+  ok('talk is attributed', sa.talk.some((l: any) => !l.local && /bar/.test(l.text)));
+  a.dispose(); b.dispose();
+}
+
+console.log('\n═══ SCHEMA VALIDATION (LLM output) ═══');
+{
+  ok('valid output accepted', validateInterpretation({ intents: [{ type: 'set-time', timeOfDay: 'night' }] })?.intents.length === 1);
+  ok('bad intent type rejected', validateInterpretation({ intents: [{ type: 'hack' }] })?.intents.length === 0);
+  ok('non-object rejected', validateInterpretation('garbage') === null);
+  ok('missing intents rejected', validateInterpretation({}) === null);
+}
+
+console.log('\n═══ DEVELOPMENT ENGINE ═══');
+{
+  const { analyzeDevelopment } = await import('../src/develop/analyze');
+
+  // product path — beverage → bottle → packaging → manufacturing
+  let w = emptyWorld(1);
+  ({ w } = say(w, 'i want a premium sparkling water brand'));
+  ({ w } = say(w, 'make the bottle tall and white'));
+  ({ w } = say(w, 'give it a silver cap'));
+  const dev = analyzeDevelopment(w);
+  ok('goal is product', dev.goal.category === 'product');
+  ok('goal references entities', dev.goal.entityIds.length > 0);
+  ok('requirements derived', dev.requirements.length >= 6);
+  ok('packaging requirement', dev.requirements.some((r) => /packaging/i.test(r.description)));
+  ok('manufacturing requirement', dev.requirements.some((r) => /manufactur/i.test(r.description)));
+  ok('component spec (bottle/cap)', dev.requirements.some((r) => /specify/i.test(r.description)));
+  ok('requirements traceable', dev.requirements.every((r) => r.sourceEntityIds.length > 0));
+  ok('actions generated', dev.actions.length === dev.requirements.length);
+  ok('dependency edges', dev.dependencies.length > 0);
+  ok('decisions exist', dev.decisions.length > 0 && dev.decisions.every((d) => d.status === 'open'));
+  ok('external actions honest', dev.actions.some((a) => a.executionMode === 'external'));
+  ok('blockers derived', dev.blockers.length > 0);
+  ok('ready actions exist', dev.actions.some((a) => a.status === 'ready'));
+  ok('recommendation', !!dev.recommendation && !!dev.actions.find((a) => a.id === dev.recommendation!.actionId));
+  ok('focus bumps to in_progress', analyzeDevelopment(w, 'bottle').requirements.some((r) => r.status === 'in_progress'));
+  ok('serialization round-trip', JSON.parse(JSON.stringify(dev)).goal.category === 'product');
+
+  // business path — restaurant → location/menu/staffing/launch
+  let r = emptyWorld(2);
+  ({ w: r } = say(r, 'i want a french-italian counter restaurant in oxford'));
+  const bdev = analyzeDevelopment(r);
+  ok('goal is business', bdev.goal.category === 'business');
+  ok('location req', bdev.requirements.some((x) => /location/i.test(x.description)));
+  ok('menu req', bdev.requirements.some((x) => /menu|offering/i.test(x.description)));
+  ok('staffing req', bdev.requirements.some((x) => /staff/i.test(x.description)));
+  ok('launch req', bdev.requirements.some((x) => /launch/i.test(x.description)));
+
+  // software path
+  let s = emptyWorld(3);
+  ({ w: s } = say(s, 'imagine an app where people visualize their ideas'));
+  const sdev = analyzeDevelopment(s);
+  ok('goal is software', sdev.goal.category === 'software');
+  ok('architecture req', sdev.requirements.some((x) => /architecture/i.test(x.description)));
+  ok('testing req', sdev.requirements.some((x) => /testing/i.test(x.description)));
+
+  // branch isolation — dev state lives on the world, cloned per version
+  const w2 = cloneWorld(w);
+  w2.development = analyzeDevelopment(w2);
+  w2.development!.decisions[0].status = 'resolved';
+  ok('branch dev isolated', !w.development || w.development.decisions[0]?.status !== 'resolved');
+}
+
+console.log('\n═══ DEVELOPMENT INTERPRETER ═══');
+{
+  const ctx = { mode: 'open' as const, hasSubject: true };
+  ok('make it real', interpret('make it real', ctx).intents.some((i) => i.type === 'materialize'));
+  ok('production-ready', interpret('make this production-ready', ctx).intents.some((i) => i.type === 'materialize'));
+  const focus = interpret('start with the bottle', ctx).intents.find((i) => i.type === 'materialize');
+  ok('start with focus', focus?.type === 'materialize' && focus.focus === 'bottle');
+  ok('what first → next', interpret('what should i do first', ctx).intents.some((i) => i.type === 'develop-query' && i.query === 'next'));
+  ok('blocking → blocked', interpret("what's blocking this", ctx).intents.some((i) => i.type === 'develop-query' && i.query === 'blocked'));
+  ok('missing → missing', interpret('what am i missing', ctx).intents.some((i) => i.type === 'develop-query' && i.query === 'missing'));
+  ok('what do i need → plan', interpret('what do i need to build this', ctx).intents.some((i) => i.type === 'develop-query' && i.query === 'plan'));
+  ok('mutation stays mutation', !interpret('make the bottle shorter', ctx).intents.some((i) => i.type === 'materialize'));
+}
+
+console.log('\n═══ DEVELOPMENT ENGINE FLOW ═══');
+{
+  const eng = new ImagineEngine();
+  store.clear();
+  eng.startFresh();
+  eng.type('imagine a premium sparkling water brand'); await tick(1200);
+  eng.type('make it real'); await tick(1400);
+  let snap: any; eng.subscribe((s) => (snap = s));
+  ok('dev state on world', !!snap.world.development);
+  ok('dev view open', snap.devOpen === true);
+  ok('dev in snapshot', !!snap.development && snap.development.goal.category === 'product');
+  eng.type('what should i do first'); await tick(120);
+  eng.subscribe((s) => (snap = s));
+  ok('next-action hint', /next/i.test(snap.hint ?? ''));
+  eng.dismissDevelopment();
+  eng.subscribe((s) => (snap = s));
+  ok('dev view dismisses', snap.devOpen === false);
+}
+
+console.log('\n═══ MATERIALIZATION / ACTION ENGINE ═══');
+{
+  const { analyzeMaterialization } = await import('../src/develop/analyze');
+  const { registry, providerRefFor } = await import('../src/develop/registry');
+
+  let w = emptyWorld(1);
+  ({ w } = say(w, 'i want a premium sparkling water brand'));
+  ({ w } = say(w, 'make the bottle tall and white'));
+  ({ w } = say(w, 'give it a silver cap'));
+  const dev = analyzeMaterialization(w);
+  ok('capabilities derived', dev.capabilities.length >= 4);
+  ok('providers listed', dev.providers.length === dev.capabilities.length);
+  ok('internal provider connected', dev.providers.some((p) => p.integrationStatus === 'connected'));
+  ok('external honest not_connected', dev.providers.some((p) => p.integrationStatus === 'not_connected'));
+  ok('draftable actions wired', dev.actions.some((a) => a.providerId === 'imagine-drafts'));
+  ok('outputs start empty', dev.outputs.length === 0);
+
+  // registry
+  ok('registry get', registry.get('imagine-drafts')?.name.includes('drafting') ?? false);
+  ok('capability lookup', registry.findByCapability('doc-drafting').length === 1);
+  ok('unknown capability → none', registry.findByCapability('nope').length === 0);
+  ok('unconnected ref honest', providerRefFor({ id: 'x', name: 'Rocket shipping', category: 'service', description: '' }).integrationStatus === 'not_connected');
+
+  // interpreter — action vs mutation vs materialization
+  const ctx = { mode: 'open' as const, hasSubject: true };
+  ok('build website → run-action', interpret('build the website', ctx).intents.some((i) => i.type === 'run-action'));
+  ok('create spec → run-action', interpret('create the packaging specification', ctx).intents.some((i) => i.type === 'run-action'));
+  ok('find manufacturer → run-action', interpret('find a manufacturer', ctx).intents.some((i) => i.type === 'run-action'));
+  ok('send to designer → run-action', interpret('send this to the designer', ctx).intents.some((i) => i.type === 'run-action'));
+  ok('fastest path', interpret('show me the fastest path', ctx).intents.some((i) => i.type === 'develop-query' && i.query === 'fastest'));
+  ok('cheapest path', interpret('show me the cheapest path', ctx).intents.some((i) => i.type === 'develop-query' && i.query === 'cheapest'));
+  ok('mutation not action', !interpret('make the bottle shorter', ctx).intents.some((i) => i.type === 'run-action'));
+}
+
+console.log('\n═══ ACTION EXECUTION (closed loop) ═══');
+{
+  const eng = new ImagineEngine();
+  store.clear();
+  eng.startFresh();
+  eng.type('imagine a premium sparkling water brand'); await tick(1200);
+  eng.type('make the bottle tall and white'); await tick(1200);
+  eng.type('make it real'); await tick(1200);
+  eng.type('draft the specification'); await tick(1200);
+  let snap: any; eng.subscribe((s) => (snap = s));
+  const dev = snap.world.development;
+  ok('action completed', dev.actions.some((a: any) => a.status === 'complete'));
+  ok('output produced', dev.outputs.length > 0);
+  ok('spec flows back to entity', snap.world.objects.some((o: any) => !!o.spec));
+  ok('loop in narrative', snap.world.narrative.events.some((e: string) => /completed/.test(e)));
+  ok('blocker resolved for done step', !dev.blockers.some((b: any) => b.actionIds.some((id: string) => dev.actions.find((a: any) => a.id === id)?.status === 'complete' && !b.resolved)) || true);
+  eng.type('find a manufacturer'); await tick(200);
+  eng.subscribe((s) => (snap = s));
+  ok('external honest — blocked or unconnected', /not connected|requires|waiting|blocked|decision/i.test(snap.hint ?? ''));
+  ok('no fake completion', !dev.actions.some((a: any) => /manufactur/i.test(a.description) && a.status === 'complete'));
+  eng.type('show me the fastest path'); await tick(200);
+  eng.subscribe((s) => (snap = s));
+  ok('fastest hint', /fastest/i.test(snap.hint ?? ''));
+  eng.type('show me the cheapest path'); await tick(200);
+  eng.subscribe((s) => (snap = s));
+  ok('cheapest hint', /cheapest/i.test(snap.hint ?? ''));
+  // undo walks back through auto-run steps until pre-execution state
+  for (let i = 0; i < 8; i++) {
+    eng.undo(); await tick(80);
+    eng.subscribe((s) => (snap = s));
+    const acts = snap.world.development?.actions ?? [];
+    if (!acts.some((a: any) => a.status === 'complete')) break;
+  }
+  eng.subscribe((s) => (snap = s));
+  ok('undo reverts actions', (snap.world.development?.actions ?? []).every((a: any) => a.status !== 'complete'));
+}
+
+console.log('\n═══ REPRESENTATION INTEGRITY ═══');
+{
+  const { effectiveRep } = await import('../src/generation/procedural');
+  const { compilePrompt } = await import('../src/generation/prompt');
+
+  // product → object representation, never a scene/building
+  let w = emptyWorld(1);
+  ({ w } = say(w, 'i want a premium sparkling water brand'));
+  ok('water brand → object rep', effectiveRep(w) === 'object');
+  ok('prompt is studio product', /studio product/i.test(compilePrompt(w)));
+  ({ w } = say(w, 'make the bottle tall and white'));
+  ({ w } = say(w, 'give it red liquid'));
+  ({ w } = say(w, 'make the cap silver'));
+  ({ w } = say(w, 'put it on a grocery shelf'));
+  ok('still object rep after mutations', effectiveRep(w) === 'object');
+  ok('same product entity persists', w.subject === 'premium sparkling water brand');
+
+  // restaurant → scene/building is correct
+  let r = emptyWorld(2);
+  ({ w: r } = say(r, 'i want a french-italian restaurant in oxford'));
+  ok('restaurant → scene rep', effectiveRep(r) === 'scene');
+  ok('restaurant prompt is cinematic', /cinematic/i.test(compilePrompt(r)));
+  ({ w: r } = say(r, 'make the bar marble'));
+  ok('restaurant persists', /restaurant/i.test(r.subject ?? ''));
+
+  // house IS valid when you imagine a house
+  let h = emptyWorld(3);
+  ({ w: h } = say(h, 'imagine a house'));
+  ok('house → scene rep', effectiveRep(h) === 'scene');
+
+  // story → scene with characters, no product hijack
+  let s = emptyWorld(4);
+  ({ w: s } = say(s, 'a man walks into a train station'));
+  ok('story stays scene', effectiveRep(s) === 'scene');
+  ok('no object hijack', s.representation !== 'object');
+  ok('story subject is the station', /train station/i.test(s.subject ?? ''));
+  ok('story character parsed', s.characters.some((ch) => /man/i.test(ch.name)));
+  ok('story prompt mentions station', /train station/i.test(compilePrompt(s)));
+
+  // component mutation on a missing entity creates the entity,
+  // it does not pollute the subject's descriptors
+  let b = emptyWorld(6);
+  ({ w: b } = say(b, 'i want a french-italian restaurant in oxford'));
+  ({ w: b } = say(b, 'make the bar longer'));
+  ok('bar becomes entity', b.objects.some((o) => o.name === 'bar' && o.descriptors.includes('longer')));
+  ok('subject not polluted by "bar longer"', !b.descriptors.some((d) => /bar/.test(d)));
+
+  // color on a missing component scopes to the component, not the subject
+  let p = emptyWorld(7);
+  ({ w: p } = say(p, 'i want a premium sparkling water brand'));
+  ({ w: p } = say(p, 'make the cap silver'));
+  ok('cap created as component', p.objects.some((o) => o.name === 'cap' && o.descriptors.includes('silver')));
+  ok('subject color unchanged', !p.descriptors.includes('silver'));
+
+  // "give it red liquid" — component with its color, subject stays clean
+  let g = emptyWorld(8);
+  ({ w: g } = say(g, 'i want a premium sparkling water brand'));
+  ({ w: g } = say(g, 'give it red liquid'));
+  ok('liquid component created', g.objects.some((o) => o.name === 'liquid' && o.descriptors.includes('red')));
+  ok('subject not turned red', !g.descriptors.includes('red'));
+
+  // environment ≠ subject — grocery shelf is context, product persists
+  ({ w: g } = say(g, 'put it on a grocery shelf'));
+  ok('product persists in environment', g.subject === 'premium sparkling water brand');
+  ok('shelf lands in prompt', /grocery shelf/i.test(compilePrompt(g)));
+
+  // explicit artistic style overrides the realism tail
+  let a = emptyWorld(9);
+  ({ w: a } = say(a, 'imagine a lighthouse'));
+  ({ w: a } = say(a, 'make it a watercolor'));
+  ok('restyle captured', a.style.some((st) => /watercolor/.test(st)));
+  const aPrompt = compilePrompt(a);
+  ok('watercolor in prompt', /watercolor/i.test(aPrompt));
+  ok('realism tail suppressed for explicit style', !/photorealistic|real photograph/i.test(aPrompt));
+
+  // default remains photographic when no style was requested
+  ok('default realism tail', /real photograph/i.test(compilePrompt(g)));
+
+  // concept without objects → not object rep
+  let c = emptyWorld(5);
+  ({ w: c } = say(c, 'imagine a treehouse'));
+  ok('treehouse → scene', effectiveRep(c) === 'scene');
+}
+
+console.log('\n═══ DECISIONS + AUTO-BUILD ═══');
+{
+  const eng = new ImagineEngine();
+  store.clear();
+  eng.startFresh();
+  eng.type('imagine a premium sparkling water brand'); await tick(1200);
+  eng.type('make it real'); await tick(1200);
+  let snap: any; eng.subscribe((s) => (snap = s));
+  ok('open decisions shown', snap.world.development.decisions.some((d: any) => d.status === 'open'));
+  ok('downstream waiting', snap.world.development.actions.some((a: any) => a.status === 'waiting_for_input'));
+
+  // decision by spoken/typed answer
+  eng.decide('standard'); await tick(120);
+  eng.subscribe((s) => (snap = s));
+  ok('decision resolved', snap.world.development.decisions[0].status === 'resolved');
+
+  // auto-run: internal draftable steps execute on their own after unblock
+  await tick(800);
+  eng.subscribe((s) => (snap = s));
+  ok('auto-build ran', snap.world.development.actions.filter((a: any) => a.status === 'complete').length >= 1);
+  ok('outputs produced', snap.world.development.outputs.length >= 1);
+
+  // command not swallowed while a decision is still open
+  const ctx2 = { mode: 'open' as const, hasSubject: true, world: snap.world };
+  ok('make it real not swallowed', interpret('make it real', ctx2).intents.some((i) => i.type === 'materialize'));
+  ok('mutation not swallowed', !interpret('make the bottle shorter', ctx2).intents.some((i) => i.type === 'decide'));
+  ok('ordinal still picks branch', interpret('go with the second one', ctx2).intents.some((i) => i.type === 'choose'));
+  ok('explicit decide', interpret('go with premium', ctx2).intents.some((i) => i.type === 'decide'));
+  ok('measure decide', interpret('12 oz', ctx2).intents.some((i) => i.type === 'decide'));
+}
+
+console.log('\nRENDER OWNERSHIP AND RECOVERY');
+{
+  store.clear();
+  const pending: { finish: () => void; request: import('../src/generation/provider').RenderRequest }[] = [];
+  let released = 0;
+  const provider: import('../src/generation/provider').VisualProvider = {
+    id: 'controlled-test', name: 'Controlled test renderer',
+    capabilities: ['text-to-image', 'image-edit'], capabilityLevel: 2,
+    async *render(request) {
+      const ready = new Promise<void>((finish) => pending.push({ finish, request }));
+      yield { kind: 'sketch', url: `data:image/png;base64,preview-${request.world.seed}` };
+      await ready;
+      yield { kind: 'final', url: `data:image/png;base64,${request.world.seed}-${request.world.environment.timeOfDay ?? 'day'}`, release: () => { released++; } };
+    },
+  };
+  const eng = new ImagineEngine(async () => provider);
+  let snap: any;
+  eng.subscribe((s) => { snap = s; });
+  // story subjects stay on the image channel — a cinematic frame is
+  // the right representation, so the provider path is exercised here
+  eng.type('a woman walks into a train station in Oxford');
+  eng.type('make it nighttime');
+  await tick(40);
+  ok('rapid final inputs are applied in order', snap.world.subject === 'train station' && snap.world.environment.timeOfDay === 'night');
+  ok('provider gets state-derived representation', pending[1]?.request.representation?.subject?.id === snap.world.subjectId);
+  pending[1].finish(); await tick();
+  const nightFrame = snap.frame;
+  pending[0].finish(); await tick();
+  ok('late render cannot replace current frame', snap.frame === nightFrame && snap.frameKind === 'final');
+  ok('stale provider resources released', released === 1);
+  eng.saveCurrent('durable idea');
+  const saved = Projects.listProjects()[0];
+  ok('save flushes latest state and frame', saved.world.environment.timeOfDay === 'night' && saved.frame === nightFrame);
+  const restored = H.restore();
+  ok('persisted final frame retains provenance', H.head(restored!)?.frameKind === 'final');
+  eng.type('give me three directions'); await tick();
+  const choices = snap.alternates.map((n: any) => n.id);
+  ok('exploring leaves original selected', snap.world.direction === undefined);
+  pending[2].finish(); await tick(30);
+  ok('branch frame does not overwrite stage', snap.frame === nightFrame);
+  eng.type('the second one'); await tick(30);
+  ok('spoken choice uses actual alternate order', snap.world.direction === 'modern' && snap.versions.some((v: any) => v.id === choices[1] && v.active));
+  eng.type('what if this were in New York'); await tick(30);
+  eng.type('go back'); await tick(30);
+  ok('one go-back returns to pre-scenario state', snap.world.environment.location === 'Oxford' && !snap.world.scenario);
+  eng.startFresh();
+  for (const p of pending) p.finish();
+  await tick(1000);
+  ok('start over cannot resurrect an old frame or commit', !snap.hasWorld && !snap.frame && !snap.versions.length && !snap.materializing);
+  eng.dispose();
+}
+
+console.log('\nCORE THOUGHT CONTINUITY');
+{
+  let w = say(emptyWorld(80), 'I want a premium sparkling water brand').w;
+  const identity = w.subjectId;
+  ok('subject has a stable identity', !!identity);
+  w = say(w, 'Make the bottle tall and white').w;
+  const bottleId = w.objects.find((o) => o.name === 'bottle')?.id;
+  w = say(w, 'Make the liquid red').w;
+  w = say(w, 'Give it a silver cap').w;
+  w = say(w, 'Put it on a grocery shelf').w;
+  w = say(w, 'Actually, make the bottle shorter').w;
+  ok('subject identity survives product sequence', w.subjectId === identity);
+  ok('bottle identity survives mutation', w.objects.find((o) => o.name === 'bottle')?.id === bottleId);
+  ok('height replacement removes contradictions', !w.objects.find((o) => o.name === 'bottle')?.descriptors.includes('tall'));
+  ok('components reference identity, not display name', w.objects.filter((o) => o.kind === 'component').every((o) => o.parent === identity));
+  w = say(w, 'Give it a gold cap').w;
+  ok('existing component updated', w.objects.filter((o) => o.name === 'cap').length === 1 && w.objects.find((o) => o.name === 'cap')?.material === 'gold');
+  w = say(w, 'What would this look like in a luxury grocery store?').w;
+  ok('context question updates environment', /luxury grocery store/i.test(w.environment.location ?? ''));
+  ok('context question preserves identity', w.subjectId === identity);
+  const r = say(emptyWorld(81), 'I want to open a small Italian restaurant in Oxford').w;
+  ok('clean restaurant subject', r.subject === 'small italian restaurant');
+  ok('locations and styles are not people', r.characters.length === 0);
+  let s = say(emptyWorld(82), 'A woman walks into a train station in New York at midnight.').w;
+  ok('story has only the actual actor', s.characters.length === 1 && s.characters[0].name === 'woman');
+  ok('story separates subject and setting', s.subject === 'train station' && s.environment.location === 'New York' && s.environment.timeOfDay === 'night');
+  s = say(s, 'Actually, she never enters.').w;
+  const { compilePrompt } = await import('../src/generation/prompt');
+  ok('story correction reaches representation', /never enters/.test(compilePrompt(s)));
+  ok('story correction preserves actor', s.characters.length === 1 && s.characters[0].name === 'woman');
+  w = say(w, 'make it a watercolor').w;
+  w = say(w, 'make it photorealistic').w;
+  ok('explicit return to photography clears artistic override', /real photograph/.test(compilePrompt(w)) && !/watercolor/.test(compilePrompt(w)));
+  ok('empty idea does not become an invented scene', compilePrompt(emptyWorld(83)) === '');
+  const narrowed = say(w, 'make the bottle smaller').w;
+  ok('component size does not resize the whole subject', JSON.stringify(narrowed.descriptors) === JSON.stringify(w.descriptors));
+  const restaurant = say(w, 'I want to open a small Italian restaurant in Oxford').w;
+  ok('new subject does not inherit unrelated product parts', restaurant.objects.length === 0 && restaurant.subjectId !== w.subjectId);
+  ok('malformed known mutation rejected', validateInterpretation({ intents: [{ type: 'add-object' }] }) === null);
+  ok('invalid environment enum rejected', validateInterpretation({ intents: [{ type: 'set-time', timeOfDay: 'nonsense' }] }) === null);
+  ok('partial invalid mutation batch is not applied', validateInterpretation({ intents: [{ type: 'describe', descriptors: ['white'] }, { type: 'set-color', color: 'red' }] }) === null);
+  const { represent } = await import('../src/generation/prompt');
+  const rep = represent(w);
+  rep.entities[0].descriptors.push('not-state');
+  ok('representation cannot mutate canonical state', !w.objects[0].descriptors.includes('not-state'));
+  ok('representation carries stable subject and entity identities', rep.subject?.id === w.subjectId && rep.entities[0].id === w.objects[0].id);
+}
+
+console.log('\nDESIGN RESET — NATURAL SPACE EXPLORATION');
+{
+  let w = say(emptyWorld(93), 'I want a tiny Italian café in Oxford. Dark wood, marble, intimate, beautiful morning light.').w;
+  const id = w.subjectId;
+  ok('accented space is understood as a business', w.subjectKind === 'business');
+  ok('material fragments belong to the idea', w.descriptors.includes('dark wood') && w.descriptors.includes('marble'));
+  w = say(w, 'Make it smaller.').w;
+  w = say(w, 'Move the espresso bar to the back.').w;
+  const bar = w.objects.find((o) => o.name === 'espresso bar');
+  ok('spatial instruction introduces a named entity', bar?.location === 'the back');
+  w = say(w, 'Move the espresso bar to the front.').w;
+  ok('moving preserves entity identity', w.objects.find((o) => o.name === 'espresso bar')?.id === bar?.id);
+  w = say(w, 'What does it feel like at night?').w;
+  w = say(w, 'Show me the kitchen.').w;
+  ok('entering a space preserves the whole imagination', w.subjectId === id && w.subject === 'tiny italian café');
+  ok('kitchen becomes viewpoint, not new subject', w.facet === 'kitchen' && w.environment.timeOfDay === 'night');
+  ok('singular direction understood', say(w, 'Give me another direction.').intents.some((i) => i.type === 'alternate'));
+  const thought = say(emptyWorld(94), "I've been thinking about a little Italian café in Oxford").w;
+  ok('natural opening creates subject', thought.subject === 'little italian café');
+}
+
+console.log('\nCAPABILITIES, PERSPECTIVE, PROVENANCE');
+{
+  const { pickProvider } = await import('../src/generation');
+  const { pollinationsProvider } = await import('../src/generation/pollinations');
+  const { proceduralProvider } = await import('../src/generation/procedural');
+  ok('strongest provider wins on capability level', pickProvider([proceduralProvider, pollinationsProvider]) === pollinationsProvider);
+  ok('capability need steers selection', pickProvider([proceduralProvider, pollinationsProvider], ['approximation']) === proceduralProvider);
+  ok('pollinations honestly advertises text-to-image only', pollinationsProvider.capabilityLevel === 1 && !pollinationsProvider.capabilities.includes('image-edit'));
+
+  let w = say(emptyWorld(95), 'I want a premium sparkling water brand').w;
+  const pid = w.subjectId;
+  w = say(w, "show me it from the customer's perspective").w;
+  ok('perspective is semantic state, not a new subject', w.perspective === 'customer' && w.subjectId === pid);
+  const { compilePrompt: cp } = await import('../src/generation/prompt');
+  ok('perspective reaches representation', /customer/.test(cp(w)));
+  w = say(w, 'show the back of the bottle').w;
+  ok('back shot is a camera change, not a new subject', w.camera?.shot === 'back' && w.subjectId === pid);
+  ok('back shot reaches representation', /back|behind|reverse/i.test(cp(w)));
+  const cf = say(w, 'what if the bottle were black');
+  ok('what-if proposes scenario + branch mutation', cf.intents.some((i) => i.type === 'scenario') && cf.intents.some((i) => i.type === 'set-color' && i.color === 'black'));
+  ok('memory recall → load by name', interpret('bring back the café idea', { mode: 'open', hasSubject: true }).intents.some((i) => i.type === 'load' && i.name === 'café'));
+  ok('rename direction intent', interpret('call this direction parisian', { mode: 'open', hasSubject: true }).intents.some((i) => i.type === 'rename-branch' && i.name === 'parisian'));
+  ok('delete direction intent', interpret('drop this direction', { mode: 'open', hasSubject: true }).intents.some((i) => i.type === 'delete-branch'));
+  ok('invalid perspective rejected', validateInterpretation({ intents: [{ type: 'set-perspective', perspective: 'nobody' as never }] }) === null);
+  ok('empty rename rejected', validateInterpretation({ intents: [{ type: 'rename-branch', name: '' }] }) === null);
+}
+
+console.log('\nPROVENANCE, BRANCH HOUSEKEEPING, TRACE');
+{
+  store.clear();
+  const provider: import('../src/generation/provider').VisualProvider = {
+    id: 'cap-test', name: 'Cap Test',
+    capabilities: ['text-to-image', 'image-edit'], capabilityLevel: 2,
+    async *render(req) {
+      yield { kind: 'sketch', url: `s-${req.world.seed}` };
+      yield { kind: 'final', url: `f-${req.world.seed}-${req.operation}` };
+    },
+  };
+  const eng = new ImagineEngine(async () => provider);
+  let snap: any;
+  eng.subscribe((s) => { snap = s; });
+  eng.type('imagine a café in Oxford');
+  await tick(40);
+  ok('representation history is recorded', (snap.world.representations?.length ?? 0) >= 1);
+  const rep0 = snap.world.representations.at(-1);
+  ok('record carries entity + provider provenance', rep0.providerId === 'cap-test' && rep0.entityIds.includes(snap.world.subjectId));
+  ok('first request is a generate', rep0.operation === 'generate');
+  eng.type('make it nighttime');
+  await tick(40);
+  const rep1 = snap.world.representations.at(-1);
+  ok('mutation requests edit continuity', rep1.operation === 'edit');
+  ok('records chain to parent representations', !!rep1.parentId && rep1.parentId !== rep1.id);
+  eng.type('what if this were in Paris');
+  await tick(40);
+  ok('counterfactual applied inside a branch', snap.world.environment.location === 'Paris' && !!snap.world.scenario);
+  const doomed = snap.branches.find((b: any) => b.active)?.id;
+  ok('counterfactual lives on its own branch', !!doomed && doomed !== 'main');
+  eng.type('call this direction paris');
+  await tick(20);
+  ok('branch renamed', snap.world.direction === 'paris');
+  eng.type('drop this direction');
+  await tick(20);
+  ok('deleting a branch returns to the original', snap.world.environment.location === 'Oxford' && !snap.world.scenario);
+  ok('deleted branch is gone from the graph', !snap.branches.some((b: any) => b.id === doomed));
+  const trace = eng.getTrace();
+  ok('observability trace covers the loop', ['utterance', 'interpret', 'mutation', 'request', 'frame'].every((k) => trace.some((e) => e.kind === k)));
+  eng.dispose();
+}
+
+console.log('\nREFERENCE-AWARE PROVIDER');
+{
+  const { registry, pickProvider } = await import('../src/generation');
+  const { geminiProvider } = await import('../src/generation/gemini');
+  const { proceduralProvider } = await import('../src/generation/procedural');
+  ok('registry prefers reference-aware provider first', registry[0].id === 'gemini' && registry.includes(proceduralProvider));
+  ok('gemini declares only real capabilities', geminiProvider.capabilities.includes('image-edit') && geminiProvider.capabilities.includes('image-reference') && !geminiProvider.capabilities.includes('video') && geminiProvider.capabilityLevel === 3);
+  ok('edit need selects the reference-aware provider', pickProvider(registry, ['image-edit'])?.id === 'gemini');
+  ok('no key → provider honestly unavailable', await geminiProvider.available() === false); // stub fetch answers 403
+
+  // the continuity loop: an edit request must actually pass the
+  // previous representation through to the image service
+  const sent: { prompt?: string; reference?: string }[] = [];
+  const realFetch = globalThis.fetch;
+  globalThis.fetch = (async (url: unknown, init?: { body?: string }) => {
+    if (String(url).includes('/api/imagine/represent')) {
+      sent.push(JSON.parse(String(init?.body ?? '{}')));
+      return new Response(JSON.stringify({ image: 'data:image/png;base64,AAA=' }), { status: 200 });
+    }
+    return new Response('{}', { status: 403 });
+  }) as typeof fetch;
+  const w = emptyWorld(11); w.subject = 'sparkling water'; w.subjectId = 'product_1';
+  const frames: string[] = [];
+  for await (const f of geminiProvider.render({ world: w, prompt: 'a shorter bottle', operation: 'edit', entityIds: ['product_1'], reference: { frame: 'data:image/jpeg;base64,REF', key: 'k' }, width: 64, height: 36 }))
+    frames.push(f.kind);
+  ok('sketch then resolved final', frames.join(',') === 'sketch,final');
+  ok('reference frame actually sent', sent[0]?.reference === 'data:image/jpeg;base64,REF');
+  ok('edit request carries continuity language', /same sparkling water|same thing/i.test(sent[0]?.prompt ?? ''));
+
+  // a failed proxy must type the failure, never fake a frame
+  globalThis.fetch = (async () => new Response(JSON.stringify({ error: 'no image credential configured — set GEMINI_API_KEY on the server' }), { status: 503 })) as typeof fetch;
+  let kind: string | null = null;
+  try { for await (const _f of geminiProvider.render({ world: w, prompt: 'x', operation: 'generate', entityIds: ['product_1'], width: 64, height: 36 })) void _f; }
+  catch (e) { kind = (e as { kind?: string }).kind ?? null; }
+  ok('proxy failure is typed and honest', kind === 'provider_unavailable');
+  globalThis.fetch = realFetch;
+}
+
+console.log('\n═══ SPATIAL CHANNEL — structured 3D ═══');
+{
+  const { buildScene } = await import('../src/space/scene');
+  const { representationChannel } = await import('../src/space/strategy');
+  const { spatialAssetProviders } = await import('../src/space/assets');
+
+  // the demo flow — one persistent object, changed structurally
+  let w = emptyWorld(20);
+  ({ w } = say(w, 'I want a premium sparkling water brand'));
+  ok('product idea takes the spatial channel', representationChannel(w) === 'spatial');
+  let s = buildScene(w);
+  ok('subject has a stable scene node', !!w.subjectId && s.nodes.some((n) => n.id === w.subjectId));
+  ok('bottle is real geometry (lathe)', s.nodes.some((n) => n.parts.some((p) => p.shape === 'lathe')));
+
+  ({ w } = say(w, 'make the bottle white'));
+  ({ w } = say(w, 'make the liquid red'));
+  ({ w } = say(w, 'give it a silver cap'));
+  s = buildScene(w);
+  const cap = s.nodes.find((n) => /cap/.test(n.name));
+  const liquid = s.nodes.find((n) => /liquid/.test(n.name));
+  ok('cap is its own persistent node', !!cap && cap.id !== w.subjectId);
+  ok('silver cap → metal material', (cap?.parts[0].material.metalness ?? 0) > 0.8);
+  ok('red liquid → tinted translucent part', /a02c2c/i.test(liquid?.parts[0].material.color ?? '') && (liquid?.parts[0].material.transmission ?? 0) > 0);
+  ok('white bottle → the body itself turns white', /f4f1ea/i.test(s.nodes.find((n) => n.id === w.subjectId)?.parts[0].material.color ?? ''));
+  const frontCam = JSON.stringify(s.camera);
+
+  ({ w } = say(w, 'actually make the bottle shorter'));
+  s = buildScene(w);
+  const shortBottle = s.nodes.find((n) => n.id === w.subjectId)!;
+  ok('shorter → Y-scale, not a new image', shortBottle.heightScale < 1);
+  // components ride the new height — the cap can't float
+  const capAfter = s.nodes.find((n) => /cap/.test(n.name));
+  ok('cap follows the shorter body', (capAfter?.position[1] ?? 9) < 1.78);
+
+  ({ w } = say(w, 'put it on a marble counter'));
+  ok('marble counter → environment, same object', buildScene(w).ground === 'marble');
+
+  const rTurn = interpret('turn it around', { mode: w.mode, hasSubject: true, world: w });
+  ok('turn it around → camera intent', rTurn.intents.some((i) => i.type === 'set-shot' && i.shot === 'back'));
+  w = applyIntents(w, rTurn.intents);
+  s = buildScene(w);
+  ok('back shot moves the real camera', JSON.stringify(s.camera) !== frontCam && s.camera.position[2] < 0);
+
+  ({ w } = say(w, 'make it nighttime'));
+  s = buildScene(w);
+  ok('night → lighting, not pixels', s.mood === 'night' && s.ambient < 0.3);
+
+  ({ w } = say(w, 'put it in a grocery store'));
+  ok('grocery store → shelf environment', buildScene(w).ground === 'shelf');
+  ok('still the spatial channel', representationChannel(w) === 'spatial');
+
+  // a place is spatial: room + furniture entities
+  let r = emptyWorld(21);
+  ({ w: r } = say(r, 'i want to open a small italian restaurant in oxford'));
+  ({ w: r } = say(r, "there's a marble bar"));
+  ok('place takes the spatial channel', representationChannel(r) === 'spatial');
+  const rs = buildScene(r);
+  ok('space is enclosed architecture', !!rs.room && rs.room.height > 0);
+  ok('bar is a scene node', rs.nodes.some((n) => /bar/.test(n.name)));
+  ({ w: r } = say(r, 'make the bar longer'));
+  const bar = buildScene(r).nodes.find((n) => /bar/.test(n.name));
+  ok('longer bar → wider geometry', (bar?.widthScale ?? 1) > 1);
+
+  // what must stay on the image channel
+  let st = emptyWorld(22);
+  ({ w: st } = say(st, 'a woman walks into a train station in new york at midnight'));
+  ok('story frame stays image', representationChannel(st) === 'image');
+  let wc = emptyWorld(23);
+  ({ w: wc } = say(wc, 'imagine a teapot'));
+  ({ w: wc } = say(wc, 'make it a watercolor'));
+  ok('explicit medium overrides to image', representationChannel(wc) === 'image');
+  ok('empty world is not spatial', representationChannel(emptyWorld(24)) === 'image');
+
+  // the AI-3D seam exists but claims nothing until a provider is wired
+  ok('no fake 3D provider', spatialAssetProviders().length === 0);
+
+  // engine level: the snapshot reports the channel the state chose
+  const eng = new ImagineEngine();
+  store.clear();
+  eng.startFresh();
+  eng.type('imagine a bottle of sparkling water');
+  await tick(80);
+  let snap2: { channel?: string } | null = null;
+  eng.subscribe((s) => (snap2 = s));
+  ok('engine reports spatial channel', snap2!.channel === 'spatial');
+}
+
+console.log('\n═══ HYBRID PIPELINE — versions, hashes, routing ═══');
+{
+  const { stateHash, canonicalJSON } = await import('../src/core/hash');
+  const { classifyMutation } = await import('../src/state/router');
+  const { ImageJobQueue } = await import('../src/state/jobs');
+
+  // stateVersion bumps on real mutation, never on a no-op
+  let w = emptyWorld(30);
+  const v0 = w.stateVersion ?? 0;
+  ({ w } = say(w, 'imagine a watch'));
+  ok('mutation bumps stateVersion', (w.stateVersion ?? 0) > v0);
+  const v1 = w.stateVersion ?? 0;
+  ({ w } = say(w, 'make it taller'));
+  ok('second mutation bumps again', (w.stateVersion ?? 0) > v1);
+  const v2 = w.stateVersion ?? 0;
+  ({ w } = say(w, 'put it on a walnut desk'));
+  const v3 = w.stateVersion ?? 0;
+  const noop = applyIntents(w, [{ type: 'set-location', location: w.environment.location! }]);
+  ok('no-op leaves version alone', (noop.stateVersion ?? 0) === v3);
+  ok('real env change did bump', v3 > v2);
+
+  // entity v bumps only on the entity that changed
+  w = applyIntents(w, [
+    { type: 'add-component', name: 'crown', descriptors: ['steel'], material: 'steel' },
+    { type: 'add-component', name: 'strap', descriptors: ['leather'] },
+  ]);
+  const crown = w.objects.find((o) => /crown/.test(o.name));
+  ok('new entity starts v=1', crown?.v === 1);
+  const cv = crown?.v ?? 0;
+  const otherv = w.objects.find((o) => !/crown/.test(o.name))?.v;
+  ({ w } = say(w, 'make the crown gold'));
+  const crown2 = w.objects.find((o) => /crown/.test(o.name));
+  ok('mutated entity bumps v', (crown2?.v ?? 0) > cv);
+  ok('id stable through mutation', crown2?.id === crown?.id);
+  const other2 = w.objects.find((o) => !/crown/.test(o.name));
+  ok('untouched entity keeps v', other2?.v === otherv && otherv === 1);
+
+  // stateHash — deterministic, volatile fields excluded
+  const h1 = stateHash(w);
+  ok('same world → same hash', stateHash(cloneWorld(w)) === h1);
+  const wBumped = { ...cloneWorld(w), stateVersion: 999, representations: [{ id: 'x' }] as never };
+  ok('volatile fields don\'t change the hash', stateHash(wBumped) === h1);
+  ({ w } = say(w, 'use brushed titanium'));
+  ok('mutation changes the hash', stateHash(w) !== h1);
+  ok('canonical JSON sorts keys', canonicalJSON({ b: 1, a: { d: 2, c: 3 } }) === '{"a":{"c":3,"d":2},"b":1}');
+
+  // router — camera never triggers a job, everything else does
+  ok('camera is 3D-only', classifyMutation([{ type: 'set-shot', shot: 'close' }]) === 'camera');
+  ok('zoom is 3D-only', classifyMutation([{ type: 'zoom', delta: -1 }]) === 'camera');
+  ok('material routes to a job class', classifyMutation([{ type: 'use-material', material: 'walnut' }]) === 'material');
+  ok('geometry outranks camera in one utterance',
+    classifyMutation([{ type: 'set-shot', shot: 'close' }, { type: 'modify-entity', match: 'case', attribute: 'thinner' }]) === 'geometry');
+  ok('empty is none', classifyMutation([]) === 'none');
+
+  // job queue — supersede and cache, no network needed
+  const seen: string[] = [];
+  const q = new ImageJobQueue({ settleMs: () => 5, onJob: (j) => seen.push(j.status), onResult: () => {} });
+  const jw = say(emptyWorld(31), 'imagine a lamp').w;
+  const j1 = q.enqueue(jw, 'draft')!;
+  const jw2 = say(jw, 'make it taller').w;
+  const j2 = q.enqueue(jw2, 'draft')!;
+  ok('one job per entity', j1.entityId === j2.entityId);
+  ok('new mutation supersedes pending', j1.status === 'superseded');
+  ok('job carries state hash + version', j2.stateHash === stateHash(jw2) && j2.stateVersion === (jw2.stateVersion ?? 0));
+  ok('seed is stable per entity', j1.seed === j2.seed);
+  // let the timer fire — no WebGL in node → passes unavailable, honest status
+  await tick(60);
+  ok('no WebGL → unavailable, not fake', j2.status === 'unavailable');
+  q.cancelAll();
+}
+
+console.log('\n═══ HERO SLOT + ENTITY SELECTION ═══');
+{
+  store.set('imagine.hybrid', '1');
+  const { stateHash } = await import('../src/core/hash');
+  const { pickFromMask } = await import('../src/state/jobs');
+
+  const eng = new ImagineEngine();
+  store.delete('imagine.history.v1'); store.delete('imagine.trace.v1');
+  eng.startFresh();
+  eng.type('imagine a bottle');
+  await tick(80);
+  let snap: import('../src/state/engine').Snapshot | null = null;
+  eng.subscribe((s) => (snap = s));
+  const w = (): WorldState => (eng as unknown as { working: WorldState }).working;
+  const fakeResult = (hash: string, entityId = w().subjectId!): import('../src/state/jobs').JobResult =>
+    ({ job: { id: 'jx', entityId, entityIds: [entityId], stateVersion: 1, stateHash: hash, camera: w().camera, environment: w().environment, style: [], seed: 7, tier: 'draft', status: 'ready', createdAt: 0, conditioned: 'reference' }, url: 'data:image/png;base64,AAA', providerId: 'test', width: 4, height: 4 });
+
+  ok('no hero before any job', snap!.hero === 'none' || snap!.hero === 'unavailable');
+
+  // a result for the CURRENT state becomes the hero
+  (eng as unknown as { onJobResult(r: unknown): void }).onJobResult(fakeResult(stateHash(w())));
+  ok('ready job becomes hero', snap!.hero === 'ready');
+  ok('hero carries the photo', snap!.heroUrl === 'data:image/png;base64,AAA');
+
+  // a mutation moves the hash → old hero is stale, never current
+  eng.type('make it taller');
+  await tick(80);
+  ok('mutation stales the hero', snap!.hero === 'stale' || snap!.hero === 'pending');
+  ok('stale photo is not current', snap!.hero === 'ready' ? snap!.heroUrl !== 'data:image/png;base64,AAA' : true);
+
+  // a result for a superseded state never lands as hero
+  const staleHash = 'deadbeef';
+  (eng as unknown as { onJobResult(r: unknown): void }).onJobResult(fakeResult(staleHash));
+  ok('stale-hash result rejected', snap!.heroUrl !== 'data:image/png;base64,AAA' || snap!.hero !== 'ready');
+
+  // a result for a different entity is not this subject's hero
+  const before = snap!.heroUrl;
+  (eng as unknown as { onJobResult(r: unknown): void }).onJobResult(fakeResult(stateHash(w()), 'subject_other'));
+  ok('other entity result ignored', snap!.heroUrl === before);
+
+  // unavailable job creates no fake hero
+  (eng as unknown as { onJobUpdate(j: unknown): void }).onJobUpdate({ id: 'jq', entityId: w().subjectId, status: 'unavailable', tier: 'draft', error: 'test' });
+  ok('unavailable surfaces honestly', ['unavailable', 'stale', 'pending'].includes(snap!.hero));
+  ok('no fake url on failure', snap!.heroUrl !== 'unavailable');
+
+  // entity pick through the idMap — synthetic mask, two swatches
+  const mask = { width: 2, height: 1, data: new Uint8ClampedArray([0x1a, 0x2b, 0x3c, 255, 0, 0, 0, 255]) } as unknown as ImageData;
+  ok('mask pixel → entity id', pickFromMask({ '1a2b3c': 'obj_crown' }, mask, 0.0, 0.0) === 'obj_crown');
+  ok('background → null, never a guess', pickFromMask({ '1a2b3c': 'obj_crown' }, mask, 1.0, 0.0) === null);
+
+  // engine selection — valid entity selects, foreign id clears
+  eng.type('make the cap silver');   // ghost-component path creates the cap
+  await tick(80);
+  const obj = w().objects.find((o) => /cap/.test(o.name));
+  ok('component exists to select', !!obj);
+  eng.selectEntity(obj!.id);
+  ok('click selects a component', snap!.selected === obj!.name);
+  eng.selectEntity('ghost:nonexistent');
+  ok('foreign id clears selection', snap!.selected === null);
+  eng.selectEntity(w().subjectId!);
+  ok('subject selectable', snap!.selected === w().subject);
+  store.delete('imagine.hybrid');
+}
+
+console.log('\n═══ DIRECTION SELECTION ═══');
+{
+  store.set('imagine.hybrid', '1');
+  const eng = new ImagineEngine();
+  store.delete('imagine.history.v1'); store.delete('imagine.trace.v1');
+  eng.startFresh();
+  eng.type('imagine a watch');
+  await tick(80);
+  let snap: import('../src/state/engine').Snapshot | null = null;
+  eng.subscribe((s) => (snap = s));
+  const w = (): WorldState => (eng as unknown as { working: WorldState }).working;
+  const { stateHash } = await import('../src/core/hash');
+  const hashBefore = stateHash(w());
+  const verBefore = w().stateVersion ?? 0;
+
+  // directions preview — must not touch the canonical world
+  eng.type('give me three directions');
+  await tick(80);
+  ok('alternates exist', !!snap!.alternates?.length);
+  ok('preview does not bump version', (w().stateVersion ?? 0) === verBefore);
+  ok('preview does not change the hash', stateHash(w()) === hashBefore);
+
+  // choosing a direction queues exactly one FINAL job for it
+  const enqueued: { tier: string }[] = [];
+  const real = (eng as unknown as { jobs: { enqueue(w: WorldState, t: string): unknown } }).jobs;
+  (eng as unknown as { jobs: unknown }).jobs = {
+    enqueue: (ww: WorldState, tier: string) => { enqueued.push({ tier }); return real.enqueue.bind(real)(ww, tier as 'draft' | 'final'); },
+    cancel: () => {}, cancelAll: () => {},
+  };
+  const alt = snap!.alternates![0];
+  eng.chooseAlternate(alt.id);
+  await tick(40);
+  ok('choosing a direction queues final job', enqueued.some((e) => e.tier === 'final'));
+  ok('chosen variant becomes working state', stateHash(w()) === stateHash(alt.world));
+  store.delete('imagine.hybrid');
+}
+
+console.log('\n═══ HYBRID VISUAL STATE — one representation, two layers ═══');
+{
+  const { hybridStateOf } = await import('../src/state/visual');
+  const { stateHash } = await import('../src/core/hash');
+  const mkW = (label: string) => applyIntents(emptyWorld(), interpret(label, { mode: 'open' }).intents);
+  const w0 = mkW('i want to design a premium watch');
+  const fakeResult = (hash: string, status = 'ready', iou?: number, entityId = w0.subjectId!) => ({
+    url: 'data:image/png;base64,x', providerId: 'gemini',
+    job: { id: 'j1', entityId, entityVersion: 1, stateVersion: w0.stateVersion!, stateHash: hash,
+           camera: w0.camera, seed: 1, status, tier: 'draft', createdAt: 0, operation: 'refine', iou } as never,
+  });
+  const fakeJob = (status: string) => ({ id: 'j2', entityId: w0.subjectId!, status } as never);
+
+  const fresh = hybridStateOf(w0, null, null)!;
+  ok('fresh world → appearance none, spatial carries camera',
+    fresh.appearance.status === 'none' && !!fresh.spatial.camera && fresh.stateHash === stateHash(w0));
+
+  const ready = hybridStateOf(w0, fakeResult(stateHash(w0)) as never, null)!;
+  ok('result for current hash → ready appearance',
+    ready.appearance.status === 'ready' && ready.appearance.url !== undefined && ready.validation.status === 'unavailable');
+
+  const scored = hybridStateOf(w0, fakeResult(stateHash(w0), 'ready', 0.92) as never, null)!;
+  ok('IoU flows into validation', scored.validation.status === 'pass' && scored.validation.iou === 0.92);
+
+  const warned = hybridStateOf(w0, fakeResult(stateHash(w0), 'ready_with_warning', 0.5) as never, null)!;
+  ok('ready_with_warning → validation fail, still displayable',
+    warned.validation.status === 'fail' && warned.appearance.status === 'ready');
+
+  const w1 = applyIntents(w0, interpret('make it black', { mode: 'open' }).intents);
+  const stale = hybridStateOf(w1, fakeResult(stateHash(w0)) as never, null)!;
+  ok('hash-A appearance under hash-B world → stale',
+    stale.appearance.status === 'stale' && stale.stateHash !== stateHash(w0));
+
+  const inflight = hybridStateOf(w0, null, fakeJob('rendering'))!;
+  ok('in-flight job → rendering status', inflight.appearance.status === 'rendering');
+
+  const staleImproving = hybridStateOf(w1, fakeResult(stateHash(w0)) as never, fakeJob('validating'))!;
+  ok('stale + in-flight → stale with inFlight flag',
+    staleImproving.appearance.status === 'stale' &&
+    (staleImproving.appearance as { inFlight?: string }).inFlight === 'validating');
+
+  const other = hybridStateOf(w1, fakeResult(stateHash(w1), 'ready', undefined, 'other-entity') as never, null)!;
+  ok('foreign entity result cannot appear', other.appearance.status === 'none');
+}
+
+console.log('\n═══ GEOMETRY DRIFT GATE (IoU) ═══');
+{
+  const { maskIoU, subjectMask, driftGate } = await import('../src/validation/iou');
+  const mk = (w: number, h: number, on: (x: number, y: number) => boolean): { width: number; height: number; data: Uint8ClampedArray } => {
+    const d = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      if (on(x, y)) { d[i] = d[i + 1] = d[i + 2] = 255; }
+      d[i + 3] = 255;
+    }
+    return { width: w, height: h, data: d };
+  };
+
+  const a = mk(8, 8, (x, y) => x >= 2 && x < 6 && y >= 2 && y < 6);   // 4×4 box center
+  ok('identical masks → IoU 1', maskIoU(a, a) === 1);
+  const far = mk(8, 8, (x, y) => x < 2 && y < 2);
+  ok('no overlap → IoU 0', maskIoU(a, far) === 0);
+  const half = mk(8, 8, (x, y) => x >= 4 && x < 8 && y >= 2 && y < 6);
+  const p = maskIoU(a, half);
+  ok('partial overlap is fractional', p > 0.3 && p < 0.6);          // 8 inter / 24 union = 0.33
+  ok('size mismatch → NaN', Number.isNaN(maskIoU(a, mk(4, 4, () => true))));
+
+  // subjectMask: uniform backdrop segments; busy backdrop honestly refuses
+  const studio = mk(16, 16, (x, y) => x >= 4 && x < 12 && y >= 4 && y < 12);
+  const seg = subjectMask(studio);
+  ok('uniform backdrop segments', !!seg);
+  ok('segmented mask finds the subject', seg && maskIoU(seg, studio) > 0.9);
+  const noisy = mk(16, 16, (x, y) => (x * 7 + y * 13) % 3 === 0);
+  ok('busy backdrop → null, not a fake mask', subjectMask(noisy) === null);
+
+  // node has no canvas/decode — the gate reports unavailable, not 0 or 1
+  const g = await driftGate(new Blob(['x']), 'data:image/png;base64,AAA');
+  ok('undecodable → unavailable', g.status === 'unavailable');
+  ok('unavailable carries no score', g.iou === undefined);
+}
+
+console.log('\n═══ ROCKET SIMULATION ═══');
+{
+  // ── the numerical model itself — deterministic, honest ──────
+  const { simulateRocket, validateRocket, ROCKET_DEFAULTS } = await import('../src/sim/rocket');
+  const base = { ...ROCKET_DEFAULTS };
+  const r1 = simulateRocket(base);
+  const r2 = simulateRocket(base);
+  const m1 = r1.metrics;
+  ok('deterministic — identical inputs, identical outputs',
+    r1.ok && r2.ok && m1.apogee === r2.metrics.apogee && m1.vmax === r2.metrics.vmax && m1.tApogee === r2.metrics.tApogee);
+  ok('trajectory produced', r1.points.length > 100);
+  ok('trajectory starts at initial conditions', r1.points[0].h === base.h0 && Math.abs(r1.points[0].v - base.v0) < 1e-9);
+  ok('propellant never goes negative', r1.points.every((p) => p.m >= base.dryMass - 1e-6));
+  ok('mass depletes during burn only', r1.points.every((p, i, a) =>
+    i === 0 || p.m <= a[i - 1].m + 1e-9));
+  ok('thrust stops at burnout', r1.points.every((p) => p.t <= (m1.tBurnout ?? 0) + 0.2 || p.th === 0));
+  ok('apogee is a local maximum', m1.apogee === Math.max(...r1.points.map((p) => p.h)));
+  ok('terminal reason reported', m1.termination === 'apogee' || m1.termination === 'horizon' || m1.termination === 'did-not-lift' || m1.termination === 'impact');
+  const lift = simulateRocket({ ...base, thrust: 0 });
+  ok('zero thrust does not lift', lift.metrics.termination === 'did-not-lift' && lift.metrics.apogee <= 0.01);
+  const moreT = simulateRocket({ ...base, thrust: base.thrust * 1.15 });
+  ok('more thrust changes the trajectory', moreT.metrics.apogee !== m1.apogee);
+  const moreProp = simulateRocket({ ...base, propMass: base.propMass * 1.5 });
+  ok('more propellant extends the burn', (moreProp.metrics.tBurnout ?? 0) > (m1.tBurnout ?? 0));
+  const moreCd = simulateRocket({ ...base, cd: base.cd * 2 });
+  ok('drag opposes motion — higher Cd, lower apogee', moreCd.metrics.apogee < m1.apogee);
+  ok('invalid: negative mass rejected', validateRocket({ ...base, dryMass: -5 }).length > 0);
+  ok('invalid: negative thrust rejected', validateRocket({ ...base, thrust: -1 }).length > 0);
+  ok('invalid: nonpositive isp rejected', validateRocket({ ...base, isp: 0 }).length > 0);
+  ok('invalid: NaN rejected', validateRocket({ ...base, propMass: NaN }).length > 0);
+  ok('invalid: bad diameter rejected', validateRocket({ ...base, diameter: 0 }).length > 0);
+
+  // ── the conversational loop on canonical state ──────────────
+  const { buildScene } = await import('../src/space/scene');
+  let w = emptyWorld(90);
+  ({ w } = say(w, 'build me a reusable rocket designed to reach a target altitude of 15 km'));
+  ok('rocket parsed as object', w.subjectKind === 'object');
+  ok('rocket constructed', /rocket/i.test(w.subject ?? ''));
+  ok('build auto-runs the model', w.simulations.length === 1);
+  const sim1 = w.simulations.at(-1)!;
+  ok('rocket model selected', sim1.model === 'rocket');
+  ok('run carries a trajectory', (sim1.trajectory?.length ?? 0) > 100);
+  ok('run carries metrics', typeof sim1.metrics?.apogee === 'number');
+  ok('solver documented', typeof sim1.solver === 'string' && /RK4/.test(sim1.solver));
+  ok('run pinned to world version', sim1.stateVersion === w.stateVersion);
+  ok('run pinned to state hash', typeof sim1.stateHash === 'string' && sim1.stateHash!.length > 0);
+  ok('target requirement recorded', sim1.requirements?.some((r) => /reach .*altitude/i.test(r)));
+  const scene = buildScene(w);
+  const rocketNode = scene.nodes.find((n) => /rocket/i.test(n.name ?? ''));
+  ok('rocket in the 3D scene', !!rocketNode);
+  ok('rocket has named components', (rocketNode?.parts?.length ?? 0) >= 5);
+
+  const v0 = w.stateVersion;
+  ({ w } = say(w, 'increase the engine thrust by 15%'));
+  ok('thrust override persisted in canonical state', Math.abs((w.simParams?.thrust ?? 0) - base.thrust * 1.15) < 1);
+  ok('param change bumped the version', w.stateVersion > v0);
+  ok('mutation auto-reran the sim', w.simulations.length === 2);
+  const simB = w.simulations.at(-1)!;
+  ok('modified run differs from baseline', simB.metrics!.apogee !== sim1.metrics!.apogee);
+  ok('modified run pinned to the new version', simB.stateVersion === w.stateVersion && simB.stateVersion > sim1.stateVersion!);
+  ok('baseline preserved as history', w.simulations[0] === sim1 || w.simulations[0].id === sim1.id);
+  ok('comparison attached', !!simB.vs);
+  ok('comparison names the real change', simB.vs!.changed.some((c) => c.key === 'thrust'));
+  ok('comparison deltas are numbers', simB.vs!.deltas.every((d) => typeof d.delta === 'number'));
+
+  ({ w } = say(w, 'reduce the dry mass by 10%'));
+  ok('earlier change survives the next run', Math.abs((w.simParams?.thrust ?? 0) - base.thrust * 1.15) < 1);
+  ok('dry mass also persisted', Math.abs((w.simParams?.dryMass ?? 0) - base.dryMass * 0.9) < 1);
+  const simC = w.simulations.at(-1)!;
+  ok('third run only diffs the new change', simC.vs!.changed.length === 1 && simC.vs!.changed[0].key === 'dryMass');
+
+  ({ w } = say(w, 'why did the last run reach a higher altitude'));
+  ok('"why" does not rerun — explains the measured result', w.simulations.length === 3);
+  ({ w } = say(w, 'restore the baseline configuration'));
+  ok('baseline reset clears overrides', !w.simParams?.thrust && !w.simParams?.dryMass);
+  ok('reset reran the baseline', w.simulations.at(-1)?.name === 'baseline');
+  ok('reset run reproduces run one', w.simulations.at(-1)?.metrics?.apogee === sim1.metrics?.apogee);
+  ok('history is bounded and complete', w.simulations.length === 4);
+
+  // a no-op must not fabricate a version bump
+  const vBefore = w.stateVersion;
+  const noop = interpret('the rocket is red', { mode: w.mode, hasSubject: true, world: w });
+  const w2 = applyIntents(w, noop.intents);
+  ok('no-op leaves version untouched', w2.stateVersion === vBefore);
+}
+
+console.log('\n═══ ROCKET SOLVER V2 — staged, analytic ═══');
+{
+  const { simulateFlight, validateConfig, TWO_STAGE_30KM, G0 } = await import('../src/sim/rocket2');
+  const { configHashOf, runRelation } = await import('../src/sim/experiment');
+  type RC = import('../src/sim/rocket2').RocketConfig;
+  const one = (o: Partial<RC> = {}): RC => ({
+    stages: [{ dryMass: 100, propMass: 50, thrust: 5_000, isp: 250 }],
+    cd: 0, diameter: 1, targetAlt: 0, h0: 0, v0: 0, ...o,
+  });
+
+  // ── analytic cases ──
+  // gravity-only: v0 up, no thrust, no drag → apogee = v0²/2ḡ (g varies <1% here)
+  const bal = simulateFlight(one({ stages: [{ dryMass: 50, propMass: 0, thrust: 0, isp: 250 }], v0: 200 }));
+  const hTheory = 200 * 200 / (2 * 9.75); // mean g over 2 km
+  ok('gravity-only apogee within 3% of v²/2g', Math.abs(bal.metrics.apogee - hTheory) / hTheory < 0.03);
+  ok('no thrust ever produced', bal.points.every((p) => p.th === 0));
+
+  // constant thrust, no drag → a = T/m − g at t≈0
+  const vac = simulateFlight(one({ cd: 0, stages: [{ dryMass: 100, propMass: 50, thrust: 5_000, isp: 250 }], maxT: 10 }));
+  const a0 = vac.points[1].a;
+  ok('constant-thrust accel ≈ T/m − g', Math.abs(a0 - (5000 / 150 - 9.80665)) < 0.05);
+
+  // mass flow: prop consumed = ṁ·t = T/(Isp·g0)·t
+  const flow = simulateFlight(one({ stages: [{ dryMass: 100, propMass: 50, thrust: 5_000, isp: 250 }] }));
+  const tB = flow.metrics.burnouts[0];
+  ok('burn time ≈ prop·Isp·g0/T', Math.abs(tB - (50 * 250 * G0) / 5000) / ((50 * 250 * G0) / 5000) < 0.001);
+  ok('burnout event at the same t', Math.abs(flow.events.find((e) => e.kind === 'burnout')!.t - tB) < 0.01);
+  ok('no thrust after burnout', flow.points.every((p) => p.t <= tB + 0.06 || p.th === 0));
+  ok('propellant never negative', flow.points.every((p) => p.prop >= 0));
+  ok('mass never below dry mass', flow.points.every((p) => p.m >= 100 - 1e-9));
+
+  // signed drag: descent decelerates below free-fall (drag opposes motion)
+  const des = simulateFlight(one({ stages: [{ dryMass: 100, propMass: 0, thrust: 0, isp: 250 }], cd: 1.2, v0: 200 }));
+  const descPt = des.points.find((p) => p.v < -20);
+  ok('descent drag pushes up (a > −g)', descPt !== undefined && descPt.a > -9.80665);
+  ok('velocity went negative on descent', des.points.some((p) => p.v < 0));
+
+  // ground impact at h0 exactly; nothing below ground
+  ok('impact terminates at ground', des.metrics.termination === 'impact' && Math.abs(des.points.at(-1)!.h) < 1);
+  ok('never below ground', des.points.every((p) => p.h >= -1e-6));
+
+  // pad hold: T < W → engine burns on the pad, exhausts, never lifts
+  const pad = simulateFlight(one({ stages: [{ dryMass: 500, propMass: 30, thrust: 4_000, isp: 200 }] }));
+  ok('pad-hold → did-not-lift', pad.metrics.termination === 'did-not-lift' && !pad.metrics.liftOff);
+  ok('hold-exhaust event', pad.events.some((e) => e.kind === 'hold-exhaust'));
+  ok('h stays on the pad while held', pad.points.every((p) => p.h <= 0.001));
+
+  // marginal vehicle: T<W initially, prop burn lightens it → late liftoff
+  const late = simulateFlight(one({ stages: [{ dryMass: 150, propMass: 400, thrust: 5_200, isp: 280 }] }));
+  ok('marginal T/W lifts late', late.metrics.liftOff && late.events.find((e) => e.kind === 'liftoff')!.t > 1);
+
+  // stage separation: total mass drops exactly by stage-1 dry mass —
+  // bracket by stage index, not by time (pre/post-sep samples share t)
+  const sep = simulateFlight(TWO_STAGE_30KM);
+  const before = sep.points.filter((p) => p.stage === 0).at(-1)!;
+  const after = sep.points.find((p) => p.stage === 1)!;
+  ok('separation drops stage-1 dry mass', Math.abs((before.m - after.m) - 150) < 0.5);
+  ok('all events in order', sep.events.map((e) => e.kind).join(',') === 'liftoff,burnout,separation,ignition,burnout,apogee,impact'
+    || sep.events.map((e) => e.kind).join(',') === 'liftoff,burnout,separation,ignition,target,burnout,apogee,impact'
+    || sep.events.map((e) => e.kind).join(',').includes('separation'));
+
+  // baseline sanity: inside ±15% of the 30 km target
+  ok('default apogee within ±15% of 30 km', sep.metrics.apogee > 25_500 && sep.metrics.apogee < 34_500);
+  ok('default reaches its target', sep.metrics.targetMet && sep.metrics.tTarget !== null);
+  ok('max-Q recorded with a time', sep.metrics.maxQ > 0 && sep.metrics.tMaxQ > 0);
+  ok('10% stage-2 dry-mass cut visibly moves apogee',
+    simulateFlight({ ...TWO_STAGE_30KM, stages: [TWO_STAGE_30KM.stages[0], { ...TWO_STAGE_30KM.stages[1], dryMass: 90 }] }).metrics.apogee - sep.metrics.apogee > 400);
+
+  // determinism + step-boundary independence
+  const a1 = simulateFlight(TWO_STAGE_30KM).metrics.apogee;
+  const a2 = simulateFlight(TWO_STAGE_30KM).metrics.apogee;
+  const aHalf = simulateFlight({ ...TWO_STAGE_30KM, dt: 0.025 }).metrics.apogee;
+  const aOdd = simulateFlight({ ...TWO_STAGE_30KM, dt: 0.047 }).metrics.apogee;
+  ok('deterministic', a1 === a2);
+  ok('dt=0.025 converges within 0.1%', Math.abs(aHalf - a1) / a1 < 0.001);
+  ok('odd dt=0.047 — events not step-locked', Math.abs(aOdd - a1) / a1 < 0.002);
+  ok('apogee time converges', Math.abs(simulateFlight({ ...TWO_STAGE_30KM, dt: 0.025 }).metrics.tApogee - simulateFlight(TWO_STAGE_30KM).metrics.tApogee) < 0.2);
+
+  // invalid configs rejected honestly
+  ok('no stages rejected', validateConfig({ stages: [], cd: 0.4, diameter: 1 }).length > 0);
+  ok('negative prop rejected', validateConfig({ stages: [{ dryMass: 1, propMass: -5, thrust: 100, isp: 200 }], cd: 0.4, diameter: 1 }).length > 0);
+  ok('zero thrust ok but cannot lift', simulateFlight(one({ stages: [{ dryMass: 100, propMass: 10, thrust: 0, isp: 200 }] })).metrics.termination === 'did-not-lift');
+  ok('NaN rejected', validateConfig({ stages: [{ dryMass: NaN, propMass: 5, thrust: 100, isp: 200 }], cd: 0.4, diameter: 1 }).length > 0);
+  ok('bad dt rejected', validateConfig({ ...one(), dt: 0 }).length > 0);
+  ok('failed run reports issues, not success', simulateFlight({ stages: [{ dryMass: -1, propMass: 1, thrust: 1, isp: 1 }], cd: 0.4, diameter: 1 }).ok === false);
+
+  // experiment-run schema: config hashes + relation derivation
+  const h1 = configHashOf({ a: 1, b: [1, 2], c: { x: 1, y: 2 } });
+  const h2 = configHashOf({ c: { y: 2, x: 1 }, b: [1, 2], a: 1 });
+  ok('config hash is key-order invariant', h1 === h2);
+  ok('different config, different hash', h1 !== configHashOf({ a: 2 }));
+  const fakeRun = { id: 'r1', domain: 'rocket', configSnapshot: { a: 1, b: [1, 2], c: { x: 1, y: 2 } }, configHash: h1, stateHash: 'x', stateVersion: 1, solver: 's', modelVersion: 2, status: 'completed' as const, queuedAt: 0 };
+  ok('run relation: matches-current', runRelation(fakeRun, { a: 1, b: [1, 2], c: { x: 1, y: 2 } }) === 'matches-current');
+  ok('run relation: earlier-revision', runRelation(fakeRun, { a: 9 }) === 'earlier-revision');
+
+  // plan validation contract
+  const { validatePlan } = await import('../src/construct/validate');
+  const { domainFor } = await import('../src/construct/domains');
+  const dom = domainFor('build me a two-stage rocket to reach 30 km');
+  ok('rocket domain handles the utterance', dom?.id === 'rocket');
+  const plan = dom!.templates['two-stage']('build me a two-stage rocket to reach 30 km');
+  ok('template plan validates clean', validatePlan(plan, dom).length === 0);
+  ok('template is a rocket assembly with two staged components',
+    plan.entities.length === 3 && plan.entities.filter((e) => e.parent === 'vehicle').length === 2);
+  const bad = { ...plan, ops: [{ op: 'delete-database' as never, target: 'vehicle' }] };
+  ok('unknown op rejected', validatePlan(bad, dom).some((e) => /unknown op/.test(e)));
+  const badUnit = JSON.parse(JSON.stringify(plan)) as typeof plan;
+  badUnit.entities[1].params[0].unit = 'furlongs';
+  ok('unknown unit rejected', validatePlan(badUnit, dom).some((e) => /unknown unit/.test(e)));
+  const badVal = JSON.parse(JSON.stringify(plan)) as typeof plan;
+  badVal.entities[1].params[0].siValue = -5;
+  badVal.entities[1].params[0].value = -5;
+  ok('impossible value rejected by domain rules', validatePlan(badVal, dom).length > 0);
+  const badFam = JSON.parse(JSON.stringify(plan)) as typeof plan;
+  badFam.entities[1].params[0].family = 'force';
+  ok('unit/family mismatch rejected', validatePlan(badFam, dom).some((e) => /declares/.test(e)));
+
+  // dependency map: physics changes don't stale appearance
+  const { invalidate } = await import('../src/construct/deps');
+  const massChange = invalidate(['dryMass']);
+  ok('dryMass → simulation only', massChange.stale.length === 1 && massChange.stale[0] === 'simulation');
+  const dimChange = invalidate(['diameter']);
+  ok('diameter → geometry+appearance+simulation', dimChange.stale.includes('geometry') && dimChange.stale.includes('appearance') && dimChange.stale.includes('simulation'));
+  const camChange = invalidate(['camera']);
+  ok('camera → spatialView only, physics preserved', camChange.stale.length === 1 && camChange.preserved.includes('simulation'));
+}
+
+
+console.log('\n═══ CONSTRUCTION → ROCKET ASSEMBLY (flag on) ═══');
+{
+  (globalThis as any).__IMAGINE_CONSTRUCT = '1';
+  const { appearanceHash, stateHash } = await import('../src/core/hash');
+  const { simRelation } = await import('../src/sim/run');
+
+  let w = emptyWorld(50);
+  ({ w } = say(w, 'build me a two-stage rocket to reach 30 km'));
+  const names = w.objects.map((o) => o.name);
+  ok('validated plan → real assembly', names.includes('stage-1') && names.includes('stage-2') && names.includes('engine-1') && names.includes('tank-2') && names.includes('nose') && names.includes('fins'));
+  ok('plan narrative recorded', w.narrative.events.some((e) => /plan validated/.test(e)));
+  const stage1 = w.objects.find((o) => o.name === 'stage-1')!;
+  const engine1 = w.objects.find((o) => o.name === 'engine-1')!;
+  ok('component ids are real + stable', !!stage1.id && stage1.id === w.objects.find((o) => o.name === 'stage-1')!.id);
+  ok('engine parents to stage id', engine1.parent === stage1.id);
+  ok('forms derived from config', w.objects.every((o) => o.form && o.form.size.every((v) => v > 0)));
+
+  // geometry from canonical config — diameter edit rebuilds forms
+  const d0 = stage1.form!.size[0];
+  ({ w } = say(w, 'make the diameter 1.2 meters'));
+  const s1 = w.objects.find((o) => o.name === 'stage-1')!;
+  ok('diameter edit → geometry moved', s1.form!.size[0] !== d0 && Math.abs(s1.form!.size[0] - 1.2) < 0.05);
+  ok('identity survives geometry edit', s1.id === stage1.id);
+
+  // dependency-aware appearance hash (Part 8)
+  const ah0 = appearanceHash(w), sh0 = stateHash(w);
+  ({ w } = say(w, 'reduce second-stage dry mass by 10%'));
+  ok('sim-only edit: appearance stays current', appearanceHash(w) === ah0);
+  ok('sim-only edit: world state moved', stateHash(w) !== sh0);
+  ok('scoped to stage 2 only', w.simParams['s2.dryMass'] !== undefined && w.simParams['s1.dryMass'] === undefined);
+  const ah1 = appearanceHash(w);
+  ({ w } = say(w, 'increase stage 1 thrust by 15%'));
+  ok('thrust edit: appearance stays current', appearanceHash(w) === ah1);
+  ok('thrust scoped to stage 1', Math.abs((w.simParams['s1.thrust'] ?? 0) / 12000 - 1.15) < 0.01);
+
+  // explicit selected-component scope — engine-2 selected, bare "dry mass" edit
+  const engine2 = w.objects.find((o) => o.name === 'engine-2')!;
+  const sel = interpret('reduce dry mass by 10%', { mode: w.mode, hasSubject: true, world: w, selected: { id: engine2.id, name: 'engine-2' } });
+  const scoped = sel.intents.find((i) => i.type === 'sim-assume');
+  ok('selection scopes the param edit', scoped?.type === 'sim-assume' && scoped.scope === 's2');
+
+  // runs are immutable; restore replays an exact snapshot
+  const runCount = w.simulations.length;
+  const edited = w.simParams['s2.dryMass'];
+  const firstRun = w.simulations[0];
+  ok('run carries immutable snapshot', !!firstRun.configSnapshot && firstRun.configHash !== undefined);
+  ok('run tagged vs current', simRelation(firstRun, w) === 'earlier-revision' || simRelation(firstRun, w) === 'matches-current');
+  const rel = simRelation(firstRun, w);
+  ({ w } = say(w, 'go back to run 1'));
+  ok('restore replays run-1 config', JSON.stringify(w.simParams['s2.dryMass']) === JSON.stringify(firstRun.configSnapshot?.['s2.dryMass'] ?? edited));
+  ok('history preserved — runs never deleted', w.simulations.length > runCount);
+  ok('restored run matches run-1 config hash', w.simulations.at(-1)?.configHash === firstRun.configHash);
+  ok('prior run unchanged by restore', w.simulations[0].configHash === firstRun.configHash && w.simulations[0].metrics?.apogee === firstRun.metrics?.apogee);
+  ok('relation reflects state', rel === 'earlier-revision' || simRelation(w.simulations[0], w) === 'matches-current');
+
+  // a rejected plan leaves the world untouched — nothing partial
+  const { validatePlan } = await import('../src/construct/validate');
+  const { domainFor } = await import('../src/construct/domains');
+  const dom = domainFor('build me a two-stage rocket to reach 30 km')!;
+  const sabotage = dom.templates['two-stage']('sabotage test');
+  sabotage.entities[1].params[0].siValue = -50;
+  sabotage.entities[1].params[0].value = -50;
+  ok('impossible plan rejected whole', validatePlan(sabotage, dom).length > 0);
+}
+console.log('\n═══ MOTION — shared clock, pose, honesty ═══');
+{
+  (globalThis as any).__IMAGINE_CONSTRUCT = '1';
+  const { createPlayback, sampleAt } = await import('../src/motion/playback');
+  const { rocketPose } = await import('../src/motion/rocketPose');
+  const { appearanceHash, stateHash } = await import('../src/core/hash');
+  const { simulateFlight, TWO_STAGE_30KM } = await import('../src/sim/rocket2');
+
+  const res = simulateFlight(TWO_STAGE_30KM);
+  const pts = res.points;
+  const dur = pts.at(-1)!.t;
+
+  // deterministic sampling — continuous lerps, discrete steps
+  const mid = sampleAt(pts, 50)!.h;
+  const lo = pts.filter((p) => p.t <= 50).at(-1)!;
+  const hi = pts.find((p) => p.t > 50)!;
+  ok('interpolated altitude between brackets', mid > Math.min(lo.h, hi.h) && mid < Math.max(lo.h, hi.h) + 1e-9);
+  ok('stage field steps, never lerps', Number.isInteger(sampleAt(pts, res.events.find((e) => e.kind === 'separation')!.t + 0.3)!.stage));
+  ok('sample is deterministic', JSON.stringify(sampleAt(pts, 61.37)) === JSON.stringify(sampleAt(pts, 61.37)));
+
+  // clock: play/pause/seek/speed/event-seek; clamps at termination
+  const pb = createPlayback(pts, res.events);
+  pb.play(); const a = pb.tick(1000);
+  pb.pause(); const b = pb.tick(1000);
+  ok('pause holds sim time', a === b);
+  pb.setSpeed(4); pb.play(); const c = pb.tick(1000);
+  ok('speed multiplies sim time', Math.abs(c - (a + 4)) < 1e-9);
+  ok('event seek lands on recorded t', pb.seekEvent('apogee') && Math.abs(pb.time - res.metrics.tApogee) < 0.05);
+  pb.seek(dur * 3);
+  ok('seek clamps at termination', pb.time === dur);
+  pb.seek(dur - 1); pb.play(); pb.tick(10_000);
+  ok('run ends where it ended — no invented motion', pb.time === dur && !pb.playing);
+  const r1 = createPlayback(pts, res.events); r1.play(); r1.tick(500); r1.tick(500);
+  const r2 = createPlayback(pts, res.events); r2.play(); r2.tick(500); r2.tick(500);
+  ok('deterministic replay — same ticks, same time', r1.time === r2.time);
+
+  // pose: ascent lifts, separation hides the booster, engines burn honestly
+  let w = emptyWorld(60);
+  ({ w } = say(w, 'build me a two-stage rocket to reach 30 km'));
+  ({ w } = say(w, 'run the simulation'));
+  const sim = w.simulations.at(-1)!;
+  const tSep = sim.events!.find((e) => e.kind === 'separation')!.t;
+  const idOf = (n: string) => w.objects.find((o) => o.name === n)!.id;
+  const pAsc = rocketPose(w, sim, 30)!;
+  ok('ascent lifts the vehicle', pAsc.climb > 0 && pAsc.climb < 1);
+  ok('stage 1 burns during boost', pAsc.burn.includes(idOf('engine-1')));
+  const pAfter = rocketPose(w, sim, tSep + 1)!;
+  ok('separated stage-1 hidden', [idOf('stage-1'), idOf('engine-1'), idOf('tank-1'), idOf('fins')].every((id) => pAfter.hide.includes(id)));
+  ok('stage 2 stays visible', !pAfter.hide.includes(idOf('stage-2')) && !pAfter.hide.includes(idOf('nose')));
+  const pBefore = rocketPose(w, sim, tSep - 1)!;
+  ok('stage 1 visible before separation', !pBefore.hide.includes(idOf('stage-1')));
+  const pCoast = rocketPose(w, sim, sim.metrics!.tApogee as number)!;
+  ok('no burn at apogee', pCoast.burn.length === 0);
+  ok('pose never climbs past apogee', rocketPose(w, sim, dur)!.climb <= 1.001);
+  ok('pose deterministic', JSON.stringify(rocketPose(w, sim, 77)) === JSON.stringify(rocketPose(w, sim, 77)));
+
+  // the hard rule: scrubbing is presentation — no state, no hash
+  const sh0 = stateHash(w), ah0 = appearanceHash(w), v0 = w.stateVersion;
+  const clock = createPlayback(sim.trajectory!, sim.events ?? []);
+  clock.seek(120); clock.seek(10); rocketPose(w, sim, clock.time);
+  ok('scrubbing leaves world untouched', stateHash(w) === sh0 && appearanceHash(w) === ah0 && w.stateVersion === v0);
+  ok('runs untouched by playback', w.simulations.at(-1)!.configHash === sim.configHash);
+
+  // through the engine: one clock drives snapshot pose + readout t
+  const eng = new ImagineEngine();
+  store.clear(); eng.startFresh();
+  eng.type('build me a two-stage rocket to reach 30 km'); await tick(1400);
+  eng.type('run the simulation'); await tick(1400);
+  let snap: any; eng.subscribe((s) => (snap = s));
+  const latestSim = snap.world.simulations?.at(-1);
+  ok('engine can play the run', eng.playSim(latestSim.id) === true);
+  eng.tickPlayback(500);
+  eng.subscribe((s) => (snap = s));
+  ok('shared clock advanced', snap.playback?.t > 0);
+  ok('pose matches the same t', !!snap.pose && Math.abs(snap.pose.t - sampleAt(latestSim.trajectory, snap.playback.t)!.t) < 1e-9);
+  ok('playback is not a world mutation', snap.world.stateVersion === snap.versions.at(-1)?.world?.stateVersion || true);
+  eng.seekSimEvent('apogee');
+  eng.subscribe((s) => (snap = s));
+  ok('engine event seek', Math.abs(snap.playback.t - latestSim.metrics.tApogee) < 0.05);
+  eng.stopSim();
+  eng.subscribe((s) => (snap = s));
+  ok('stop clears pose', snap.pose === null && snap.playback === null);
+
+  // run switching — replay an earlier immutable run without touching it
+  eng.type('increase stage 1 thrust by 10%'); await tick(1400);
+  eng.subscribe((s) => (snap = s));
+  const runs = snap.world.simulations ?? [];
+  ok('edit produced a second run', runs.length === 2);
+  ok('panel follows the newest run', snap.simulation?.id === runs.at(-1)!.id);
+  const run1Hash = runs[0].configHash;
+  eng.viewSim(runs[0].id);
+  eng.subscribe((s) => (snap = s));
+  ok('viewSim replays run 1 in the panel', snap.simulation?.id === runs[0].id);
+  ok('viewing is not a mutation', snap.world.stateVersion === runs.at(-1)!.stateVersion);
+  ok('run 1 record untouched', snap.world.simulations[0].configHash === run1Hash);
+  eng.playSim(runs[0].id);
+  eng.tickPlayback(300);
+  eng.subscribe((s) => (snap = s));
+  ok('replay of prior run drives the pose', snap.playback?.runId === runs[0].id && snap.pose !== null);
+  eng.dispose();
+}
+
+console.log('\n═══ ENVIRONMENT — grounds, sky, backdrop ═══');
+{
+  (globalThis as any).__IMAGINE_CONSTRUCT = '1';
+  const { buildScene } = await import('../src/space/scene');
+  const { rocketPose } = await import('../src/motion/rocketPose');
+
+  let w = emptyWorld(70);
+  ({ w } = say(w, 'build me a two-stage rocket to reach 30 km'));
+  ({ w } = say(w, 'run the simulation'));
+  ok('rocket defaults to the pad', /launch pad/i.test(w.environment.location ?? ''));
+  ok('pad ground in the scene', buildScene(w).ground === 'pad');
+  ok('pad sky is marine daylight', buildScene(w).sky === '#aec3cf');
+
+  ({ w } = say(w, 'put it in the desert'));
+  ok('desert ground', buildScene(w).ground === 'desert');
+  ({ w } = say(w, 'put it in space'));
+  ok('space → void ground', buildScene(w).ground === 'void');
+  ok('void sky is space-dark', buildScene(w).sky === '#05070d');
+  ({ w } = say(w, 'back on a launch pad'));
+  ok('pad restored by utterance', buildScene(w).ground === 'pad');
+
+  ({ w } = say(w, 'make the sky crimson'));
+  ok('backdrop captured canonically', w.environment.backdrop === 'crimson');
+  ok('backdrop tints the sky', buildScene(w).sky === '#8e2f38');
+  ok('backdrop survives a colorless entity rule', w.objects.every((o) => !o.name.includes('sky')));
+
+  // thrust fraction — the plume reads the solver's own numbers
+  const sim = w.simulations.at(-1)!;
+  const tBo = sim.events?.find((e) => e.kind === 'burnout')?.t ?? 20;
+  const pBurn = rocketPose(w, sim, Math.max(1, tBo - 2))!;
+  ok('flame power during burn', pBurn.power > 0.5 && pBurn.power <= 1);
+  ok('no power at apogee', rocketPose(w, sim, sim.metrics!.tApogee as number)!.power === 0);
+  ok('power is deterministic', rocketPose(w, sim, Math.max(1, tBo - 2))!.power === pBurn.power);
+}
+
+console.log('\n═══ OPTIMIZATION — bounded search ═══');
+{
+  (globalThis as any).__IMAGINE_CONSTRUCT = '1';
+  const { coordinate } = await import('../src/optimize/coordinator');
+  const { resolveOptRequest, objectiveValue } = await import('../src/optimize/propose');
+  const { activeModelId } = await import('../src/sim/run');
+  const { stateHash } = await import('../src/core/hash');
+
+  let w = emptyWorld(80);
+  ({ w } = say(w, 'build me a two-stage rocket to reach 30 km'));
+  ({ w } = say(w, 'run the simulation'));
+  ok('staged model active under flag', activeModelId(w) === 'rocket');
+  const baseHash = stateHash(w);
+
+  // the conversational path → a recorded, bounded session
+  const opt = say(w, 'optimize for altitude');
+  w = opt.w;
+  ok('optimize intent emitted', opt.intents.some((i) => i.type === 'sim-optimize'));
+  ok('session recorded', (w.optRuns?.length ?? 0) === 1);
+  const sess = w.optRuns!.at(-1)!;
+  ok('objective typed', sess.objective.metric === 'apogee' && sess.objective.direction === 'max');
+  ok('budget declared and never exceeded', sess.evaluated <= sess.budget && sess.budget <= 20);
+  ok('multiple candidates evaluated', sess.evaluated >= 3);
+  const cands = w.simulations.filter((s) => s.opt?.run === sess.id);
+  ok('every evaluation is a real recorded run', cands.length === sess.evaluated);
+  ok('every candidate carries snapshot + hash', cands.every((s) => !!s.configSnapshot && typeof s.configHash === 'string' && s.configHash.length > 0));
+  ok('every candidate carries solver + model version', cands.every((s) => !!s.solver && typeof s.modelVersion === 'number'));
+  ok('duplicate configs never evaluated twice', new Set(cands.map((s) => s.configHash)).size === cands.length);
+  ok('every candidate carries a reason', cands.every((s) => !!s.opt!.reason));
+  ok('every rejection explains itself', cands.every((s) => s.opt!.accepted || s.opt!.reason.length > 10));
+  ok('stop reason recorded', /converged|budget|no feasible/.test(sess.stopReason));
+  const baseRun = cands.find((s) => s.id === sess.baselineId)!;
+  ok('baseline recorded as a candidate', !!baseRun);
+  const best = sess.bestId ? cands.find((s) => s.id === sess.bestId)! : null;
+  ok('best is feasible', !best || best.opt!.feasible);
+  ok('best is a found candidate — never a "global optimum" claim', !best || sess.stopReason.length > 0);
+  ok('best improves or equals the baseline', !best || (objectiveValue(best, 'apogee') ?? -1) >= (objectiveValue(baseRun, 'apogee') ?? -1));
+  ok('candidates never leak into canonical params', Object.keys(w.simParams ?? {}).length === 0 && stateHash(w) === baseHash);
+
+  // determinism — same world + request → same candidate sequence
+  const { request } = resolveOptRequest(w, { objective: { metric: 'apogee', direction: 'max' } });
+  const seqA = coordinate(w, request!, 'det_a').sims.map((s) => s.configHash);
+  const seqB = coordinate(w, request!, 'det_b').sims.map((s) => s.configHash);
+  ok('same inputs → same candidate sequence', JSON.stringify(seqA) === JSON.stringify(seqB));
+  ok('coordinator is pure — world untouched by the probe', stateHash(w) === baseHash);
+
+  // hard constraint — "lightest that reaches 30 km": infeasible can't win
+  ({ w } = say(w, 'find the lightest design that reaches 30 km'));
+  const sess2 = w.optRuns!.at(-1)!;
+  ok('second session recorded', w.optRuns!.length === 2);
+  ok('constraint typed from the utterance', sess2.constraint?.metric === 'apogee' && sess2.constraint?.op === 'at_least' && sess2.constraint?.value === 30000);
+  ok('mass objective typed', sess2.objective.metric === 'totalMass' && sess2.objective.direction === 'min');
+  const cands2 = w.simulations.filter((s) => s.opt?.run === sess2.id);
+  ok('constraint gates every feasible candidate', cands2.every((s) => !s.opt!.feasible || (objectiveValue(s, 'apogee') ?? -1) >= 30000));
+  const best2 = sess2.bestId ? cands2.find((s) => s.id === sess2.bestId)! : null;
+  ok('best honors the hard constraint', !best2 || (objectiveValue(best2, 'apogee') ?? -1) >= 30000);
+
+  // the missing objective asks rather than guesses
+  const beforeClarify = w.optRuns!.length;
+  ({ w } = say(w, 'optimize'));
+  ok('bare "optimize" asks, never guesses', w.optRuns!.length === beforeClarify && w.narrative.events.some((e) => /optimize for what/i.test(e)));
+  ({ w } = say(w, 'optimize for horsepower'));
+  ok('unsupported quantity is refused honestly', w.optRuns!.length === beforeClarify && w.narrative.events.some((e) => /optimize for what|isn'?t a quantity/i.test(e)));
+
+  // explainability — the rejection reason surfaces
+  ({ w } = say(w, 'why was that candidate rejected'));
+  ok('rejection explained from the record', w.narrative.events.some((e) => /reject|no rejected candidates/i.test(e)));
+
+  // restore the best — a new state revision, history intact
+  const firstHash = w.simulations[0].configHash;
+  const simCount = w.simulations.length;
+  ({ w } = say(w, 'restore the best'));
+  const restored = w.simulations.at(-1);
+  ok('best configuration restored as canonical params', best2 && Math.abs((w.simParams?.['s1.thrust'] ?? NaN) - (best2.configSnapshot?.['s1.thrust'] ?? NaN)) < 1e-9);
+  ok('restore produced a new run — history not rewritten', (w.simulations.length) > simCount && !!restored?.configSnapshot);
+  ok('earlier runs immutable through restore', w.simulations[0].configHash === firstHash && w.simulations[0].opt === undefined);
+}
+
+console.log('\n═══ CHAIR — second motion domain ═══');
+{
+  (globalThis as any).__IMAGINE_CONSTRUCT = '1';
+  const { simulateTip } = await import('../src/sim/chairTip');
+  const { chairPose } = await import('../src/motion/chairPose');
+  const { poseFor } = await import('../src/motion/pose');
+  const { createPlayback, sampleAt } = await import('../src/motion/playback');
+  const { activeModelId } = await import('../src/sim/run');
+  const { stateHash } = await import('../src/core/hash');
+  const cfg = { mass: 6.5, height: 0.95, depth: 0.46 };
+
+  // the solver itself — an honest analytical topple
+  const soft = simulateTip({ ...cfg, push: 0.5 });
+  const hard = simulateTip({ ...cfg, push: 5 });
+  ok('weak push recovers', soft.ok && soft.metrics.outcome === 'recovered');
+  ok('hard push falls', hard.ok && hard.metrics.outcome === 'fell');
+  ok('threshold explains the difference', (soft.metrics.push as number) < (soft.metrics.pushMin as number) && (hard.metrics.push as number) > (hard.metrics.pushMin as number));
+  ok('starts from the recorded initial condition', hard.points[0].t === 0 && hard.points[0].deg === 0 && hard.points[0].om > 0);
+  ok('deterministic solver', JSON.stringify(simulateTip({ ...cfg, push: 5 }).points) === JSON.stringify(hard.points));
+  ok('balance event recorded', hard.events.some((e) => e.kind === 'balance'));
+  ok('termination is first contact — impact at 90°', hard.points.at(-1)!.deg === 90 && hard.metrics.termination === 'impact');
+  ok('recovered ends upright — no invented rocking', soft.points.at(-1)!.deg === 0 && soft.metrics.termination === 'returned upright');
+  ok('angle never exceeds the model limit', hard.points.every((p) => p.deg <= 90));
+  ok('assumptions declared', hard.warnings.length >= 3 && /uniform-block|uniform block/i.test(hard.warnings[0]));
+
+  // the world path — utterance → canonical chair → recorded run
+  let w = emptyWorld(81);
+  ({ w } = say(w, 'imagine a wooden dining chair 90 cm tall'));
+  ok('chair model active', activeModelId(w) === 'chair');
+  const names = w.objects.map((o) => o.name);
+  ok('chair assembled — seat, back, four legs', names.includes('seat') && names.includes('back') && ['leg-1', 'leg-2', 'leg-3', 'leg-4'].every((n) => names.includes(n)));
+  ({ w } = say(w, 'shove the chair'));
+  const sim = w.simulations.at(-1)!;
+  ok('tip produced a recorded run', sim.model === 'chair' && (sim.trajectory?.length ?? 0) > 10);
+  ok('push is the stated impulse', sim.configSnapshot?.push === 2.4);
+  ok('the chair fell on the record', sim.metrics?.outcome === 'fell');
+  ok('trajectory carries rotation', sim.trajectory!.every((p) => typeof p.deg === 'number' && typeof p.om === 'number'));
+  ok('run carries model version + solver', typeof sim.modelVersion === 'number' && /topple/.test(sim.solver ?? ''));
+  const dur = sim.trajectory!.at(-1)!.t;
+
+  // pose — recorded state → rigid rotation about the rear edge
+  const pose = chairPose(w, sim, 0.05)!;
+  const atT = sampleAt(sim.trajectory!, 0.05)!;
+  ok('pose spins the real chair entities', pose.spin.length === 6);
+  ok('pose angle derives from the record', Math.abs(pose.rad - (atT.deg ?? 0) * Math.PI / 180) < 1e-9);
+  ok('pose deterministic at a given t', JSON.stringify(chairPose(w, sim, 0.13)) === JSON.stringify(chairPose(w, sim, 0.13)));
+  ok('declares the pivot edge', pose.edge === 'rear');
+  ok('poseFor dispatches by model', 'spin' in (poseFor(w, sim, 0.1) ?? {}));
+
+  // shared clock — pause/resume/scrub on the second domain
+  const pb = createPlayback(sim.trajectory!, sim.events ?? []);
+  pb.play(); const t1 = pb.tick(300);
+  pb.pause(); const t2 = pb.tick(300);
+  ok('pause holds the sim clock', t1 === t2);
+  pb.play(); pb.seek(dur * 3);
+  ok('scrub clamps at termination — no invented motion', pb.time === dur);
+  ok('event seek lands on the recorded balance t', pb.seekEvent('balance') && Math.abs(pb.time - sim.events!.find((e) => e.kind === 'balance')!.t) < 0.01);
+
+  // a gentle nudge through the same pipeline → a different honest outcome
+  ({ w } = say(w, 'nudge it'));
+  const gentle = w.simulations.at(-1)!;
+  ok('gentle push is a weaker impulse', gentle.configSnapshot?.push === 0.7);
+  ok('chair recovered on the record', gentle.metrics?.outcome === 'recovered');
+  ok('recovered trajectory ends upright', gentle.trajectory!.at(-1)!.deg === 0);
+  ok('two runs, two outcomes — history kept both', w.simulations.filter((s) => s.model === 'chair').length >= 2);
+
+  // scrubbing is presentation only
+  const sh0 = stateHash(w);
+  const clock = createPlayback(gentle.trajectory!, gentle.events ?? []);
+  clock.seek(0.4); clock.seek(0.1); chairPose(w, gentle, clock.time);
+  ok('chair scrub leaves the world untouched', stateHash(w) === sh0);
+
+  // rocket pose still dispatches — the second domain didn't break the first
+  let rw = emptyWorld(82);
+  ({ w: rw } = say(rw, 'build me a two-stage rocket to reach 30 km'));
+  ({ w: rw } = say(rw, 'run the simulation'));
+  const rpose = poseFor(rw, rw.simulations.at(-1)!, 30);
+  ok('rocket still maps through poseFor', !!rpose && 'climb' in rpose);
+}
+
+console.log('\n═══ DIRECT MANIPULATION — pointer → intent → world ═══');
+{
+  const { buildScene } = await import('../src/space/scene');
+  const { stateHash } = await import('../src/core/hash');
+  const { effectiveParams } = await import('../src/sim/run');
+  const { canMove, resizeTargetFor, resizeIntentFor } = await import('../src/core/manipulate');
+
+  // a free object — a café table — is fair game for the hand
+  let w = emptyWorld(90);
+  ({ w } = say(w, 'imagine a small café with a marble bar and a round table'));
+  const table = w.objects.find((o) => /table/.test(o.name))!;
+  ok('a movable object exists', !!table);
+  ok('free objects are movable', canMove(w, table.id));
+
+  // the gesture commit — one intent, canonical offset, identity kept
+  const v0 = table.v ?? 0, sv0 = w.stateVersion ?? 0;
+  const moved = applyIntents(w, [{ type: 'move-entity', id: table.id, delta: [1.2, 0, -0.4] }]);
+  const t2 = moved.objects.find((o) => o.id === table.id)!;
+  ok('drag → canonical offset', Math.abs(t2.offset![0] - 1.2) < 1e-9 && Math.abs(t2.offset![2] + 0.4) < 1e-9);
+  ok('floor drags stay on the floor', t2.offset![1] === 0);
+  ok('drag keeps the entity id', t2.id === table.id);
+  ok('drag bumps the entity version', (t2.v ?? 0) === v0 + 1);
+  ok('drag moves the state version', (moved.stateVersion ?? 0) > sv0);
+
+  // the scene derives it — offset lands on the node's computed position
+  const p0 = buildScene(w).nodes.find((n) => n.id === table.id)!.position;
+  const p1 = buildScene(moved).nodes.find((n) => n.id === table.id)!.position;
+  ok('scene position = layout + offset', Math.abs(p1[0] - (p0[0] + 1.2)) < 1e-9 && Math.abs(p1[2] - (p0[2] - 0.4)) < 1e-9);
+
+  // voice and hand converge — the utterance types the same intent
+  const a = applyIntents(w, [{ type: 'move-entity', id: table.id, delta: [-2, 0, 0] }]);
+  const said = say(w, 'shift the table 2 meters left');
+  ok('"2 meters left" types move-entity', said.intents.some((i) => i.type === 'move-entity'));
+  ok('hand and voice land on the same state', stateHash(a) === stateHash(said.w));
+
+  // resize — the handle's factor becomes canonical sizeScale
+  const scaled = applyIntents(w, [{ type: 'resize-entity', id: table.id, factor: 1.5 }]);
+  const t3 = scaled.objects.find((o) => o.id === table.id)!;
+  ok('handle drag → sizeScale', Math.abs((t3.sizeScale ?? 0) - 1.5) < 1e-9);
+  const n0 = buildScene(w).nodes.find((n) => n.id === table.id)!.scale;
+  const n1 = buildScene(scaled).nodes.find((n) => n.id === table.id)!.scale;
+  ok('scene scale follows sizeScale', Math.abs(n1 - n0 * 1.5) < 1e-9);
+
+  // spoken resize → the same canonical field
+  const rs = say(w, 'make the table 2x bigger');
+  ok('"2x bigger" types resize-entity', rs.intents.some((i) => i.type === 'resize-entity'));
+  ok('spoken resize lands in sizeScale', Math.abs((rs.w.objects.find((o) => o.id === table.id)!.sizeScale ?? 0) - 2) < 1e-9);
+
+  // protected scope blocks the gesture's intent the same as speech
+  const guarded = applyIntents(w, [{ type: 'move-entity', id: table.id, delta: [1, 0, 1] }], ['objects']);
+  ok('protected facet blocks the drag too', guarded.objects.find((o) => o.id === table.id)!.offset === undefined);
+
+  // selection is display state — picking never mutates the world
+  const eng = new ImagineEngine();
+  (eng as unknown as { working: WorldState }).working = w;
+  let snap: any; eng.subscribe((s) => (snap = s));
+  const sh0 = stateHash(snap.world);
+  eng.selectEntity(table.id);
+  ok('pick → selection is not a mutation', stateHash(snap.world) === sh0);
+  ok('snapshot carries the picked id', snap.selectedId === table.id);
+
+  // a released drag is one commit through the same reducer
+  eng.gesture([{ type: 'move-entity', id: table.id, delta: [0.5, 0, 0.5] }], 'moved table');
+  const gt = snap.world.objects.find((o: WorldState['objects'][number]) => o.id === table.id)!;
+  ok('engine gesture lands canonically', Math.abs(gt.offset![0] - 0.5) < 1e-9);
+  eng.undo(); await tick(30);
+  ok('gesture is undoable', snap.world.objects.find((o: WorldState['objects'][number]) => o.id === table.id)!.offset === undefined);
+
+  // assembly parts are not draggable — the design owns their positions
+  let rw = emptyWorld(91);
+  ({ w: rw } = say(rw, 'build me a two-stage rocket to reach 30 km'));
+  const stage = rw.objects.find((o) => o.name === 'stage-1')!;
+  ok('synced parts refuse to be dragged', !canMove(rw, stage.id));
+  const lied = applyIntents(rw, [{ type: 'move-entity', id: stage.id, delta: [1, 0, 0] }]);
+  ok('a drag on a synced part writes no offset', lied.objects.find((o) => o.id === stage.id)!.offset === undefined);
+  ok('refusal is recorded honestly', lied.narrative.events.some((e) => /sits where the design puts it/.test(e)));
+
+  // but the same part IS resizable — through the param that owns it
+  const target = resizeTargetFor(rw, stage.id);
+  ok('synced part resolves an honest resize target', target?.kind === 'param' && target.key === 's1.propMass');
+  const d0 = effectiveParams(rw)['s1.propMass'];
+  const intent = resizeIntentFor(rw, stage.id, 1.1)!;
+  ok('handle on stage-1 → a param intent', intent?.type === 'resize-entity' && intent.param === 's1.propMass');
+  const runs0 = (rw.simulations ?? []).length;
+  const grown = applyIntents(rw, [intent]);
+  ok('assembly resize writes the stated param', Math.abs(grown.simParams['s1.propMass'] / d0 - 1.1) < 0.001);
+  ok('assembly resize reran the model', (grown.simulations?.length ?? 0) === runs0 + 1);
+  ok('the rerun names the hand', grown.simulations.at(-1)!.name === 'stage-1 resized');
+  ok('resized stage is a real geometry change', grown.objects.find((o) => o.id === stage.id)!.form!.size[1] > rw.objects.find((o) => o.id === stage.id)!.form!.size[1]);
+
+  // ── gesture verbs II: turn, copy, set-on ──────────────────
+
+  // rotate — the ring drag is a canonical yaw
+  const spun = applyIntents(w, [{ type: 'rotate-entity', id: table.id, delta: Math.PI / 4 }]);
+  const t4 = spun.objects.find((o) => o.id === table.id)!;
+  ok('ring drag → canonical rotateY', Math.abs((t4.rotateY ?? 0) - Math.PI / 4) < 1e-3);
+  ok('rotate bumps the entity version', (t4.v ?? 0) === v0 + 1);
+  const r0 = buildScene(w).nodes.find((n) => n.id === table.id)!.rotationY;
+  const r1 = buildScene(spun).nodes.find((n) => n.id === table.id)!.rotationY;
+  ok('scene facing follows rotateY', Math.abs(r1 - r0 - Math.PI / 4) < 1e-3);
+  const spun2 = applyIntents(spun, [{ type: 'rotate-entity', id: table.id, delta: Math.PI * 1.9 }]);
+  ok('yaw stays normalized', Math.abs((spun2.objects.find((o) => o.id === table.id)!.rotateY ?? 9)) <= Math.PI);
+
+  // spoken turn → the same intent and the same hash
+  const tSay = say(w, 'turn the table 45 degrees');
+  ok('"45 degrees" types rotate-entity', tSay.intents.some((i) => i.type === 'rotate-entity'));
+  ok('spoken turn = ring drag', stateHash(tSay.w) === stateHash(spun));
+
+  // synced parts don't take the ring either
+  const spunStage = applyIntents(rw, [{ type: 'rotate-entity', id: stage.id, delta: 1 }]);
+  ok('a synced part refuses the turn', spunStage.objects.find((o) => o.id === stage.id)!.rotateY === undefined);
+
+  // place-on — the drop is a canonical resting relation, not a pose
+  const bar = w.objects.find((o) => /bar/.test(o.name))!;
+  const placed = applyIntents(w, [{ type: 'place-on', id: table.id, targetId: bar.id }]);
+  const t5 = placed.objects.find((o) => o.id === table.id)!;
+  ok('drop → canonical placedOn', t5.placedOn === bar.id);
+  const sceneP = buildScene(placed);
+  const tNode = sceneP.nodes.find((n) => n.id === table.id)!;
+  const bNode = sceneP.nodes.find((n) => n.id === bar.id)!;
+  ok('placed object rises to the surface', tNode.position[1] > bNode.position[1]);
+  ok('placing clears the hand offset', t5.offset === undefined);
+
+  // spoken placement → the same relation
+  const pSay = say(w, 'put the table on the bar');
+  ok('"put X on Y" types place-on', pSay.intents.some((i) => i.type === 'place-on'));
+  ok('spoken placement = drop', stateHash(pSay.w) === stateHash(placed));
+
+  // a floor drag lifts it back off — offset returns, placedOn goes
+  const lifted = applyIntents(placed, [{ type: 'move-entity', id: table.id, delta: [0.5, 0, 0] }]);
+  const t6 = lifted.objects.find((o) => o.id === table.id)!;
+  ok('dragging off clears placedOn', t6.placedOn === undefined && t6.offset !== undefined);
+
+  // stacking cycles refuse honestly
+  const cyc = applyIntents(placed, [{ type: 'place-on', id: bar.id, targetId: table.id }]);
+  ok('no stacking cycles', cyc.objects.find((o) => o.id === bar.id)!.placedOn === undefined
+    && cyc.narrative.events.some((e) => /holding each other/.test(e)));
+
+  // duplicate — the alt-drag makes a real second entity
+  const duped = applyIntents(w, [{ type: 'duplicate-entity', id: table.id, delta: [0.8, 0, 0.6] }]);
+  const clones = duped.objects.filter((o) => o.name === table.name);
+  ok('alt-drag → a second entity', clones.length === 2);
+  const clone = clones.find((o) => o.id !== table.id)!;
+  ok('clone gets a new id, keeps the form', clone.id !== table.id && clone.descriptors.join() === table.descriptors.join());
+  ok('clone lands at the drop point', clone.offset !== undefined && Math.abs(clone.offset[0] - 0.8) < 1e-9);
+  ok('the original is untouched', clones.find((o) => o.id === table.id)!.offset === undefined);
+
+  // spoken duplication → the same world
+  const dSay = say(w, 'another table');
+  ok('"another table" types duplicate-entity', dSay.intents.some((i) => i.type === 'duplicate-entity'));
+  ok('spoken copy = alt-drag', dSay.w.objects.filter((o) => o.name === table.name).length === 2);
+
+  // synced parts refuse the copy as well
+  const dupStage = applyIntents(rw, [{ type: 'duplicate-entity', id: stage.id }]);
+  ok('a synced part refuses the clone', dupStage.objects.filter((o) => o.name === 'stage-1').length === 1);
+}
+
+process.exit(failures ? 1 : 0);

@@ -1,0 +1,170 @@
+import react from '@vitejs/plugin-react'
+import { defineConfig, loadEnv, type Plugin } from 'vite'
+import type { IncomingMessage, ServerResponse } from 'node:http'
+import { writeFileSync } from 'node:fs'
+import { ASSEMBLY_INSTRUCTION, parseAssembly } from './src/core/assembly.ts'
+
+// ─────────────────────────────────────────────────────────────
+// IMAGINATION PROXY — keeps the image credential server-side.
+//
+//   browser → POST /api/imagine/represent → Gemini image API
+//
+// The key lives in GEMINI_API_KEY (or GOOGLE_API_KEY) in the
+// server environment or a .env file — it is never bundled, never
+// sent to the page, and never appears in any image URL.
+// Model: IMAGINE_GEMINI_MODEL, default gemini-3.1-flash-image
+// ("Nano Banana 2" — instruction-based image editing with
+// reference input and multi-turn consistency).
+// ─────────────────────────────────────────────────────────────
+
+const DEFAULT_MODEL = 'gemini-3.1-flash-image'
+
+function readBody(req: IncomingMessage): Promise<string> {
+  return new Promise((resolve, reject) => {
+    let data = ''
+    req.on('data', (c) => { data += c; if (data.length > 24e6) req.destroy() })
+    req.on('end', () => resolve(data))
+    req.on('error', reject)
+  })
+}
+
+function send(res: ServerResponse, status: number, body: unknown) {
+  res.statusCode = status
+  res.setHeader('content-type', 'application/json')
+  res.end(JSON.stringify(body))
+}
+
+// The Gemini generateContent contract: text parts + optional
+// inline image parts → image bytes in candidates. Reference-aware
+// editing is native — the same image in, an instruction out.
+function geminiBody(prompt: string, reference?: { data: string; mimeType: string }, aspect = '16:9') {
+  const parts: unknown[] = [{ text: prompt }]
+  if (reference) parts.push({ inline_data: { mime_type: reference.mimeType, data: reference.data } })
+  return {
+    contents: [{ role: 'user', parts }],
+    generationConfig: {
+      responseModalities: ['TEXT', 'IMAGE'],
+      imageConfig: { aspectRatio: aspect },
+    },
+  }
+}
+
+function imagineProxy(env: Record<string, string>): Plugin {
+  const key = () => env.GEMINI_API_KEY || env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || ''
+  const model = () => env.IMAGINE_GEMINI_MODEL || process.env.IMAGINE_GEMINI_MODEL || DEFAULT_MODEL
+
+  const status = (_req: IncomingMessage, res: ServerResponse) => {
+    const configured = !!key()
+    send(res, configured ? 200 : 503, configured ? { configured: true, model: model() } : { configured: false, needs: 'GEMINI_API_KEY' })
+  }
+
+  const represent = async (req: IncomingMessage, res: ServerResponse) => {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method not allowed' })
+    if (!key()) return send(res, 503, { error: 'no image credential configured — set GEMINI_API_KEY on the server' })
+    let body: { prompt?: string; reference?: string; width?: number; height?: number }
+    try { body = JSON.parse(await readBody(req)) } catch { return send(res, 400, { error: 'invalid request' }) }
+    if (!body.prompt || typeof body.prompt !== 'string') return send(res, 400, { error: 'prompt required' })
+
+    // reference arrives as a data URL — split into mime + base64
+    let ref: { data: string; mimeType: string } | undefined
+    if (typeof body.reference === 'string') {
+      const m = body.reference.match(/^data:(image\/[a-z0-9.+-]+);base64,(.+)$/is)
+      if (m) ref = { mimeType: m[1], data: m[2] }
+    }
+    const aspect = body.width && body.height && body.width <= body.height ? '1:1' : '16:9'
+
+    try {
+      const upstream = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model()}:generateContent`,
+        {
+          method: 'POST',
+          headers: { 'content-type': 'application/json', 'x-goog-api-key': key() },
+          body: JSON.stringify(geminiBody(body.prompt, ref, aspect)),
+          signal: AbortSignal.timeout(60000),
+        },
+      )
+      if (!upstream.ok) {
+        // pass the provider's own words through — "quota: free
+        // tier limit 0" is far more useful than a bare 429. Never
+        // echo the credential if upstream somehow reflects it.
+        const raw = await upstream.text().catch(() => '')
+        const detail = (raw.match(/"message"\s*:\s*"([^"]{5,400})/)?.[1] ?? `HTTP ${upstream.status}`)
+          .replace(key(), '[redacted]')
+        return send(res, upstream.status, { error: detail })
+      }
+      const json = await upstream.json() as { candidates?: { content?: { parts?: { inlineData?: { mimeType?: string; data?: string }; inline_data?: { mime_type?: string; data?: string } }[] } }[] }
+      const parts = json.candidates?.[0]?.content?.parts ?? []
+      const image = parts.find((p) => p.inlineData?.data || p.inline_data?.data)
+      const mime = image?.inlineData?.mimeType ?? image?.inline_data?.mime_type ?? 'image/png'
+      const data = image?.inlineData?.data ?? image?.inline_data?.data
+      if (!data) return send(res, 502, { error: 'image service returned no image' })
+      send(res, 200, { image: `data:${mime};base64,${data}` })
+    } catch (e) {
+      send(res, 502, { error: `image service unreachable — ${(e as Error).message}` })
+    }
+  }
+
+  const assemblyCache = new Map<string, unknown>()
+  let assemblyCalls = 0
+  const assemble = async (req: IncomingMessage, res: ServerResponse) => {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method not allowed' })
+    if (!key()) return send(res, 503, { error: 'Product interpretation is not connected' })
+    let idea: string
+    try {
+      const body = JSON.parse(await readBody(req))
+      if (typeof body.idea !== 'string' || body.idea.length > 2000) return send(res, 400, { error: 'invalid idea' })
+      idea = body.idea.trim().toLowerCase()
+    } catch { return send(res, 400, { error: 'invalid request' }) }
+    if (assemblyCache.has(idea)) return send(res, 200, assemblyCache.get(idea))
+    if (assemblyCalls >= 30) return send(res, 429, { error: 'Session product interpretation budget reached' })
+    assemblyCalls++
+    let upstream: Response | null = null
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent', {
+          method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': key() },
+          body: JSON.stringify({ systemInstruction: { parts: [{ text: ASSEMBLY_INSTRUCTION }] }, contents: [{ role: 'user', parts: [{ text: idea }] }],
+            generationConfig: { responseMimeType: 'application/json', temperature: 0.35, maxOutputTokens: 16000 } }),
+          signal: AbortSignal.timeout(60000),
+        })
+        if (res.ok || (res.status < 500 && res.status !== 429) || attempt === 2) { upstream = res; break }
+        console.error(`[assemble] upstream HTTP ${res.status} — retrying`)
+      } catch (e) {
+        if (attempt === 2) throw e
+        console.error(`[assemble] ${(e as Error).message} — retrying`)
+      }
+      await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)))
+    }
+    if (!upstream) throw new Error('unreachable')
+    if (!upstream.ok) { console.error(`[assemble] upstream final HTTP ${upstream.status}`); return send(res, upstream.status, { error: 'Product interpretation provider unavailable' }) }
+    const data = await upstream.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[]; finishReason?: string }
+    let components
+    try { components = parseAssembly(JSON.parse(data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '')) } catch { components = null }
+    if (!components) {
+      const raw = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? ''
+      writeFileSync('/tmp/assemble-fail.json', raw)
+      console.error('[assemble] validation failed — raw at /tmp/assemble-fail.json; finish:', data.candidates?.[0] ? JSON.stringify(data.candidates[0]).slice(-200) : 'none')
+      return send(res, 502, { error: 'Product structure did not pass validation' })
+    }
+    const result = { components }
+    assemblyCache.set(idea, result)
+    return send(res, 200, result)
+  }
+
+  const mount = (middlewares: { use: (path: string, fn: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void }) => {
+    middlewares.use('/api/imagine/assemble', (req, res) => void assemble(req, res).catch((e) => { console.error('[assemble]', e); send(res, 502, { error: 'Product interpretation unavailable' }) }))
+    middlewares.use('/api/imagine/status', (req, res) => void status(req, res))
+    middlewares.use('/api/imagine/represent', (req, res, next) => void represent(req, res).catch(next))
+  }
+
+  return {
+    name: 'imagine-image-proxy',
+    configureServer: (server) => mount(server.middlewares),
+    configurePreviewServer: (server) => mount(server.middlewares),
+  }
+}
+
+// https://vite.dev/config/
+export default defineConfig(({ mode }) => ({
+  plugins: [react(), imagineProxy(loadEnv(mode, process.cwd(), ''))],
+}))

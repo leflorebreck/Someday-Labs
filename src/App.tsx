@@ -1,0 +1,684 @@
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { ImagineEngine, type Snapshot } from './state/engine';
+import { sampleAt } from './motion/playback';
+import { resizeIntentFor, resizeReadout } from './core/manipulate';
+import type { Intent } from './core/types';
+import type { SpatialView, DragBegin } from './space/render';
+
+// ── stage: crossfading world frames ─────────────────────────
+function Stage({ frame, kind, subject, object }: { frame: string | null; kind: Snapshot['frameKind']; subject: string; object: boolean }) {
+  const [stack, setStack] = useState<{ url: string; kind: Snapshot['frameKind'] }[]>([]);
+  if (!frame && stack.length) setStack([]);
+  else if (frame && stack[stack.length - 1]?.url !== frame) setStack([...stack.slice(-1), { url: frame, kind }]);
+  return (
+    <div className={`stage ${object ? 'object-view' : ''}`} aria-label="Imagination view">
+      {stack.map((f, i) => <FadingImg key={f.url} url={f.url} kind={f.kind} description={i === stack.length - 1 ? subject : ''} />)}
+    </div>
+  );
+}
+
+function FadingImg({ url, kind, description }: { url: string; kind: Snapshot['frameKind']; description: string }) {
+  return <img src={url} alt={description} className={kind === 'sketch' ? 'sketch' : ''} draggable={false} onLoad={(e) => e.currentTarget.classList.add('on')} />;
+}
+
+// ── spatial stage: the persistent thing, live ───────────────
+// Same dominant surface as the image stage, but the canvas is a
+// real scene — drag to orbit, pinch/scroll to move closer. The
+// poster img underneath is the latest rendered snapshot (also
+// what persists into history); if WebGL is missing, the poster
+// is the view and nothing pretends otherwise.
+function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose, playback, onSelect, onPickHero, onGesture }: { world: Snapshot['world']; poster: string | null; hero: Snapshot['hero']; heroUrl: string | null; selected: string | null; selectedId: string | null; pose: Snapshot['pose']; playback: Snapshot['playback']; onSelect: (id: string | null) => void; onPickHero: (x: number, y: number) => void; onGesture: (intents: Intent[], label: string) => void }) {
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const viewRef = useRef<SpatialView | null>(null);
+  const worldRef = useRef(world);
+  // photo hero sits on top while it's current; any interaction peeks
+  // at the live 3D underneath, then it drifts back after a beat
+  const [peeking, setPeeking] = useState(false);
+  const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const downAt = useRef<{ x: number; y: number; hero: boolean } | null>(null);
+  const dragRef = useRef<DragBegin | null>(null);
+  const [dragLabel, setDragLabel] = useState<string | null>(null);
+  const selectedIdRef = useRef(selectedId);
+  const peek = () => {
+    setPeeking(true);
+    if (peekTimer.current) clearTimeout(peekTimer.current);
+    peekTimer.current = setTimeout(() => setPeeking(false), 5000);
+  };
+  const frac = (e: { clientX: number; clientY: number }, el: HTMLElement) => {
+    const r = el.getBoundingClientRect();
+    return { fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height };
+  };
+  useEffect(() => {
+    let dead = false;
+    void import('./space/render').then((m) => {
+      if (dead || !canvasRef.current) return;
+      viewRef.current = m.createSpatialView(canvasRef.current, worldRef.current);
+      viewRef.current.setSelected(selectedIdRef.current);
+    }).catch(() => { /* no WebGL — the poster remains the honest view */ });
+    return () => { dead = true; viewRef.current?.dispose(); viewRef.current = null; if (peekTimer.current) clearTimeout(peekTimer.current); };
+  }, []);
+  useEffect(() => { worldRef.current = world; viewRef.current?.setWorld(world); }, [world]);
+  // playback pose → live 3D every tick; the photo layer is suppressed
+  // for the whole session (it depicts the at-rest design, not flight)
+  useEffect(() => { viewRef.current?.setPose(pose); }, [pose]);
+  // selection → the gold ring + scale handle in the scene
+  useEffect(() => { selectedIdRef.current = selectedId; viewRef.current?.setSelected(selectedId); }, [selectedId]);
+  const showHero = !!heroUrl && (hero === 'ready' || hero === 'stale') && !peeking && !playback;
+  return (
+    <div className="stage spatial" aria-label="Imagination view — drag to look around"
+      onPointerDown={(e) => {
+        downAt.current = { x: e.clientX, y: e.clientY, hero: showHero };
+        dragRef.current = null;
+        if (showHero || playback) return;              // the photo owns its clicks; playback owns transforms
+        const { fx, fy } = frac(e, e.currentTarget);
+        const g = viewRef.current?.beginDrag(fx, fy, { alt: e.altKey, shift: e.shiftKey }) ?? null;
+        if (g) {
+          dragRef.current = g;
+          onSelect(g.id);                              // a grabbed entity is a selected entity
+          const n = worldRef.current.objects.find((o) => o.id === g.id)?.name ?? g.id;
+          setDragLabel(g.kind === 'scale' ? 'resize' : g.kind === 'rotate' ? `turning ${n}` : g.kind === 'duplicate' ? `another ${n}` : `grabbed ${n}`);
+        }
+      }}
+      onPointerMove={(e) => {
+        const d = downAt.current;
+        if (!d || !(e.buttons & 1)) return;
+        const dx = e.clientX - d.x, dy = e.clientY - d.y;
+        if (dx * dx + dy * dy > 36) peek();            // real drag → live 3D shows through
+        const g = dragRef.current;
+        if (!g) return;
+        const { fx, fy } = frac(e, e.currentTarget);
+        const delta = viewRef.current?.dragTo(fx, fy);
+        if (!delta) return;
+        const w = worldRef.current;
+        const name = w.objects.find((o) => o.id === g.id)?.name ?? g.id;
+        const tName = delta.droppedOn ? (w.objects.find((o) => o.id === delta.droppedOn)?.name ?? 'that') : null;
+        setDragLabel(
+          g.kind === 'scale' ? resizeReadout(w, g.id, delta.factor)
+          : g.kind === 'rotate' ? `turning ${name} — ${Math.round(delta.rad * 180 / Math.PI)}°`
+          : tName ? `${g.kind === 'duplicate' ? 'another' : 'set'} ${name} on the ${tName}`
+          : `${g.kind === 'duplicate' ? 'carrying another' : 'moving'} ${name} — ${delta.dx >= 0 ? '+' : ''}${delta.dx.toFixed(2)} × ${delta.dz >= 0 ? '+' : ''}${delta.dz.toFixed(2)} m`);
+      }}
+      onPointerUp={(e) => {
+        const d = downAt.current; downAt.current = null;
+        const g = dragRef.current; dragRef.current = null;
+        if (!d) return;
+        if (g) {
+          const end = viewRef.current?.endDrag() ?? null;
+          setDragLabel(null);
+          if (!end) return;
+          const w = worldRef.current;
+          const name = w.objects.find((o) => o.id === end.id)?.name ?? end.id;
+          if (end.kind === 'move' || end.kind === 'duplicate') {
+            if (Math.hypot(end.delta[0], end.delta[2]) < 0.01 && !end.droppedOn) return; // a click, not a drag
+            if (end.kind === 'duplicate') {
+              const tName = end.droppedOn ? (w.objects.find((o) => o.id === end.droppedOn)?.name ?? 'the surface') : null;
+              onGesture([{ type: 'duplicate-entity', id: end.id, delta: end.delta, targetId: end.droppedOn ?? undefined }],
+                tName ? `another ${name}, on the ${tName}` : `another ${name}`);
+            } else if (end.droppedOn) {
+              const tName = w.objects.find((o) => o.id === end.droppedOn)?.name ?? end.droppedOn;
+              onGesture([{ type: 'place-on', id: end.id, targetId: end.droppedOn }], `${name} on the ${tName}`);
+            } else {
+              onGesture([{ type: 'move-entity', id: end.id, delta: end.delta }], `moved ${name}`);
+            }
+          } else if (end.kind === 'rotate') {
+            if (Math.abs(end.rad) > 0.02) onGesture([{ type: 'rotate-entity', id: end.id, delta: end.rad }], `turned ${name} ${Math.round(end.rad * 180 / Math.PI)}°`);
+          } else if (Math.abs(end.factor - 1) > 0.02) {
+            const intent = resizeIntentFor(w, end.id, end.factor);
+            if (intent) onGesture([intent], resizeReadout(w, end.id, end.factor));
+          }
+          return;
+        }
+        const dx = e.clientX - d.x, dy = e.clientY - d.y;
+        if (dx * dx + dy * dy > 36) return;        // that was a drag — orbit, not select
+        const { fx, fy } = frac(e, e.currentTarget);
+        if (d.hero) onPickHero(fx, fy); else onSelect(viewRef.current?.pick(fx, fy) ?? null);
+      }}
+      onPointerLeave={() => { viewRef.current?.cancelDrag(); dragRef.current = null; setDragLabel(null); }}
+      onWheel={peek}>
+      {poster && <img className="spatial-poster" src={poster} alt="" draggable={false} />}
+      <canvas ref={canvasRef} className="spatial-canvas" />
+      {heroUrl && (
+        <img className={`spatial-hero ${showHero ? 'on' : ''} ${hero === 'stale' ? 'stale' : ''}`}
+          src={heroUrl} alt={world.subject ?? 'generated view'} draggable={false} />
+      )}
+      {hero === 'stale' && !peeking && <div className="hero-badge">a moment ago</div>}
+      {hero === 'pending' && <div className="hero-badge pending">developing the view…</div>}
+      {dragLabel && <div className="select-chip gesture">{dragLabel}</div>}
+      {!dragLabel && selected && <div className="select-chip">selected — {selected} · drag to move · ring to turn · dot to resize · ⌥drag to copy</div>}
+    </div>
+  );
+}
+
+// ── orb ─────────────────────────────────────────────────────
+function Orb({ state, supported, onClick }: { state: Snapshot['orbState']; supported: boolean; onClick: () => void }) {
+  return <button className={`orb ${state}`} type="button" onClick={onClick}
+    aria-label={state === 'listening' ? 'Stop listening' : supported ? 'Speak your thought' : 'Type your thought'} aria-pressed={state === 'listening'}>
+    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.3" strokeLinecap="round" aria-hidden="true">
+      {state === 'listening' ? <rect x="8" y="8" width="8" height="8" rx="1" /> : <><rect x="9" y="3" width="6" height="11" rx="3" /><path d="M5 11a7 7 0 0 0 14 0M12 18v3" /></>}
+    </svg>
+  </button>;
+}
+
+function Sheet({ title, onClose, children }: { title: string; onClose: () => void; children: ReactNode }) {
+  const ref = useRef<HTMLDivElement>(null);
+  useEffect(() => {
+    const previous = document.activeElement as HTMLElement | null;
+    ref.current?.focus();
+    return () => { if (previous?.isConnected) previous.focus(); };
+  }, []);
+  return <div className="sheet-scrim" onClick={onClose}>
+    <div ref={ref} className="sheet" role="dialog" aria-modal="true" aria-label={title} tabIndex={-1} onClick={(e) => e.stopPropagation()}
+      onKeyDown={(e) => {
+        if (e.key === 'Escape') { e.stopPropagation(); onClose(); }
+        if (e.key !== 'Tab') return;
+        const nodes = [...(ref.current?.querySelectorAll<HTMLElement>('button:not(:disabled), input, summary, [href]') ?? [])];
+        const first = nodes[0], last = nodes[nodes.length - 1];
+        if (e.shiftKey && (document.activeElement === first || document.activeElement === ref.current)) { e.preventDefault(); last?.focus(); }
+        else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus(); }
+      }}>
+      <header><h2>{title}</h2><button className="text-close" onClick={onClose} aria-label={`Close ${title}`}>Close</button></header>
+      {children}
+    </div>
+  </div>;
+}
+
+// ── version rail ────────────────────────────────────────────
+function Rail({ snap, onPick }: { snap: Snapshot; onPick: (id: string) => void }) {
+  return <div className="memory-path">
+    {snap.branches.length > 1 && <div className="possibility-path" aria-label="Possibilities">
+      {snap.branches.map((b) => <button key={b.id} aria-pressed={b.active} onClick={() => onPick(b.headId)}>{b.label}</button>)}
+    </div>}
+    <ol>{[...snap.versions].reverse().map((v) => <li key={v.id}>
+      <button onClick={() => onPick(v.id)} aria-current={v.active ? 'step' : undefined}><span>{v.label}</span><small>{v.active ? 'Here, now' : v.saved ? 'Remembered' : 'Return here'}</small></button>
+    </li>)}</ol>
+  </div>;
+}
+
+// ── alternates ──────────────────────────────────────────────
+function Alternates({ snap, onPick, onClose }: { snap: Snapshot; onPick: (id: string) => void; onClose: () => void }) {
+  if (!snap.alternates?.length) return null;
+  return <section className="possibilities" aria-label="Other possibilities">
+    <header><p>It could also be…</p><button onClick={onClose}>Stay with this</button></header>
+    <div className="possibility-spread">
+      {snap.alternates.map((n, i) => <button key={n.id} className="possibility" onClick={() => onPick(n.id)} aria-label={`Explore ${n.label}`}>
+        {n.frame && n.frameKind === 'final' ? <img src={n.frame} alt={n.label} /> : <div className="possibility-words"><span>0{i + 1}</span><p>{n.world.style.slice(-2).join('. ') || n.world.descriptors.slice(-2).join(', ')}</p></div>}
+        <span className="possibility-name">{n.label}<span aria-hidden="true">↗</span></span>
+      </button>)}
+    </div>
+  </section>;
+}
+
+// ── development view ────────────────────────────────────────
+// "Make it real." — what the thing is, what it needs, what's next.
+function DevPanel({ snap, onClose, onRun, onDecide }: { snap: Snapshot; onClose: () => void; onRun: (match: string) => void; onDecide: (value: string, decisionId: string) => void }) {
+  const [choice, setChoice] = useState<string | null>(null);
+  const dev = snap.development;
+  if (!dev) return null;
+  const open = dev.decisions.filter((d) => d.status === 'open');
+  const question = open.find((d) => d.id === choice) ?? open[0];
+  const ready = dev.actions.find((a) => a.providerId && a.executionMode === 'internal' && (a.status === 'ready' || a.status === 'in_progress'));
+  return <section className="development" aria-label="Develop this idea">
+    <header><span>A little closer to real</span><button onClick={onClose}>Back to imagining</button></header>
+    <div className="development-moment" key={question?.id ?? ready?.id ?? 'next'}>
+      <p className="eyebrow">{question ? 'First, a choice.' : ready ? 'Something we can do now.' : 'The next part happens outside Imagine.'}</p>
+      <h2>{question?.question ?? (ready ? `Let’s draft ${ready.description.replace(/^(define|design|finalize|prepare|develop)\s+/i, '')}.` : 'Your idea is ready for another pair of hands.')}</h2>
+      {question && <>
+        <div className="decision-words">{question.options?.map((o) => <button key={o.id} onClick={() => onDecide(o.label, question.id)}>{o.label}<span aria-hidden="true"> ↗</span></button>)}</div>
+        <form key={question.id} className="decision-answer" onSubmit={(e) => { e.preventDefault(); const answer = String(new FormData(e.currentTarget).get('answer') ?? '').trim(); if (answer) onDecide(answer, question.id); }}>
+          <input name="answer" aria-label="Your decision" placeholder="Or say it your way…" required /><button type="submit">Continue</button>
+        </form>
+      </>}
+      {!question && ready && <button className="inline-action" onClick={() => onRun(ready.description)}>Prepare a first draft <span aria-hidden="true">↗</span></button>}
+      {!question && !ready && <p className="quiet">No outside work has been ordered or carried out.</p>}
+    </div>
+    <details className="development-notes"><summary>{dev.outputs.length ? `${dev.outputs.length} drafts · the way forward` : 'The rest can unfold from here'}</summary>
+      {open.length > 1 && <div className="open-questions"><h3>Still to decide</h3>{open.map((d) => <button key={d.id} onClick={() => setChoice(d.id)}>{d.question}</button>)}</div>}
+      {ready && question && <button className="inline-action" onClick={() => onRun(ready.description)}>Draft now: {ready.description}</button>}
+      <h3>What this will take</h3>
+      <ul>{dev.actions.map((a) => <li key={a.id}><span>{a.description}</span><small>{a.status === 'complete' ? 'Draft prepared' : a.executionMode === 'external' ? 'Needs outside help · not connected' : a.executionMode === 'user' ? 'For you to work through' : 'To develop'}</small></li>)}</ul>
+      {dev.outputs.map((o) => <details key={o.id} className="draft"><summary>{o.description.split('\n')[0]}</summary><pre>{o.description}</pre></details>)}
+    </details>
+  </section>;
+}
+
+// ── icon set ────────────────────────────────────────────────
+const I = {
+  undo: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="M9 14 4 9l5-5M4 9h10a6 6 0 0 1 0 12h-3" /></svg>,
+  redo: <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="1.4" aria-hidden="true"><path d="m15 14 5-5-5-5M20 9H10a6 6 0 0 0 0 12h3" /></svg>,
+};
+
+function download(content: string, type: string, name: string) {
+  const url = URL.createObjectURL(new Blob([content], { type }));
+  const a = document.createElement('a'); a.href = url; a.download = name; a.click();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+// ── app ─────────────────────────────────────────────────────
+export default function App() {
+  const engine = useMemo(() => new ImagineEngine(), []);
+  const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [surface, setSurface] = useState<'thought' | 'memory' | 'library' | 'together' | null>(null);
+  const [typing, setTyping] = useState(false);
+  const [draft, setDraft] = useState('');
+  const [quiet, setQuiet] = useState(false);
+  const quietTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const inputRef = useRef<HTMLTextAreaElement>(null);
+  const priorParticipants = useRef(1);
+
+  useEffect(() => {
+    // an invite link drops you straight into the shared space
+    const invited = new URLSearchParams(location.search).get('space');
+    if (invited) engine.joinSpace(invited);
+    const unsubscribe = engine.subscribe((s) => {
+      setSnap(s);
+      if (s.participants.length > priorParticipants.current) setSurface('together');
+      priorParticipants.current = s.participants.length;
+    });
+    const saveOnLeave = () => engine.checkpoint();
+    window.addEventListener('pagehide', saveOnLeave);
+    return () => { unsubscribe(); window.removeEventListener('pagehide', saveOnLeave); engine.dispose(); };
+  }, [engine]);
+
+  useEffect(() => {
+    const wake = () => { setQuiet(false); if (quietTimer.current) clearTimeout(quietTimer.current); quietTimer.current = setTimeout(() => setQuiet(true), 4500); };
+    const onKey = (e: KeyboardEvent) => {
+      wake();
+      if (e.key === 'Escape') { setSurface(null); engine.dismissDevelopment(); engine.dismissAlternates(); engine.dismissSimulation(); inputRef.current?.blur(); return; }
+      if (e.target instanceof HTMLElement && (e.target.matches('input, textarea, select, button, summary') || e.target.isContentEditable)) return;
+      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) engine.redo(); else engine.undo(); }
+      if (e.key === '/') { e.preventDefault(); inputRef.current?.focus(); }
+      if (e.key === 'o') setSurface('library');
+      if (e.key === ' ' && snap?.micSupported) { e.preventDefault(); engine.toggleMic(); }
+    };
+    window.addEventListener('pointermove', wake);
+    window.addEventListener('pointerdown', wake);
+    window.addEventListener('keydown', onKey);
+    return () => { window.removeEventListener('pointermove', wake); window.removeEventListener('pointerdown', wake); window.removeEventListener('keydown', onKey); if (quietTimer.current) clearTimeout(quietTimer.current); };
+  }, [engine, snap?.micSupported]);
+
+  const submit = () => {
+    if (!draft.trim()) return;
+    engine.type(draft); setDraft(''); setSurface(null); inputRef.current?.blur();
+  };
+  const express = (text: string) => { setSurface(null); engine.type(text); };
+  const changeEntity = (name: string) => { setSurface(null); setDraft(`Make the ${name} `); inputRef.current?.focus(); };
+
+  if (!snap) return null;
+  const w = snap.world;
+  const empty = !snap.hasWorld;
+  const hasImage = !!snap.frame && snap.frameKind === 'final';
+  // photographic realism is the default language — never announced
+  const details = [...new Set([...w.descriptors.filter((d) => !w.subject?.includes(d)), ...w.lighting.map((l) => `${l} light`), ...w.style.filter((s) => s !== 'photographic')])];
+  const context = [w.environment.location, w.environment.timeOfDay?.replace('-', ' '), w.facet].filter(Boolean).join(' · ');
+  const status = snap.listening ? 'Listening…' : snap.transcript || snap.orbState === 'interpreting' ? 'Holding that thought…' : snap.materializing ? 'Giving it form…' : '';
+  const share = () => {
+    const lines = [w.subject ?? 'An imagination', context, details.join(', '), ...w.objects.map((o) => `${o.name}: ${[...o.descriptors, o.material, o.location].filter(Boolean).join(', ')}`), ...w.characters.map((c) => `${c.name}: ${c.descriptors.join(', ')}`), w.narrative.currentScene ?? '', ...(w.scenario ? ['Possible future — based on your assumptions', ...w.scenario.assumptions] : []), '', 'A copy of a thought from Persistent Imagination. Not a live shared session.'];
+    download(lines.join('\n'), 'text/plain', 'a-thought.txt');
+  };
+
+  return <main className={`app ${empty ? 'is-empty' : 'has-thought'} ${hasImage ? 'has-image' : ''} ${snap.devOpen ? 'is-developing' : ''} ${snap.simOpen && snap.simulation?.trajectory ? 'is-flying' : ''} ${snap.alternates ? 'is-exploring' : ''} ${quiet && !typing && !surface && !snap.devOpen && !snap.alternates ? 'is-quiet' : ''}`}>
+    {snap.channel === 'spatial'
+      ? <SpatialStage world={w} poster={hasImage || snap.frameKind === 'sketch' ? snap.frame : null} hero={snap.hero} heroUrl={snap.heroUrl} selected={snap.selected} selectedId={snap.selectedId} pose={snap.pose} playback={snap.playback}
+          onSelect={(id) => engine.selectEntity(id)}
+          onPickHero={(x, y) => engine.pickHero(x, y)}
+          onGesture={(intents, label) => engine.gesture(intents, label)} />
+      : <Stage frame={hasImage ? snap.frame : null} kind={snap.frameKind} subject={w.subject ?? 'Your imagination'} object={w.representation === 'object' || w.representation === 'brand'} />}
+    <header className="identity"><span>imagine</span>{snap.projects.length > 0 && <button onClick={() => setSurface('library')}>Return to a thought</button>}</header>
+    {(snap.collab || snap.presence.length > 0) && <button className="presence" onClick={() => setSurface('together')} aria-label="Who's here">
+      {snap.presence.length ? <>{snap.me.name} + {snap.presence.length}</> : snap.me.name}
+    </button>}
+
+    {!empty && !hasImage && <article className="thought-manuscript" aria-label="Your idea in words">
+      <p className="thought-place">{context}</p>
+      <h1>{w.subject ?? w.characters.map((c) => c.name).join(' & ') ?? 'A thought taking form'}</h1>
+      {details.length > 0 && <p className="thought-details">{details.join('. ')}.</p>}
+      {snap.frameKind === 'sketch' && snap.frame && <img className="forming" src={snap.frame} alt={`Rough forming preview of ${w.subject ?? 'your idea'}`} />}
+      {w.objects.length > 0 && <div className="thought-objects">{w.objects.map((o) => <button key={o.id} onClick={() => changeEntity(o.name)} aria-label={`Change ${o.name}`}>{[...o.descriptors, o.name].join(' ')}{o.location ? `, ${o.location}` : ''}</button>)}</div>}
+      {w.mode === 'story' && w.narrative.currentScene && <p className="story-line">{w.narrative.currentScene}</p>}
+      <div className="view-notice" role="status">{snap.materializing ? 'The view is taking form.' : snap.frameKind === 'sketch' ? <>A rough sketch — the finished image isn't available yet.<button onClick={() => engine.retryImage()}>Try the view again</button></> : <>High-fidelity imagery isn't available right now. Your idea is still here.<button onClick={() => engine.retryImage()}>Try the view again</button></>}</div>
+    </article>}
+
+    {w.scenario && <p className="future-note">Possible future — based on your assumptions</p>}
+    <div className="thought-status sr-only" role="status">{hasImage ? 'Your current view' : snap.frameKind === 'sketch' ? 'A rough sketch — the finished image isn’t available yet' : status || (!empty ? 'Your idea is here' : '')}</div>
+    {snap.collab && snap.talk.length > 0 && (() => { const l = snap.talk[snap.talk.length - 1]; return <div className="talk-line" role="status"><span><em>{l.local ? l.who : l.who === 'You' ? 'Someone' : l.who}</em> {l.text}</span></div>; })()}
+    <div className="utterance" role="status">{snap.transcript || snap.hint || status}</div>
+    {snap.simDraft.length > 0 && !snap.simulation && <div className="sim-note">assuming — {snap.simDraft.map((d) => d.label).join(' · ')} — say “run it”</div>}
+
+    <form className={`invitation ${typing || draft ? 'is-writing' : ''}`} onSubmit={(e) => { e.preventDefault(); submit(); }}>
+      {empty && <label htmlFor="thought-input" className="invitation-label">A place to begin.</label>}
+      <div className="thought-line">
+        <textarea ref={inputRef} id="thought-input" rows={empty ? 2 : 1} aria-label="Your thought" value={draft} placeholder={empty ? 'Imagine…' : 'Change something…'} spellCheck autoComplete="off"
+          onChange={(e) => setDraft(e.target.value)} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
+          onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
+        <div className="thought-tools"><Orb state={snap.orbState} supported={snap.micSupported} onClick={() => snap.micSupported ? engine.toggleMic() : inputRef.current?.focus()} />
+          {draft.trim() && <button className="express" type="submit" aria-label="Express thought">↗</button>}</div>
+      </div>
+      {empty && <p className="invitation-foot">Give a thought a little room. Type, or speak.</p>}
+    </form>
+
+    {!empty && <footer className="thought-edge">
+      <button onClick={() => setSurface('memory')} disabled={!snap.versions.length}>Earlier</button>
+      <button className="thought-name" onClick={() => setSurface('thought')} aria-label="About this thought">{w.subject ?? 'This thought'}<span aria-hidden="true"> ···</span></button>
+      <button onClick={() => { if (!snap.collab) engine.shareSpace(); setSurface('together'); }}>{snap.presence.length ? 'Together' : 'Share'}</button>
+    </footer>}
+
+    <Alternates snap={snap} onPick={(id) => engine.chooseAlternate(id)} onClose={() => engine.dismissAlternates()} />
+    {snap.devOpen && <DevPanel snap={snap} onClose={() => engine.dismissDevelopment()} onRun={(m) => engine.runAction(m)} onDecide={(v, id) => engine.decide(v, id)} />}
+    {snap.simOpen && snap.simulation && <SimCard sim={snap.simulation} runs={snap.simRuns} sims={w.simulations ?? []} subject={w.subject} engine={engine} pb={snap.playback} opt={snap.opt} onClose={() => engine.dismissSimulation()} />}
+
+    {surface === 'memory' && <Sheet title="Earlier" onClose={() => setSurface(null)}>
+      <p className="quiet">Nothing you explored has to be lost.</p>
+      <div className="undo-line"><button onClick={() => engine.undo()} disabled={!snap.canUndo}>{I.undo} Undo</button><button onClick={() => engine.redo()} disabled={!snap.canRedo}>{I.redo} Redo</button></div>
+      <Rail snap={snap} onPick={(id) => { engine.restoreVersion(id); setSurface(null); }} />
+    </Sheet>}
+    {surface === 'thought' && <Sheet title={w.subject ?? 'This thought'} onClose={() => setSurface(null)}>
+      <p className="quiet">{context}</p>
+      <nav className="thought-gestures" aria-label="Explore this thought">
+        <button onClick={() => express('zoom in')}>A closer look</button>
+        <button onClick={() => express('show me the interior')}>Inside</button>
+        <button onClick={() => express('show me the same concept from the street')}>Outside</button>
+        <button onClick={() => express('give me three directions')}>Other possibilities</button>
+        <button onClick={() => express('make it real')}>Make it real</button>
+      </nav>
+      {w.objects.length > 0 && <div className="entity-words"><p className="eyebrow">Something to change</p>{w.objects.map((o) => <button key={o.id} onClick={() => changeEntity(o.name)}>{o.name}</button>)}</div>}
+      <div className="thought-utilities"><button onClick={() => { engine.saveCurrent(w.subject ?? undefined); setSurface(null); }}>Remember this</button>
+        <button onClick={() => setSurface('library')}>Remembered thoughts</button>
+        {hasImage && <button onClick={() => { const a = document.createElement('a'); a.href = engine.exportFrame()!; a.download = 'imagine.jpg'; a.click(); }}>Keep the view</button>}
+      </div>
+    </Sheet>}
+    {surface === 'library' && <Sheet title="Thoughts to return to" onClose={() => setSurface(null)}>
+      {snap.projects.length ? <div className="remembered">{snap.projects.map((p) => <button key={p.id} onClick={() => { engine.resumeProject(p.id); setSurface(null); }}><span>{p.name}</span><small>{new Date(p.updatedAt).toLocaleDateString()}</small></button>)}</div> : <p className="quiet">Say “save this” when a thought feels worth keeping.</p>}
+    </Sheet>}
+    {surface === 'together' && <TogetherSheet snap={snap} subject={w.subject} onClose={() => setSurface(null)} onShare={share}
+      onInvite={() => engine.shareSpace()} onLeave={() => { engine.leaveSpace(); setSurface(null); }} onRename={(n) => engine.renameMe(n)} />}
+  </main>;
+}
+
+// ── together: presence, invite, the conversation ────────────
+// The room is real — the link joins this space on this device.
+// Remote transport is honest: it says what it is.
+function TogetherSheet({ snap, subject, onClose, onShare, onInvite, onLeave, onRename }: {
+  snap: Snapshot; subject: string | null; onClose: () => void; onShare: () => void;
+  onInvite: () => string | null; onLeave: () => void; onRename: (n: string) => void;
+}) {
+  const [link, setLink] = useState<string | null>(snap.collab && snap.spaceId ? `${location.origin}${location.pathname}?space=${snap.spaceId}` : null);
+  const [copied, setCopied] = useState(false);
+  const [naming, setNaming] = useState(false);
+  const invite = () => { const url = onInvite(); if (url) setLink(url); return url; };
+  const copy = async () => {
+    const url = link ?? invite();
+    if (!url) return;
+    try { await navigator.clipboard.writeText(url); setCopied(true); setTimeout(() => setCopied(false), 1800); }
+    catch { /* clipboard blocked — show the link to copy by hand */ }
+  };
+  return <Sheet title="Together" onClose={onClose}>
+    {subject && <p className="share-thought">{subject}</p>}
+    <div className="peers" aria-label="Who's here">
+      <div className="peer"><span className="peer-dot you" /><span>{snap.me.name}</span><small>you</small>
+        <button className="peer-rename" onClick={() => setNaming(!naming)}>{naming ? 'done' : 'rename'}</button></div>
+      {naming && <form className="peer-name-form" onSubmit={(e) => { e.preventDefault(); const v = String(new FormData(e.currentTarget).get('n') ?? '').trim(); if (v) { onRename(v); setNaming(false); } }}>
+        <input name="n" defaultValue={snap.me.name === 'You' ? '' : snap.me.name} placeholder="Your name" autoFocus /></form>}
+      {snap.presence.map((p) => <div key={p.peer.id} className="peer"><span className="peer-dot" /><span>{p.peer.name === 'You' ? 'Someone' : p.peer.name}</span>
+        <small>{p.viewing ? `looking at ${p.viewing}` : 'here'}</small></div>)}
+      {!snap.presence.length && snap.collab && <p className="quiet">Just you, for now. The link brings someone in.</p>}
+    </div>
+    {snap.collabSupported ? <div className="invite">
+      {link
+        ? <><input className="invite-link" readOnly value={link} onFocus={(e) => e.currentTarget.select()} />
+            <button className="inline-action" onClick={copy}>{copied ? 'Copied' : 'Copy the link ↗'}</button></>
+        : <button className="inline-action" onClick={invite}>Come look at this with me ↗</button>}
+      <p className="quiet">{link
+        ? 'They open the link and they’re inside the idea — every change lands for both of you. Same device today; a remote room is the honest next step.'
+        : 'This becomes a shared space — anyone with the link joins you here.'}</p>
+    </div> : <p className="quiet">This browser can’t host a shared space. The idea is still yours to share as a copy.</p>}
+    {snap.talk.length > 0 && <div className="talk-log" aria-label="The conversation">
+      {snap.talk.slice(-8).map((l, i) => <p key={l.at + i} className={l.local ? 'local' : ''}><em>{l.local ? l.who : l.who === 'You' ? 'Someone' : l.who}</em>{l.text}</p>)}
+    </div>}
+    <div className="thought-utilities">
+      <button onClick={onShare}>A written copy instead</button>
+      {snap.collab && <button onClick={onLeave}>Leave the space</button>}
+    </div>
+  </Sheet>;
+}
+
+// ── flight experiment — a trajectory run with charts, playback
+// and run-over-run deltas. Every number comes from the solver.
+type Sim = import('./core/types').Simulation;
+type TPoint = NonNullable<Sim['trajectory']>[number];
+
+// chart series derive from the fields the solver actually emitted —
+// the panel serves any trajectory model, not just the rocket
+const SERIES: Record<string, { label: string; unit: string; scale?: number }> = {
+  h: { label: 'altitude', unit: 'km', scale: 1000 },
+  v: { label: 'velocity', unit: 'm/s' },
+  a: { label: 'acceleration', unit: 'g', scale: 9.80665 },
+  m: { label: 'vehicle mass', unit: 'kg' },
+  deg: { label: 'tip angle', unit: '°' },
+  om: { label: 'angular rate', unit: '°/s' },
+};
+const HIDE_SERIES = new Set(['stage', 'engine', 'prop', 'drag', 'rho', 'q', 'th']);
+const SERIES_ORDER = ['h', 'v', 'a', 'm', 'deg', 'om'];
+
+// editable model parameters — commits go through the same
+// conversational path as typed commands, so intent, canonical
+// state, and rerun all stay single-sourced
+const PARAM_EDIT: Array<{ key: string; unit?: string; scale?: number }> = [
+  { key: 'thrust', unit: 'N' }, { key: 'isp', unit: 's' }, { key: 'dryMass', unit: 'kg' },
+  { key: 'propMass', unit: 'kg' }, { key: 'cd' }, { key: 'diameter', unit: 'm' },
+  { key: 'targetAlt', unit: 'km', scale: 1000 }, { key: 'length', unit: 'm' },
+];
+function ParamEdit({ sim, onEdit }: { sim: Sim; onEdit: (label: string, text: string) => void }) {
+  const vars = sim.variables ?? [];
+  // rocket gets the curated row; other trajectory models list their
+  // own declared variables — same conversational commit path either way
+  const defs = PARAM_EDIT.some(({ key }) => vars.some((x) => x.key === key))
+    ? PARAM_EDIT
+    : vars.filter((x) => x.value != null).map((x) => ({ key: x.key, unit: x.unit, scale: undefined as number | undefined }));
+  return <div className="param-edit" aria-label="Model parameters">
+    {defs.map(({ key, unit, scale }) => {
+      const v = vars.find((x) => x.key === key);
+      if (!v || v.value == null) return null;
+      const shown = scale ? v.value / scale : v.value;
+      const commit = (raw: string) => {
+        const n = +raw;
+        if (!Number.isFinite(n) || n === shown) return;
+        onEdit(v.label, `set ${v.label} to ${n}${unit ? ` ${unit}` : ''}`);
+      };
+      return <label key={key} title={v.source === 'known' ? 'stated by you' : 'inferred default'}>
+        <small>{v.label}{v.source === 'known' ? ' •' : ''}</small>
+        <span><input defaultValue={+shown.toFixed(4)} key={`${sim.id}:${key}`}
+          onKeyDown={(e) => { if (e.key === 'Enter') (e.target as HTMLInputElement).blur(); }}
+          onBlur={(e) => commit(e.target.value)} />{unit && <em>{unit}</em>}</span>
+      </label>;
+    })}
+  </div>;
+}
+
+function FlightPanel({ sim, runs, engine, pb }: { sim: Sim; runs: Sim[]; engine?: ImagineEngine; pb?: Snapshot['playback'] }) {
+  // the shared simulation clock — viewport pose, these charts, the
+  // readouts, and the event rail all read the same t. Playback uses
+  // the recorded run; an early-terminated run ends where it ended.
+  const pts = useMemo(() => sim.trajectory ?? [], [sim.trajectory]);
+  const dur = pts.at(-1)?.t ?? 1;
+  const mine = pb && pb.runId === sim.id;
+  const t = mine ? pb.t : 0;
+  const playing = !!mine && pb.playing;
+  const speed = mine ? pb.speed : 1;
+  // same interpolated sample the pose uses — readouts and viewport
+  // can never show different state
+  const cur = pts.length ? sampleAt(pts, t) : null;
+  const eventKinds = useMemo(() => [...new Set((sim.events ?? []).map((e) => e.kind))], [sim.events]);
+  const m = sim.metrics ?? {};
+  const num = (v: unknown) => typeof v === 'number' ? v : 0;
+  const isRocket = sim.model === 'rocket';
+  const apogeeKm = num(m.apogee) / 1000;
+  const targetKm = num(m.targetAlt) / 1000;
+  // the chips name their run's headline metric — apogee for rockets,
+  // the outcome for the chair
+  const chipMetric = (r: Sim) => isRocket
+    ? (typeof r.metrics?.apogee === 'number' ? `${((r.metrics.apogee as number) / 1000).toFixed(1)} km` : '—')
+    : r.metrics?.outcome === 'fell' ? 'fell' : r.metrics?.outcome === 'recovered' ? 'stood' : '—';
+  const chips = runs.map((r, i) => ({ i, r }));
+  const seriesKeys = useMemo(() => {
+    const first = pts[0] ?? {};
+    return SERIES_ORDER.filter((k) => typeof (first as Record<string, unknown>)[k] === 'number' && !HIDE_SERIES.has(k));
+  }, [pts]);
+  return <div className="flight">
+    {chips.length > 1 && <div className="run-strip" aria-label="Experiment history">
+      {chips.map(({ i, r }) => <button key={r.id} className={`run-chip ${r.id === sim.id ? 'now' : ''} ${pb?.runId === r.id ? 'playing' : ''}`}
+        onClick={() => engine?.viewSim(r.id)} title={r.opt ? `${r.opt.accepted ? 'accepted' : 'rejected'} — ${r.opt.reason}` : 'Replay this run'}>
+        Run {String(i + 1).padStart(2, '0')}<small>{r.name}</small>
+        {r.opt && <em className={r.opt.accepted ? 'opt-acc' : 'opt-rej'}>{r.opt.accepted ? '✓' : '✗'}</em>}
+        <strong>{chipMetric(r)}</strong>
+      </button>)}
+    </div>}
+    {isRocket && <div className="flight-metrics" aria-label="Results">
+      <div><small>max altitude</small><strong>{apogeeKm.toFixed(1)} km</strong></div>
+      <div><small>max velocity</small><strong>{Math.round(num(m.vmax))} m/s</strong></div>
+      <div><small>max accel</small><strong>{(num(m.amax) / 9.80665).toFixed(1)} g</strong></div>
+      <div><small>burn time</small><strong>{m.tBurnout != null ? `${num(m.tBurnout).toFixed(0)} s` : '—'}</strong></div>
+      <div><small>propellant used</small><strong>{Math.round(num(m.propUsed))} kg</strong></div>
+      <div className={`target ${m.targetMet ? 'met' : 'miss'}`}><small>{targetKm} km target</small><strong>{m.targetMet ? 'reached' : 'missed'}</strong></div>
+    </div>}
+    {!isRocket && <div className="flight-metrics" aria-label="Results">
+      <div><small>outcome</small><strong>{m.outcome === 'fell' ? 'fell over' : m.outcome === 'recovered' ? 'stood back up' : '—'}</strong></div>
+      <div><small>tip time</small><strong>{m.tipT != null ? `${num(m.tipT).toFixed(2)} s` : '—'}</strong></div>
+      <div><small>balance angle</small><strong>{m.thetaStar != null ? `${num(m.thetaStar).toFixed(1)}°` : '—'}</strong></div>
+      <div><small>impact rate</small><strong>{m.omImpact != null ? `${Math.round(num(m.omImpact) * 180 / Math.PI)} °/s` : '—'}</strong></div>
+      <div className="target"><small>push needed</small><strong>{m.pushMin != null ? `${num(m.pushMin).toFixed(2)} rad/s` : '—'}</strong></div>
+    </div>}
+    <div className="flight-body">
+      <div className="flight-charts">
+        {seriesKeys.map((k) => {
+          const s = SERIES[k];
+          return <MiniChart key={k} pts={pts} dur={dur} t={t}
+            pick={(p) => (Number((p as unknown as Record<string, unknown>)[k]) || 0) / (s.scale ?? 1)}
+            label={s.label} unit={s.unit} target={k === 'h' && targetKm ? targetKm : undefined} />;
+        })}
+      </div>
+      {isRocket && <div className="flight-track" aria-label="Altitude track">
+        <div className="track-line" />
+        {targetKm > 0 && <div className="track-target" style={{ bottom: `${Math.min(100, targetKm / Math.max(apogeeKm, targetKm) * 100)}%` }}><small>target</small></div>}
+        <div className="track-dot" style={{ bottom: `${Math.min(100, (cur?.h ?? 0) / 1000 / Math.max(apogeeKm, targetKm) * 100)}%` }} />
+        <div className="track-read">
+          <strong>{((cur?.h ?? 0) / 1000).toFixed(2)} km</strong>
+          <span>{Math.round(cur?.v ?? 0)} m/s</span>
+          <span>{Math.round(cur?.m ?? 0)} kg</span>
+          <em>t+{(cur?.t ?? 0).toFixed(1)}s</em>
+        </div>
+      </div>}
+      {!isRocket && <div className="flight-track" aria-label="Tip angle track">
+        <div className="track-line" />
+        <div className="track-dot" style={{ bottom: `${Math.min(100, (cur?.deg ?? 0) / 90 * 100)}%` }} />
+        <div className="track-read">
+          <strong>{(cur?.deg ?? 0).toFixed(1)}°</strong>
+          <span>{Math.round(cur?.om ?? 0)} °/s</span>
+          <em>t+{(cur?.t ?? 0).toFixed(2)}s</em>
+        </div>
+      </div>}
+    </div>
+    {engine && <ParamEdit sim={sim} onEdit={(_l, text) => engine.type(text)} />}
+    {engine && <div className="flight-play">
+      <button onClick={() => playing ? engine.pauseSim() : engine.playSim(sim.id)}>{playing ? 'Pause' : t > 0 && t < dur ? 'Resume' : 'Play trajectory'}</button>
+      <input type="range" min={0} max={dur} step={dur / 400} value={t}
+        onChange={(e) => { if (!mine) engine.playSim(sim.id); engine.pauseSim(); engine.seekSim(+e.target.value); }}
+        aria-label="Simulation time" />
+      <select value={speed} onChange={(e) => { if (!mine) engine.playSim(sim.id); engine.pauseSim(); engine.setSimSpeed(+e.target.value); }} aria-label="Playback speed">
+        {[0.25, 0.5, 1, 2, 4, 8].map((x) => <option key={x} value={x}>{x}×</option>)}
+      </select>
+      {eventKinds.map((k) => <button key={k} className="ev-seek" onClick={() => { if (!mine) engine.playSim(sim.id); engine.pauseSim(); engine.seekSimEvent(k); }}>{k}</button>)}
+      <button onClick={() => engine.type('run the simulation')}>Run again</button>
+      {mine && <button className="ev-stop" onClick={() => engine.stopSim()}>Settle</button>}
+    </div>}
+    {sim.vs && <div className="sim-vs">
+      <p className="eyebrow">vs {sim.vs.runA}</p>
+      <div className="vs-deltas">{sim.vs.deltas.filter((d) => d.delta !== 0).map((d) =>
+        <span key={d.key} className={`vs-delta ${(d.delta ?? 0) > 0 ? 'up' : 'down'}`}>
+          {d.label}<strong>{d.key === 'targetMet' ? (d.to ? 'now reached' : 'now missed') : `${(d.delta ?? 0) > 0 ? '+' : ''}${d.unit === 'km' ? `${((d.delta ?? 0) / 1000).toFixed(2)} km` : d.unit === 'g' ? `${((d.delta ?? 0) / 9.80665).toFixed(1)} g` : Math.round(d.delta ?? 0).toLocaleString() + (d.unit ? ` ${d.unit}` : '')}`}</strong>
+        </span>)}
+      </div>
+      {!!sim.vs.changed.length && <div className="vs-changed">{sim.vs.changed.map((c) =>
+        <span key={c.key}>{c.label}{c.from !== undefined && c.to !== undefined && <em>{c.from.toLocaleString()} → {c.to.toLocaleString()}{c.unit ? ` ${c.unit}` : ''}</em>}</span>)}
+      </div>}
+      <p className="vs-text">{sim.vs.text}</p>
+    </div>}
+  </div>;
+}
+
+function MiniChart({ pts, dur, t, pick, label, unit, target }: { pts: TPoint[]; dur: number; t: number; pick: (p: TPoint) => number; label: string; unit: string; target?: number }) {
+  const W = 300, H = 84, PAD = 4;
+  const vals = pts.map(pick);
+  const max = Math.max(target ?? 0, ...vals) * 1.06 || 1;
+  const min = Math.min(0, ...vals);
+  const X = (tt: number) => PAD + (tt / Math.max(dur, 1e-9)) * (W - PAD * 2);
+  const Y = (v: number) => H - PAD - ((v - min) / (max - min || 1)) * (H - PAD * 2);
+  const d = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${Y(pick(p)).toFixed(1)}`).join(' ');
+  const cur = pts.length ? pts.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a, pts[0]) : null;
+  return <div className="mini-chart">
+    <div className="mini-chart-head"><span>{label}</span><strong>{cur ? `${pick(cur).toLocaleString(undefined, { maximumFractionDigits: 1 })} ${unit}` : ''}</strong></div>
+    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`${label} over time`}>
+      {target !== undefined && <line x1={X(0)} x2={X(dur)} y1={Y(target)} y2={Y(target)} className="chart-target" />}
+      <path d={d} className="chart-line" />
+      {cur && <line x1={X(t)} x2={X(t)} y1={PAD} y2={H - PAD} className="chart-play" />}
+    </svg>
+  </div>;
+}
+
+// ── a scenario run — consequences, honestly labeled ─────────
+// feasibility, not validation: every number says what it is.
+function SimCard({ sim, runs = [], sims = [], subject, engine, pb, opt, onClose }: { sim: Sim; runs?: Sim[]; sims?: Sim[]; subject: string | null; engine?: ImagineEngine; pb?: Snapshot['playback']; opt?: Snapshot['opt']; onClose: () => void }) {
+  const maxImpact = sim.sensitivities?.[0]?.impact ?? 1;
+  const fmtActual = (n: number, unit?: string) => unit === '$' ? `$${Math.round(n).toLocaleString()}` : unit === '°F' ? `${n.toFixed(0)}°F` : `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })}${unit ? ` ${unit}` : ''}`;
+  return <section className={`sim-card ${sim.trajectory ? 'flight-card' : ''}`} aria-label="Scenario results">
+    <header><p className="eyebrow">{subject ? `If ${subject.toLowerCase()} —` : 'Run'} {sim.name !== 'baseline' ? sim.name : ''}</p><button onClick={onClose}>Set aside</button></header>
+    {sim.trajectory && <FlightPanel key={sim.id} sim={sim} runs={runs} engine={engine} pb={pb} />}
+    {opt && <OptCard opt={opt} sims={sims} engine={engine} />}
+    {sim.fidelity && <p className="sim-fidelity">{sim.fidelity}</p>}
+    {!!sim.constraints?.length && <div className="sim-reqs">
+      {sim.constraints.map((c, i) => <span key={i} className={`sim-req ${c.met}`}>{c.label}{c.actual !== undefined && <strong>{fmtActual(c.actual, c.unit)}</strong>}<small>{c.met === 'met' ? 'holds' : c.met === 'marginal' ? 'barely' : c.met === 'unmet' ? 'misses' : 'open'}</small></span>)}
+    </div>}
+    {sim.assumptions.length > 0 && <div className="sim-assumptions">
+      {sim.assumptions.map((a, i) => <span key={i} className={`sim-assumption ${a.source}`}>{a.label}{a.value !== a.label ? `: ${a.value}` : ''}<small>{a.source === 'stated' ? 'yours' : 'assumed'}</small></span>)}
+    </div>}
+    {!sim.trajectory && sim.outcomes.length > 0 && <ul className="sim-outcomes">
+      {sim.outcomes.map((o, i) => <li key={i}><span>{o.label}</span><strong>{o.value}</strong><small>{o.note ?? o.kind}</small></li>)}
+    </ul>}
+    {!!sim.sensitivities?.length && <div className="sim-sens">
+      <p className="eyebrow">What moves the answer</p>
+      {sim.sensitivities.slice(0, 3).map((s) => <div key={s.key} className="sim-sens-row"><span>{s.label}</span><i><b style={{ width: `${Math.max(6, (s.impact / maxImpact) * 100)}%` }} /></i></div>)}
+    </div>}
+    <p className="sim-verdict">{sim.verdict}</p>
+    {sim.nextTest && <p className="sim-next"><em>Next useful test —</em> {sim.nextTest}</p>}
+    {sim.uncertainty && <p className="sim-unc">{sim.uncertainty}</p>}
+  </section>;
+}
+
+// ── optimization session — the search record, honestly bounded ──
+// "best" means best feasible candidate found inside the declared
+// bounds — never a global optimum, never an engineering sign-off.
+function OptCard({ opt, sims, engine }: { opt: NonNullable<Snapshot['opt']>; sims: Sim[]; engine?: ImagineEngine }) {
+  const cands = sims.filter((r) => r.opt?.run === opt.id);
+  const best = sims.find((r) => r.id === opt.bestId);
+  const fmtV = (v: number | null | undefined) => v == null ? '—'
+    : /apogee/.test(opt.objective.metric) && Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(2)} km`
+    : `${+v.toFixed(1)}`;
+  return <div className="opt-card" aria-label="Optimization session">
+    <p className="eyebrow">search — {opt.objective.label}{opt.constraint ? ` · ${opt.constraint.label}` : ''}</p>
+    <div className="opt-head">
+      <span>{opt.evaluated} evaluated · {opt.feasible} feasible · bounded ±(0.5–2)× on {opt.adjust.length} params</span>
+      <span className="opt-stop">{opt.stopReason}</span>
+    </div>
+    <div className="opt-cands" role="list">
+      {cands.map((r) => <button key={r.id} role="listitem"
+        className={`opt-cand ${r.opt!.accepted ? 'acc' : 'rej'} ${r.id === opt.bestId ? 'best' : ''}`}
+        onClick={() => engine?.viewSim(r.id)} title={r.opt!.reason}>
+        {r.opt!.accepted ? '✓' : '✗'} {r.name}<em>{fmtV(r.opt!.objective)}</em>
+      </button>)}
+    </div>
+    {best
+      ? <div className="opt-best"><strong>best feasible — {best.name} · {fmtV(best.opt?.objective)}</strong>
+          {engine && <button onClick={() => engine.type('restore the best')}>Use this design</button>}</div>
+      : <p className="opt-none">no feasible candidate inside the declared bounds — the baseline stands</p>}
+    <p className="opt-note">best within the searched bounds — not a proven global optimum, not engineering verification</p>
+  </div>;
+}

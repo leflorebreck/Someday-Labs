@@ -1,0 +1,178 @@
+// ─────────────────────────────────────────────────────────────
+// COLLABORATION — shared imagination across people.
+//
+// Model: every participant's input is an event. Utterances are
+// applied deterministically by every peer (same interpreter, same
+// world ops), so a mutation one person makes becomes everyone's
+// version history — not a description of it.
+//
+// Transport is a seam: BroadcastChannel today (real, live sync
+// between windows on this device — "come look at this with me"
+// is a link you open). A network transport lands behind the same
+// interface when one exists. Nothing here fakes remote presence.
+// ─────────────────────────────────────────────────────────────
+
+export interface PeerIdentity { id: string; name: string }
+
+export type CollabMessage =
+  | { type: 'hello'; peer: PeerIdentity }
+  | { type: 'presence'; peer: PeerIdentity; viewing?: string }
+  | { type: 'utterance'; peer: PeerIdentity; seq: number; text: string; parentId: string | null }
+  | { type: 'sync'; peer: PeerIdentity; history: unknown; headId: string | null; counter: number }
+  | { type: 'sync-request'; peer: PeerIdentity }
+  | { type: 'leave'; peer: PeerIdentity };
+
+export interface PresenceInfo { peer: PeerIdentity; viewing?: string; lastSeen: number }
+
+interface Transport {
+  post(msg: CollabMessage): void;
+  onMessage(cb: (msg: CollabMessage) => void): void;
+  close(): void;
+}
+
+// BroadcastChannel — real shared state between windows/tabs on
+// this device. Honest scope: same browser, same origin.
+class BroadcastTransport implements Transport {
+  private ch: BroadcastChannel;
+  constructor(spaceId: string) { this.ch = new BroadcastChannel(`imagine.space.${spaceId}`); }
+  post(msg: CollabMessage) { this.ch.postMessage(msg); }
+  onMessage(cb: (msg: CollabMessage) => void) { this.ch.onmessage = (e) => cb(e.data as CollabMessage); }
+  close() { this.ch.close(); }
+}
+
+export function collabSupported(): boolean {
+  return typeof BroadcastChannel !== 'undefined';
+}
+
+const ID_KEY = 'imagine.identity';
+const SPACE_KEY = 'imagine.space';
+
+// Who you are persists (a name). Which presence you are does not —
+// each session gets its own id so two windows of the same person
+// don't echo-filter each other's words.
+export function identity(): PeerIdentity {
+  let name = 'You';
+  try {
+    const raw = localStorage.getItem(ID_KEY);
+    if (raw) name = JSON.parse(raw).name ?? 'You';
+  } catch { /* fresh identity */ }
+  return { id: `p_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e5).toString(36)}`, name };
+}
+
+export function rename(name: string): PeerIdentity {
+  const me = identity();
+  me.name = name.trim() || 'You';
+  try { localStorage.setItem(ID_KEY, JSON.stringify(me)); } catch { /* fine */ }
+  return me;
+}
+
+export function spaceId(): string | null {
+  if (typeof location === 'undefined' || typeof localStorage === 'undefined') return null;
+  const fromUrl = new URLSearchParams(location.search).get('space');
+  if (fromUrl) { try { localStorage.setItem(SPACE_KEY, fromUrl); } catch { /* fine */ } return fromUrl; }
+  try { return localStorage.getItem(SPACE_KEY); } catch { return null; }
+}
+
+export function ensureSpace(): string {
+  const existing = spaceId();
+  if (existing) return existing;
+  const id = Math.random().toString(36).slice(2, 8);
+  try { localStorage.setItem(SPACE_KEY, id); } catch { /* fine */ }
+  return id;
+}
+
+export function spaceUrl(id: string): string {
+  if (typeof location === 'undefined') return `?space=${id}`;
+  const u = new URL(location.href); u.search = `?space=${id}`;
+  return u.toString();
+}
+
+export interface SessionHandlers {
+  onUtterance(text: string, who: PeerIdentity): void;
+  onPresence(peers: PresenceInfo[]): void;
+  onSyncRequest(target: PeerIdentity): void;
+  onSync(history: unknown, headId: string | null, counter: number, from: PeerIdentity): void;
+  onJoin(peer: PeerIdentity): void;
+  onLeave(peer: PeerIdentity): void;
+}
+
+// A session is the live connection to one shared idea-space.
+export class CollabSession {
+  readonly me: PeerIdentity;
+  readonly space: string;
+  private transport: Transport;
+  private peers = new Map<string, PresenceInfo>();
+  private seq = 0;
+  private hb: ReturnType<typeof setInterval>;
+  private handlers: SessionHandlers;
+
+  constructor(space: string, handlers: SessionHandlers) {
+    this.me = identity();
+    this.space = space;
+    this.handlers = handlers;
+    this.transport = new BroadcastTransport(space);
+    this.transport.onMessage((m) => this.receive(m));
+    this.hb = setInterval(() => this.beat(), 4000);
+    this.transport.post({ type: 'hello', peer: this.me });
+    this.beat();
+  }
+
+  private beat(viewing?: string) {
+    this.transport.post({ type: 'presence', peer: this.me, viewing });
+  }
+
+  setViewing(label?: string) { this.beat(label); }
+
+  say(text: string, parentId: string | null) {
+    this.transport.post({ type: 'utterance', peer: this.me, seq: ++this.seq, text, parentId });
+  }
+
+  sendSync(history: unknown, headId: string | null, counter: number, to?: PeerIdentity) {
+    void to; // broadcast — the requester picks it up; others ignore via adoption rule
+    this.transport.post({ type: 'sync', peer: this.me, history, headId, counter });
+  }
+
+  requestSync() { this.transport.post({ type: 'sync-request', peer: this.me }); }
+
+  get peersHere(): PresenceInfo[] {
+    const now = Date.now();
+    return [...this.peers.values()].filter((p) => now - p.lastSeen < 12000);
+  }
+
+  private receive(m: CollabMessage) {
+    if (m.peer.id === this.me.id) return;
+    switch (m.type) {
+      case 'hello':
+        this.peers.set(m.peer.id, { peer: m.peer, lastSeen: Date.now() });
+        this.handlers.onJoin(m.peer);
+        this.beat();
+        this.handlers.onSyncRequest(m.peer); // greet with our state so they land inside the idea
+        break;
+      case 'presence':
+        this.peers.set(m.peer.id, { peer: m.peer, viewing: m.viewing, lastSeen: Date.now() });
+        this.handlers.onPresence(this.peersHere);
+        break;
+      case 'utterance':
+        this.peers.set(m.peer.id, { peer: m.peer, lastSeen: Date.now() });
+        this.handlers.onUtterance(m.text, m.peer);
+        break;
+      case 'sync-request':
+        if (m.peer.id !== this.me.id) this.handlers.onSyncRequest(m.peer);
+        break;
+      case 'sync':
+        this.peers.set(m.peer.id, { peer: m.peer, lastSeen: Date.now() });
+        this.handlers.onSync(m.history, m.headId, m.counter, m.peer);
+        break;
+      case 'leave':
+        this.peers.delete(m.peer.id);
+        this.handlers.onLeave(m.peer);
+        break;
+    }
+  }
+
+  close() {
+    clearInterval(this.hb);
+    this.transport.post({ type: 'leave', peer: this.me });
+    this.transport.close();
+  }
+}

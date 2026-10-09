@@ -1,0 +1,798 @@
+// ─────────────────────────────────────────────────────────────
+// WORLD — the persistent state every utterance modifies.
+// Pure functions: applyIntents(world, intents) → new WorldState.
+// ─────────────────────────────────────────────────────────────
+
+import type { WorldState, WorldObject, Intent, Character, Entity, Simulation } from './types';
+import { analyzeDevelopment } from '../develop/analyze';
+import { parseAssumption, runScenario, solveFor, optimizeFor, activeModelId, isMotionModel, applyParamOverride, persistedParamSpecs, effectiveParams } from '../sim/run';
+import { syncRocketAssembly, paramsToConfig, GEOM_KEYS } from '../construct/rocketAssembly';
+import { syncChairAssembly } from '../construct/chairAssembly';
+import { resolveOptRequest } from '../optimize/propose';
+import { coordinate } from '../optimize/coordinator';
+import { domainFor } from '../construct/domains';
+import { validatePlan } from '../construct/validate';
+import { constructEnabled } from '../state/flags';
+import { canMove } from './manipulate';
+import { compareSims } from '../sim/compare';
+import { canonicalJSON } from './hash';
+
+// entity-level versioning — every mutation of an entity bumps its v.
+// Volatile (excluded from stateHash) so versions never churn the hash.
+function bump(e: Entity | undefined) { if (e) e.v = (e.v ?? 0) + 1; }
+
+export function emptyWorld(seed = Math.floor(Math.random() * 1e6)): WorldState {
+  return {
+    subject: null,
+    subjectKind: null,
+    representation: 'scene',
+    mode: 'open',
+    environment: { atmosphere: [] },
+    descriptors: [],
+    objects: [],
+    characters: [],
+    lighting: [],
+    camera: { shot: 'wide', zoom: 0.4 },
+    people: { present: false },
+    style: [],
+    narrative: { events: [], timeline: [], referents: {} },
+    scenario: null,
+    corrections: [],
+    participants: [{ id: 'you', name: 'You', role: 'owner' }],
+    seed,
+  };
+}
+
+export function cloneWorld(w: WorldState): WorldState {
+  const copy: WorldState = JSON.parse(JSON.stringify(w));
+  copy.entitySequence ??= copy.objects.length + copy.characters.length;
+  copy.corrections ??= [];
+  copy.participants ??= [{ id: 'you', name: 'You', role: 'owner' }];
+  if (copy.subject) copy.subjectId ??= `subject_${copy.seed}_${encodeURIComponent(copy.subject)}`;
+  for (const o of copy.objects) if (o.parent === copy.subject) o.parent = copy.subjectId;
+  return copy;
+}
+
+function entityId(w: WorldState, kind: string) {
+  w.entitySequence = (w.entitySequence ?? 0) + 1;
+  return `${kind}_${w.seed}_${w.entitySequence}`;
+}
+
+const ATTRIBUTE_GROUPS = [
+  ['tall', 'taller', 'short', 'shorter', 'long', 'longer'],
+  ['small', 'smaller', 'large', 'larger', 'big', 'bigger', 'vast'],
+  ['wide', 'wider', 'narrow', 'narrower'],
+  ['warm', 'warmer', 'cool', 'cooler'],
+  ['bright', 'brighter', 'dim', 'dimmer', 'dark'],
+];
+function attribute(descriptors: string[], value: string) {
+  const group = COLORS.has(value) ? [...COLORS] : ATTRIBUTE_GROUPS.find((g) => g.includes(value));
+  if (group) descriptors.splice(0, descriptors.length, ...descriptors.filter((d) => !group.includes(d)));
+  push(descriptors, value);
+}
+
+function setReferents(w: WorldState) {
+  const lastChar = w.characters[w.characters.length - 1];
+  if (lastChar) {
+    const g = lastChar.name === 'woman' || lastChar.name === 'girl' ? 'she' : 'he';
+    w.narrative.referents[g] = lastChar.name;
+    w.narrative.referents[g === 'he' ? 'his' : 'her'] = lastChar.name;
+  }
+  if (w.environment.location) {
+    w.narrative.referents['there'] = w.environment.location;
+    w.narrative.referents['it'] = w.subject ?? w.environment.location;
+  } else if (w.subject) {
+    w.narrative.referents['it'] = w.subject;
+  }
+  // entity referents: "the counter", "that building" resolve to object names
+  for (const o of w.objects) {
+    w.narrative.referents[`the ${o.name}`] = o.name;
+    w.narrative.referents[`that ${o.name}`] = o.name;
+  }
+  for (const c of w.characters) {
+    w.narrative.referents[`the ${c.name}`] = c.name;
+  }
+}
+
+/** Resolve a spoken reference ("the bar", "him", "that building") to an entity. */
+export function findEntity(w: WorldState, ref: string): { kind: 'object' | 'character' | 'subject'; name: string } | null {
+  let r = ref.toLowerCase().replace(/^(the|that|this|a|an)\s+/, '').trim();
+  const pronMap: Record<string, string> = { him: 'he', her: 'she', them: 'they', his: 'his' };
+  if (pronMap[r]) r = pronMap[r];
+  const pronoun = w.narrative.referents[ref.toLowerCase()] ?? w.narrative.referents[r] ?? w.narrative.referents[`the ${r}`];
+  const target = (pronoun ?? r).toLowerCase();
+  if (w.subject && (/^(it|this|that|the product|the idea|the concept)$/.test(ref.toLowerCase()) || target === w.subject.toLowerCase()))
+    return { kind: 'subject', name: w.subject };
+  const obj = w.objects.find((o) => o.name.toLowerCase() === target || o.name.toLowerCase().includes(target) || target.includes(o.name.toLowerCase()));
+  if (obj) return { kind: 'object', name: obj.name };
+  // generic product vocabulary — "the controls" should find a switch,
+  // dial or knob, not spawn a ghost entity
+  const SYN: Record<string, string[]> = { controls: ['control', 'switch', 'knob', 'button', 'dial', 'lever'], lid: ['cap', 'cover', 'lid'], stand: ['base', 'foot', 'feet', 'stand'], band: ['strap', 'band', 'bracelet'], cushion: ['seat', 'cushion', 'upholstery'], glass: ['crystal', 'glass', 'lens'], back: ['backrest', 'back', 'back-panel'], upholstery: ['cushion', 'upholstery', 'pad', 'seat'], arm: ['armrest', 'arm'], leg: ['leg', 'foot', 'glide'], cup: ['cup', 'earpad'], face: ['dial', 'face', 'display', 'screen'], shell: ['shell', 'body', 'housing', 'chassis'], body: ['body', 'shell', 'housing', 'chassis'] };
+  const keys = [target, target.replace(/s$/, ''), ...target.split(/\s+/), ...target.split(/\s+/).map((x) => x.replace(/s$/, ''))];
+  for (const k of keys) {
+    const syn = SYN[k];
+    const hit = syn?.length ? w.objects.find((o) => syn.some((s) => o.name.toLowerCase().includes(s))) : undefined;
+    if (hit) return { kind: 'object', name: hit.name };
+  }
+  // last resort: a word in the target names a component directly
+  const words = target.split(/\s+/).filter((x) => x.length > 2);
+  const byWord = w.objects.find((o) => words.some((x) => o.name.toLowerCase().includes(x) || x.includes(o.name.toLowerCase())));
+  if (byWord) return { kind: 'object', name: byWord.name };
+  const chr = w.characters.find((c) => c.name.toLowerCase() === target || target.includes(c.name.toLowerCase()));
+  if (chr) return { kind: 'character', name: chr.name };
+  if (w.subject && (target === 'it' || target === 'place' || w.subject.toLowerCase().includes(target))) return { kind: 'subject', name: w.subject };
+  return null;
+}
+
+const push = (arr: string[], v: string) => { if (!arr.includes(v)) arr.push(v); };
+
+// directions and taste corrections must change the PRODUCT, not just
+// the mood. Role-based transforms — they work on any assembled product
+// without knowing its category.
+export function restyleProductComponents(w: WorldState, lean: string) {
+  const comps = w.objects.filter((o) => o.form);
+  if (comps.length < 3) return;
+  const setMat = (o: WorldState['objects'][number], m: string) => { if (o.material !== m) { o.material = m; bump(o); } };
+  const leafDetails = comps.filter((o) => o.role === 'detail' && !comps.some((c) => c.parent === o.id));
+  if (/minimal|modern|contemporary|sleek|clean|scandinavian|restrained|understated|simple|uncluttered|quieter|quiet|calm/.test(lean)) {
+    // restraint — fewer details, quieter finishes
+    const drop = new Set(leafDetails.filter((_, k) => k % 2 === 1));
+    w.objects = w.objects.filter((o) => !drop.has(o));
+    for (const o of w.objects) if (o.material) setMat(o, o.material.replace(/\bpolished\b|\bgloss\w*\b/gi, 'satin'));
+  } else if (/bold|unexpected|wild|experimental|dramatic|avant|surreal|editorial/.test(lean)) {
+    // contrast — dark shell, sharper detail finish
+    for (const o of comps.filter((o) => o.role === 'shell' || o.role === 'structure')) setMat(o, 'matte black steel');
+    for (const o of comps.filter((o) => o.role === 'detail')) setMat(o, 'polished chrome');
+  } else if (/classic|traditional|heritage|timeless|rustic|warm|cozy|conservative|vintage|retro/.test(lean)) {
+    // craft — warm metal + natural detail materials
+    for (const o of comps.filter((o) => o.role === 'detail')) if (!/leather|wood|walnut|oak|glass/.test(o.material ?? '')) setMat(o, 'aged brass');
+    for (const o of comps.filter((o) => o.role === 'soft')) setMat(o, 'warm leather');
+  }
+}
+
+const COLORS = new Set([
+  'white','black','red','blue','green','silver','gold','golden','pink','purple',
+  'orange','yellow','brown','grey','gray','cream','ivory','navy','teal','maroon',
+  'beige','charcoal','amber','copper','bronze','crimson','scarlet','violet',
+]);
+export { COLORS };
+
+// which world facet each intent touches — for "don't change the furniture"
+const FACET: Record<string, string> = {
+  'add-object': 'objects', 'remove-object': 'objects', 'move-object': 'objects', 'move-entity': 'objects', 'resize-entity': 'objects', 'rotate-entity': 'objects', 'duplicate-entity': 'objects', 'place-on': 'objects', 'modify-entity': 'objects', 'set-color': 'objects', 'add-component': 'objects', 'use-material': 'objects', focus: 'camera',
+  'set-lighting': 'lighting', 'set-time': 'time', 'set-weather': 'weather',
+  'add-people': 'people', 'add-character': 'people', 'set-location': 'location',
+  describe: 'style', restyle: 'style', 'set-shot': 'camera', zoom: 'camera',
+  'set-atmosphere': 'atmosphere', 'set-interior': 'location', 'set-era': 'era', 'set-backdrop': 'atmosphere',
+  'set-perspective': 'camera', rehearse: 'experience',
+};
+
+// experiment records — bounded history; each new run carries its
+// measured comparison against the previous run of the same model.
+// The bound leaves room for optimization sessions — a run record
+// is how a candidate lives, evicting it would erase the search.
+function recordSim(w: WorldState, sim: Simulation) {
+  const prev = (w.simulations ?? []).at(-1);
+  if (prev && prev.model === sim.model && sim.status !== 'failed') sim.vs = compareSims(prev, sim);
+  w.simulations = [...(w.simulations ?? []).slice(-47), sim];
+}
+
+export function applyIntents(world: WorldState, intents: Intent[], protectedFacets: string[] = []): WorldState {
+  const w = cloneWorld(world);
+  w.corrections ??= [];           // worlds persisted before this field existed
+  w.environment.atmosphere ??= [];
+  w.participants ??= [{ id: 'you', name: 'You', role: 'owner' }];
+  const blocked = (i: Intent) => !protectedFacets.includes('*') && protectedFacets.includes(FACET[i.type] ?? '');
+  let rerunRocket: string[] = [];   // stated-param labels applied this batch
+  const rocketKeys = new Set<string>();  // canonical param keys written this batch
+  for (const i of intents) {
+    if (blocked(i)) continue;
+    // the world's version counts real mutations — canonical JSON
+    // excludes volatile fields, so an intent that lands as a no-op
+    // does not bump the version
+    const before = canonicalJSON(w);
+    switch (i.type) {
+      case 'imagine': {
+        if (w.subject && w.subject !== i.subject) {
+          const { seed, entitySequence, participants } = w;
+          Object.assign(w, emptyWorld(seed), { subjectId: undefined, entitySequence, participants, development: undefined, product: undefined, facet: undefined, direction: undefined, perspective: undefined, experience: undefined });
+        }
+        if (!w.subjectId || w.subject !== i.subject) w.subjectId = entityId(w, 'subject');
+        w.subject = i.subject;
+        w.subjectKind = i.kind;
+        // choose the representation that fits the thought
+        w.representation = i.kind === 'object' || i.kind === 'character' ? i.kind
+          : /\b(brand|beverage|drink|product|bottle|packaging|device|water|fragrance|cosmetic)\b/i.test(i.subject) ? 'object'
+          : 'scene';
+        w.facet = undefined;
+        if (i.mode && i.mode !== 'open') w.mode = i.mode;
+        else if (w.mode === 'open') w.mode = i.kind === 'business' ? 'business' : 'idea';
+        push(w.narrative.timeline, i.subject);
+        break;
+      }
+      case 'describe':
+        i.descriptors.forEach((d) => attribute(w.descriptors, d));
+        break;
+      case 'refine': {
+        // a judgment, not just a word — what to add, what to take away.
+        // "less gold" pulls gold out of descriptors AND materials;
+        // the direction lands in taste so the idea learns the lean.
+        for (const a of i.adds ?? []) attribute(w.descriptors, a);
+        for (const r of i.removes ?? []) {
+          w.descriptors = w.descriptors.filter((d) => d !== r);
+          w.style = w.style.filter((s) => s !== r);
+          w.lighting = w.lighting.filter((l) => l !== r);
+          for (const o of w.objects) {
+            const had = o.descriptors.length + (o.material ? 1 : 0);
+            o.descriptors = o.descriptors.filter((d) => d !== r);
+            if (o.material === r) delete o.material;
+            if (o.descriptors.length + (o.material ? 1 : 0) !== had) bump(o);
+          }
+        }
+        if (i.lighting) attribute(w.lighting, i.lighting);
+        if (i.scale) {
+          const map = { smaller: 'small', larger: 'vast', intimate: 'intimate', grand: 'grand' } as const;
+          w.descriptors = w.descriptors.filter((d) => !['small', 'vast', 'intimate', 'grand', 'large'].includes(d));
+          push(w.descriptors, map[i.scale]);
+        }
+        w.taste ??= [];
+        for (const a of [...(i.adds ?? []), ...(i.removes ?? []).map((r) => `less ${r}`), i.lighting].filter(Boolean) as string[])
+          if (!w.taste.includes(a)) w.taste.push(a);
+        if (w.taste.length > 10) w.taste = w.taste.slice(-10);
+        if (i.adds?.length) restyleProductComponents(w, i.adds.join(' '));
+        break;
+      }
+      case 'set-location':
+        w.environment.location = i.location;
+        break;
+      case 'set-time':
+        w.environment.timeOfDay = i.timeOfDay ?? undefined;
+        break;
+      case 'set-weather':
+        w.environment.weather = i.weather ?? undefined;
+        break;
+      case 'set-atmosphere':
+        if (i.atmosphere) push(w.environment.atmosphere ??= [], i.atmosphere);
+        break;
+      case 'set-backdrop':
+        w.environment.backdrop = i.backdrop;
+        break;
+      case 'set-interior':
+        w.environment.interior = i.interior;
+        w.camera.shot = i.interior ? 'interior' : 'exterior';
+        break;
+      case 'set-era':
+        w.environment.era = i.era;
+        break;
+      case 'add-object': {
+        if (!w.objects.some((o) => o.name === i.object.name))
+          w.objects.push({ ...i.object, id: entityId(w, 'object'), v: 1, parent: i.object.parent === 'subject' ? w.subjectId : w.objects.find((o) => o.name === i.object.parent)?.id ?? i.object.parent });
+        else {
+          const o = w.objects.find((o) => o.name === i.object.name)!;
+          i.object.descriptors.forEach((d) => attribute(o.descriptors, d));
+          if (i.object.material) o.material = i.object.material;
+          bump(o);
+        }
+        break;
+      }
+      case 'remove-object':
+        w.objects = w.objects.filter((o) => !o.name.includes(i.match) && !i.match.includes(o.name));
+        break;
+      case 'add-character': {
+        const c: Character = { ...i.character, id: entityId(w, 'character') };
+        if (!w.characters.some((x) => x.name === c.name)) w.characters.push(c);
+        w.people.present = true;
+        if (w.mode === 'open') w.mode = 'story';
+        break;
+      }
+      case 'add-people':
+        w.people = { present: true, activity: i.activity ?? w.people.activity, density: i.density ?? 'some' };
+        break;
+      case 'set-lighting':
+        attribute(w.lighting, i.lighting);
+        break;
+      case 'set-scale': {
+        const map = { smaller: 'small', larger: 'vast', intimate: 'intimate', grand: 'grand' } as const;
+        w.descriptors = w.descriptors.filter((d) => !['small', 'vast', 'intimate', 'grand', 'large'].includes(d));
+        push(w.descriptors, map[i.scale]);
+        break;
+      }
+      case 'set-shot':
+        w.camera.shot = i.shot;
+        if (i.zoom !== undefined) w.camera.zoom = i.zoom;
+        break;
+      case 'zoom':
+        w.camera.zoom = Math.max(0, Math.min(1, w.camera.zoom + (i.direction === 'in' ? 0.25 : -0.25)));
+        w.camera.shot = w.camera.zoom > 0.75 ? 'close' : w.camera.zoom > 0.5 ? 'medium' : 'wide';
+        break;
+      case 'restyle':
+        w.style = [i.style];
+        break;
+      case 'replace': {
+        // correction — swap a location/object/descriptor
+        const what = i.what.replace(/\b(goes? to|is|the)\b/g, '').trim();
+        const withW = i.withWhat.replace(/\b(goes? to|to|is|the)\b/g, '').trim();
+        if (w.environment.location?.toLowerCase().includes(what))
+          w.environment.location = title(withW);
+        else if (/\b(go|drove|move|head)\b/.test(i.what) || /^[A-Z]|city|york|chicago|paris|london/i.test(withW))
+          w.environment.location = title(withW);
+        const oi = w.objects.findIndex((o) => o.name.includes(what) || what.includes(o.name));
+        if (oi >= 0) { w.objects[oi] = { ...w.objects[oi], name: withW }; bump(w.objects[oi]); }
+        w.narrative.events.push(`instead of ${what}: ${withW}`);
+        w.corrections.push(`${what} → ${withW}`);
+        break;
+      }
+      case 'move-object': {
+        const o = w.objects.find((o) => o.name.includes(i.match) || i.match.includes(o.name));
+        if (o) { o.location = i.to; bump(o); }
+        else w.objects.push({ id: entityId(w, 'object'), kind: 'object', name: i.match, descriptors: [], location: i.to, v: 1 });
+        break;
+      }
+      case 'move-entity': {
+        // a pointer drag made canonical — a scene-space offset on
+        // the entity's computed position. Floor drags only: y is
+        // the domain's business, not the hand's.
+        const o = (i.id ? w.objects.find((x) => x.id === i.id) : null)
+          ?? (i.match ? w.objects.find((x) => x.name === i.match || x.name.includes(i.match!) || i.match!.includes(x.name)) : null);
+        if (!o) break;
+        if (!canMove(w, o.id)) {
+          w.narrative.events.push(`${o.name} sits where the design puts it — resize the parameters instead`);
+          break;
+        }
+        const cl = (v: number) => Math.max(-4, Math.min(4, +v.toFixed(3)));
+        const [ox, oy, oz] = o.offset ?? [0, 0, 0];
+        o.offset = [cl(ox + i.delta[0]), oy, cl(oz + i.delta[2])];
+        delete o.placedOn;              // a floor drag lifts it off whatever it sat on
+        bump(o);
+        w.narrative.events.push(`moved ${o.name}`);
+        break;
+      }
+      case 'resize-entity': {
+        const o = (i.id ? w.objects.find((x) => x.id === i.id) : null)
+          ?? (i.match ? w.objects.find((x) => x.name === i.match || x.name.includes(i.match!) || i.match!.includes(x.name)) : null);
+        if (!o) break;
+        if (i.param !== undefined && i.value !== undefined) {
+          // assembly resize goes through the model path — the same
+          // stated-param write, rerun and comparison an utterance
+          // produces. The hand and the voice are the same edit.
+          const key = i.param, val = i.value;
+          const spec = { candidates: [key], label: `${o.name} resized`, op: 'set' as const, value: val, description: `${o.name} resized`, apply: (p: Record<string, number>) => { p[key] = val; } };
+          const r = applyParamOverride(w, spec);
+          if (r) { rerunRocket.push(spec.label); r.keys.forEach((k) => rocketKeys.add(k)); }
+          else w.narrative.events.push(`${o.name} has no ${key} to resize`);
+        } else if (i.factor !== undefined) {
+          o.sizeScale = Math.max(0.4, Math.min(2.5, +(((o.sizeScale ?? 1) * i.factor).toFixed(3))));
+          bump(o);
+          w.narrative.events.push(`resized ${o.name} ×${(o.sizeScale).toFixed(2)}`);
+        }
+        break;
+      }
+      case 'rotate-entity': {
+        const o = (i.id ? w.objects.find((x) => x.id === i.id) : null)
+          ?? (i.match ? w.objects.find((x) => x.name === i.match || x.name.includes(i.match!) || i.match!.includes(x.name)) : null);
+        if (!o) break;
+        if (!canMove(w, o.id)) {
+          w.narrative.events.push(`${o.name} faces where the design puts it — that's a parameter, not a pose`);
+          break;
+        }
+        // normalize to (-π, π] so the field stays small and hashable
+        let r = (o.rotateY ?? 0) + i.delta;
+        while (r > Math.PI) r -= 2 * Math.PI;
+        while (r <= -Math.PI) r += 2 * Math.PI;
+        o.rotateY = +r.toFixed(4);
+        bump(o);
+        w.narrative.events.push(`turned ${o.name} ${Math.round(i.delta * 180 / Math.PI)}°`);
+        break;
+      }
+      case 'duplicate-entity': {
+        const o = (i.id ? w.objects.find((x) => x.id === i.id) : null)
+          ?? (i.match ? w.objects.find((x) => x.name === i.match || x.name.includes(i.match!) || i.match!.includes(x.name)) : null);
+        if (!o) break;
+        if (!canMove(w, o.id)) {
+          w.narrative.events.push(`${o.name} belongs to the plan — add capacity through its parameters`);
+          break;
+        }
+        const copy: WorldObject = {
+          ...o, id: entityId(w, 'object'), v: 1,
+          descriptors: [...o.descriptors],
+          form: o.form ? { ...o.form } : undefined,
+        };
+        const onto = i.targetId ? w.objects.find((x) => x.id === i.targetId && x.id !== copy.id) : null;
+        if (onto) {
+          copy.placedOn = onto.id;      // the copy lands on the surface it was dropped over
+          delete copy.offset;
+        } else if (i.delta) {
+          const cl = (v: number) => Math.max(-4, Math.min(4, +v.toFixed(3)));
+          const [ox, , oz] = o.offset ?? [0, 0, 0];
+          copy.offset = [cl(ox + i.delta[0]), 0, cl(oz + i.delta[2])];
+          delete copy.placedOn;         // dragged off → the clone lands on the floor
+        }
+        w.objects.push(copy);
+        w.narrative.events.push(onto ? `another ${o.name}, on the ${onto.name}` : `another ${o.name}`);
+        break;
+      }
+      case 'place-on': {
+        const o = (i.id ? w.objects.find((x) => x.id === i.id) : null)
+          ?? (i.match ? w.objects.find((x) => x.name === i.match || x.name.includes(i.match!) || i.match!.includes(x.name)) : null);
+        const t = (i.targetId ? w.objects.find((x) => x.id === i.targetId) : null)
+          ?? (i.targetMatch ? w.objects.find((x) => x.name === i.targetMatch || x.name.includes(i.targetMatch!) || i.targetMatch!.includes(x.name)) : null);
+        if (!o || !t || o.id === t.id) break;
+        if (!canMove(w, o.id)) {
+          w.narrative.events.push(`${o.name} sits where the design puts it — resize the parameters instead`);
+          break;
+        }
+        // no stacking cycles — following the chain must never return here
+        let cycle = false;
+        for (let cur: WorldObject | undefined = t; cur?.placedOn; cur = w.objects.find((x) => x.id === cur!.placedOn)) {
+          if (cur.placedOn === o.id) { cycle = true; break; }
+        }
+        if (cycle) { w.narrative.events.push(`${o.name} can't rest on ${t.name} — they're already holding each other`); break; }
+        o.placedOn = t.id;
+        // resting on a surface replaces the hand's offset — the
+        // surface is the position now
+        delete o.offset;
+        bump(o);
+        w.narrative.events.push(`${o.name} on the ${t.name}`);
+        break;
+      }
+      case 'focus': {
+        const e = findEntity(w, i.match);
+        if (e) { w.camera.shot = 'close'; w.camera.zoom = Math.max(w.camera.zoom, 0.7); }
+        break;
+      }
+      case 'modify-entity': {
+        const e = findEntity(w, i.match);
+        if (!e) {
+          // "make the bar longer" on a bar we haven't seen → the bar
+          // becomes an entity instead of leaking into the subject
+          const m = i.match.replace(/^(the|that|this|a|an)\s+/i, '').trim();
+          if (m && !/^(it|this|that|them|him|her)$/i.test(m))
+            w.objects.push({ id: entityId(w, 'object'), kind: 'object', name: m, descriptors: [i.attribute], v: 1 });
+          else attribute(w.descriptors, i.attribute);
+          break;
+        }
+        if (e.kind === 'character') {
+          const c = w.characters.find((c) => c.name === e.name);
+          if (c) { attribute(c.descriptors, i.attribute); bump(c); }
+        } else if (e.kind === 'object') {
+          const o = w.objects.find((o) => o.name === e.name);
+          if (o) {
+            attribute(o.descriptors, i.attribute);
+            if (/^(marble|wood|wooden|oak|walnut|brass|copper|steel|glass|concrete|leather|velvet|linen|stone|ceramic|iron|silver|gold|chrome)$/.test(i.attribute)) o.material = i.attribute;
+            bump(o);
+          }
+        } else {
+          attribute(w.descriptors, i.attribute);
+        }
+        break;
+      }
+      case 'set-representation':
+        w.representation = i.kind;
+        if (i.facet) w.facet = i.facet;
+        break;
+      case 'add-component': {
+        if (!w.objects.some((o) => o.name === i.name)) {
+          w.objects.push({
+            id: entityId(w, 'component'), kind: 'component', name: i.name,
+            descriptors: [...i.descriptors], material: i.material, parent: w.subjectId, v: 1,
+          });
+        } else {
+          const o = w.objects.find((o) => o.name === i.name)!;
+          i.descriptors.forEach((d) => attribute(o.descriptors, d));
+          if (i.material) o.material = i.material;
+          bump(o);
+        }
+        // a product is forming — represent it as an object, not a scene
+        if (w.representation === 'scene' && w.subjectKind !== 'business' && w.subjectKind !== 'place') w.representation = 'object';
+        break;
+      }
+      case 'use-material': {
+        // stated material command — write it onto the components it
+        // belongs to. accents touch detail parts; "use X" restyles the
+        // body (shell/structure), never the contents or the glazing
+        const comps = w.objects.filter((o) => o.form);
+        if (!comps.length) { attribute(w.descriptors, i.material); break; }
+        const targets = i.scope === 'accents'
+          ? comps.filter((o) => o.role === 'detail' || o.role === 'soft' || /accent|trim|knob|button|switch|dial|lever|handle|rail|bezel|crown|clasp|buckle|stitch|strap/.test(o.name))
+          : comps.filter((o) => o.role === 'shell' || o.role === 'structure');
+        for (const o of targets.length ? targets : comps.filter((o) => o.role !== 'contents' && o.role !== 'transparent')) {
+          if (o.material !== i.material) { o.material = i.material; bump(o); }
+        }
+        break;
+      }
+      case 'set-color': {
+        const e = findEntity(w, i.match);
+        const target = e?.kind === 'object'
+          ? w.objects.find((o) => o.name === e.name)
+          : e?.kind === 'character'
+            ? w.characters.find((c) => c.name === e.name)
+            : null;
+        if (target) {
+          target.descriptors = target.descriptors.filter((d) => !COLORS.has(d));
+          push(target.descriptors, i.color);
+          bump(target);
+        } else if (e?.kind !== 'subject' && !/^(it|this|that|them)$/i.test(i.match)) {
+          // "make the cap silver" when no cap exists → the cap becomes
+          // a component of the subject; the subject stays clean
+          const m = i.match.replace(/^(the|a|an)\s+/i, '').trim();
+          w.objects.push({
+            id: entityId(w, 'object'), kind: 'component', name: m,
+            descriptors: [i.color], parent: w.subjectId, v: 1,
+          });
+        } else {
+          w.descriptors = w.descriptors.filter((d) => !COLORS.has(d));
+          push(w.descriptors, i.color);
+        }
+        break;
+      }
+      case 'invite': {
+        if (!w.participants.some((p) => p.name.toLowerCase() === i.name.toLowerCase()))
+          w.participants.push({ id: `p${w.participants.length}`, name: i.name, role: i.role });
+        w.narrative.events.push(`${i.name} was invited`);
+        break;
+      }
+      case 'sim-assume': {
+        const hit = parseAssumption(i.text);
+        // scope ('s2' etc.) comes from the interpreter when a rocket
+        // component is selected — the edit lands on that stage's keys
+        const applied = hit && isMotionModel(w) ? applyParamOverride(w, hit, i.scope) : null;
+        if (hit && applied) {
+          // trajectory model — a stated param is a model change:
+          // persisted (canonical) and rerun at the end of the batch
+          applied.keys.forEach((k) => rocketKeys.add(k));
+          rerunRocket.push(applied.keys.length > 1 ? `${hit.label} (all stages)` : hit.label);
+          w.narrative.events.push(`${hit.label} — applied to the model`);
+          break;
+        }
+        w.simDraft = [...(w.simDraft ?? []), {
+          key: hit?.candidates[0] ?? 'note',
+          label: hit?.label ?? i.label,
+          value: hit?.description ?? i.label,
+          source: 'stated',
+          text: i.text,
+        }];
+        w.narrative.events.push(`assumed — ${hit?.label ?? i.label}`);
+        break;
+      }
+      case 'sim-reset': {
+        w.simParams = {};
+        w.simDraft = [];
+        if (activeModelId(w)) {
+          recordSim(w, runScenario(w, [], 'baseline'));
+          w.narrative.events.push('restored baseline — reran');
+        } else w.narrative.events.push('parameters cleared');
+        break;
+      }
+      case 'sim-restore': {
+        // replay a historical run's exact configuration — the run's
+        // own immutable snapshot, written back as canonical params.
+        // 'best' resolves through the latest optimization session.
+        const runs = w.simulations ?? [];
+        let idx: number;
+        if (i.index === 'best') {
+          const bestId = w.optRuns?.at(-1)?.bestId;
+          idx = bestId ? runs.findIndex((s) => s.id === bestId) : -1;
+          if (idx < 0) { w.narrative.events.push('no optimization session on record — nothing to restore'); break; }
+        } else idx = i.index < 0 ? runs.length - 1 : i.index;
+        const src = runs[idx];
+        if (src?.configSnapshot) {
+          w.simParams = { ...src.configSnapshot };
+          w.simDraft = [];
+          recordSim(w, runScenario(w, persistedParamSpecs(w), `restored run ${idx + 1}`));
+          w.narrative.events.push(`restored run ${idx + 1}'s configuration — reran`);
+        } else w.narrative.events.push(`run ${idx + 1} has no recorded configuration`);
+        break;
+      }
+      case 'sim-run': case 'sim-analyze': {
+        // "why was that candidate rejected" — the reasons live on
+        // the run records themselves; surface the latest rejection
+        if (i.type === 'sim-analyze' && i.about === 'optimize') {
+          const session = w.optRuns?.at(-1);
+          const sims = w.simulations ?? [];
+          if (!session) { w.narrative.events.push('no optimization session on record'); break; }
+          const last = sims.filter((s) => s.opt?.run === session.id && !s.opt.accepted).at(-1);
+          const best = sims.find((s) => s.id === session.bestId);
+          w.narrative.events.push(last
+            ? `${last.name} rejected — ${last.opt!.reason}`
+            : `no rejected candidates — ${session.evaluated} evaluated, ${session.feasible} feasible${best ? `, best: ${best.name}` : ''}`);
+          break;
+        }
+        // "compare the runs" / "why did run two do better" — the
+        // answer is already measured; surface it, don't recompute
+        if (i.type === 'sim-analyze' && i.about === 'compare') {
+          const sims = w.simulations ?? [];
+          const latest = sims.at(-1);
+          if (latest && sims.length > 1) {
+            if (!latest.vs) latest.vs = compareSims(sims[sims.length - 2], latest);
+            w.narrative.events.push('compared the last two runs');
+          } else w.narrative.events.push('nothing to compare yet');
+          break;
+        }
+        const draft = w.simDraft ?? [];
+        const applies = [...persistedParamSpecs(w), ...draft.map((d) => parseAssumption(d.text ?? '')).filter((x): x is NonNullable<typeof x> => !!x)];
+        recordSim(w, runScenario(w, applies, draft.length ? draft.map((d) => d.label).join(' + ') : `run ${(w.simulations?.length ?? 0) + 1}`));
+        w.simDraft = [];
+        w.narrative.events.push(`ran the scenario — ${w.simulations?.at(-1)?.name}`);
+        break;
+      }
+      case 'sim-optimize': {
+        // trajectory models → the bounded search: every candidate a
+        // recorded run, hard constraints gate the objective, the
+        // session lands on w.optRuns. Other models keep the
+        // single-lever heuristic.
+        if (activeModelId(w) === 'rocket' && constructEnabled()) {
+          const { request, clarify } = resolveOptRequest(w, i.opt ?? {});
+          if (clarify || !request) {
+            w.narrative.events.push(clarify ?? 'cannot optimize this model');
+            break;
+          }
+          const sessionId = `opt_${(w.optRuns?.length ?? 0) + 1}`;
+          const { session, sims } = coordinate(w, request, sessionId);
+          for (const s of sims) recordSim(w, s);
+          w.optRuns = [...(w.optRuns ?? []).slice(-7), session];
+          const best = session.bestId ? sims.find((s) => s.id === session.bestId) : null;
+          w.narrative.events.push(
+            `optimized — ${request.objective.label}${request.constraint ? ` under "${request.constraint.label}"` : ''}: ` +
+            `${session.evaluated} evaluated · ${session.feasible} feasible` +
+            `${best ? ` · best: ${best.name}` : ''} · ${session.stopReason}`);
+          w.simDraft = [];
+        } else {
+          const draft = w.simDraft ?? [];
+          const applies = draft.map((d) => parseAssumption(d.text ?? '')).filter((x): x is NonNullable<typeof x> => !!x);
+          const sim = optimizeFor(w, i.goal, applies);
+          if (sim) {
+            recordSim(w, sim);
+            w.simDraft = [];
+            w.narrative.events.push(`optimized — ${i.goal ?? 'the concept'}`);
+          } else {
+            w.narrative.events.push(`no model to optimize against yet`);
+          }
+        }
+        break;
+      }
+      case 'sim-solve': {
+        const draft = w.simDraft ?? [];
+        const applies = draft.map((d) => parseAssumption(d.text ?? '')).filter((x): x is NonNullable<typeof x> => !!x);
+        const sim = solveFor(w, i.param, applies);
+        if (sim) {
+          recordSim(w, sim);
+          w.simDraft = [];
+          w.narrative.events.push(`solved — ${i.param}`);
+        } else {
+          w.narrative.events.push(`couldn't solve for ${i.param}`);
+        }
+        break;
+      }
+      case 'rehearse': {
+        w.facet = 'experience';
+        w.representation = 'scene';
+        w.people.present = true;
+        w.experience = i.scenario;
+        w.narrative.events.push(`rehearsing: ${i.scenario}`);
+        break;
+      }
+      case 'set-perspective':
+        w.perspective = i.perspective;
+        w.narrative.events.push(`perspective: ${i.perspective}`);
+        break;
+      case 'materialize': {
+        // Development analysis is derived from this imagination and
+        // lives *on* it — branch-scoped, serializable, survives undo.
+        w.development = analyzeDevelopment(w, i.focus);
+        w.narrative.events.push(`development path analyzed${i.focus ? `: ${i.focus}` : ''}`);
+        break;
+      }
+      case 'narrate':
+        w.mode = 'story';
+        w.narrative.events.push(i.text);
+        w.narrative.currentScene = i.text;
+        break;
+      case 'scenario': {
+        w.mode = 'future';
+        const s = (w.scenario ??= { assumptions: [], branch: 0 });
+        if (i.horizon) s.horizon = i.horizon;
+        if (i.assumption) push(s.assumptions, i.assumption);
+        if (i.facet) s.facet = i.facet;
+        if (i.newBranch) s.branch += 1;
+        // facets become subjects so the visual can materialize them
+        if (i.facet) w.facet = i.facet;
+        if (i.facet && !w.subject) {
+          w.subject = `my ${i.facet}`; w.subjectKind = 'concept'; w.subjectId = entityId(w, 'subject');
+        }
+        break;
+      }
+      // interaction intents are handled by the engine (history, save, explain…)
+      case 'rewind': case 'alternate': case 'save': case 'load': case 'clear':
+      case 'undo': case 'redo': case 'explain': case 'clarify':
+      case 'choose': case 'combine': case 'compare': case 'develop-query':
+        break;
+    }
+    if (canonicalJSON(w) !== before) w.stateVersion = (w.stateVersion ?? 0) + 1;
+  }
+  // experiment loop: on a trajectory model every stated parameter
+  // change is a model change — apply any drafts the batch left
+  // behind (e.g. a spec that preceded the subject it describes)
+  // and rerun once so the consequence is immediately visible.
+  const modelId = activeModelId(w);
+  if (modelId === 'rocket' || modelId === 'chair') {
+    const specs = (w.simDraft ?? []).map((d) => parseAssumption(d.text ?? '')).filter((x): x is NonNullable<typeof x> => !!x);
+    for (const s of specs) {
+      const r = applyParamOverride(w, s);
+      if (r) { rerunRocket.push(s.label); r.keys.forEach((k) => rocketKeys.add(k)); }
+    }
+    if (specs.length) w.simDraft = (w.simDraft ?? []).filter((d) => !parseAssumption(d.text ?? ''));
+    if (constructEnabled() && modelId === 'chair') {
+      // the canonical chair — same plan→validate→assemble contract
+      // as the rocket: rejected plans change nothing
+      const creating = !w.objects.some((o) => o.name === 'seat');
+      if (creating) {
+        const domain = domainFor(w.subject ?? '');
+        const plan = domain?.templates['dining-chair']?.(w.subject ?? 'a chair');
+        const errors = plan ? validatePlan(plan, domain) : ['no construction domain handles this subject'];
+        if (plan && !errors.length) {
+          const applied = syncChairAssembly(w, effectiveParams(w));
+          if (applied) w.narrative.events.push(`constructed ${plan.entities.length}-entity assembly — plan validated (${plan.ops.length} ops, ${plan.assumptions.length} assumptions)`);
+        } else {
+          w.narrative.events.push(`construction plan rejected — ${errors.slice(0, 2).join('; ') || 'no domain'}`);
+        }
+      } else {
+        const applied = syncChairAssembly(w, effectiveParams(w));
+        if (applied && !rerunRocket.length) w.stateVersion = (w.stateVersion ?? 0) + 1;
+      }
+    }
+    if (constructEnabled() && modelId === 'rocket') {
+      // the canonical assembly exists and its geometry follows the
+      // config — geometry keys rebuild forms; mass/thrust keys only
+      // change simulation inputs (dependency-aware invalidation)
+      const p = effectiveParams(w);
+      const cfg = paramsToConfig(p);
+      // FIRST creation goes through the construction contract:
+      // domain template proposes a plan → schema + domain rules
+      // validate it whole → only then do ops touch the world.
+      // A rejected plan changes nothing.
+      const creating = !w.objects.some((o) => o.name === 'stage-1');
+      let applied = false;
+      if (creating) {
+        const domain = domainFor(w.subject ?? '');
+        const plan = domain?.templates['two-stage']?.(w.subject ?? 'a two-stage rocket');
+        const errors = plan ? validatePlan(plan, domain) : ['no construction domain handles this subject'];
+        if (plan && !errors.length) {
+          applied = syncRocketAssembly(w, p, cfg);
+          // a rocket sits on a pad until the user names somewhere
+          // else — inferred environment, honest and overridable
+          if (applied && !w.environment.location) w.environment.location = 'Launch Pad';
+          w.narrative.events.push(`constructed ${plan.entities.length}-entity assembly — plan validated (${plan.ops.length} ops, ${plan.assumptions.length} assumptions)`);
+        } else {
+          w.narrative.events.push(`construction plan rejected — ${errors.slice(0, 2).join('; ') || 'no domain'}`);
+        }
+      } else applied = syncRocketAssembly(w, p, cfg);
+      if (applied && !creating) {
+        if (!rerunRocket.length) w.stateVersion = (w.stateVersion ?? 0) + 1;
+        if (rocketKeys.size && ![...rocketKeys].every((k) => GEOM_KEYS.has(k)))
+          w.narrative.events.push('model updated — geometry unchanged (simulation inputs only)');
+      }
+    }
+    if (rerunRocket.length) {
+      w.stateVersion = (w.stateVersion ?? 0) + 1;
+      recordSim(w, runScenario(w, persistedParamSpecs(w), rerunRocket.join(' + ')));
+      w.narrative.events.push(`reran — ${rerunRocket.join(' + ')}`);
+    }
+  }
+  setReferents(w);
+  return w;
+}
+
+function title(s: string) {
+  return s.replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+// Short human-readable summary of the world, used for version labels.
+export function worldLabel(w: WorldState): string {
+  if (!w.subject) return 'a blank canvas';
+  const bits: string[] = [];
+  const env = w.environment;
+  const when = env.timeOfDay ? `, ${env.timeOfDay.replace('-', ' ')}` : '';
+  bits.push(`${w.descriptors.slice(-2).join(' ')} ${w.subject}`.replace(/\s+/g, ' ').trim());
+  if (env.location) bits.push(`in ${env.location}`);
+  return bits.join(' ') + when;
+}

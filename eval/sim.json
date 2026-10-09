@@ -1,0 +1,128 @@
+{
+  "ranAt": "2026-10-09T00:09:18.119Z",
+  "solver": {
+    "method": "RK4 fixed-step · exponential atmosphere · inverse-square g · 1-D vertical",
+    "dtSensitivityPct": 0.0112,
+    "meanRunMs": 0.83,
+    "runsBenchmarked": 50
+  },
+  "experimentLoop": [
+    {
+      "utterance": "build me a reusable rocket designed to reach a target altitude of 15 km",
+      "ms": 73.9,
+      "intents": [
+        "sim-assume",
+        "imagine"
+      ],
+      "sims": 1,
+      "version": 2,
+      "apogeeKm": 12.9
+    },
+    {
+      "utterance": "increase the engine thrust by 15%",
+      "ms": 16.3,
+      "intents": [
+        "sim-assume"
+      ],
+      "sims": 2,
+      "version": 4,
+      "apogeeKm": 15.19
+    },
+    {
+      "utterance": "why did the first design perform worse",
+      "ms": 1.5,
+      "intents": [
+        "sim-analyze"
+      ],
+      "sims": 2,
+      "version": 4,
+      "apogeeKm": 15.19
+    },
+    {
+      "utterance": "reduce the dry mass by 10%",
+      "ms": 8.7,
+      "intents": [
+        "sim-assume"
+      ],
+      "sims": 3,
+      "version": 6,
+      "apogeeKm": 17.83
+    },
+    {
+      "utterance": "compare the last two runs",
+      "ms": 2,
+      "intents": [
+        "sim-analyze"
+      ],
+      "sims": 3,
+      "version": 6,
+      "apogeeKm": 17.83
+    },
+    {
+      "utterance": "restore the baseline configuration",
+      "ms": 8.9,
+      "intents": [
+        "sim-reset"
+      ],
+      "sims": 4,
+      "version": 7,
+      "apogeeKm": 12.9
+    }
+  ],
+  "outcomes": {
+    "runs": [
+      {
+        "name": "target altitude → 15 km",
+        "version": 2,
+        "hash": "a819fba7",
+        "apogeeKm": 12.9,
+        "targetMet": false,
+        "termination": "apogee"
+      },
+      {
+        "name": "engine thrust +15%",
+        "version": 4,
+        "hash": "0e96e5c9",
+        "apogeeKm": 15.19,
+        "targetMet": true,
+        "termination": "apogee",
+        "vsChanged": [
+          "thrust"
+        ]
+      },
+      {
+        "name": "dry mass −10%",
+        "version": 6,
+        "hash": "908ed82f",
+        "apogeeKm": 17.83,
+        "targetMet": true,
+        "termination": "apogee",
+        "vsChanged": [
+          "dryMass"
+        ]
+      },
+      {
+        "name": "baseline",
+        "version": 6,
+        "hash": "809cf207",
+        "apogeeKm": 12.9,
+        "targetMet": false,
+        "termination": "apogee",
+        "vsChanged": [
+          "thrust",
+          "dryMass"
+        ]
+      }
+    ],
+    "runsCompared": 3,
+    "deltasRecomputeExactly": true,
+    "parametersPersisted": true,
+    "providerCalls": 0,
+    "cost": 0
+  },
+  "caveats": [
+    "model outputs — simplified 1-D vertical ascent, not flight prediction",
+    "altitude ≠ orbit; no gravity turn, wind, staging, or dispersion",
+    "latencies are local world-pipeline timings, not provider latency"
+  ]
+}

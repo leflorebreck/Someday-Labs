@@ -28,7 +28,7 @@ function FadingImg({ url, kind, description }: { url: string; kind: Snapshot['fr
 // poster img underneath is the latest rendered snapshot (also
 // what persists into history); if WebGL is missing, the poster
 // is the view and nothing pretends otherwise.
-function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose, playback, onSelect, onPickHero, onGesture }: { world: Snapshot['world']; poster: string | null; hero: Snapshot['hero']; heroUrl: string | null; selected: string | null; selectedId: string | null; pose: Snapshot['pose']; playback: Snapshot['playback']; onSelect: (id: string | null) => void; onPickHero: (x: number, y: number) => void; onGesture: (intents: Intent[], label: string) => void }) {
+function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose, playback, onSelect, onPickHero, onGesture, onReturnToDesign }: { world: Snapshot['world']; poster: string | null; hero: Snapshot['hero']; heroUrl: string | null; selected: string | null; selectedId: string | null; pose: Snapshot['pose']; playback: Snapshot['playback']; onSelect: (id: string | null) => void; onPickHero: (x: number, y: number) => void; onGesture: (intents: Intent[], label: string) => void; onReturnToDesign: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<SpatialView | null>(null);
   const worldRef = useRef(world);
@@ -39,6 +39,7 @@ function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose
   const downAt = useRef<{ x: number; y: number; hero: boolean } | null>(null);
   const dragRef = useRef<DragBegin | null>(null);
   const [dragLabel, setDragLabel] = useState<string | null>(null);
+  const [poseBlock, setPoseBlock] = useState(false);
   const selectedIdRef = useRef(selectedId);
   const peek = () => {
     setPeeking(true);
@@ -70,7 +71,12 @@ function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose
       onPointerDown={(e) => {
         downAt.current = { x: e.clientX, y: e.clientY, hero: showHero };
         dragRef.current = null;
-        if (showHero || playback) return;              // the photo owns its clicks; playback owns transforms
+        if (showHero) return;                          // the photo owns its clicks
+        if (playback && playback.t > 0.001) {          // a recorded pose owns the transforms
+          setPoseBlock(true);                          // — refuse honestly, offer the way back
+          return;
+        }
+        setPoseBlock(false);
         const { fx, fy } = frac(e, e.currentTarget);
         const g = viewRef.current?.beginDrag(fx, fy, { alt: e.altKey, shift: e.shiftKey }) ?? null;
         if (g) {
@@ -145,7 +151,11 @@ function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose
       {hero === 'stale' && !peeking && <div className="hero-badge">a moment ago</div>}
       {hero === 'pending' && <div className="hero-badge pending">developing the view…</div>}
       {dragLabel && <div className="select-chip gesture">{dragLabel}</div>}
-      {!dragLabel && selected && <div className="select-chip">selected — {selected} · drag to move · ring to turn · dot to resize · ⌥drag to copy</div>}
+      {poseBlock && <div className="select-chip gesture pose-block">
+        that's a recorded moment — not the design
+        <button onClick={() => { setPoseBlock(false); onReturnToDesign(); }}>return to the design</button>
+      </div>}
+      {!dragLabel && !poseBlock && selected && <div className="select-chip">selected — {selected} · drag to move · ring to turn · dot to resize · ⌥drag to copy</div>}
     </div>
   );
 }
@@ -319,7 +329,7 @@ export default function App() {
 
   return <main className={`app ${empty ? 'is-empty' : 'has-thought'} ${hasImage ? 'has-image' : ''} ${snap.devOpen ? 'is-developing' : ''} ${snap.simOpen && snap.simulation?.trajectory ? 'is-flying' : ''} ${snap.alternates ? 'is-exploring' : ''} ${quiet && !typing && !surface && !snap.devOpen && !snap.alternates ? 'is-quiet' : ''}`}>
     {snap.channel === 'spatial'
-      ? <SpatialStage world={w} poster={hasImage || snap.frameKind === 'sketch' ? snap.frame : null} hero={snap.hero} heroUrl={snap.heroUrl} selected={snap.selected} selectedId={snap.selectedId} pose={snap.pose} playback={snap.playback}
+      ? <SpatialStage world={w} poster={hasImage || snap.frameKind === 'sketch' ? snap.frame : null} hero={snap.hero} heroUrl={snap.heroUrl} selected={snap.selected} selectedId={snap.selectedId} pose={snap.pose} playback={snap.playback} onReturnToDesign={() => engine.stopSim()}
           onSelect={(id) => engine.selectEntity(id)}
           onPickHero={(x, y) => engine.pickHero(x, y)}
           onGesture={(intents, label) => engine.gesture(intents, label)} />

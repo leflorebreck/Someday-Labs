@@ -2414,4 +2414,36 @@ console.log('\n═══ CHAIR INPUTS — tilt, COM, threshold ═══');
   ok('between samples is presentation', !isRecorded(fell.trajectory!, onSample + 0.0005));
 }
 
+console.log('\n═══ BOUNDARY — design pose vs recorded pose ═══');
+{
+  const { poseFor } = await import('../src/motion/pose');
+  const { runStale } = await import('../src/sim/run');
+  const { stateHash } = await import('../src/core/hash');
+
+  let w = emptyWorld(98);
+  ({ w } = say(w, 'imagine a wooden dining chair'));
+  ({ w } = say(w, 'tip it backward until it falls'));
+  const run = w.simulations.at(-1)!;
+
+  // the pose carries its own time — the boundary's one input.
+  // t=0 → the record equals the design (manipulation allowed);
+  // t>0 → a recorded moment (the pointer is refused in the view)
+  const at0 = poseFor(w, run, 0)!;
+  const mid = poseFor(w, run, run.trajectory!.at(-1)!.t * 0.5)!;
+  ok('pose reports its time for the boundary gate', at0.t === 0 && mid.t > 0);
+  ok('t=0 pose is the design pose', 'rad' in at0 && Math.abs((at0 as { rad?: number }).rad ?? 0) < 1e-9);
+
+  // a design edit mid-playback is still a real edit — the voice
+  // isn't the pointer; the run record can't be touched either way
+  const depBefore = run.depSignature;
+  ({ w } = say(w, 'increase the seat depth 20%'));
+  ok('design edits keep working during playback', stateHash(w) !== run.stateHash);
+  ok('the record is untouched by the edit', w.simulations.find((s) => s.id === run.id)!.depSignature === depBefore);
+  ok('the edit staled its own run', runStale(run, w));
+
+  // and the pose still reads the immutable record — not the new design
+  const sameMid = poseFor(w, run, mid.t)!;
+  ok('pose replays the record, not the design', 'rad' in sameMid && Math.abs((sameMid as { rad: number }).rad - (mid as { rad: number }).rad) < 1e-9);
+}
+
 process.exit(failures ? 1 : 0);

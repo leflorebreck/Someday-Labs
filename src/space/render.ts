@@ -778,7 +778,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     };
     const updateAdorn = () => {
       const g = selected ? groups.get(selected) : null;
-      const show = !!g && !latestPose;
+      const show = !!g && !(latestPose && latestPose.t > 1e-3);
       selRing.visible = selHandle.visible = show;
       if (g && show) {
         const box = new T.Box3().setFromObject(g);
@@ -825,7 +825,10 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     };
 
     beginDrag = (nx: number, ny: number, mods?: DragMods): DragBegin | null => {
-      if (latestPose || drag) return null;               // playback owns the transforms
+      if (drag) return null;
+      // a recorded pose owns the transforms mid-motion; at t=0 the
+      // record equals the design pose and the hand may work again
+      if (latestPose && latestPose.t > 1e-3) return null;
       const hit = hitAt(nx, ny);
       if (!hit) return null;
       // the scale handle belongs to the selection — pull it away

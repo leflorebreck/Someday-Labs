@@ -47,6 +47,8 @@ textarea, input { background: none; border: none; border-radius: 0; outline: non
 @keyframes pulse { 50% { opacity: .45; } }
 .select-chip { position: absolute; bottom: 16px; left: 50%; transform: translateX(-50%); font-size: 11px; letter-spacing: .1em; color: #fff; background: rgba(0,0,0,.5); padding: 5px 12px; border-radius: 20px; pointer-events: none; }
 .select-chip.gesture { color: #e8cf9f; border: 1px solid rgba(185,151,91,.55); }
+.select-chip.pose-block { pointer-events: auto; display: flex; align-items: center; gap: 10px; }
+.select-chip.pose-block button { border: 1px solid rgba(185,151,91,.8); background: none; color: #e8cf9f; border-radius: 99px; padding: 2px 10px; font-size: 10px; letter-spacing: .08em; text-transform: uppercase; cursor: pointer; font-family: inherit; }
 .stage::after { /* vignette + grade */
   content: ''; position: absolute; inset: 0; pointer-events: none;
 }

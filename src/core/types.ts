@@ -202,6 +202,10 @@ export interface Simulation {
   warnings?: string[];               // model-limitation notices carried on the result
   configSnapshot?: Record<string, number>;  // the exact resolved params the run used — immutable
   configHash?: string;               // hash of the snapshot — 'earlier revision' vs 'matches current'
+  depSignature?: string;             // hash of ONLY the design inputs the run consumed —
+                                     // resolved params + transform fields of the entities
+                                     // the model covers. Stale iff it differs from the
+                                     // current design's signature; unrelated edits don't match.
   vs?: SimComparison;                // deltas against the previous run of this model
 
   // ── optimization candidacy — every evaluated candidate keeps

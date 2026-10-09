@@ -478,6 +478,38 @@ const chairTipModel: FeasModel = {
 
 const MODELS: FeasModel[] = [rocketModel, chairTipModel, droneModel, vesselModel, hotelModel, restaurantModel, beverageModel];
 
+// the canonical entities each model's geometry depends on — a run's
+// dependency signature covers these entities' transform fields
+// (offset/sizeScale/rotateY/placedOn) so dragging one stales the run,
+// while dragging an unrelated object does not.
+const MODEL_PARTS: Record<string, RegExp> = {
+  rocket: /^stage-\d+$|^engine-\d+$|^tank-\d+$|^interstage-\d+$|^nose$|^fins$/,
+  chair: /^seat$|^back$|^leg-\d+$/,
+};
+
+/** the transform fields a model actually consumes on its own entities —
+    undefined fields are dropped so the hash only sees what exists */
+function partTransforms(w: WorldState, modelId: string): unknown[] {
+  const names = MODEL_PARTS[modelId];
+  if (!names) return [];
+  return w.objects.filter((o) => names.test(o.name ?? ''))
+    .map((o) => {
+      const e: Record<string, unknown> = { n: o.name };
+      if (o.offset) e.off = o.offset;
+      if (o.sizeScale !== undefined) e.ss = o.sizeScale;
+      if (o.rotateY !== undefined) e.ry = o.rotateY;
+      if (o.placedOn) e.on = o.placedOn;
+      return e;
+    })
+    .filter((e) => Object.keys(e).length > 1);
+}
+
+/** dependency signature over the exact inputs a run consumed:
+    the resolved params + its model's entity transforms */
+function depSigOf(p: Params, w: WorldState, modelId: string): string {
+  return configHashOf({ p, e: partTransforms(w, modelId) });
+}
+
 // the hierarchy: specialized model → generic relationship model →
 // qualitative honesty. The highest fidelity that can be supported.
 function pickModel(w: WorldState): FeasModel | null {
@@ -834,6 +866,9 @@ export function runScenario(w: WorldState, stated: AssumptionSpec[] = [], name?:
     sim.configSnapshot = ev.configSnapshot;
     sim.configHash = configHashOf(ev.configSnapshot);
   }
+  // dependency signature — the run is stale iff the inputs it consumed
+  // change; unrelated edits (other objects, camera, speech) never match
+  sim.depSignature = depSigOf(p, w, model.id);
   sim.constraints = checkConstraints(model, w, ev);
   const sens = sensitivities(model, p, ev.metric);
   sim.sensitivities = sens.slice(0, 4);
@@ -872,6 +907,23 @@ export function simRelation(sim: Simulation, w: WorldState): 'matches-current' |
   if (!sim.configHash || sim.status === 'failed') return 'matches-current';
   const { dt: _d, maxT: _m, ...design } = effectiveParams(w);
   return configHashOf(design) === sim.configHash ? 'matches-current' : 'earlier-revision';
+}
+
+/** the signature of the current design on this model's axes — the value
+    a new run would record. Exported for tests and the stale badge. */
+export function designSignature(w: WorldState): string | null {
+  const model = pickModel(w);
+  return model ? depSigOf(effectiveParams(w), w, model.id) : null;
+}
+
+/** is this recorded run stale against the CURRENT design? Recomputes the
+    signature — the stored record is never rewritten. Failed runs can't
+    go stale: they measured nothing. Old records without a signature fall
+    back to the param-only relation. */
+export function runStale(sim: Simulation, w: WorldState): boolean {
+  if (sim.status === 'failed' || !sim.model) return false;
+  if (!sim.depSignature) return simRelation(sim, w) === 'earlier-revision';
+  return depSigOf(effectiveParams(w), w, sim.model) !== sim.depSignature;
 }
 
 // ── optimize — "optimize for cost" / "make the numbers better" ──

@@ -1,6 +1,7 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ImagineEngine, type Snapshot } from './state/engine';
 import { sampleAt } from './motion/playback';
+import { runStale } from './sim/run';
 import { resizeIntentFor, resizeReadout } from './core/manipulate';
 import type { Intent } from './core/types';
 import type { SpatialView, DragBegin } from './space/render';
@@ -364,7 +365,7 @@ export default function App() {
 
     <Alternates snap={snap} onPick={(id) => engine.chooseAlternate(id)} onClose={() => engine.dismissAlternates()} />
     {snap.devOpen && <DevPanel snap={snap} onClose={() => engine.dismissDevelopment()} onRun={(m) => engine.runAction(m)} onDecide={(v, id) => engine.decide(v, id)} />}
-    {snap.simOpen && snap.simulation && <SimCard sim={snap.simulation} runs={snap.simRuns} sims={w.simulations ?? []} subject={w.subject} engine={engine} pb={snap.playback} opt={snap.opt} onClose={() => engine.dismissSimulation()} />}
+    {snap.simOpen && snap.simulation && <SimCard sim={snap.simulation} runs={snap.simRuns} sims={w.simulations ?? []} subject={w.subject} engine={engine} pb={snap.playback} opt={snap.opt} w={w} onClose={() => engine.dismissSimulation()} />}
 
     {surface === 'memory' && <Sheet title="Earlier" onClose={() => setSurface(null)}>
       <p className="quiet">Nothing you explored has to be lost.</p>
@@ -494,7 +495,7 @@ function ParamEdit({ sim, onEdit }: { sim: Sim; onEdit: (label: string, text: st
   </div>;
 }
 
-function FlightPanel({ sim, runs, engine, pb }: { sim: Sim; runs: Sim[]; engine?: ImagineEngine; pb?: Snapshot['playback'] }) {
+function FlightPanel({ sim, runs, engine, pb, w }: { sim: Sim; runs: Sim[]; engine?: ImagineEngine; pb?: Snapshot['playback']; w?: Snapshot['world'] }) {
   // the shared simulation clock — viewport pose, these charts, the
   // readouts, and the event rail all read the same t. Playback uses
   // the recorded run; an early-terminated run ends where it ended.
@@ -519,18 +520,26 @@ function FlightPanel({ sim, runs, engine, pb }: { sim: Sim; runs: Sim[]; engine?
     ? (typeof r.metrics?.apogee === 'number' ? `${((r.metrics.apogee as number) / 1000).toFixed(1)} km` : '—')
     : r.metrics?.outcome === 'fell' ? 'fell' : r.metrics?.outcome === 'recovered' ? 'stood' : '—';
   const chips = runs.map((r, i) => ({ i, r }));
+  // staleness is computed against the CURRENT design each render —
+  // stored records are never rewritten to mark themselves
+  const staleIds = useMemo(() => new Set(w ? runs.filter((r) => runStale(r, w)).map((r) => r.id) : []), [runs, w]);
+  const staleNow = !!w && staleIds.has(sim.id);
   const seriesKeys = useMemo(() => {
     const first = pts[0] ?? {};
     return SERIES_ORDER.filter((k) => typeof (first as Record<string, unknown>)[k] === 'number' && !HIDE_SERIES.has(k));
   }, [pts]);
   return <div className="flight">
     {chips.length > 1 && <div className="run-strip" aria-label="Experiment history">
-      {chips.map(({ i, r }) => <button key={r.id} className={`run-chip ${r.id === sim.id ? 'now' : ''} ${pb?.runId === r.id ? 'playing' : ''}`}
+      {chips.map(({ i, r }) => <button key={r.id} className={`run-chip ${r.id === sim.id ? 'now' : ''} ${pb?.runId === r.id ? 'playing' : ''} ${staleIds.has(r.id) ? 'stale' : ''}`}
         onClick={() => engine?.viewSim(r.id)} title={r.opt ? `${r.opt.accepted ? 'accepted' : 'rejected'} — ${r.opt.reason}` : 'Replay this run'}>
         Run {String(i + 1).padStart(2, '0')}<small>{r.name}</small>
         {r.opt && <em className={r.opt.accepted ? 'opt-acc' : 'opt-rej'}>{r.opt.accepted ? '✓' : '✗'}</em>}
         <strong>{chipMetric(r)}</strong>
+        {staleIds.has(r.id) && <em className="chip-stale">stale</em>}
       </button>)}
+    </div>}
+    {staleNow && <div className="sim-stale" role="note">
+      stale — the design changed since this run <button onClick={() => engine?.type('run the simulation')}>re-run</button>
     </div>}
     {isRocket && <div className="flight-metrics" aria-label="Results">
       <div><small>max altitude</small><strong>{apogeeKm.toFixed(1)} km</strong></div>
@@ -626,12 +635,14 @@ function MiniChart({ pts, dur, t, pick, label, unit, target }: { pts: TPoint[]; 
 
 // ── a scenario run — consequences, honestly labeled ─────────
 // feasibility, not validation: every number says what it is.
-function SimCard({ sim, runs = [], sims = [], subject, engine, pb, opt, onClose }: { sim: Sim; runs?: Sim[]; sims?: Sim[]; subject: string | null; engine?: ImagineEngine; pb?: Snapshot['playback']; opt?: Snapshot['opt']; onClose: () => void }) {
+function SimCard({ sim, runs = [], sims = [], subject, engine, pb, opt, w, onClose }: { sim: Sim; runs?: Sim[]; sims?: Sim[]; subject: string | null; engine?: ImagineEngine; pb?: Snapshot['playback']; opt?: Snapshot['opt']; w?: Snapshot['world']; onClose: () => void }) {
   const maxImpact = sim.sensitivities?.[0]?.impact ?? 1;
   const fmtActual = (n: number, unit?: string) => unit === '$' ? `$${Math.round(n).toLocaleString()}` : unit === '°F' ? `${n.toFixed(0)}°F` : `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })}${unit ? ` ${unit}` : ''}`;
   return <section className={`sim-card ${sim.trajectory ? 'flight-card' : ''}`} aria-label="Scenario results">
-    <header><p className="eyebrow">{subject ? `If ${subject.toLowerCase()} —` : 'Run'} {sim.name !== 'baseline' ? sim.name : ''}</p><button onClick={onClose}>Set aside</button></header>
-    {sim.trajectory && <FlightPanel key={sim.id} sim={sim} runs={runs} engine={engine} pb={pb} />}
+    <header><p className="eyebrow">{subject ? `If ${subject.toLowerCase()} —` : 'Run'} {sim.name !== 'baseline' ? sim.name : ''}</p>
+      {w && runStale(sim, w) && <span className="sim-stale-badge">stale — design changed <button onClick={() => engine?.type('run the simulation')}>re-run</button></span>}
+      <button onClick={onClose}>Set aside</button></header>
+    {sim.trajectory && <FlightPanel key={sim.id} sim={sim} runs={runs} engine={engine} pb={pb} w={w} />}
     {opt && <OptCard opt={opt} sims={sims} engine={engine} />}
     {sim.fidelity && <p className="sim-fidelity">{sim.fidelity}</p>}
     {!!sim.constraints?.length && <div className="sim-reqs">

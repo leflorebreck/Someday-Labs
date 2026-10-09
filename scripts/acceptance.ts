@@ -2302,4 +2302,45 @@ console.log('\n═══ DIRECT MANIPULATION — pointer → intent → world �
   ok('a synced part refuses the clone', dupStage.objects.filter((o) => o.name === 'stage-1').length === 1);
 }
 
+console.log('\n═══ STALE — targeted dependency signatures ═══');
+{
+  const { runStale, designSignature } = await import('../src/sim/run');
+  const { stateHash } = await import('../src/core/hash');
+
+  let w = emptyWorld(96);
+  ({ w } = say(w, 'imagine a wooden dining chair'));
+  ({ w } = say(w, 'shove the chair'));
+  const run = w.simulations.at(-1)!;
+  ok('run records a dependency signature', typeof run.depSignature === 'string' && run.depSignature.length > 0);
+  ok('signature equals the current design at run time', run.depSignature === designSignature(w));
+  ok('a fresh run is current', !runStale(run, w));
+
+  // an edit the model never consumed — a free object moving
+  ({ w } = say(w, "there's a side table beside it"));
+  const side = w.objects.find((o) => /table/.test(o.name) && o.id !== run.entityId)!;
+  const drift = applyIntents(w, [{ type: 'move-entity', id: side.id, delta: [1.4, 0, 0.6] }]);
+  ok('unrelated object moved — world changed', stateHash(drift) !== stateHash(w));
+  ok('unrelated edit leaves the run current', !runStale(run, drift));
+
+  // an entity the model DOES consume carrying a transform — synced
+  // parts refuse gestures, but the signature must still see it if one lands
+  const tampered = cloneWorld(drift);
+  const seat = tampered.objects.find((o) => o.name === 'seat')!;
+  seat.offset = [0.08, 0, 0];
+  ok('a model-part transform stales the run', runStale(run, tampered));
+
+  // a relevant design edit — a param the solver consumed
+  const before = w.simulations.length;
+  ({ w } = say(w, 'increase the seat depth 20%'));
+  ok('param edit reran the model', w.simulations.length === before + 1);
+  ok('relevant change stales the earlier run', runStale(run, w));
+  ok('the record itself was never rewritten', run.depSignature === w.simulations.find((s) => s.id === run.id)!.depSignature
+    && run.configHash === w.simulations.find((s) => s.id === run.id)!.configHash);
+  ok('the new run is current', !runStale(w.simulations.at(-1)!, w));
+
+  // signature resolves back — staling is a live comparison, not a flag
+  ({ w } = say(w, 'set the seat depth to 0.46 m'));
+  ok('reverting the design makes the run current again', !runStale(run, w));
+}
+
 process.exit(failures ? 1 : 0);

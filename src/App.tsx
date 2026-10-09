@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ImagineEngine, type Snapshot } from './state/engine';
-import { sampleAt } from './motion/playback';
+import { sampleAt, isRecorded } from './motion/playback';
 import { runStale } from './sim/run';
 import { resizeIntentFor, resizeReadout } from './core/manipulate';
 import type { Intent } from './core/types';
@@ -573,7 +573,7 @@ function FlightPanel({ sim, runs, engine, pb, w }: { sim: Sim; runs: Sim[]; engi
           <strong>{((cur?.h ?? 0) / 1000).toFixed(2)} km</strong>
           <span>{Math.round(cur?.v ?? 0)} m/s</span>
           <span>{Math.round(cur?.m ?? 0)} kg</span>
-          <em>t+{(cur?.t ?? 0).toFixed(1)}s</em>
+          <em>t+{(cur?.t ?? 0).toFixed(1)}s · {isRecorded(pts, cur?.t ?? 0) ? 'solver' : 'interp'}</em>
         </div>
       </div>}
       {!isRocket && <div className="flight-track" aria-label="Tip angle track">
@@ -582,7 +582,7 @@ function FlightPanel({ sim, runs, engine, pb, w }: { sim: Sim; runs: Sim[]; engi
         <div className="track-read">
           <strong>{(cur?.deg ?? 0).toFixed(1)}°</strong>
           <span>{Math.round(cur?.om ?? 0)} °/s</span>
-          <em>t+{(cur?.t ?? 0).toFixed(2)}s</em>
+          <em>t+{(cur?.t ?? 0).toFixed(2)}s · {isRecorded(pts, cur?.t ?? 0) ? 'solver' : 'interp'}</em>
         </div>
       </div>}
     </div>

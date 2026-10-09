@@ -236,7 +236,23 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[]): string | unde
       : word ? parseInt(word, 10) - 1 : -1;
     if (Number.isFinite(idx)) { intents.push({ type: 'sim-restore', index: idx }); return `restoring run ${idx < 0 ? 'latest' : idx + 1}`; }
   }
-  if (/\bcompare\s+(?:the\s+)?(?:last two|two|recent|previous|last|latest|first)?\s*(?:runs?|sims?|simulations?|experiments?|versions?|trajector(?:y|ies))\b|\b(?:what|how) (?:changed|differs?|is different) between (?:the )?(?:runs?|versions?|experiments?)\b|\bwhy did (?:the )?(?:second|last|new|latest|first|previous|other|next|this|that|baseline)?\s*(?:run|design|configuration|simulation|version|flight|rocket|baseline)\b|\bwhy (?:does|did|do|is|was|would) (?:this|the|it|that|the second|the first|the last|the new) (?:run|design|version|flight|one|configuration)\b/.test(t)) {
+  // "keep the second version" — adopt a compared run's design as a
+  // new commit on top, never a rewrite. Ordinals resolve inside the
+  // compared pair: 'second'/'latest' → the newest run, 'first' → the
+  // one just before it. Explicit 'run N' above stays a literal index.
+  const keepVer = match(t, /\b(?:keep|adopt|go with|stick with|stay with|take)\s+(?:the\s+)?(first|second|third|fourth|1st|2nd|3rd|4th|last|latest|new|newest)\s+(?:version|design|outcome|one|candidate)\b/);
+  if (keepVer) {
+    const word = keepVer[1].toLowerCase();
+    const sims = w?.simulations ?? [];
+    const idx = /second|2nd|last|latest|new|newest/.test(word) ? -1
+      : /first|1st/.test(word) ? sims.length - 2
+      : /third|3rd/.test(word) ? 2 : /fourth|4th/.test(word) ? 3 : -1;
+    if (idx < 0 ? sims.length > 0 : idx >= 0 && !!sims[idx]) {
+      intents.push({ type: 'sim-restore', index: idx });
+      return `keeping that version — a new revision, history kept`;
+    }
+  }
+  if (/\bcompare\s+(?:the\s+)?(?:both|last two|two|recent|previous|last|latest|first)?\s*(?:runs?|sims?|simulations?|experiments?|versions?|trajector(?:y|ies)|outcomes?)\b|\b(?:what|how) (?:changed|differs?|is different) between (?:the )?(?:runs?|versions?|experiments?|outcomes?)\b|\bwhy did (?:the )?(?:second|last|new|latest|first|previous|other|next|this|that|baseline)?\s*(?:run|design|configuration|simulation|version|flight|rocket|baseline|outcome)\b|\bwhy (?:does|did|do|is|was|would) (?:this|the|it|that|the second|the first|the last|the new) (?:run|design|version|flight|one|configuration|outcome)\b/.test(t)) {
     intents.push({ type: 'sim-analyze', about: 'compare' });
     return 'comparing the runs';
   }

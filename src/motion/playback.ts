@@ -50,6 +50,20 @@ export function sampleAt<P extends TimedPoint>(pts: readonly P[], t: number): P 
   return out as P;
 }
 
+/** is t an actual solver sample (recorded) or an interpolated frame?
+    The distinction is honest: recorded numbers came out of the solver;
+    everything between them is presentation math. */
+export function isRecorded<P extends TimedPoint>(pts: readonly P[], t: number, eps = 1e-6): boolean {
+  if (!pts.length) return false;
+  let lo = 0, hi = pts.length - 1;
+  while (lo <= hi) {
+    const mid = (lo + hi) >> 1;
+    if (Math.abs(pts[mid].t - t) <= eps) return true;
+    if (pts[mid].t < t) lo = mid + 1; else hi = mid - 1;
+  }
+  return false;
+}
+
 export interface Playback {
   /** current simulation time — the single clock everything reads */
   readonly time: number;

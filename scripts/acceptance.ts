@@ -2343,4 +2343,75 @@ console.log('\n═══ STALE — targeted dependency signatures ═══');
   ok('reverting the design makes the run current again', !runStale(run, w));
 }
 
+console.log('\n═══ CHAIR INPUTS — tilt, COM, threshold ═══');
+{
+  const { simulateTip, TIP_CALLS } = await import('../src/sim/chairTip');
+  const { createPlayback, isRecorded } = await import('../src/motion/playback');
+  const { poseFor } = await import('../src/motion/pose');
+  const { runStale } = await import('../src/sim/run');
+  const { stateHash } = await import('../src/core/hash');
+  const cfg = { mass: 6.5, height: 0.95, depth: 0.46 };
+
+  // validation — honest bounds, not silent clamps
+  const badTilt = simulateTip({ ...cfg, push: 0, tilt: 95 });
+  ok('tilt past 90° refused honestly', !badTilt.ok && /tilt/.test(badTilt.issues.join()));
+  const badCom = simulateTip({ ...cfg, push: 0, com: 0.35 });
+  ok('COM ahead of the front face refused', !badCom.ok && /front face/.test(badCom.issues.join()));
+  const badCom2 = simulateTip({ ...cfg, push: 0, com: -0.3 });
+  ok('COM behind the rear edge refused', !badCom2.ok);
+
+  // the physics answers the experiment question
+  const centered = simulateTip({ ...cfg, push: 0 });
+  const fwd = simulateTip({ ...cfg, push: 0, com: 0.08 });
+  ok('COM forward raises the balance angle', (fwd.metrics.thetaStar as number) > (centered.metrics.thetaStar as number));
+
+  // release from lean — no push needed
+  const leaned = simulateTip({ ...cfg, push: 0, tilt: 12 });
+  ok('released lean starts at the recorded angle', leaned.points[0].deg === 12);
+  ok('a modest lean settles upright', leaned.metrics.outcome === 'recovered');
+  const past = simulateTip({ ...cfg, push: 0, tilt: 60 });
+  ok('lean past balance falls on its own', past.metrics.outcome === 'fell' && past.events.some((e) => e.kind === 'balance'));
+
+  // auto threshold — "until it falls" resolves, never guesses
+  const auto = simulateTip({ ...cfg, push: -1 });
+  ok('auto push resolves past the threshold', auto.metrics.outcome === 'fell' && (auto.metrics.push as number) > (auto.metrics.pushMin as number));
+  ok('auto push is declared on the record', auto.metrics.pushAuto === true);
+  ok('top-edge impact speed recorded', typeof auto.metrics.vTopImpact === 'number' && (auto.metrics.vTopImpact as number) > 0);
+  ok('same inputs → identical trajectory', JSON.stringify(simulateTip({ ...cfg, push: -1 }).points) === JSON.stringify(auto.points));
+
+  // voice path — the journey's three utterances
+  let w = emptyWorld(97);
+  ({ w } = say(w, 'imagine a wooden dining chair'));
+  ({ w } = say(w, 'tilt it back 12 degrees'));
+  ok('tilt utterance lands as a model param', Math.abs((w.simParams?.tilt ?? 0) - 12) < 1e-9);
+  const lean = w.simulations.at(-1)!;
+  ok('tilt produced a recorded run', lean.model === 'chair' && lean.trajectory?.[0].deg === 12);
+  ok('12° is below balance — it rocks back', lean.metrics?.outcome === 'recovered');
+  ({ w } = say(w, 'tip it backward until it falls'));
+  const fell = w.simulations.at(-1)!;
+  ok('"until it falls" resolves and falls', fell.metrics?.outcome === 'fell' && fell.metrics?.pushAuto === true);
+  ok('the record says what it is', fell.fidelity === 'illustrative simplified rigid body — not validated engineering analysis');
+  ok('terminated explicitly', fell.metrics?.termination === 'impact');
+  ({ w } = say(w, 'what changes if the center of mass moves forward?'));
+  const moved = w.simulations.at(-1)!;
+  ok('COM forward is a real second run', moved.id !== fell.id && (moved.configSnapshot?.com ?? 0) > 0);
+  ok('COM forward raised the balance angle on the record', (moved.metrics?.thetaStar as number) > (fell.metrics?.thetaStar as number));
+  ok('the earlier run went stale on the relevant edit', runStale(fell, w));
+  ok('history kept both outcomes', w.simulations.filter((s) => s.model === 'chair').length >= 3);
+
+  // playback never calls the solver — the counter proves it
+  const calls0 = TIP_CALLS.n;
+  const pb = createPlayback(fell.trajectory!, fell.events ?? []);
+  pb.play(); pb.tick(500); pb.pause(); pb.seek(0.35); pb.setSpeed(4); pb.seekEvent('impact'); poseFor(w, fell, 0.2);
+  ok('playback, seek, speed, pose — no solver calls', TIP_CALLS.n === calls0);
+  const sims0 = w.simulations.length, sh = stateHash(w);
+  pb.seek(0.1); poseFor(w, fell, 0.1);
+  ok('scrubbing adds no runs and mutates nothing', w.simulations.length === sims0 && stateHash(w) === sh);
+
+  // recorded vs interpolated — the honest distinction
+  const onSample = fell.trajectory![3].t;
+  ok('an exact solver sample is recorded', isRecorded(fell.trajectory!, onSample));
+  ok('between samples is presentation', !isRecorded(fell.trajectory!, onSample + 0.0005));
+}
+
 process.exit(failures ? 1 : 0);

@@ -439,24 +439,28 @@ const stagedRocketModel: FeasModel = {
 const chairTipModel: FeasModel = {
   id: 'chair',
   match: (w) => constructEnabled() && /\b(?:chairs?|stools?|armchair|barstool)\b/i.test(ideaText(w)),
-  fidelity: 'analytical rigid-body topple — uniform-block approximation, not contact dynamics',
-  uncertainty: 'Uniform block, fixed pivot, terminal contact: mass centered, no sliding, no rebound, no rocking, no floor compliance. A real chair rocks and may slide.',
+  fidelity: 'illustrative simplified rigid body — not validated engineering analysis',
+  uncertainty: 'Uniform block, fixed pivot, terminal contact: no sliding, no rebound, no rocking, no floor compliance. A real chair rocks and may slide.',
   variables: [
     { key: 'mass', label: 'mass', unit: 'kg', infer: (w) => qty(ideaText(w), /(\d+(?:\.\d+)?)\s*kg/) ?? 6.5, wasStated: (w) => /\d+\s*kg/.test(ideaText(w)) },
     { key: 'height', label: 'height', unit: 'm', infer: (w) => { const t = ideaText(w); const cm = qty(t, /(\d+)\s*cm\s*(?:tall|high)?/); const mm = qty(t, /(\d+(?:\.\d+)?)\s*m\s*(?:tall|high)?/); return (mm ?? (cm != null ? cm / 100 : null)) ?? 0.95; }, wasStated: (w) => /tall|high|height/.test(ideaText(w)) && /\d/.test(ideaText(w)) },
     { key: 'depth', label: 'base depth', unit: 'm', infer: (w) => qty(ideaText(w), /(\d+(?:\.\d+)?)\s*m\s*(?:deep|depth)/) ?? 0.46 },
     { key: 'width', label: 'width', unit: 'm', infer: (w) => qty(ideaText(w), /(\d+(?:\.\d+)?)\s*m\s*wide/) ?? 0.46 },
-    { key: 'push', label: 'initial push', unit: 'rad/s', infer: (w) => /gentle|nudge|barely|light(?:ly)?/.test(ideaText(w)) ? 0.7 : /hard|shove|slam|violent/.test(ideaText(w)) ? 3.4 : 2.0 },
+    { key: 'tilt', label: 'initial tilt', unit: '°', infer: (w) => qty(ideaText(w), /(?:tilt|lean)(?:ed|ing)?\s*(?:back|to)?\s*(\d+(?:\.\d+)?)\s*(?:degrees?|°)/) ?? 0, wasStated: (w) => /tilt|lean/.test(ideaText(w)) && /\d/.test(ideaText(w)) },
+    { key: 'com', label: 'COM offset', unit: 'm', infer: () => 0, wasStated: (w) => /center of mass|centre of mass|\bcom\b|balance point/i.test(ideaText(w)) },
+    { key: 'push', label: 'initial push', unit: 'rad/s', infer: (w) => /gentle|nudge|barely|light(?:ly)?/.test(ideaText(w)) ? 0.7 : /hard|shove|slam|violent/.test(ideaText(w)) ? 3.4 : /tip|topple|shove|push|knock/.test(ideaText(w)) ? 2.4 : 0 },
   ],
   requirements: () => [],
   evaluate: (p) => {
-    const res = simulateTip({ mass: p.mass, height: p.height, depth: p.depth, width: p.width, push: p.push });
+    const res = simulateTip({ mass: p.mass, height: p.height, depth: p.depth, width: p.width, push: p.push, tilt: p.tilt, com: p.com });
     const m = res.metrics;
     const fell = m.outcome === 'fell';
     const outcomes: SimOutcome[] = [
-      { label: 'outcome', value: fell ? `fell over in ${num(m.tipT as number, 2)} s` : m.outcome === 'recovered' ? 'rocked back onto its feet' : 'still rocking', kind: 'derived', note: `push ${num(p.push, 2)} rad/s — needs ${num(m.pushMin as number, 2)}` },
+      { label: 'outcome', value: fell ? `fell over in ${num(m.tipT as number, 2)} s` : m.outcome === 'recovered' ? 'rocked back onto its feet' : 'still rocking', kind: 'derived', note: m.pushAuto ? `auto push — resolved to ${num(m.push as number, 2)} rad/s, just past the ${num(m.pushMin as number, 2)} threshold` : `push ${num(m.push as number, 2)} rad/s — needs ${num(m.pushMin as number, 2)}` },
       { label: 'balance angle', value: `${num(m.thetaStar as number, 1)}°`, kind: 'derived', note: 'the point of no return' },
-      ...(fell ? [{ label: 'impact rate', value: `${num((m.omImpact as number) * 180 / Math.PI)} °/s`, kind: 'derived' as const }] : []),
+      ...(fell ? [{ label: 'impact rate', value: `${num((m.omImpact as number) * 180 / Math.PI)} °/s · top edge ${num(m.vTopImpact as number, 1)} m/s`, kind: 'derived' as const }] : []),
+      ...(m.tilt ? [{ label: 'initial tilt', value: `${num(m.tilt as number, 1)}°`, kind: 'derived' as const }] : []),
+      ...(m.com ? [{ label: 'COM offset', value: `${num((m.com as number) * 100, 0)} cm forward`, kind: 'derived' as const }] : []),
       { label: 'geometry', value: `${num(p.height, 2)} m tall · ${num(p.depth, 2)} m deep · ${num(p.mass, 1)} kg`, kind: 'derived' },
     ];
     return {
@@ -601,6 +605,8 @@ const PARAM_ALIAS: [RegExp, string[]][] = [
   [/overall length|vehicle length|rocket length|\blength\b|\bheight\b/, ['length', 'height']],
   [/seat depth|\bdepth\b/, ['depth']],
   [/push|shove|nudge|tip(?:ping)? force/, ['push']],
+  [/\btilt\b|\blean(?:ing|ed)?\s+back\b/, ['tilt']],
+  [/center of (?:mass|gravity)|centre of (?:mass|gravity)|\bcom\b|balance point|weight distribution/, ['com']],
   [/seats?|covers?/, ['seats']],
   [/rooms?/, ['rooms']],
   [/occupancy/, ['occupancy']],
@@ -728,6 +734,24 @@ export function parseAssumption(t: string): AssumptionSpec | null {
   if (x) { const n = +x[1]; return spec(['seats'], `${n} more seats`, 'add', n); }
   x = m(/(\d+)\s*(?:more\s+|extra\s+|additional\s+)?rooms?\b/) ?? m(/add\s+(\d+)\s+rooms?/);
   if (x) { const n = +x[1]; return spec(['rooms'], `${n} more rooms`, 'add', n); }
+  // "until it falls" — ask the solver for just past the threshold,
+  // not a guessed impulse. push < 0 = auto-resolve (see chairTip).
+  x = m(/\b(?:tip|tilt|knock|push|shove|topple|lean)\b[\w ]{0,26}\buntil it (?:falls|tips|goes)(?:\s+over)?\b|\bfar enough to fall\b|\b(?:tip|knock|topple|push)\s+(?:it|this|that|the\s+\w+)\s+all the way over\b|\bmake\s+(?:it|the\s+\w+|this)\s+fall\b/);
+  if (x) return spec(['push'], 'just enough to fall', 'set', -1);
+  // initial lean — "tilt it back 12 degrees" is an initial
+  // condition on the motion model, not a scene rotation
+  x = m(/\btilt\s+(?:it|this|that|the\s+\w+)\s+(?:back|backward|to|by)\s*(\d+(?:\.\d+)?)\s*(?:degrees?|°)\b/)
+    ?? m(/\b(?:tilt|lean)\s+(?:back|backward)\s*(\d+(?:\.\d+)?)\s*(?:degrees?|°)\b/)
+    ?? m(/\btilt\s+(\d+(?:\.\d+)?)\s*(?:degrees?|°)\b/);
+  if (x) return spec(['tilt'], `tilt → ${x[1]}°`, 'set', +x[1]);
+  // center of mass — "move the center of mass forward", "com 5 cm back"
+  x = m(/\b(?:move|moves|shift|shifts|slide|slides|nudge|bring)\s+(?:the\s+|its\s+)?(?:center of (?:mass|gravity)|centre of (?:mass|gravity)|\bcom\b|balance point|weight distribution)\s*(?:(\d+(?:\.\d+)?)\s*(cm|mm|m)\s*)?(forward|back(?:ward)?|toward the front|toward the rear)\b/)
+    ?? m(/\b(?:center of (?:mass|gravity)|centre of (?:mass|gravity)|\bcom\b|balance point|weight distribution)\s*(?:moves?|shifts?|slides?|goes|is moved|gets moved)\s*(?:(\d+(?:\.\d+)?)\s*(cm|mm|m)\s*)?(forward|back(?:ward)?|toward the front|toward the rear)\b/);
+  if (x) {
+    const fwd = /forward|front/.test(x[3]);
+    const n = x[1] ? +x[1] * (x[2] === 'cm' ? 0.01 : x[2] === 'mm' ? 0.001 : 1) : 0.08;
+    return spec(['com'], `center of mass ${fwd ? 'forward' : 'back'}${x[1] ? ` ${x[1]} ${x[2]}` : ''}`, 'add', fwd ? n : -n);
+  }
   // push intensity — a tip utterance IS the motion model's stated
   // impulse. Binds only where 'push' is a live param (the chair);
   // the gentle words need a target so "softer lighting" stays visual.

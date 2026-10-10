@@ -52,6 +52,7 @@ export interface WorldObject extends Entity {
   rotateY?: number;             // pointer-drag yaw in radians, on top of the layout's facing — canonical
   placedOn?: string;            // entity id this object rests on (drop-on-target / "put the vase on the table") — canonical
   attachOffset?: [number, number, number];  // structural attach: local translation under `parent` — the free object's local transform. Absent → scene derives face-flush. Canonical.
+  attachYaw?: number;              // parent's rotateY at attach — the join's frame; a carrier's turn swings its members by the delta. Canonical.
 }
 
 export interface Environment {

@@ -29,7 +29,7 @@ const ok = (label: string, cond: boolean) => { console.log(`  ${cond ? '✓' : '
 const objs = () => page.evaluate(() => {
   const h = JSON.parse(localStorage.getItem('imagine.history.v1') ?? 'null');
   const node = h?.nodes.find((n: any) => n.id === h.headId);
-  return (node?.world?.objects ?? []).map((o: any) => ({ id: o.id, name: o.name, parent: o.parent, off: o.attachOffset }));
+  return (node?.world?.objects ?? []).map((o: any) => ({ id: o.id, name: o.name, parent: o.parent, off: o.attachOffset, yaw: o.attachYaw, rot: o.rotateY }));
 });
 
 // ── chair: a free member joins a generated assembly ─────────
@@ -138,7 +138,7 @@ await page.screenshot({ path: '/tmp/imagine-asm-attached.png' });
     }
   }
   console.log('    chip:', chipText ?? '(table never selected)');
-  ok('selection chip names the carrier', !!chipText && /attached to bar/.test(chipText));
+  ok('selection chip names the carrier', !!chipText && /·\s*bar\b/.test(chipText));
 }
 
 // voice parity in the same scene
@@ -151,6 +151,16 @@ os = await objs();
 t = os.find((o: any) => o.id === table!.id);
 ok('voice attach wrote the parent id', t?.parent === bar!.id);
 ok('voice attach left the offset unmeasured', t?.off === undefined);
+ok('the join frame is recorded', typeof t?.yaw === 'number');
+
+// a carrier's turn swings the member — the join holds, the yaw
+// delta is what the scene composes
+await say('turn the bar 45 degrees', 2000);
+os = await objs();
+t = os.find((o: any) => o.id === table!.id);
+const turned = os.find((o: any) => o.id === bar!.id);
+ok('carrier turn keeps the join', t?.parent === bar!.id && Math.abs((turned?.rot ?? 0) - Math.PI / 4) < 0.05);
+await page.screenshot({ path: '/tmp/imagine-asm-swing.png' });
 
 // persistence — reload, the join survives history restore.
 // the canonical check is the stored world, not the canvas

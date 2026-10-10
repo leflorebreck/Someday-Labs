@@ -238,27 +238,36 @@ const halfExtent = (n: SceneNode, axis: 0 | 1 | 2): number => {
 //   absent       → face-flush: slide to the parent's face on the
 //                  side the child came from, same height (voice)
 //
-// Translation-follow only: the parent's yaw does not swing the
-// child — documented limit, no pretended rigidity.
-// Runs BEFORE applyStacking so a vase on an attached shelf lands
-// on the shelf's final position. Cycles can't exist (the reducer
-// refuses them); a depth cap guards malformed worlds anyway.
+// A carrier's turn swings its members: `attachYaw` records the
+// parent's rotateY at attach; the yaw delta rotates the offset —
+// measured joins orbit rigidly, unmeasured joins flush to the same
+// direction swung around the carrier. Chains compose one pass at a
+// time. Runs BEFORE applyStacking so a vase on an attached shelf
+// lands on the shelf's final position. Cycles can't exist (the
+// reducer refuses them); a depth cap guards malformed worlds anyway.
 const applyAttachments = (nodes: SceneNode[], objects: WorldObject[], subjectId?: string) => {
   const byId = new Map(nodes.map((n) => [n.id, n]));
+  const objOf = new Map(objects.map((o) => [o.id, o]));
   const pending = objects.filter((o) =>
     o.parent && o.parent !== subjectId && !o.form && byId.has(o.id) && byId.has(o.parent));
+  const rotY = (v: [number, number], r: number): [number, number] =>
+    [v[0] * Math.cos(r) - v[1] * Math.sin(r), v[0] * Math.sin(r) + v[1] * Math.cos(r)];
   for (let pass = 0; pass < 8 && pending.length; pass++)
     for (let i = pending.length - 1; i >= 0; i--) {
       const o = pending[i];
       // resolve parents first — chains compose one pass at a time
       if (pending.some((p) => p.id === o.parent)) continue;
       const n = byId.get(o.id)!, t = byId.get(o.parent!)!;
+      // swing = how far the carrier turned since the join was made
+      const pObj = objOf.get(o.parent!);
+      const swing = (pObj?.rotateY ?? 0) - (o.attachYaw ?? pObj?.rotateY ?? 0);
       if (o.attachOffset) {
-        n.position = [t.position[0] + o.attachOffset[0], t.position[1] + o.attachOffset[1], t.position[2] + o.attachOffset[2]];
+        const [rx, rz] = rotY([o.attachOffset[0], o.attachOffset[2]], swing);
+        n.position = [t.position[0] + rx, t.position[1] + o.attachOffset[1], t.position[2] + rz];
       } else {
         const te = [halfExtent(t, 0), halfExtent(t, 2)];
         const ce = [halfExtent(n, 0), halfExtent(n, 2)];
-        const dx = n.position[0] - t.position[0], dz = n.position[2] - t.position[2];
+        const [dx, dz] = rotY([n.position[0] - t.position[0], n.position[2] - t.position[2]], swing);
         if (Math.abs(dx) > Math.abs(dz))
           n.position = [t.position[0] + Math.sign(dx || 1) * (te[0] + ce[0] + 0.01), n.position[1], t.position[2]];
         else

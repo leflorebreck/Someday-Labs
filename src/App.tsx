@@ -164,7 +164,19 @@ function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose
         that's a recorded moment — not the design
         <button onClick={() => { setPoseBlock(false); onReturnToDesign(); }}>return to the design</button>
       </div>}
-      {!dragLabel && !poseBlock && selected && <div className="select-chip">selected — {selected}{(() => { const o = world.objects.find((x) => x.id === selectedId); const p = o?.parent ? world.objects.find((x) => x.id === o.parent) ?? (o.parent === world.subjectId ? { name: world.subject ?? 'the product' } : null) : null; return p ? ` · attached to ${p.name}` : ''; })()} · drag to move · ring to turn · dot to resize · ⌥drag to copy</div>}
+      {!dragLabel && !poseBlock && selected && <div className="select-chip">selected — {selected}{(() => {
+        const o = world.objects.find((x) => x.id === selectedId);
+        if (!o?.parent) return '';
+        const chain: string[] = [];
+        for (let pid: string | undefined = o.parent; pid && chain.length < 5;) {
+          if (pid === world.subjectId) { chain.push(world.subject ?? 'the product'); break; }
+          const p = world.objects.find((x) => x.id === pid);
+          if (!p) break;
+          chain.push(p.name);
+          pid = p.parent;
+        }
+        return chain.length ? ` · ${chain.join(' → ')}` : '';
+      })()} · drag to move · ring to turn · dot to resize · ⌥drag to copy</div>}
     </div>
   );
 }

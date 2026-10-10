@@ -302,7 +302,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         // with it; nothing may point at a ghost id
         for (const o of w.objects) {
           if (o.placedOn && gone.has(o.placedOn)) { delete o.placedOn; bump(o); }
-          if (o.parent && gone.has(o.parent) && o.parent !== w.subjectId) { delete o.parent; delete o.attachOffset; bump(o); }
+          if (o.parent && gone.has(o.parent) && o.parent !== w.subjectId) { delete o.parent; delete o.attachOffset; delete o.attachYaw; bump(o); }
         }
         break;
       }
@@ -470,7 +470,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         // surface is the position now. One owner of position: a
         // structural attach yields to gravity-rest.
         delete o.offset;
-        if (o.parent && o.parent !== w.subjectId) { delete o.parent; delete o.attachOffset; }
+        if (o.parent && o.parent !== w.subjectId) { delete o.parent; delete o.attachOffset; delete o.attachYaw; }
         bump(o);
         w.narrative.events.push(`${o.name} on the ${t.name}`);
         break;
@@ -496,6 +496,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         o.parent = t.id;
         delete o.placedOn;              // a join replaces a rest — one position owner
         delete o.offset;
+        o.attachYaw = +(t.rotateY ?? 0).toFixed(4);   // the join's frame — a carrier's turn swings its members
         if (i.offset) o.attachOffset = i.offset.map((v) => +v.toFixed(3)) as [number, number, number];
         else delete o.attachOffset;     // voice attach → scene derives face-flush
         bump(o);
@@ -511,7 +512,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         // refusal is explicit, never silent
         if (!canMove(w, o.id)) { w.narrative.events.push(`${o.name}'s membership is the plan's — the design put it there`); break; }
         const was = w.objects.find((x) => x.id === o.parent);
-        delete o.parent; delete o.attachOffset;
+        delete o.parent; delete o.attachOffset; delete o.attachYaw;
         bump(o);
         w.narrative.events.push(`detached ${o.name}${was ? ` from ${was.name}` : ''}`);
         break;

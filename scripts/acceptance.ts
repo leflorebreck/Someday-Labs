@@ -2618,4 +2618,87 @@ console.log('\n═══ STRUCTURAL ASSEMBLY — attach, follow, detach ══�
   ok('persisted state keeps the join', round.objects.find((o: { id: string }) => o.id === cushion!.id)?.parent === seat.id);
 }
 
+console.log('\n═══ ASSEMBLY YAW — carrier turn swings members ═══');
+{
+  const { buildScene } = await import('../src/space/scene');
+  (globalThis as any).__IMAGINE_CONSTRUCT = '1';
+  const nodeOf = (ww: WorldState, id: string) => buildScene(ww).nodes.find((n) => n.id === id)!;
+
+  // attachYaw is captured at the join — the carrier's frame
+  let w = emptyWorld(200);
+  ({ w } = say(w, 'imagine a small café with a marble bar and a round table'));
+  const bar = w.objects.find((o) => /bar/.test(o.name))!;
+  const table = w.objects.find((o) => /table/.test(o.name))!;
+  ({ w } = say(w, 'turn the bar 90 degrees'));
+  const turnedBar = w.objects.find((o) => o.id === bar.id)!;
+  const { w: wJoin } = say(cloneWorld(w), 'attach the table to the bar');
+  const joined = wJoin.objects.find((o) => o.id === table.id)!;
+  ok('voice attach captures the carrier yaw', joined.parent === bar.id
+    && Math.abs((joined.attachYaw ?? 0) - (turnedBar.rotateY ?? 0)) < 1e-6);
+
+  // rotate the carrier — the measured member swings around it
+  let w2 = applyIntents(cloneWorld(w), [{ type: 'attach-entity', id: table.id, targetId: bar.id, offset: [0.3, 0, 0] }]);
+  w2 = applyIntents(w2, [{ type: 'rotate-entity', id: bar.id, delta: Math.PI / 2 }]);
+  {
+    const nb = nodeOf(w2, bar.id), nt = nodeOf(w2, table.id);
+    // [0.3,0,0] swung 90° → [0,0,0.3]
+    ok('a carrier turn swings the member rigidly',
+      Math.abs(nt.position[0] - nb.position[0]) < 0.05 && Math.abs(nt.position[2] - (nb.position[2] + 0.3)) < 0.05);
+  }
+
+  // nested chain — grandchild follows through the swung parent
+  ({ w: w2 } = say(w2, 'add a tray'));
+  const vase = w2.objects.find((o) => /tray/.test(o.name));
+  if (vase) {
+    w2 = applyIntents(w2, [{ type: 'attach-entity', id: vase.id, targetId: table.id, offset: [0, 0.1, 0] }]);
+    const nt = nodeOf(w2, table.id), nv = nodeOf(w2, vase.id);
+    ok('grandchild follows through the chain', Math.abs(nv.position[0] - nt.position[0]) < 0.05
+      && Math.abs(nv.position[2] - nt.position[2]) < 0.05 && Math.abs(nv.position[1] - (nt.position[1] + 0.1)) < 0.05);
+  } else ok('grandchild follows through the chain', false);
+
+  // reparent — a second join replaces the first, never multiplies
+  const { w: wRe } = say(cloneWorld(w), 'there is a shelf');
+  const shelf = wRe.objects.find((o) => /shelf/.test(o.name));
+  if (shelf) {
+    const wRe2 = applyIntents(wRe, [
+      { type: 'attach-entity', id: table.id, targetId: bar.id, offset: [0.3, 0, 0] },
+      { type: 'attach-entity', id: table.id, targetId: shelf.id, offset: [0.1, 0, 0.1] },
+    ]);
+    const rt = wRe2.objects.find((o) => o.id === table.id)!;
+    ok('reparent replaces the join atomically', rt.parent === shelf.id && rt.attachOffset?.[0] === 0.1);
+    // reparenting onto your own member is a cycle — refused
+    const wCyc = applyIntents(cloneWorld(wRe2), [{ type: 'attach-entity', id: shelf.id, targetId: table.id }]);
+    ok('reparent onto a member refuses the cycle', !wCyc.objects.find((o) => o.id === shelf.id)!.parent
+      || wCyc.objects.find((o) => o.id === shelf.id)!.parent === w.subjectId);
+  } else ok('reparent replaces the join atomically', false);
+
+  // duplicate keeps the frame
+  const wDup = applyIntents(cloneWorld(w2), [{ type: 'duplicate-entity', id: table.id, delta: [0.1, 0, 0] }]);
+  const clone = wDup.objects.find((o) => o.id !== table.id && /table/.test(o.name));
+  const src = wDup.objects.find((o) => o.id === table.id)!;
+  ok('duplicate inherits the join frame', !!clone && clone.parent === bar.id && clone.attachYaw === src.attachYaw);
+
+  // undo — the join unwinds through the engine like any commit
+  {
+    const { ImagineEngine } = await import('../src/state/engine');
+    const eng = new ImagineEngine();
+    eng.startFresh();
+    eng.type('imagine a small café with a marble bar and a round table');
+    await tick(1400);
+    eng.type('attach the table to the bar');
+    await tick(1400);
+    let snap: { world: WorldState } | null = null;
+    eng.subscribe((s) => (snap = s as { world: WorldState }));
+    const tObj = snap!.world.objects.find((o) => /table/.test(o.name))!;
+    ok('engine attach lands', !!tObj.parent);
+    eng.undo(); await tick(60);
+    const tUndo = snap!.world.objects.find((o) => /table/.test(o.name))!;
+    ok('undo unwinds the join', !tUndo.parent && tUndo.attachYaw === undefined);
+    eng.redo(); await tick(60);
+    const tRedo = snap!.world.objects.find((o) => /table/.test(o.name))!;
+    ok('redo restores the join', !!tRedo.parent);
+    eng.dispose();
+  }
+}
+
 process.exit(failures ? 1 : 0);

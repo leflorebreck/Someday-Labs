@@ -887,17 +887,34 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     };
 
     type DragState =
-      | { kind: 'move' | 'duplicate'; id: string; plane: InstanceType<THREE['Plane']>; grab: InstanceType<THREE['Vector3']>; basePos: InstanceType<THREE['Vector3']>; g: InstanceType<THREE['Object3D']>; cur: [number, number, number]; dropId: string | null; dropFace: 'top' | 'side' | null }
+      | { kind: 'move' | 'duplicate'; id: string; plane: InstanceType<THREE['Plane']>; grab: InstanceType<THREE['Vector3']>; basePos: InstanceType<THREE['Vector3']>; g: InstanceType<THREE['Object3D']>; cur: [number, number, number]; dropId: string | null; dropFace: 'top' | 'side' | null; followers: { g: InstanceType<THREE['Group']>; base: InstanceType<THREE['Vector3']> }[]; kin: Set<string> }
       | { kind: 'scale'; id: string; g: InstanceType<THREE['Object3D']>; baseScale: InstanceType<THREE['Vector3']>; centerN: InstanceType<THREE['Vector2']>; h0: number; factor: number }
-      | { kind: 'rotate'; id: string; g: InstanceType<THREE['Object3D']>; baseRot: number; centerN: InstanceType<THREE['Vector2']>; a0: number; rad: number };
+      | { kind: 'rotate'; id: string; g: InstanceType<THREE['Object3D']>; baseRot: number; centerN: InstanceType<THREE['Vector2']>; a0: number; rad: number; followers: { g: InstanceType<THREE['Group']>; base: InstanceType<THREE['Vector3']> }[] };
     let drag: DragState | null = null;
 
     const screenAngle = (centerN: InstanceType<THREE['Vector2']>, nx: number, ny: number) =>
       Math.atan2(1 - ny * 2 - centerN.y, nx * 2 - 1 - centerN.x);
+    // members of a carrier's parent-graph — local walk over the
+    // canonical parent ids (kept here so the three chunk never
+    // imports the world reducer)
+    const kinOf = (id: string): Set<string> => {
+      const s = new Set([id]);
+      let grew = true;
+      while (grew) {
+        grew = false;
+        for (const o of latest.objects) if (o.parent && s.has(o.parent) && !s.has(o.id)) { s.add(o.id); grew = true; }
+      }
+      s.delete(id);
+      return s;
+    };
+    const followersOf = (ids: Set<string>) => [...ids]
+      .map((cid) => groups.get(cid))
+      .filter((cg): cg is InstanceType<THREE['Group']> => !!cg)
+      .map((cg) => ({ g: cg, base: cg.position.clone() }));
     const startRotate = (id: string, g: InstanceType<THREE['Object3D']>, nx: number, ny: number): DragBegin => {
       const c = new T.Box3().setFromObject(g).getCenter(new T.Vector3()).project(cam);
       const centerN = new T.Vector2(c.x, c.y);
-      drag = { kind: 'rotate', id, g, baseRot: g.rotation.y, centerN, a0: screenAngle(centerN, nx, ny), rad: 0 };
+      drag = { kind: 'rotate', id, g, baseRot: g.rotation.y, centerN, a0: screenAngle(centerN, nx, ny), rad: 0, followers: followersOf(kinOf(id)) };
       controls.enabled = false;
       return { kind: 'rotate', id };
     };
@@ -908,7 +925,13 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       ndc.set(nx * 2 - 1, 1 - ny * 2);
       ray.setFromCamera(ndc, cam);
       if (!ray.ray.intersectPlane(plane, grab)) return null;
-      drag = { kind, id, plane, grab: grab.clone(), basePos: g.position.clone(), g, cur: [0, 0, 0], dropId: null, dropFace: null };
+      // the assembly moves as a unit — members of the carrier's
+      // parent-graph slide with it in the preview exactly as the
+      // committed scene will derive them. A duplicate previews just
+      // the copy — the original's members stay home.
+      const carriers = kinOf(id);
+      const followers = kind === 'duplicate' ? [] : followersOf(carriers);
+      drag = { kind, id, plane, grab: grab.clone(), basePos: g.position.clone(), g, cur: [0, 0, 0], dropId: null, dropFace: null, followers, kin: carriers };
       controls.enabled = false;
       return { kind, id };
     };
@@ -962,6 +985,13 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         while (rad < -Math.PI) rad += 2 * Math.PI;
         d.rad = rad;
         d.g.rotation.y = d.baseRot + rad;
+        // members orbit the carrier — the committed scene swings
+        // them by the same delta through attachYaw
+        const cs = Math.cos(rad), sn = Math.sin(rad), cx = d.g.position.x, cz = d.g.position.z;
+        for (const f of d.followers) {
+          const rx = f.base.x - cx, rz = f.base.z - cz;
+          f.g.position.set(cx + rx * cs - rz * sn, f.base.y, cz + rx * sn + rz * cs);
+        }
         return { dx: 0, dz: 0, factor: 1, rad, droppedOn: null, dropFace: null };
       }
       // move | duplicate — slide on the grab plane, watch for a drop target
@@ -972,11 +1002,13 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       const dx = pt.x - d.grab.x, dz = pt.z - d.grab.z;
       d.cur = [dx, 0, dz];
       d.g.position.set(d.basePos.x + dx, d.basePos.y, d.basePos.z + dz);
+      for (const f of d.followers) f.g.position.set(f.base.x + dx, f.base.y, f.base.z + dz);
       // a drop target must be a canonical entity — inferred furniture
       // fill can't hold anything (the reducer would refuse anyway)
       const dhit = hitAt(nx, ny, d.id);
       const hitId = entityIdOf(dhit?.object ?? null);
-      d.dropId = hitId && latest.objects.some((o) => o.id === hitId) ? hitId : null;
+      // kin can't be drop targets — a carrier can't join its own member
+      d.dropId = hitId && !d.kin.has(hitId) && latest.objects.some((o) => o.id === hitId) ? hitId : null;
       d.dropFace = d.dropId ? dropFaceOf(dhit) : null;
       return { dx, dz, factor: 1, rad: 0, droppedOn: d.dropId, dropFace: d.dropFace };
     };

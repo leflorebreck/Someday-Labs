@@ -459,7 +459,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[]): string | unde
   }
 
   // product components — "give it a silver cap", "add a gold lid", "a minimal label"
-  const comp = match(t, /\b(?:give (?:it|him|her|them|the \w+)|add|with|use|has|have|needs?)\s+(?:a\s+|an\s+|the\s+)?([a-z]+\s+)?(cap|lid|label|handle|strap|lens|screen|button|base|top|box|packaging|wrapper|tag|logo|sleeve|nozzle|spout|cord|stand)\b/);
+  const comp = match(t, /\b(?:give (?:it|him|her|them|the \w+)|add|with|use|has|have|needs?)\s+(?:a\s+|an\s+|the\s+)?([a-z]+\s+)?(cap|lid|label|handle|strap|lens|screen|button|base|top|box|packaging|wrapper|tag|logo|sleeve|nozzle|spout|cord|stand|cushion|pillow|armrest|footrest|headrest|tray|display)\b/);
   if (comp) {
     const desc = comp[1]?.trim().split(/\s+/).filter(Boolean) ?? [];
     const color = desc.find((d) => COLORS.has(d));
@@ -608,6 +608,29 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[]): string | unde
     const n = +scl[2];
     intents.push({ type: 'resize-entity', match: scl[1].trim(), factor: /smaller/.test(scl[3] ?? '') ? 1 / n : n });
     return `resized ${scl[1].trim()}`;
+  }
+
+  // structural joins — "attach the cushion to the seat", "mount the
+  // shelf on the wall", "connect the wing to the fuselage". Distinct
+  // from rest-on ("put X on Y"): a join makes the child a member of
+  // the parent's assembly. Side-face drop, spoken.
+  const attach = match(t, /\b(?:attach|mount|connect|join|fasten|fix|bolt|screw|weld|glue|hang)\s+(?:the\s+|a\s+|that\s+|this\s+)?([\w-][\w -]*?)\s+(?:to|onto|on|against)\s+(?:the\s+|a\s+|that\s+)?([\w-][\w -]*?)\s*$/);
+  if (attach) {
+    const e = w ? findEntity(w, attach[1].trim()) : null;
+    const t2 = w ? findEntity(w, attach[2].trim()) : null;
+    const eo = e?.kind === 'object' ? w!.objects.find((o) => o.name === e.name) : null;
+    const to = t2?.kind === 'object' ? w!.objects.find((o) => o.name === t2.name) : null;
+    if (eo && to && eo.id !== to.id) {
+      intents.push({ type: 'attach-entity', id: eo.id, targetId: to.id });
+      return `attached ${eo.name} to ${to.name}`;
+    }
+  }
+  // "detach the cushion", "unmount the shelf", "disconnect it"
+  const detach = match(t, /\b(?:detach|unattach|unmount|disconnect|unfasten|remove the join|take off)\s+(?:the\s+|a\s+|that\s+|this\s+)?([\w-][\w -]*?)(?:\s+from\s+(?:the\s+)?[\w-][\w -]*)?\s*$/);
+  if (detach) {
+    const e = w ? findEntity(w, detach[1].trim()) : null;
+    const eo = e?.kind === 'object' ? w!.objects.find((o) => o.name === e.name) : null;
+    if (eo) { intents.push({ type: 'detach-entity', id: eo.id }); return `detached ${eo.name}`; }
   }
 
   // put a thing on a thing — the drop-on-target gesture, spoken

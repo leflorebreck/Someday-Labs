@@ -105,7 +105,9 @@ function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose
         setDragLabel(
           g.kind === 'scale' ? resizeReadout(w, g.id, delta.factor)
           : g.kind === 'rotate' ? `turning ${name} — ${Math.round(delta.rad * 180 / Math.PI)}°`
-          : tName ? `${g.kind === 'duplicate' ? 'another' : 'set'} ${name} on the ${tName}`
+          : tName ? (delta.dropFace === 'side'
+              ? `${g.kind === 'duplicate' ? 'another' : 'attach'} ${name} to the ${tName}`
+              : `${g.kind === 'duplicate' ? 'another' : 'set'} ${name} on the ${tName}`)
           : `${g.kind === 'duplicate' ? 'carrying another' : 'moving'} ${name} — ${delta.dx >= 0 ? '+' : ''}${delta.dx.toFixed(2)} × ${delta.dz >= 0 ? '+' : ''}${delta.dz.toFixed(2)} m`);
       }}
       onPointerUp={(e) => {
@@ -124,6 +126,10 @@ function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose
               const tName = end.droppedOn ? (w.objects.find((o) => o.id === end.droppedOn)?.name ?? 'the surface') : null;
               onGesture([{ type: 'duplicate-entity', id: end.id, delta: end.delta, targetId: end.droppedOn ?? undefined }],
                 tName ? `another ${name}, on the ${tName}` : `another ${name}`);
+            } else if (end.droppedOn && end.dropFace === 'side') {
+              // side-face release → structural join, measured offset
+              const tName = w.objects.find((o) => o.id === end.droppedOn)?.name ?? end.droppedOn;
+              onGesture([{ type: 'attach-entity', id: end.id, targetId: end.droppedOn, offset: end.attachOffset }], `attached ${name} to ${tName}`);
             } else if (end.droppedOn) {
               const tName = w.objects.find((o) => o.id === end.droppedOn)?.name ?? end.droppedOn;
               onGesture([{ type: 'place-on', id: end.id, targetId: end.droppedOn }], `${name} on the ${tName}`);
@@ -158,7 +164,7 @@ function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose
         that's a recorded moment — not the design
         <button onClick={() => { setPoseBlock(false); onReturnToDesign(); }}>return to the design</button>
       </div>}
-      {!dragLabel && !poseBlock && selected && <div className="select-chip">selected — {selected} · drag to move · ring to turn · dot to resize · ⌥drag to copy</div>}
+      {!dragLabel && !poseBlock && selected && <div className="select-chip">selected — {selected}{(() => { const o = world.objects.find((x) => x.id === selectedId); const p = o?.parent ? world.objects.find((x) => x.id === o.parent) ?? (o.parent === world.subjectId ? { name: world.subject ?? 'the product' } : null) : null; return p ? ` · attached to ${p.name}` : ''; })()} · drag to move · ring to turn · dot to resize · ⌥drag to copy</div>}
     </div>
   );
 }

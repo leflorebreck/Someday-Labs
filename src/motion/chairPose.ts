@@ -12,6 +12,7 @@
 
 import type { WorldState, Simulation } from '../core/types';
 import { sampleAt } from './playback';
+import { descendantsOf } from '../core/world';
 import { CHAIR_NAMES } from '../construct/chairAssembly';
 
 export interface ChairPose {
@@ -32,6 +33,8 @@ export function chairPose(w: WorldState, sim: Simulation, t: number): ChairPose 
   const pts = sim.trajectory;
   if (!pts?.length) return null;
   const p = sampleAt(pts, t)!;
-  const spin = w.objects.filter((o) => CHAIR_NAMES.test(o.name)).map((o) => o.id);
+  const parts = w.objects.filter((o) => CHAIR_NAMES.test(o.name)).map((o) => o.id);
+  // attached members — a cushion joined to the seat tips with it
+  const spin = [...parts, ...descendantsOf(w, parts)];
   return { t: p.t, rad: (p.deg ?? 0) * Math.PI / 180, deg: p.deg ?? 0, om: p.om ?? 0, spin, edge: 'rear' };
 }

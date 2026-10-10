@@ -47,6 +47,21 @@ export function canMove(w: WorldState, id?: string, match?: string): boolean {
   return !!o && !SYNCED.test(o.name);
 }
 
+/** can these two form a structural attach? The CHILD must be free
+    (synced parts' membership is the plan's); the parent may be
+    synced — a cushion under a seat honestly follows the params.
+    Self and cycles refuse; the reducer walks the chain too. */
+export function canAttach(w: WorldState, id?: string, targetId?: string): 'ok' | 'self' | 'child' | 'target' | 'cycle' | null {
+  const o = objectOf(w, id);
+  const t = targetId ? w.objects.find((x) => x.id === targetId) : null;
+  if (!o || !t) return null;
+  if (o.id === t.id) return 'self';
+  if (!canMove(w, o.id)) return 'child';
+  for (let cur: WorldObject | undefined = t; cur?.parent; cur = w.objects.find((x) => x.id === cur!.parent))
+    if (cur.parent === o.id) return 'cycle';
+  return 'ok';
+}
+
 export interface ResizeTarget {
   kind: 'param' | 'scale';
   /** param kind: the live param key + what to call it in the readout */

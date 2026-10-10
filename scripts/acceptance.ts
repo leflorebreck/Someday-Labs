@@ -2513,4 +2513,109 @@ console.log('\n═══ COMPARE + KEEP — immutable runs ═══');
   eng.dispose();
 }
 
+console.log('\n═══ STRUCTURAL ASSEMBLY — attach, follow, detach ═══');
+{
+  const { buildScene } = await import('../src/space/scene');
+  const { canAttach } = await import('../src/core/manipulate');
+  const { stateHash } = await import('../src/core/hash');
+  const { poseFor } = await import('../src/motion/pose');
+  (globalThis as any).__IMAGINE_CONSTRUCT = '1';
+
+  // free-object attach — café bar + table, gesture-style measured offset
+  let w = emptyWorld(100);
+  ({ w } = say(w, 'imagine a small café with a marble bar and a round table'));
+  const bar = w.objects.find((o) => /bar/.test(o.name))!;
+  const table = w.objects.find((o) => /table/.test(o.name))!;
+  const nodeOf = (ww: typeof w, id: string) => buildScene(ww).nodes.find((n) => n.id === id)!;
+  const h0 = stateHash(w);
+
+  let w2 = applyIntents(cloneWorld(w), [{ type: 'attach-entity', id: table.id, targetId: bar.id, offset: [0.3, 0, 0.4] }]);
+  const table2 = w2.objects.find((o) => o.id === table.id)!;
+  ok('attach writes canonical parent + local offset', table2.parent === bar.id && table2.attachOffset?.[0] === 0.3);
+  ok('attach changes the state hash', stateHash(w2) !== h0);
+  {
+    const nb = nodeOf(w2, bar.id), nt = nodeOf(w2, table.id);
+    ok('scene resolves child = parent + offset', Math.abs(nt.position[0] - (nb.position[0] + 0.3)) < 1e-6
+      && Math.abs(nt.position[2] - (nb.position[2] + 0.4)) < 1e-6);
+  }
+  // move the parent — the child follows through the graph
+  ({ w: w2 } = { w: applyIntents(w2, [{ type: 'move-entity', id: bar.id, delta: [0.5, 0, -0.2] }]) });
+  {
+    const nb = nodeOf(w2, bar.id), nt = nodeOf(w2, table.id);
+    ok('moving the parent carries the child', Math.abs(nt.position[0] - (nb.position[0] + 0.3)) < 1e-6);
+  }
+  // drag the attached child — slides along the parent, stays attached
+  ({ w: w2 } = { w: applyIntents(w2, [{ type: 'move-entity', id: table.id, delta: [0.2, 0, 0] }]) });
+  const slid = w2.objects.find((o) => o.id === table.id)!;
+  ok('drag on an attached child updates the local offset, not the membership',
+    slid.parent === bar.id && Math.abs((slid.attachOffset?.[0] ?? 0) - 0.5) < 1e-9);
+
+  // refusals — explicit, no corruption
+  ({ w } = say(w, 'imagine a wooden dining chair'));
+  const seat = w.objects.find((o) => o.name === 'seat')!;
+  const leg = w.objects.find((o) => o.name === 'leg-1')!;
+  ok('synced child refused — the plan owns its membership', canAttach(w, leg.id, seat.id) === 'child');
+  const wLeg = applyIntents(cloneWorld(w), [{ type: 'attach-entity', id: leg.id, targetId: seat.id }]);
+  ok('refused attach leaves the plan intact', wLeg.objects.find((o) => o.name === 'leg-1')!.parent === w.subjectId);
+  ok('self-parent refused', canAttach(w, seat.id, seat.id) === 'self');
+
+  // a free child under a synced parent — the honest member
+  ({ w } = say(w, 'add a cushion'));
+  const cushion = w.objects.find((o) => /cushion/.test(o.name));
+  ok('a component exists to attach', !!cushion);
+  const w3 = applyIntents(cloneWorld(w), [{ type: 'attach-entity', id: cushion!.id, targetId: seat.id, offset: [0, 0.05, 0.1] }]);
+  const c3 = w3.objects.find((o) => o.id === cushion!.id)!;
+  ok('free child attaches under a synced parent', c3.parent === seat.id && canAttach(w, cushion!.id, seat.id) === 'ok');
+  {
+    const { w: wRun } = say(cloneWorld(w3), 'tip it backward until it falls');
+    const run = wRun.simulations?.at(-1);
+    const pose = run ? poseFor(wRun, run, 0.4) : null;
+    ok('attached member joins the motion set', !!pose && 'spin' in pose && pose.spin.includes(cushion!.id));
+  }
+
+  // voice parity — same typed intent, no measured offset → face-flush
+  const voice = say(cloneWorld(w), 'attach the cushion to the seat');
+  ok('voice types attach-entity', voice.intents.some((i) => i.type === 'attach-entity'));
+  const vc = voice.w.objects.find((o) => /cushion/.test(o.name));
+  ok('voice attach sets the parent without measured offset',
+    !!vc && vc.parent === seat.id && vc.attachOffset === undefined);
+  {
+    const ns = nodeOf(voice.w, seat.id), nc = nodeOf(voice.w, vc!.id);
+    const face = Math.abs(nc.position[0] - ns.position[0]) > 0.05 || Math.abs(nc.position[2] - ns.position[2]) > 0.05;
+    ok('unmeasured attach lands face-flush, not at origin', face && Math.abs(nc.position[1] - ns.position[1]) < 1);
+  }
+
+  // cycles — the second half of a loop is refused
+  const wBack = applyIntents(cloneWorld(w), [
+    { type: 'attach-entity', id: cushion!.id, targetId: seat.id, offset: [0, 0, 0.1] },
+  ]);
+  const back = applyIntents(cloneWorld(wBack), [{ type: 'attach-entity', id: seat.id, targetId: cushion!.id }]);
+  ok('cycle refused — parent chain must never loop', back.objects.find((o) => o.name === 'seat')!.parent === w.subjectId
+    && back.objects.find((o) => o.id === cushion!.id)!.parent === seat.id);
+
+  // place-on vs attach — mutually exclusive position owners
+  const wRest = applyIntents(cloneWorld(w3), [{ type: 'place-on', id: cushion!.id, targetId: leg.id }]);
+  const rested = wRest.objects.find((o) => o.id === cushion!.id)!;
+  ok('rest replaces a join — one position owner', rested.placedOn === leg.id && rested.parent === undefined && rested.attachOffset === undefined);
+
+  // detach — the member resumes layout semantics
+  const wDet = applyIntents(cloneWorld(w3), [{ type: 'detach-entity', id: cushion!.id }]);
+  const dc = wDet.objects.find((o) => o.id === cushion!.id)!;
+  ok('detach clears parent + offset', dc.parent === undefined && dc.attachOffset === undefined);
+
+  // duplicate — the clone keeps its membership (it is still on the seat)
+  const wDup = applyIntents(cloneWorld(w3), [{ type: 'duplicate-entity', id: cushion!.id, delta: [0.1, 0, 0] }]);
+  const clone = wDup.objects.find((o) => o.id !== cushion!.id && /cushion/.test(o.name));
+  ok('duplicate inherits the join', !!clone && clone.parent === seat.id);
+
+  // delete — dependents lose their dead references, honestly
+  const wDel = applyIntents(cloneWorld(w3), [{ type: 'remove-object', match: 'seat' }]);
+  const orphan = wDel.objects.find((o) => o.id === cushion!.id)!;
+  ok('deleted parent clears the reference — no ghost ids', orphan.parent === undefined && !orphan.attachOffset);
+
+  // persistence — the relationship survives serialize/restore
+  const round = JSON.parse(JSON.stringify(cloneWorld(w3)));
+  ok('persisted state keeps the join', round.objects.find((o: { id: string }) => o.id === cushion!.id)?.parent === seat.id);
+}
+
 process.exit(failures ? 1 : 0);

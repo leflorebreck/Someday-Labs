@@ -570,8 +570,8 @@ export async function renderSceneSnapshot(world: WorldState, width = 1600, heigh
 // ── live view: the persistent thing you can orbit ────────────
 export type DragKind = 'move' | 'scale' | 'rotate' | 'duplicate';
 export interface DragBegin { kind: DragKind; id: string }
-export interface DragDelta { dx: number; dz: number; factor: number; rad: number; droppedOn: string | null }
-export interface DragEnd { kind: DragKind; id: string; delta: [number, number, number]; factor: number; rad: number; droppedOn: string | null }
+export interface DragDelta { dx: number; dz: number; factor: number; rad: number; droppedOn: string | null; dropFace: 'top' | 'side' | null }
+export interface DragEnd { kind: DragKind; id: string; delta: [number, number, number]; factor: number; rad: number; droppedOn: string | null; dropFace: 'top' | 'side' | null; attachOffset?: [number, number, number] }
 export interface DragMods { alt?: boolean; shift?: boolean }
 export interface SpatialView {
   setWorld(w: WorldState): void;
@@ -843,19 +843,27 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     scene.add(selRing, selHandle, dropRing);
     const ray = new T.Raycaster();
     const ndc = new T.Vector2();
-    const hitAt = (nx: number, ny: number, excludeId?: string): InstanceType<THREE['Object3D']> | null => {
+    const hitAt = (nx: number, ny: number, excludeId?: string): import('three').Intersection | null => {
       ndc.set(nx * 2 - 1, 1 - ny * 2);
       ray.setFromCamera(ndc, cam);
       const targets: InstanceType<THREE['Object3D']>[] = [...groups.entries()].filter(([id]) => id !== excludeId).map(([, g]) => g);
       // invisible adornments must never eat a ray meant for an entity
       if (selHandle.visible) targets.push(selHandle);
       if (selRing.visible) targets.push(selRing);
-      return ray.intersectObjects(targets, true)[0]?.object ?? null;
+      return ray.intersectObjects(targets, true)[0] ?? null;
     };
     const entityIdOf = (hit: InstanceType<THREE['Object3D']> | null): string | null => {
       for (let o: InstanceType<THREE['Object3D']> | null = hit; o; o = o.parent)
         for (const [id, g] of groups) if (g === o) return id;
       return null;
+    };
+    // top face → rest (place-on); side face → join (attach-entity).
+    // The face normal says which, in world space.
+    const dropFaceOf = (hit: import('three').Intersection | null): 'top' | 'side' | null => {
+      const n = hit?.face?.normal;
+      if (!n || !hit) return null;
+      const w = n.clone().transformDirection(hit.object.matrixWorld);
+      return Math.abs(w.y) > 0.55 ? 'top' : 'side';
     };
     const updateAdorn = () => {
       const g = selected ? groups.get(selected) : null;
@@ -879,7 +887,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     };
 
     type DragState =
-      | { kind: 'move' | 'duplicate'; id: string; plane: InstanceType<THREE['Plane']>; grab: InstanceType<THREE['Vector3']>; basePos: InstanceType<THREE['Vector3']>; g: InstanceType<THREE['Object3D']>; cur: [number, number, number]; dropId: string | null }
+      | { kind: 'move' | 'duplicate'; id: string; plane: InstanceType<THREE['Plane']>; grab: InstanceType<THREE['Vector3']>; basePos: InstanceType<THREE['Vector3']>; g: InstanceType<THREE['Object3D']>; cur: [number, number, number]; dropId: string | null; dropFace: 'top' | 'side' | null }
       | { kind: 'scale'; id: string; g: InstanceType<THREE['Object3D']>; baseScale: InstanceType<THREE['Vector3']>; centerN: InstanceType<THREE['Vector2']>; h0: number; factor: number }
       | { kind: 'rotate'; id: string; g: InstanceType<THREE['Object3D']>; baseRot: number; centerN: InstanceType<THREE['Vector2']>; a0: number; rad: number };
     let drag: DragState | null = null;
@@ -900,7 +908,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       ndc.set(nx * 2 - 1, 1 - ny * 2);
       ray.setFromCamera(ndc, cam);
       if (!ray.ray.intersectPlane(plane, grab)) return null;
-      drag = { kind, id, plane, grab: grab.clone(), basePos: g.position.clone(), g, cur: [0, 0, 0], dropId: null };
+      drag = { kind, id, plane, grab: grab.clone(), basePos: g.position.clone(), g, cur: [0, 0, 0], dropId: null, dropFace: null };
       controls.enabled = false;
       return { kind, id };
     };
@@ -914,7 +922,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       if (!hit) return null;
       // the scale handle belongs to the selection — pull it away
       // from the entity's screen center to grow, push in to shrink
-      if (hit === selHandle && selected) {
+      if (hit.object === selHandle && selected) {
         const g = groups.get(selected);
         if (!g) return null;
         const c = new T.Box3().setFromObject(g).getCenter(new T.Vector3()).project(cam);
@@ -925,11 +933,11 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         return { kind: 'scale', id: selected };
       }
       // the ring is the rotate handle — grab it and sweep
-      if (hit === selRing && selected && canMove(latest, selected)) {
+      if (hit.object === selRing && selected && canMove(latest, selected)) {
         const g = groups.get(selected);
         return g ? startRotate(selected, g, nx, ny) : null;
       }
-      const id = entityIdOf(hit);
+      const id = entityIdOf(hit.object);
       if (!id || !canMove(latest, id)) return null;      // synced parts & non-objects orbit instead
       const g = groups.get(id);
       if (!g) return null;
@@ -945,7 +953,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         const factor = Math.max(0.4, Math.min(2.5, dist / d.h0));
         d.factor = factor;
         d.g.scale.copy(d.baseScale).multiplyScalar(factor);
-        return { dx: 0, dz: 0, factor, rad: 0, droppedOn: null };
+        return { dx: 0, dz: 0, factor, rad: 0, droppedOn: null, dropFace: null };
       }
       if (d.kind === 'rotate') {
         const a = screenAngle(d.centerN, nx, ny);
@@ -954,7 +962,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         while (rad < -Math.PI) rad += 2 * Math.PI;
         d.rad = rad;
         d.g.rotation.y = d.baseRot + rad;
-        return { dx: 0, dz: 0, factor: 1, rad, droppedOn: null };
+        return { dx: 0, dz: 0, factor: 1, rad, droppedOn: null, dropFace: null };
       }
       // move | duplicate — slide on the grab plane, watch for a drop target
       const pt = new T.Vector3();
@@ -966,18 +974,27 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       d.g.position.set(d.basePos.x + dx, d.basePos.y, d.basePos.z + dz);
       // a drop target must be a canonical entity — inferred furniture
       // fill can't hold anything (the reducer would refuse anyway)
-      const hitId = entityIdOf(hitAt(nx, ny, d.id));
+      const dhit = hitAt(nx, ny, d.id);
+      const hitId = entityIdOf(dhit?.object ?? null);
       d.dropId = hitId && latest.objects.some((o) => o.id === hitId) ? hitId : null;
-      return { dx, dz, factor: 1, rad: 0, droppedOn: d.dropId };
+      d.dropFace = d.dropId ? dropFaceOf(dhit) : null;
+      return { dx, dz, factor: 1, rad: 0, droppedOn: d.dropId, dropFace: d.dropFace };
     };
     endDrag = (): DragEnd | null => {
       const d = drag;
       if (!d) return null;
       const out: DragEnd = d.kind === 'scale'
-        ? { kind: 'scale', id: d.id, delta: [0, 0, 0], factor: d.factor, rad: 0, droppedOn: null }
+        ? { kind: 'scale', id: d.id, delta: [0, 0, 0], factor: d.factor, rad: 0, droppedOn: null, dropFace: null }
         : d.kind === 'rotate'
-          ? { kind: 'rotate', id: d.id, delta: [0, 0, 0], factor: 1, rad: d.rad, droppedOn: null }
-          : { kind: d.kind, id: d.id, delta: d.cur, factor: 1, rad: 0, droppedOn: d.dropId };
+          ? { kind: 'rotate', id: d.id, delta: [0, 0, 0], factor: 1, rad: d.rad, droppedOn: null, dropFace: null }
+          : { kind: d.kind, id: d.id, delta: d.cur, factor: 1, rad: 0, droppedOn: d.dropId, dropFace: d.dropFace,
+              // a side-face release carries the measured parent-local
+              // offset — the join lands where the hand left it
+              attachOffset: d.dropFace === 'side' && d.dropId && groups.get(d.dropId)
+                ? [+(d.g.position.x - groups.get(d.dropId)!.position.x).toFixed(3),
+                   +(d.g.position.y - groups.get(d.dropId)!.position.y).toFixed(3),
+                   +(d.g.position.z - groups.get(d.dropId)!.position.z).toFixed(3)]
+                : undefined };
       drag = null; controls.enabled = true;
       return out;
     };
@@ -1166,8 +1183,8 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     // pass uses, so photo picking and live picking agree
     livePick = (nx: number, ny: number) => {
       const hit = hitAt(nx, ny);
-      if (hit === selHandle || hit === selRing) return selected; // adornment taps keep the selection
-      return entityIdOf(hit);
+      if (hit?.object === selHandle || hit?.object === selRing) return selected; // adornment taps keep the selection
+      return entityIdOf(hit?.object ?? null);
     };
 
     inner.setWorld(latest); // catch up if the world moved while three loaded

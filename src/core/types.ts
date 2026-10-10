@@ -51,6 +51,7 @@ export interface WorldObject extends Entity {
   sizeScale?: number;           // pointer-drag uniform scale multiplier — canonical
   rotateY?: number;             // pointer-drag yaw in radians, on top of the layout's facing — canonical
   placedOn?: string;            // entity id this object rests on (drop-on-target / "put the vase on the table") — canonical
+  attachOffset?: [number, number, number];  // structural attach: local translation under `parent` — the free object's local transform. Absent → scene derives face-flush. Canonical.
 }
 
 export interface Environment {
@@ -354,6 +355,8 @@ export type Intent =
   | { type: 'rotate-entity'; id?: string; match?: string; delta: number }  // ring/shift-drag yaw in radians / "turn the table 45 degrees"
   | { type: 'duplicate-entity'; id?: string; match?: string; delta?: [number, number, number]; targetId?: string }  // alt-drag: clone at the drop point (or onto a surface) / "another table"
   | { type: 'place-on'; id?: string; match?: string; targetId?: string; targetMatch?: string }  // drop-on-target / "put the vase on the table" — the object rests on the entity's top surface
+  | { type: 'attach-entity'; id?: string; match?: string; targetId?: string; targetMatch?: string; offset?: [number, number, number] }  // side-drop / "attach the cushion to the seat" — structural join: parent membership + local offset
+  | { type: 'detach-entity'; id?: string; match?: string }   // "detach the cushion" — leaves the assembly, resumes layout/offset semantics
   | { type: 'focus'; match: string }                      // "look at the counter" / reframe on entity
   | { type: 'undo' }                                      // revert latest world mutation
   | { type: 'redo' }

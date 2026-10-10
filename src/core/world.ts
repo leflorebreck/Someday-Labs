@@ -13,7 +13,7 @@ import { coordinate } from '../optimize/coordinator';
 import { domainFor } from '../construct/domains';
 import { validatePlan } from '../construct/validate';
 import { constructEnabled } from '../state/flags';
-import { canMove } from './manipulate';
+import { canMove, canAttach } from './manipulate';
 import { compareSims } from '../sim/compare';
 import { canonicalJSON } from './hash';
 
@@ -103,7 +103,12 @@ export function findEntity(w: WorldState, ref: string): { kind: 'object' | 'char
   const target = (pronoun ?? r).toLowerCase();
   if (w.subject && (/^(it|this|that|the product|the idea|the concept)$/.test(ref.toLowerCase()) || target === w.subject.toLowerCase()))
     return { kind: 'subject', name: w.subject };
-  const obj = w.objects.find((o) => o.name.toLowerCase() === target || o.name.toLowerCase().includes(target) || target.includes(o.name.toLowerCase()));
+  // exact first, then hyphen-normalized ("base frame" ≡ "base-frame"),
+  // then includes — assembly part names are hyphenated, speech isn't
+  const norm = (s: string) => s.toLowerCase().replace(/-/g, ' ');
+  const tn = norm(target);
+  const obj = w.objects.find((o) => norm(o.name) === tn)
+    ?? w.objects.find((o) => norm(o.name).includes(tn) || tn.includes(norm(o.name)));
   if (obj) return { kind: 'object', name: obj.name };
   // generic product vocabulary — "the controls" should find a switch,
   // dial or knob, not spawn a ghost entity
@@ -125,6 +130,21 @@ export function findEntity(w: WorldState, ref: string): { kind: 'object' | 'char
 }
 
 const push = (arr: string[], v: string) => { if (!arr.includes(v)) arr.push(v); };
+
+/** every object whose `parent` chain reaches one of the given ids —
+    attached members move with the assembly in motion exactly as
+    they do in the scene. Pure walk over canonical parent ids. */
+export function descendantsOf(w: WorldState, ids: readonly string[]): string[] {
+  const set = new Set(ids);
+  const out: string[] = [];
+  let grew = true;
+  while (grew) {
+    grew = false;
+    for (const o of w.objects)
+      if (o.parent && set.has(o.parent) && !set.has(o.id)) { set.add(o.id); out.push(o.id); grew = true; }
+  }
+  return out;
+}
 
 // directions and taste corrections must change the PRODUCT, not just
 // the mood. Role-based transforms — they work on any assembled product
@@ -275,9 +295,17 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         }
         break;
       }
-      case 'remove-object':
-        w.objects = w.objects.filter((o) => !o.name.includes(i.match) && !i.match.includes(o.name));
+      case 'remove-object': {
+        const gone = new Set(w.objects.filter((o) => o.name.includes(i.match) || i.match.includes(o.name)).map((o) => o.id));
+        w.objects = w.objects.filter((o) => !gone.has(o.id));
+        // structural honesty — relationships to a deleted entity die
+        // with it; nothing may point at a ghost id
+        for (const o of w.objects) {
+          if (o.placedOn && gone.has(o.placedOn)) { delete o.placedOn; bump(o); }
+          if (o.parent && gone.has(o.parent) && o.parent !== w.subjectId) { delete o.parent; delete o.attachOffset; bump(o); }
+        }
         break;
+      }
       case 'add-character': {
         const c: Character = { ...i.character, id: entityId(w, 'character') };
         if (!w.characters.some((x) => x.name === c.name)) w.characters.push(c);
@@ -340,6 +368,16 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
           break;
         }
         const cl = (v: number) => Math.max(-4, Math.min(4, +v.toFixed(3)));
+        if (o.parent && o.parent !== w.subjectId && o.attachOffset) {
+          // attached — the drag slides it along its parent, it doesn't
+          // leave the join. Structural membership is explicit, not
+          // something a drift can accidentally undo.
+          const [ax, ay, az] = o.attachOffset;
+          o.attachOffset = [cl(ax + i.delta[0]), ay, cl(az + i.delta[2])];
+          bump(o);
+          w.narrative.events.push(`slid ${o.name} along its mount`);
+          break;
+        }
         const [ox, oy, oz] = o.offset ?? [0, 0, 0];
         o.offset = [cl(ox + i.delta[0]), oy, cl(oz + i.delta[2])];
         delete o.placedOn;              // a floor drag lifts it off whatever it sat on
@@ -429,10 +467,53 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         if (cycle) { w.narrative.events.push(`${o.name} can't rest on ${t.name} — they're already holding each other`); break; }
         o.placedOn = t.id;
         // resting on a surface replaces the hand's offset — the
-        // surface is the position now
+        // surface is the position now. One owner of position: a
+        // structural attach yields to gravity-rest.
         delete o.offset;
+        if (o.parent && o.parent !== w.subjectId) { delete o.parent; delete o.attachOffset; }
         bump(o);
         w.narrative.events.push(`${o.name} on the ${t.name}`);
+        break;
+      }
+      case 'attach-entity': {
+        // structural join — child becomes a member of the parent's
+        // assembly. The CHILD must be free (synced parts' membership
+        // is the plan's); the PARENT may be synced — a cushion under
+        // a seat follows the params honestly.
+        const o = (i.id ? w.objects.find((x) => x.id === i.id) : null)
+          ?? (i.match ? w.objects.find((x) => x.name === i.match || x.name.includes(i.match!) || i.match!.includes(x.name)) : null);
+        const t = (i.targetId ? w.objects.find((x) => x.id === i.targetId) : null)
+          ?? (i.targetMatch ? w.objects.find((x) => x.name === i.targetMatch || x.name.includes(i.targetMatch!) || i.targetMatch!.includes(x.name)) : null);
+        if (!o || !t) { w.narrative.events.push('attach — no such pair'); break; }
+        const verdict = canAttach(w, o.id, t.id);
+        if (verdict !== 'ok') {
+          w.narrative.events.push(verdict === 'self' ? `${o.name} can't attach to itself`
+            : verdict === 'cycle' ? `${o.name} can't attach to ${t.name} — they'd hold each other`
+            : verdict === 'child' ? `${o.name}'s place is the plan's — membership is a parameter, not a join`
+            : 'attach — no such pair');
+          break;
+        }
+        o.parent = t.id;
+        delete o.placedOn;              // a join replaces a rest — one position owner
+        delete o.offset;
+        if (i.offset) o.attachOffset = i.offset.map((v) => +v.toFixed(3)) as [number, number, number];
+        else delete o.attachOffset;     // voice attach → scene derives face-flush
+        bump(o);
+        w.narrative.events.push(`attached ${o.name} to ${t.name}`);
+        break;
+      }
+      case 'detach-entity': {
+        const o = (i.id ? w.objects.find((x) => x.id === i.id) : null)
+          ?? (i.match ? w.objects.find((x) => x.name === i.match || x.name.includes(i.match!) || i.match!.includes(x.name)) : null);
+        if (!o) { w.narrative.events.push('detach — no such entity'); break; }
+        if (!o.parent) { w.narrative.events.push(`${o.name} isn't attached to anything`); break; }
+        // synced parts stay — the plan owns their membership;
+        // refusal is explicit, never silent
+        if (!canMove(w, o.id)) { w.narrative.events.push(`${o.name}'s membership is the plan's — the design put it there`); break; }
+        const was = w.objects.find((x) => x.id === o.parent);
+        delete o.parent; delete o.attachOffset;
+        bump(o);
+        w.narrative.events.push(`detached ${o.name}${was ? ` from ${was.name}` : ''}`);
         break;
       }
       case 'focus': {

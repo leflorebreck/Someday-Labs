@@ -16,6 +16,7 @@
 
 import type { WorldState, Simulation } from '../core/types';
 import { sampleAt } from './playback';
+import { descendantsOf } from '../core/world';
 
 // how far the vehicle rises at apogee, in normalized scene units.
 // Bounded on purpose — the 3D stage is for inspecting the object,
@@ -62,6 +63,11 @@ export function rocketPose(w: WorldState, sim: Simulation, t: number): RocketPos
     if (sepStage <= active) hide.push(o.id);
     else if (o.name === `engine-${active + 1}` && (p.th ?? 0) > 0) burn.push(o.id);
   }
+  // attached members ride with the vehicle — and vanish with a
+  // separated parent, never left floating over a hidden stage
+  lift.push(...descendantsOf(w, lift));
+  const hidSet = new Set(hide);
+  hide.push(...descendantsOf(w, hide).filter((id) => !hidSet.has(id)));
   // thrust fraction vs the run's own rated stage thrust — snapshot
   // is the immutable record, never the live config
   const rated = sim.configSnapshot?.[`s${active + 1}.thrust`];

@@ -218,6 +218,56 @@ const applyStacking = (nodes: SceneNode[], objects: WorldObject[]) => {
   }
 };
 
+// a node's rough half-extent on an axis — for face-flush attach and
+// nothing else. Approximate is honest: the join reads as contact.
+const halfExtent = (n: SceneNode, axis: 0 | 1 | 2): number => {
+  let e = 0;
+  for (const p of n.parts)
+    e = Math.max(e, (p.size ? (p.size[axis] ?? 0) / 2 : (p.radius ?? 0) + (axis === 1 ? (p.height ?? 0) / 2 : 0)) + Math.abs(p.offset?.[axis] ?? 0));
+  const s = axis === 0 ? n.widthScale : axis === 1 ? n.heightScale : (n.depthScale ?? 1);
+  return e * n.scale * s;
+};
+
+// ── structural attach — canonical `parent` on a FREE object makes
+// its node a rigid follower of the parent's node. Form-parts are
+// already resolved inside assemblyNodes (form.position IS their
+// local transform); this pass handles everything the layout emits.
+//
+//   attachOffset → parent.pos + offset (measured at the gesture —
+//                  the join is where the hand left it)
+//   absent       → face-flush: slide to the parent's face on the
+//                  side the child came from, same height (voice)
+//
+// Translation-follow only: the parent's yaw does not swing the
+// child — documented limit, no pretended rigidity.
+// Runs BEFORE applyStacking so a vase on an attached shelf lands
+// on the shelf's final position. Cycles can't exist (the reducer
+// refuses them); a depth cap guards malformed worlds anyway.
+const applyAttachments = (nodes: SceneNode[], objects: WorldObject[], subjectId?: string) => {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const pending = objects.filter((o) =>
+    o.parent && o.parent !== subjectId && !o.form && byId.has(o.id) && byId.has(o.parent));
+  for (let pass = 0; pass < 8 && pending.length; pass++)
+    for (let i = pending.length - 1; i >= 0; i--) {
+      const o = pending[i];
+      // resolve parents first — chains compose one pass at a time
+      if (pending.some((p) => p.id === o.parent)) continue;
+      const n = byId.get(o.id)!, t = byId.get(o.parent!)!;
+      if (o.attachOffset) {
+        n.position = [t.position[0] + o.attachOffset[0], t.position[1] + o.attachOffset[1], t.position[2] + o.attachOffset[2]];
+      } else {
+        const te = [halfExtent(t, 0), halfExtent(t, 2)];
+        const ce = [halfExtent(n, 0), halfExtent(n, 2)];
+        const dx = n.position[0] - t.position[0], dz = n.position[2] - t.position[2];
+        if (Math.abs(dx) > Math.abs(dz))
+          n.position = [t.position[0] + Math.sign(dx || 1) * (te[0] + ce[0] + 0.01), n.position[1], t.position[2]];
+        else
+          n.position = [t.position[0], n.position[1], t.position[2] + Math.sign(dz || 1) * (te[1] + ce[1] + 0.01)];
+      }
+      pending.splice(i, 1);
+    }
+};
+
 // ── primitive builders — pure parametric parts ───────────────
 // the fill a bottle carries — a revolution matching the interior so the
 // surface line ends at the glass instead of clipping through the shoulder
@@ -719,6 +769,19 @@ export function buildScene(w: WorldState): SceneSpec {
 
   if (isProduct && w.objects.some((o) => o.form)) {
     nodes.push(...assemblyNodes(w));
+    // free objects in an assembly world are real entities too — a
+    // user-added cushion, a tool left beside the product. Layout
+    // spots beside the assembly; structural attach re-roots them.
+    let fi = 0;
+    for (const o of w.objects.filter((x) => !x.form)) {
+      const ow = [o.name, ...o.descriptors, o.material ?? ''];
+      const mat = materialOf(ow, { color: '#d8d4cc', roughness: 0.5 });
+      nodes.push({ id: o.id, name: o.name, parts: shapePartsFor(o, mat),
+        position: withOffset(o, [1.4 + (fi++) * 0.7, 0, 0.9]), rotationY: o.rotateY ?? 0,
+        scale: sizeOf(o, ow), heightScale: heightOf(ow), widthScale: widthOf(ow) });
+    }
+    applyAttachments(nodes, w.objects, w.subjectId);
+    applyStacking(nodes, w.objects);
     const camera = cameraFor(w, 1);
     const top = Math.max(...nodes.map((n) => n.position[1] + (n.parts[0].size?.[1] ?? 0) * n.scale * n.heightScale / 2));
     camera.position[1] += top / 2 - camera.target[1];
@@ -774,6 +837,7 @@ export function buildScene(w: WorldState): SceneSpec {
       parts: [{ shape: 'capsule', radius: 0.22, height: 1.1, material: materialOf(c.descriptors, { color: '#5a5248', roughness: 0.8 }), castShadow: true, name: c.name }],
       position: [1.4 + i * 0.7, 0, 0.7], rotationY: -0.4, scale: scaleOf(c.descriptors), heightScale: heightOf(c.descriptors), widthScale: widthOf(c.descriptors),
     }));
+    applyAttachments(nodes, w.objects, w.subjectId);
     applyStacking(nodes, w.objects);
     return { nodes, ground, lights: lightsFor(mood, false, allWords), camera: cameraFor(w, 1), ambient: mood === 'night' ? 0.2 : 0.45, mood, sky: skyFor(w, ground, mood) };
   }
@@ -800,6 +864,7 @@ export function buildScene(w: WorldState): SceneSpec {
     parts: [{ shape: 'capsule', radius: 0.22, height: 1.1, material: materialOf(c.descriptors, { color: '#5a5248', roughness: 0.8 }), castShadow: true, name: c.name }],
     position: [i * 0.8 - 0.4, 0, 1.1], rotationY: Math.PI * 0.9, scale: scaleOf(c.descriptors), heightScale: heightOf(c.descriptors), widthScale: widthOf(c.descriptors),
   }));
+  applyAttachments(nodes, objs, w.subjectId);
   applyStacking(nodes, objs);
   return {
     nodes,

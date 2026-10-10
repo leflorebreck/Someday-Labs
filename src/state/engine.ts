@@ -93,6 +93,12 @@ export interface Snapshot {
   /** deterministic pose of the vehicle at playback.t — entity ids to
       lift, hide (separated stages), and mark burning */
   pose: Pose | null;
+  /** run comparison — ids of the two immutable records being compared.
+      A is the playback run; B renders as a translucent ghost at the
+      same clock t. View state only — the records are never rewritten. */
+  compare: { aId: string; bId: string } | null;
+  /** run B's pose at the same shared-clock t — same record, same clock */
+  ghostPose: Pose | null;
   /** the latest optimization session — candidates live in simRuns;
       this is the search record: request, verdicts, stop reason */
   opt: import('../core/types').OptRun | null;
@@ -216,6 +222,7 @@ export class ImagineEngine {
   private talk: TalkLine[] = [];
   private simOpen = false;
   private simViewId: string | null = null;   // which run the open panel shows — viewing never mutates the run
+  private simCompare: { aId: string; bId: string } | null = null;   // compare pair — view state, never a mutation
   private lastHeadSent: string | null = null;
   // hybrid pipeline — image jobs shadow the spatial channel. The queue
   // owns settle/supersede/cache; the engine only hears job status and
@@ -325,6 +332,8 @@ export class ImagineEngine {
             playing: this.playbackSession.clock.playing, speed: this.playbackSession.clock.speed }
         : null,
       pose: poseFor(this.working, this.playbackSim(), this.playbackSession?.clock.time ?? 0),
+      compare: this.simCompare,
+      ghostPose: poseFor(this.working, this.ghostSim(), this.playbackSession?.clock.time ?? 0),
       opt: this.simOpen ? this.working.optRuns?.at(-1) ?? null : null,
       simDraft: (this.working.simDraft ?? []).map((d) => ({ label: d.label, value: d.value })),
       hero: this.heroState(),
@@ -361,6 +370,46 @@ export class ImagineEngine {
     const id = this.playbackSession?.runId;
     if (!id) return null;
     return this.working.simulations?.find((s) => s.id === id && (s.trajectory?.length ?? 0) > 0) ?? null;
+  }
+
+  /** the ghost run — compare's B side, replayed translucent at the
+      same clock time as A. Reads the record, nothing else. */
+  private ghostSim(): Simulation | null {
+    const id = this.simCompare?.bId;
+    if (!id) return null;
+    return this.working.simulations?.find((s) => s.id === id && (s.trajectory?.length ?? 0) > 0) ?? null;
+  }
+
+  /** compare two recorded runs — A drives the shared clock, B ghosts.
+      Defaults to the last two trajectory runs. View state only. */
+  compareRuns(aId?: string, bId?: string): boolean {
+    const trajs = (this.working.simulations ?? []).filter((s) => (s.trajectory?.length ?? 0) > 0);
+    const a = aId ? this.working.simulations?.find((s) => s.id === aId) : trajs.at(-2);
+    const b = bId ? this.working.simulations?.find((s) => s.id === bId) : trajs.at(-1);
+    if (!a || !b || a.id === b.id) return false;
+    this.simCompare = { aId: a.id, bId: b.id };
+    this.simOpen = true;
+    this.notify();
+    return true;
+  }
+  stopCompare() { this.simCompare = null; this.notify(); }
+
+  /** "keep the second version" — restore a recorded run's design as a
+      new commit on top. The same canonical path a spoken sim-restore
+      takes: one commit, undoable, history never rewritten. */
+  restoreRun(index: number) {
+    const next = applyIntents(this.working, [{ type: 'sim-restore', index }]);
+    if (next.stateVersion === this.working.stateVersion) return;
+    this.undoStack.push(this.working);
+    if (this.undoStack.length > 50) this.undoStack.shift();
+    this.redoStack = [];
+    this.working = next;
+    this.caption = 'kept that version';
+    this.pendingLabel = 'kept that version';
+    this.trace('restore', `run ${index < 0 ? 'latest' : index + 1}`);
+    this.scheduleCommit('gesture:restored run');
+    this.render(this.working);
+    this.notify();
   }
 
   playSim(runId?: string): boolean {
@@ -548,8 +597,12 @@ export class ImagineEngine {
       if (worldOps.some((i) => i.type === 'materialize')) this.devOpen = true;
       const simGrew = (next.simulations?.length ?? 0) > (this.working.simulations?.length ?? 0);
       if (simGrew) { this.simOpen = true; this.simViewId = next.simulations!.at(-1)!.id; }
-      else if (worldOps.some((i) => i.type === 'sim-analyze' && i.about === 'compare') && (next.simulations?.length ?? 0) > 1)
+      else if (worldOps.some((i) => i.type === 'sim-analyze' && i.about === 'compare') && (next.simulations?.length ?? 0) > 1) {
         this.simOpen = true;   // "compare the runs" — the answer's already measured
+        // pair the last two trajectory runs — "compare both outcomes"
+        const trajs = (next.simulations ?? []).filter((s) => (s.trajectory?.length ?? 0) > 0);
+        this.simCompare = trajs.length >= 2 ? { aId: trajs.at(-2)!.id, bId: trajs.at(-1)!.id } : null;
+      }
       else if (worldOps.some((i) => i.type === 'sim-run' || i.type === 'sim-solve' || i.type === 'sim-analyze' || i.type === 'sim-optimize'))
         this.flashHint('No first-pass model for this idea yet — the thought is still on record.');
       if (changed || correction) {
@@ -1504,7 +1557,7 @@ export class ImagineEngine {
     }
   }
 
-  dismissSimulation() { this.simOpen = false; this.notify(); }
+  dismissSimulation() { this.simOpen = false; this.simCompare = null; this.notify(); }
 
   /** switch which recorded run the panel shows — a view, not a mutation */
   viewSim(id: string) {

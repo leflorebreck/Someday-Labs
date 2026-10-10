@@ -582,6 +582,9 @@ export interface SpatialView {
       assemblies. Null returns the assembled at-rest presentation.
       Never mutates the world. */
   setPose(p: Pose | null): void;
+  /** the compare ghost — run B's pose replayed on translucent clones
+      of the same entities at the same clock t. Presentation only. */
+  setGhost(p: Pose | null): void;
   /** selection adornment — ring + scale handle on the picked entity */
   setSelected(id: string | null): void;
   /** pointer down → what did the hand catch? A drag previews on the
@@ -603,6 +606,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
   let inner: { setWorld(w: WorldState): void; dispose(): void } | null = null;
   let latest = world;
   let latestPose: Pose | null = null;
+  let latestGhost: Pose | null = null;
   // gesture plumbing — bound once three.js is loaded; the facade
   // forwards to these so pointer events never race the async init
   let selected: string | null = null;
@@ -733,6 +737,83 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
           });
         }
         g.userData.posed = inPose;
+      }
+    };
+
+    // ── compare ghost — run B replayed on translucent clones of the
+    // same entity groups, driven by the same clock through its own
+    // pose. Clones sit at rest transforms, then the ghost pose moves
+    // them — presentation, never a world write, never raycastable.
+    const ghosts = new Map<string, InstanceType<THREE['Group']>>();
+    let ghostKey = '';
+    let ghostPivot: InstanceType<THREE['Vector3']> | null = null;
+    const clearGhosts = () => {
+      for (const g of ghosts.values()) {
+        scene.remove(g);
+        g.traverse((m) => {
+          const mm = m as InstanceType<THREE['Mesh']>;
+          (mm.material as InstanceType<THREE['Material']>)?.dispose?.();
+        });
+      }
+      ghosts.clear(); ghostKey = ''; ghostPivot = null;
+    };
+    const ensureGhosts = () => {
+      const p = latestGhost;
+      const ids = p ? ('spin' in p ? p.spin : p.lift) : [];
+      const key = ids.join('|');
+      if (key === ghostKey) return;
+      clearGhosts();
+      ghostKey = key;
+      if (!p || !ids.length) return;
+      for (const id of ids) {
+        const src = groups.get(id);
+        if (!src) continue;
+        const g = src.clone(true) as InstanceType<THREE['Group']>;
+        g.name = `ghost:${id}`;
+        g.traverse((m) => {
+          const mm = m as InstanceType<THREE['Mesh']>;
+          if (!mm.isMesh || Array.isArray(mm.material)) return;
+          const mt = (mm.material as Mat).clone();
+          mt.transparent = true; mt.opacity = 0.28; mt.depthWrite = false;
+          mm.material = mt;
+          mm.castShadow = mm.receiveShadow = false;
+          if (mm.userData.isFlame) mm.visible = false;   // ghosts show geometry, not effects
+        });
+        const bp = basePos.get(id); if (bp) g.position.set(bp[0], bp[1], bp[2]);
+        g.rotation.x = baseRotX.get(id) ?? 0;
+        scene.add(g);
+        ghosts.set(id, g);
+      }
+      if ('spin' in p) {
+        const box = new T.Box3();
+        for (const g of ghosts.values()) box.expandByObject(g);
+        ghostPivot = box.isEmpty() ? null
+          : new T.Vector3((box.min.x + box.max.x) / 2, box.min.y, p.edge === 'rear' ? box.min.z : box.max.z);
+      }
+    };
+    const applyGhost = () => {
+      ensureGhosts();
+      const p = latestGhost;
+      if (!p) return;
+      if ('spin' in p) {
+        const a = -p.rad;
+        for (const id of p.spin) {
+          const g = ghosts.get(id); const bp = basePos.get(id);
+          if (!g || !bp) continue;
+          if (!ghostPivot || p.rad <= 1e-6) { g.position.set(bp[0], bp[1], bp[2]); g.rotation.x = baseRotX.get(id) ?? 0; continue; }
+          const dy = bp[1] - ghostPivot.y, dz = bp[2] - ghostPivot.z;
+          g.position.set(bp[0],
+            ghostPivot.y + dy * Math.cos(a) - dz * Math.sin(a),
+            ghostPivot.z + dy * Math.sin(a) + dz * Math.cos(a));
+          g.rotation.x = (baseRotX.get(id) ?? 0) + a;
+        }
+      } else {
+        for (const id of p.lift) {
+          const g = ghosts.get(id); const by = baseY.get(id);
+          if (!g) continue;
+          g.visible = !p.hide.includes(id);
+          if (by !== undefined) g.position.y = by + p.climb * POSE_LIFT;
+        }
       }
     };
     const cam = new T.PerspectiveCamera(spec.camera.fov, (canvas.clientWidth || 800) / (canvas.clientHeight || 450), 0.05, 60);
@@ -974,6 +1055,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         return true;
       });
       applyPose();                               // derived pose last — it wins over tweens
+      applyGhost();                              // compare ghost rides the same clock
       updateAdorn();                             // adornment tracks the live bounds
       controls.update(); renderer.render(scene, cam); raf = requestAnimationFrame(loop);
     };
@@ -1006,6 +1088,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         num(s2 as unknown as Record<string, number>, 'environmentIntensity', envTo, 800);
 
         groups = await buildNodes(T, spec, s2);
+        ghostKey = ''; ghosts.clear(); ghostPivot = null;   // ghosts rebuild lazily from the fresh groups
         baseY = new Map(spec.nodes.map((n) => [n.id, n.position[1]]));
         basePos = new Map(spec.nodes.map((n) => [n.id, [...n.position] as [number, number, number]]));
         baseRotX = new Map(spec.nodes.map((n) => [n.id, groups.get(n.id)?.rotation.x ?? 0]));
@@ -1093,6 +1176,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     setWorld: (w: WorldState) => { latest = w; inner?.setWorld(w); },
     pick: (nx: number, ny: number) => livePick?.(nx, ny) ?? null,
     setPose: (p: Pose | null) => { latestPose = p; },
+    setGhost: (p: Pose | null) => { latestGhost = p; },
     setSelected: (id: string | null) => { selected = id; },
     beginDrag: (nx: number, ny: number, mods?: DragMods) => beginDrag?.(nx, ny, mods) ?? null,
     dragTo: (nx: number, ny: number) => dragTo?.(nx, ny) ?? null,

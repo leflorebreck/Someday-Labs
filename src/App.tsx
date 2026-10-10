@@ -2,6 +2,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { ImagineEngine, type Snapshot } from './state/engine';
 import { sampleAt, isRecorded } from './motion/playback';
 import { runStale } from './sim/run';
+import { compareRows, compareSims } from './sim/compare';
 import { resizeIntentFor, resizeReadout } from './core/manipulate';
 import type { Intent } from './core/types';
 import type { SpatialView, DragBegin } from './space/render';
@@ -28,7 +29,7 @@ function FadingImg({ url, kind, description }: { url: string; kind: Snapshot['fr
 // poster img underneath is the latest rendered snapshot (also
 // what persists into history); if WebGL is missing, the poster
 // is the view and nothing pretends otherwise.
-function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose, playback, onSelect, onPickHero, onGesture, onReturnToDesign }: { world: Snapshot['world']; poster: string | null; hero: Snapshot['hero']; heroUrl: string | null; selected: string | null; selectedId: string | null; pose: Snapshot['pose']; playback: Snapshot['playback']; onSelect: (id: string | null) => void; onPickHero: (x: number, y: number) => void; onGesture: (intents: Intent[], label: string) => void; onReturnToDesign: () => void }) {
+function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose, playback, ghost, onSelect, onPickHero, onGesture, onReturnToDesign }: { world: Snapshot['world']; poster: string | null; hero: Snapshot['hero']; heroUrl: string | null; selected: string | null; selectedId: string | null; pose: Snapshot['pose']; playback: Snapshot['playback']; ghost: Snapshot['ghostPose']; onSelect: (id: string | null) => void; onPickHero: (x: number, y: number) => void; onGesture: (intents: Intent[], label: string) => void; onReturnToDesign: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<SpatialView | null>(null);
   const worldRef = useRef(world);
@@ -63,6 +64,8 @@ function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose
   // playback pose → live 3D every tick; the photo layer is suppressed
   // for the whole session (it depicts the at-rest design, not flight)
   useEffect(() => { viewRef.current?.setPose(pose); }, [pose]);
+  // compare ghost — run B replayed translucent on the same clock
+  useEffect(() => { viewRef.current?.setGhost(ghost ?? null); }, [ghost]);
   // selection → the gold ring + scale handle in the scene
   useEffect(() => { selectedIdRef.current = selectedId; viewRef.current?.setSelected(selectedId); }, [selectedId]);
   const showHero = !!heroUrl && (hero === 'ready' || hero === 'stale') && !peeking && !playback;
@@ -329,7 +332,7 @@ export default function App() {
 
   return <main className={`app ${empty ? 'is-empty' : 'has-thought'} ${hasImage ? 'has-image' : ''} ${snap.devOpen ? 'is-developing' : ''} ${snap.simOpen && snap.simulation?.trajectory ? 'is-flying' : ''} ${snap.alternates ? 'is-exploring' : ''} ${quiet && !typing && !surface && !snap.devOpen && !snap.alternates ? 'is-quiet' : ''}`}>
     {snap.channel === 'spatial'
-      ? <SpatialStage world={w} poster={hasImage || snap.frameKind === 'sketch' ? snap.frame : null} hero={snap.hero} heroUrl={snap.heroUrl} selected={snap.selected} selectedId={snap.selectedId} pose={snap.pose} playback={snap.playback} onReturnToDesign={() => engine.stopSim()}
+      ? <SpatialStage world={w} poster={hasImage || snap.frameKind === 'sketch' ? snap.frame : null} hero={snap.hero} heroUrl={snap.heroUrl} selected={snap.selected} selectedId={snap.selectedId} pose={snap.pose} playback={snap.playback} ghost={snap.ghostPose} onReturnToDesign={() => engine.stopSim()}
           onSelect={(id) => engine.selectEntity(id)}
           onPickHero={(x, y) => engine.pickHero(x, y)}
           onGesture={(intents, label) => engine.gesture(intents, label)} />
@@ -375,7 +378,7 @@ export default function App() {
 
     <Alternates snap={snap} onPick={(id) => engine.chooseAlternate(id)} onClose={() => engine.dismissAlternates()} />
     {snap.devOpen && <DevPanel snap={snap} onClose={() => engine.dismissDevelopment()} onRun={(m) => engine.runAction(m)} onDecide={(v, id) => engine.decide(v, id)} />}
-    {snap.simOpen && snap.simulation && <SimCard sim={snap.simulation} runs={snap.simRuns} sims={w.simulations ?? []} subject={w.subject} engine={engine} pb={snap.playback} opt={snap.opt} w={w} onClose={() => engine.dismissSimulation()} />}
+    {snap.simOpen && snap.simulation && <SimCard sim={snap.simulation} runs={snap.simRuns} sims={w.simulations ?? []} subject={w.subject} engine={engine} pb={snap.playback} opt={snap.opt} w={w} compare={snap.compare} onClose={() => engine.dismissSimulation()} />}
 
     {surface === 'memory' && <Sheet title="Earlier" onClose={() => setSurface(null)}>
       <p className="quiet">Nothing you explored has to be lost.</p>
@@ -505,7 +508,7 @@ function ParamEdit({ sim, onEdit }: { sim: Sim; onEdit: (label: string, text: st
   </div>;
 }
 
-function FlightPanel({ sim, runs, engine, pb, w }: { sim: Sim; runs: Sim[]; engine?: ImagineEngine; pb?: Snapshot['playback']; w?: Snapshot['world'] }) {
+function FlightPanel({ sim, runs, engine, pb, w, onCompare }: { sim: Sim; runs: Sim[]; engine?: ImagineEngine; pb?: Snapshot['playback']; w?: Snapshot['world']; onCompare?: () => boolean | void }) {
   // the shared simulation clock — viewport pose, these charts, the
   // readouts, and the event rail all read the same t. Playback uses
   // the recorded run; an early-terminated run ends where it ended.
@@ -547,6 +550,8 @@ function FlightPanel({ sim, runs, engine, pb, w }: { sim: Sim; runs: Sim[]; engi
         <strong>{chipMetric(r)}</strong>
         {staleIds.has(r.id) && <em className="chip-stale">stale</em>}
       </button>)}
+      {onCompare && chips.filter((c) => (c.r.trajectory?.length ?? 0) > 0).length > 1 &&
+        <button className="cmp-open" onClick={() => onCompare()} title="Compare the last two recorded runs — A plays, B ghosts">⇄ compare</button>}
     </div>}
     {staleNow && <div className="sim-stale" role="note">
       stale — the design changed since this run <button onClick={() => engine?.type('run the simulation')}>re-run</button>
@@ -643,16 +648,71 @@ function MiniChart({ pts, dur, t, pick, label, unit, target }: { pts: TPoint[]; 
   </div>;
 }
 
+// ── run comparison — two immutable records side by side ─────────
+// everything shown is read off the recorded runs: metrics deltas,
+// the changed parameters, the same shared clock scrubbing both.
+// Run B ghosts into the viewport; "keep" restores a run's recorded
+// design snapshot as a new commit — never a rewrite.
+function ComparePanel({ compare, sims, engine, pb }: { compare: NonNullable<Snapshot['compare']>; sims: Sim[]; engine?: ImagineEngine; pb?: Snapshot['playback'] }) {
+  const a = sims.find((s) => s.id === compare.aId);
+  const b = sims.find((s) => s.id === compare.bId);
+  if (!a || !b) return null;
+  const rows = compareRows(a, b);
+  // the comparison text is recorded on the later run (B) — recompute
+  // only if this pair was never compared on record
+  const explain = b.vs?.runA === (a.name || a.id) ? b.vs : compareSims(a, b);
+  const fmt = (v: number | undefined, unit?: string, digits = 1) =>
+    v === undefined ? '—' : unit === 'km' ? `${(v / 1000).toFixed(digits)} km`
+      : unit === 'g' ? `${(v / 9.80665).toFixed(digits)} g`
+      : `${v.toLocaleString(undefined, { maximumFractionDigits: digits })}${unit ? ` ${unit}` : ''}`;
+  const bIdx = sims.findIndex((s) => s.id === b.id);
+  const aIdx = sims.findIndex((s) => s.id === a.id);
+  return <div className="cmp" aria-label="Run comparison">
+    <div className="cmp-head">
+      <p className="eyebrow">compare — two recorded runs, one clock</p>
+      <button className="cmp-close" onClick={() => engine?.stopCompare()}>close</button>
+    </div>
+    <div className="cmp-runs">
+      <button className={`cmp-run ${pb?.runId === a.id ? 'playing' : ''}`} onClick={() => engine?.viewSim(a.id)}
+        title="View run A — plays on the shared clock">
+        <strong>A</strong> {a.name}<small>{a.model} {a.modelVersion} · solver output</small>
+      </button>
+      <button className={`cmp-run ghost ${pb?.runId === b.id ? 'playing' : ''}`} onClick={() => engine?.viewSim(b.id)}
+        title="View run B — renders as the translucent ghost at the same time">
+        <strong>B</strong> {b.name}<small>{b.model} {b.modelVersion} · the ghost</small>
+      </button>
+    </div>
+    <table className="cmp-table"><tbody>
+      <tr><th></th><th>A</th><th>B</th><th>Δ</th></tr>
+      {rows.filter((r) => r.a !== undefined || r.b !== undefined).map((r) =>
+        <tr key={r.key} className={r.delta !== undefined && Math.abs(r.delta) > 1e-9 ? 'diff' : ''}>
+          <td>{r.label}</td><td>{fmt(r.a, r.unit, r.digits)}</td><td>{fmt(r.b, r.unit, r.digits)}</td>
+          <td>{r.delta !== undefined && Math.abs(r.delta) > 1e-9
+            ? `${r.delta > 0 ? '+' : '−'}${fmt(Math.abs(r.delta), r.unit, r.digits)}${r.pct !== undefined ? ` (${r.pct > 0 ? '+' : ''}${r.pct.toFixed(0)}%)` : ''}` : '—'}</td>
+        </tr>)}
+    </tbody></table>
+    <p className="cmp-text">{explain.text}</p>
+    <div className="cmp-keep">
+      <span>keep a version — restores its recorded design as a new commit on top</span>
+      <div>
+        <button onClick={() => engine?.restoreRun(aIdx)}>keep A</button>
+        <button className="primary" onClick={() => engine?.restoreRun(bIdx)}>keep B — the second version</button>
+      </div>
+    </div>
+  </div>;
+}
+
 // ── a scenario run — consequences, honestly labeled ─────────
 // feasibility, not validation: every number says what it is.
-function SimCard({ sim, runs = [], sims = [], subject, engine, pb, opt, w, onClose }: { sim: Sim; runs?: Sim[]; sims?: Sim[]; subject: string | null; engine?: ImagineEngine; pb?: Snapshot['playback']; opt?: Snapshot['opt']; w?: Snapshot['world']; onClose: () => void }) {
+function SimCard({ sim, runs = [], sims = [], subject, engine, pb, opt, w, compare, onClose }: { sim: Sim; runs?: Sim[]; sims?: Sim[]; subject: string | null; engine?: ImagineEngine; pb?: Snapshot['playback']; opt?: Snapshot['opt']; w?: Snapshot['world']; compare?: Snapshot['compare']; onClose: () => void }) {
   const maxImpact = sim.sensitivities?.[0]?.impact ?? 1;
   const fmtActual = (n: number, unit?: string) => unit === '$' ? `$${Math.round(n).toLocaleString()}` : unit === '°F' ? `${n.toFixed(0)}°F` : `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })}${unit ? ` ${unit}` : ''}`;
   return <section className={`sim-card ${sim.trajectory ? 'flight-card' : ''}`} aria-label="Scenario results">
     <header><p className="eyebrow">{subject ? `If ${subject.toLowerCase()} —` : 'Run'} {sim.name !== 'baseline' ? sim.name : ''}</p>
       {w && runStale(sim, w) && <span className="sim-stale-badge">stale — design changed <button onClick={() => engine?.type('run the simulation')}>re-run</button></span>}
       <button onClick={onClose}>Set aside</button></header>
-    {sim.trajectory && <FlightPanel key={sim.id} sim={sim} runs={runs} engine={engine} pb={pb} w={w} />}
+    {compare && <ComparePanel compare={compare} sims={sims} engine={engine} pb={pb} />}
+    {sim.trajectory && <FlightPanel key={sim.id} sim={sim} runs={runs} engine={engine} pb={pb} w={w} onCompare={engine ? () => engine.compareRuns() : undefined} />}
     {opt && <OptCard opt={opt} sims={sims} engine={engine} />}
     {sim.fidelity && <p className="sim-fidelity">{sim.fidelity}</p>}
     {!!sim.constraints?.length && <div className="sim-reqs">

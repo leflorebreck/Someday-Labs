@@ -14,7 +14,48 @@ const METRIC_LABELS: Record<string, { label: string; unit?: string; digits?: num
   duration: { label: 'flight time', unit: 's', digits: 1 },
   propUsed: { label: 'propellant burned', unit: 'kg', digits: 0 },
   tBurnout: { label: 'burn time', unit: 's', digits: 1 },
+  // chair-tip metrics — same table, same honesty
+  tipT: { label: 'fall time', unit: 's', digits: 2 },
+  thetaStar: { label: 'balance angle', unit: '°', digits: 1 },
+  omImpact: { label: 'impact rate', unit: 'rad/s', digits: 2 },
+  vTopImpact: { label: 'top-edge impact', unit: 'm/s', digits: 1 },
+  pushMin: { label: 'push needed', unit: 'rad/s', digits: 2 },
+  push: { label: 'push applied', unit: 'rad/s', digits: 2 },
+  tilt: { label: 'initial tilt', unit: '°', digits: 1 },
+  com: { label: 'COM offset', unit: 'm', digits: 3 },
+  mass: { label: 'mass', unit: 'kg', digits: 1 },
+  height: { label: 'height', unit: 'm', digits: 2 },
+  depth: { label: 'base depth', unit: 'm', digits: 2 },
 };
+
+const humanize = (key: string) => key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase();
+
+/** a metrics table for the compare view — union of numeric metrics
+    from both records, labeled, with deltas. Solver output only:
+    nothing here is computed against the live world. */
+export interface CompareRow { key: string; label: string; unit?: string; digits: number; a?: number; b?: number; delta?: number; pct?: number }
+export function compareRows(a: Simulation, b: Simulation): CompareRow[] {
+  const am = a.metrics ?? {}, bm = b.metrics ?? {};
+  const keys = [...new Set([...Object.keys(am), ...Object.keys(bm)])]
+    .filter((k) => typeof am[k] === 'number' || typeof bm[k] === 'number');
+  return keys.map((key) => {
+    const meta = METRIC_LABELS[key];
+    const av = am[key], bv = bm[key];
+    const row: CompareRow = {
+      key,
+      label: meta?.label ?? humanize(key),
+      unit: meta?.unit,
+      digits: meta?.digits ?? 1,
+      a: typeof av === 'number' ? av : undefined,
+      b: typeof bv === 'number' ? bv : undefined,
+    };
+    if (row.a !== undefined && row.b !== undefined) {
+      row.delta = row.b - row.a;
+      if (row.a !== 0) row.pct = (row.delta / Math.abs(row.a)) * 100;
+    }
+    return row;
+  });
+}
 
 const fmt = (n: number, unit?: string, digits = 1) =>
   unit === 'km' ? `${(n / 1000).toFixed(digits)} km`
@@ -62,6 +103,11 @@ export function compareSims(prev: Simulation, cur: Simulation): SimComparison {
   const cause = changed.length > 1
     ? `${what} changed — the measured difference is their combined effect; the model can't split it without separate runs.`
     : changed.length === 1 ? `${what} changed.` : `No parameter changed — identical inputs give identical results.`;
-  const text = [bits.length ? `Between runs, ${bits.join('; ')}.` : 'The runs are numerically identical.', cause].join(' ');
+  // "numerically identical" only means it — when deltas exist but
+  // carry no rocket headline metric, the table is the honest answer
+  const head = bits.length ? `Between runs, ${bits.join('; ')}.`
+    : deltas.length ? 'The table records the measured deltas.'
+    : 'The runs are numerically identical.';
+  const text = [head, cause].join(' ');
   return { runA: prev.name || prev.id, deltas, changed, text };
 }

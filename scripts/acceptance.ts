@@ -2446,4 +2446,71 @@ console.log('\n═══ BOUNDARY — design pose vs recorded pose ═══');
   ok('pose replays the record, not the design', 'rad' in sameMid && Math.abs((sameMid as { rad: number }).rad - (mid as { rad: number }).rad) < 1e-9);
 }
 
+console.log('\n═══ COMPARE + KEEP — immutable runs ═══');
+{
+  const { compareRows, compareSims } = await import('../src/sim/compare');
+  const { runStale } = await import('../src/sim/run');
+  (globalThis as any).__IMAGINE_CONSTRUCT = '1';
+
+  let w = emptyWorld(99);
+  ({ w } = say(w, 'imagine a wooden dining chair'));
+  ({ w } = say(w, 'tip it backward until it falls'));
+  const a = w.simulations.at(-1)!;
+  ({ w } = say(w, 'what changes if the center of mass moves forward?'));
+  const b = w.simulations.at(-1)!;
+  ok('two recorded runs to compare', a.id !== b.id && a.model === 'chair' && b.model === 'chair');
+
+  // the metrics table — union of both records' numeric outputs
+  const rows = compareRows(a, b);
+  const theta = rows.find((r) => r.key === 'thetaStar');
+  ok('table carries the chair metric, labeled', !!theta && theta.label === 'balance angle');
+  ok('delta is the measured difference', theta?.a !== undefined && theta?.b !== undefined
+    && Math.abs((theta?.delta ?? 0) - (theta!.b! - theta!.a!)) < 1e-9);
+  ok('fall-time row has a delta', !!rows.find((r) => r.key === 'tipT' && r.delta !== undefined));
+
+  // the explanation — measured numbers, honest single-cause claim
+  const cmp = compareSims(a, b);
+  ok('comparison names the changed input', cmp.changed.some((c) => /com/i.test(`${c.key} ${c.label}`)));
+  ok('explanation is prose over measured numbers', cmp.text.length > 20 && cmp.runA === a.name);
+
+  // engine compare state — view state, never a mutation
+  const eng = new ImagineEngine();
+  eng.startFresh();
+  eng.type('imagine a wooden dining chair'); await tick(1400);
+  eng.type('tip it backward until it falls'); await tick(1400);
+  eng.type('move the center of mass forward'); await tick(1400);
+  let snap: any; eng.subscribe((s) => (snap = s));
+  const runs = snap.world.simulations ?? [];
+  ok('engine held two chair runs', runs.filter((r: any) => r.model === 'chair').length >= 2);
+  eng.type('compare both outcomes'); await tick(1400);
+  ok('compare utterance pairs the last two runs', !!snap.compare && snap.compare.aId !== snap.compare.bId);
+  ok('run B pose exposes for the ghost', !!snap.ghostPose && 'spin' in snap.ghostPose);
+
+  // shared clock — one scrub moves both sides; ghost reads B's record
+  const aRun = runs.find((r: any) => r.id === snap.compare.aId);
+  const bRun = runs.find((r: any) => r.id === snap.compare.bId);
+  eng.playSim(aRun.id);
+  eng.tickPlayback(400);
+  ok('shared clock advanced both sides', snap.playback.runId === aRun.id && snap.playback.t > 0
+    && !!snap.ghostPose && snap.ghostPose.t === snap.pose?.t);
+  const bRecord = JSON.stringify(bRun);
+  eng.seekSim(0.1); eng.setSimSpeed(2); eng.stopSim();
+  ok('scrubbing the compare changes no record', JSON.stringify(bRun) === bRecord);
+  eng.stopCompare();
+  ok('compare closes clean', snap.compare === null && snap.ghostPose === null);
+
+  // keep the second version — a new commit on top, history intact
+  const vCount = snap.versions.length, simsCount = snap.world.simulations.length;
+  const bDep = bRun.depSignature, bCfg = bRun.configHash;
+  eng.restoreRun(snap.world.simulations.findIndex((r: any) => r.id === bRun.id));
+  await tick(1400);
+  ok('keep adds a commit, not a rewrite', snap.versions.length > vCount);
+  ok('keep writes the run\'s design back', Math.abs((snap.world.simParams?.com ?? 0) - (bRun.configSnapshot?.com ?? 0)) < 1e-9);
+  ok('keep records a new run on top', snap.world.simulations.length === simsCount + 1);
+  const bAfter = snap.world.simulations.find((r: any) => r.id === bRun.id);
+  ok('the kept run\'s record is unchanged', bAfter.depSignature === bDep && bAfter.configHash === bCfg);
+  ok('the restored run is current', !runStale(snap.world.simulations.at(-1)!, snap.world));
+  eng.dispose();
+}
+
 process.exit(failures ? 1 : 0);

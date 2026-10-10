@@ -148,7 +148,7 @@ export function simulateTip(c: ChairConfig): TipResult {
     // about the pivot; v = ω·r, m/s. Only real when the fall completed.
     vTopImpact: omImpact != null ? +(omImpact * H).toFixed(3) : null,
     thetaStar: +(thetaStar * 180 / Math.PI).toFixed(2),
-    push, pushAuto: auto || undefined,
+    push, pushAuto: auto === true,
     pushMin: +omMin.toFixed(3),
     tilt: +tilt.toFixed(2), com: +com.toFixed(3),
     mass: m, height: H, depth: D,

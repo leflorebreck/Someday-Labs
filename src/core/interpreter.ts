@@ -366,6 +366,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     return e?.kind === 'object' ? w!.objects.find((o) => o.name === e.name)?.name : undefined;
   };
   const labelSay = match(t, /\b(?:the\s+)?(?:label|text|title|word|words)\s+(?:should\s+|must\s+|needs?\s+to\s+)?(?:say|says|read|reads|be|spell)\s+["'“]?(.+?)["'”]?\s*$/)
+    ?? match(t, /\b(?:change|set)\s+(?:the\s+)?(?:label|text|title)\s+to\s+["'“]?(.+?)["'”]?\s*$/)
     ?? match(t, /\b(?:write|spell)\s+["'“]?(\w[\w .&'-]*?)["'”]?\s+on(?:to)?\s+(?:the\s+|a\s+|that\s+)?([\w-][\w -]*?)\s*$/)
     ?? match(t, /\blabel\s+(?:the\s+|a\s+|that\s+|this\s+)?((?!for\b|on\b|to\b|of\b|in\b)[\w-][\w -]*?)\s+(?:with\s+|as\s+)?["'“]?(\w[\w .&'-]*?)["'”]?\s*$/);
   if (labelSay) {
@@ -399,12 +400,38 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     return 'labeled';
   }
   const labelColor = match(t, /\b(?:make|color|colour|paint|turn)\s+(?:the\s+)?(?:[\w-]+'?s\s+)?(?:label|text|title|words?)\s+(\w+)\s*$/);
-  if (labelColor) { intents.push({ type: 'set-label', color: labelColor[1] }); return `label ${labelColor[1]}`; }
+  if (labelColor && !/thin|light|regular|medium|bold|heavy|black|serif|sans|mono|script|italic|bigger|larger|smaller|tiny|huge|wide|tight|tighter|center|left|right|tracked/.test(labelColor[1]))
+    { intents.push({ type: 'set-label', color: labelColor[1] }); return `label ${labelColor[1]}`; }
   if (match(t, /\b(?:remove|clear|delete|erase)\s+(?:the\s+|that\s+|its\s+)?(?:[\w-]+'?s\s+)?(?:label|text|title|words?)\s*$/)
     ?? match(t, /\btake\s+(?:the\s+)?(?:label|text)\s+off\b/)) {
     intents.push({ type: 'set-label', content: '' });
     return 'label removed';
   }
+
+  // typography — the words are the product's, the type is the voice's.
+  // "use a serif font", "bold label", "bigger text", "wide tracking",
+  // "center the label", "italic". Each field merges independently.
+  const TN = '(?:label|text|title|words?|letters?|type|font|typeface)';
+  const typeFamily = match(t, /\b(?:use|make it|set|switch to|go with)\s+(?:a\s+|an\s+)?(serif|sans[- ]?serif|sans|mono(?:space)?|script|handwritten|cursive|condensed|typewriter)\s*(?:font|typeface|type)?\s*$/)
+    ?? match(t, new RegExp(`\\b(?:make\\s+)?(?:the\\s+|a\\s+)?${TN}\\s+(serif|sans[- ]?serif|sans|mono(?:space)?|script|handwritten|cursive|condensed|typewriter)\\s*$`));
+  if (typeFamily) {
+    const fam = typeFamily[1].replace(/monospace|typewriter/, 'mono').replace(/sans[- ]?serif/, 'sans').replace(/handwritten|cursive/, 'script');
+    intents.push({ type: 'set-label', font: fam });
+    return `${fam} type`;
+  }
+  const WEIGHTS: Record<string, string> = { thin: '300', light: '300', regular: '400', medium: '500', bold: '700', heavy: '800', black: '900' };
+  const typeWeight = match(t, new RegExp(`\\b(?:make\\s+)?(?:the\\s+)?${TN}\\s+(thin|light|regular|medium|bold|heavy|black)\\s*$`))
+    ?? match(t, new RegExp(`\\b(thin|light|regular|medium|bold|heavy|black)\\s+(?:the\\s+)?${TN}\\s*$`));
+  if (typeWeight) { intents.push({ type: 'set-label', weight: WEIGHTS[typeWeight[1]] }); return `${typeWeight[1]} type`; }
+  const typeSize = match(t, new RegExp(`\\b(?:make\\s+)?(?:the\\s+)?${TN}\\s+(bigger|larger|huge|smaller|tiny)\\s*$`))
+    ?? match(t, new RegExp(`\\b(bigger|larger|huge|smaller|tiny)\\s+(?:the\\s+)?${TN}\\s*$`));
+  if (typeSize) { intents.push({ type: 'set-label', sizeScale: /huge/.test(typeSize[1]) ? 2 : /bigger|larger/.test(typeSize[1]) ? 1.35 : /tiny/.test(typeSize[1]) ? 0.5 : 0.74 }); return `${typeSize[1]} type`; }
+  const typeSpace = match(t, new RegExp(`\\b(?:make\\s+)?(?:the\\s+)?${TN}\\s+(wide|wider|loose|looser|tight|tighter|narrow)\\s*(?:tracking|spacing)?\\s*$`))
+    ?? match(t, /\b(wide|wider|loose|tight|letter[- ]?spaced|tracked)\s*(?:tracking|spacing|letters?)?\s*$/);
+  if (typeSpace) { intents.push({ type: 'set-label', spacing: /tight|narrow/.test(typeSpace[1]) ? 0.02 : /letter|track/.test(typeSpace[1]) ? 0.16 : 0.22 }); return `${typeSpace[1]} tracking`; }
+  const typeAlign = match(t, /\b(center|centre|left|right)[-\s]?align(?:ed)?\s+(?:the\s+)?(?:label|text|title|words?)\b|\b(?:center|centre|align)\s+(?:the\s+)?(?:label|text|title|words?)\s+(?:to the\s+)?(left|center|centre|right)\b|\b(center|centre)\s+(?:the\s+)?(?:label|text|title|words?)\s*$/);
+  if (typeAlign) { intents.push({ type: 'set-label', align: ((typeAlign[1] ?? typeAlign[2] ?? typeAlign[3]).replace('centre', 'center')) as 'left' | 'center' | 'right' }); return 'aligned'; }
+  if (match(t, new RegExp(`\\b(?:make\\s+)?(?:the\\s+)?${TN}\\s+italic\\s*$`)) ?? match(t, new RegExp(`\\bitalics?\\s+${TN}\\s*$`))) { intents.push({ type: 'set-label', italic: true }); return 'italic'; }
 
   // action requests — "build the website", "find a manufacturer",
   // "create the packaging specification", "send this to the designer"
@@ -559,10 +586,10 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   // targeted material — "the legs in walnut", "make the seat leather",
   // "use brushed steel on the back". Only fires when the trailing
   // phrase IS a material spec; pure colors still take set-color below.
-  const useOn = match(t, /^use\s+(.+?)\s+(?:on|for|in)\s+(?:the\s+|a\s+)?(\w[\w -]*?)$/);
-  const inMat = !useOn && match(t, /^(?:make|give|paint|finish|cover|clad|wrap|do|turn)\s+(?:the\s+|a\s+|that\s+)?(\w[\w -]*?)\s+(?:in|with|as|out of)\s+(.+)$/);
-  const bareIn = !useOn && !inMat && match(t, /^(?:the\s+)?(\w[\w -]*?)\s+in\s+(.+)$/);
-  const makeMat = !useOn && !inMat && !bareIn && match(t, /^make\s+(?:the\s+|a\s+|that\s+)?(\w[\w -]*?)\s+(\w[\w -]*?)$/);
+  const useOn = match(t, /^use\s+(.+?)\s+(?:on|for|in)\s+(?:the\s+|a\s+)?(\w[\w -]*?)$/) ?? undefined;
+  const inMat = !useOn ? match(t, /^(?:make|give|paint|finish|cover|clad|wrap|do|turn)\s+(?:the\s+|a\s+|that\s+)?(\w[\w -]*?)\s+(?:in|with|as|out of)\s+(.+)$/) ?? undefined : undefined;
+  const bareIn = !useOn && !inMat ? match(t, /^(?:the\s+)?(\w[\w -]*?)\s+in\s+(.+)$/) ?? undefined : undefined;
+  const makeMat = !useOn && !inMat && !bareIn ? match(t, /^make\s+(?:the\s+|a\s+|that\s+)?(\w[\w -]*?)\s+(\w[\w -]*?)$/) ?? undefined : undefined;
   const tmatName = (useOn?.[2] ?? inMat?.[1] ?? bareIn?.[1] ?? makeMat?.[1])?.trim();
   const tmatRaw = (useOn?.[1] ?? inMat?.[2] ?? bareIn?.[2] ?? makeMat?.[2])?.trim();
   const tmatSpec = tmatRaw && matSpec(tmatRaw);

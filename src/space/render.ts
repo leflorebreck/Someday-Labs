@@ -186,11 +186,22 @@ function makeMesh(T: THREE, p: Part): InstanceType<THREE['Mesh']> {
     // the part's material is the label paper — transparent ink only
     // when none is given
     if (p.material?.color) { ctx.fillStyle = p.material.color; ctx.fillRect(0, 0, cw, ch); }
-    const family = p.text.font && /^[\w -]+$/.test(p.text.font) ? p.text.font : 'system-ui, -apple-system, sans-serif';
-    ctx.font = `600 ${Math.floor(ch * 0.62)}px ${family}`;
-    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    const family = p.text.font && /^[\w ,.'"-]{1,140}$/.test(p.text.font) ? p.text.font : 'system-ui, -apple-system, sans-serif';
+    const weight = p.text.weight && /^\d00$/.test(p.text.weight) ? p.text.weight : ({ light: '300', regular: '400', medium: '500', bold: '700', heavy: '800', black: '900' } as Record<string, string>)[p.text.weight ?? ''] ?? '600';
+    ctx.textBaseline = 'middle';
     ctx.fillStyle = p.text.color && /^#[0-9a-f]{3,8}$|^[\w ]+$/.test(p.text.color) ? p.text.color : '#1c1a17';
-    ctx.fillText(p.text.content, cw / 2, ch / 2);
+    // fit the words to the card — wide-tracked luxury text shrinks
+    // until it honestly fits instead of clipping
+    let px = Math.floor(ch * 0.62);
+    for (let i = 0; i < 8; i++) {
+      ctx.font = `${p.text.italic ? 'italic ' : ''}${weight} ${px}px ${family}`;
+      if ('letterSpacing' in ctx) (ctx as { letterSpacing?: string }).letterSpacing = `${(px * (p.text.spacing ?? 0)).toFixed(1)}px`;
+      if (ctx.measureText(p.text.content).width <= cw * 0.9) break;
+      px = Math.floor(px * 0.88);
+    }
+    const align = p.text.align ?? 'center';
+    ctx.textAlign = align === 'left' ? 'left' : align === 'right' ? 'right' : 'center';
+    ctx.fillText(p.text.content, align === 'left' ? cw * 0.04 : align === 'right' ? cw * 0.96 : cw / 2, ch / 2);
     const tex = new T.CanvasTexture(c);
     tex.anisotropy = 8;
     const decal = new T.Mesh(g, new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));

@@ -529,7 +529,12 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         if (i.content !== undefined) label.content = i.content;
         if (i.color !== undefined) label.color = i.color;
         if (i.size !== undefined) label.size = i.size;
+        if (i.sizeScale !== undefined) label.size = Math.min(0.3, Math.max(0.02, (label.size ?? 0.07) * i.sizeScale));
         if (i.font !== undefined) label.font = i.font;
+        if (i.weight !== undefined) label.weight = i.weight;
+        if (i.spacing !== undefined) label.spacing = i.spacing;
+        if (i.align !== undefined) label.align = i.align;
+        if (i.italic !== undefined) label.italic = i.italic;
         if (o) {
           if (label.content) { o.label = label as WorldObject['label']; bump(o); w.narrative.events.push(`${o.name} reads "${label.content}"`); }
           else if (o.label) { delete o.label; bump(o); w.narrative.events.push(`${o.name}'s label removed`); }

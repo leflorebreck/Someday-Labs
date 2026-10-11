@@ -48,7 +48,7 @@ export interface Part {
   name?: string;
   /** editable surface text — the part renders the canonical label
       as a canvas decal, never a baked texture guess */
-  text?: { content: string; color?: string; font?: string };
+  text?: { content: string; color?: string; font?: string; weight?: string; spacing?: number; align?: 'left' | 'center' | 'right'; italic?: boolean };
 }
 
 export interface SceneNode {
@@ -283,6 +283,51 @@ const applyAttachments = (nodes: SceneNode[], objects: WorldObject[], subjectId?
 // ── surface text — a canonical `label` becomes a decal on the
 // object's front face (+Z extent of its own parts). Content and
 // color come from the object; placement is derived, not authored.
+//
+// Typography resolves like materials do: explicit label fields win;
+// otherwise the idea's taste leans dress the words — "luxury" reaches
+// a wide-tracked serif, "industrial" a heavy condensed mono. Web-safe
+// stacks only — no font files, honest fallbacks.
+const TYPE_PROFILES: Record<string, { font: string; weight: string; spacing: number }> = {
+  luxury:     { font: 'Didot, "Bodoni MT", "Playfair Display", Georgia, serif', weight: '400', spacing: 0.22 },
+  minimal:    { font: 'system-ui, "Helvetica Neue", Arial, sans-serif', weight: '400', spacing: 0.03 },
+  industrial: { font: '"Arial Narrow", "Helvetica Neue Condensed", "Courier New", monospace', weight: '700', spacing: 0.1 },
+  playful:    { font: '"Trebuchet MS", "Segoe UI", system-ui, sans-serif', weight: '700', spacing: 0.05 },
+  vintage:    { font: 'Palatino, "Book Antiqua", Georgia, serif', weight: '600', spacing: 0.12 },
+  script:     { font: '"Brush Script MT", "Segoe Script", "Snell Roundhand", cursive', weight: '400', spacing: 0.03 },
+};
+const TYPE_WORDS: Record<string, keyof typeof TYPE_PROFILES> = {
+  luxury: 'luxury', luxurious: 'luxury', premium: 'luxury', elegant: 'luxury', refined: 'luxury', upscale: 'luxury', fancy: 'luxury', opulent: 'luxury', prestige: 'luxury',
+  minimal: 'minimal', minimalist: 'minimal', modern: 'minimal', clean: 'minimal', swiss: 'minimal', stark: 'minimal', understated: 'minimal',
+  industrial: 'industrial', brutalist: 'industrial', technical: 'industrial', utilitarian: 'industrial', mono: 'industrial', monospace: 'industrial',
+  playful: 'playful', fun: 'playful', friendly: 'playful', casual: 'playful', whimsical: 'playful',
+  vintage: 'vintage', retro: 'vintage', classic: 'vintage', traditional: 'vintage', heritage: 'vintage', timeless: 'vintage', artisan: 'vintage',
+  script: 'script', handwritten: 'script', hand: 'script', artisanal: 'script', craft: 'script', bespoke: 'script',
+};
+const FONT_STACKS: Record<string, string> = {
+  serif: 'Georgia, "Times New Roman", "Playfair Display", serif',
+  sans: 'system-ui, "Helvetica Neue", Arial, sans-serif',
+  mono: '"Courier New", "SF Mono", monospace',
+  script: '"Brush Script MT", "Segoe Script", cursive',
+  condensed: '"Arial Narrow", "Helvetica Neue Condensed", sans-serif',
+};
+const typeLean = (w: WorldState) => {
+  for (const wd of [...(w.taste ?? []), ...w.descriptors, ...(w.style ?? [])]) {
+    const hit = TYPE_WORDS[wd] ?? TYPE_WORDS[wd.replace(/ous$/, 'y')] ?? TYPE_WORDS[wd.replace(/ist$/, 'al')];
+    if (hit) return TYPE_PROFILES[hit];
+  }
+  return null;
+};
+const typeStyle = (label: NonNullable<WorldObject['label']>, w: WorldState) => {
+  const lean = typeLean(w);
+  return {
+    font: label.font ? (FONT_STACKS[label.font] ?? label.font) : lean?.font ?? 'system-ui, -apple-system, sans-serif',
+    weight: label.weight ?? lean?.weight ?? '600',
+    spacing: label.spacing ?? lean?.spacing ?? 0.04,
+    align: label.align ?? 'center' as const,
+    italic: label.italic ?? false,
+  };
+};
 const applyLabels = (nodes: SceneNode[], w: WorldState) => {
   const byId = new Map(nodes.map((n) => [n.id, n]));
   const targets: { id: string; label: NonNullable<WorldObject['label']> }[] = [
@@ -302,13 +347,14 @@ const applyLabels = (nodes: SceneNode[], w: WorldState) => {
     }
     midY /= Math.max(1, n.parts.length);
     const lh = label.size ?? 0.07;                           // nominal letter height, meters
-    const w = Math.min(span * 0.92, lh * 0.62 * label.content.length + lh);
+    const ts = typeStyle(label, w);
+    const lw = Math.min(span * 0.92, lh * 0.62 * label.content.length + lh);
     n.parts.push({
-      shape: 'plane', size: [w, lh * 1.6, 0],
+      shape: 'plane', size: [lw, lh * 1.6, 0],
       offset: [0, midY, front + 0.003],
       material: { color: '#ffffff', roughness: 0.8 },
       castShadow: false, name: 'label-decal',
-      text: { content: label.content, color: label.color, font: label.font },
+      text: { content: label.content, color: label.color, ...ts },
     });
   }
 };

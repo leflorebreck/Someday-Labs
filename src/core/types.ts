@@ -53,12 +53,21 @@ export interface WorldObject extends Entity {
   placedOn?: string;            // entity id this object rests on (drop-on-target / "put the vase on the table") — canonical
   attachOffset?: [number, number, number];  // structural attach: local translation under `parent` — the free object's local transform. Absent → scene derives face-flush. Canonical.
   attachYaw?: number;              // parent's rotateY at attach — the join's frame; a carrier's turn swings its members by the delta. Canonical.
-  label?: {                        // editable surface text — real canonical content, rendered as a decal; never a texture fake
-    content: string;
-    color?: string;
-    size?: number;                 // nominal letter height in meters
-    font?: string;
-  };
+  label?: TextSpec;                // editable surface text — real canonical content, rendered as a decal; never a texture fake
+}
+
+// canonical typography — every field independent; absent fields
+// resolve from the idea's taste leans (luxury → serif, wide tracked)
+// at scene derivation, so style words dress the words too
+export interface TextSpec {
+  content: string;
+  color?: string;                  // ink
+  size?: number;                   // nominal letter height, meters
+  font?: string;                   // 'serif'|'sans'|'mono'|'script'|'condensed' or a CSS family stack
+  weight?: string;                 // 'light'|'regular'|'medium'|'bold' or '300'..'900'
+  spacing?: number;                // letter tracking, em fraction
+  align?: 'left' | 'center' | 'right';
+  italic?: boolean;
 }
 
 export interface Environment {
@@ -281,12 +290,7 @@ export interface ProductSpec {
 export interface ImaginationState {
   subject: string | null;
   subjectId?: string;
-  subjectLabel?: {               // the product's own editable text — canonical content decal'd onto the subject node
-    content: string;
-    color?: string;
-    size?: number;
-    font?: string;
-  };
+  subjectLabel?: TextSpec;         // the product's own editable text — canonical content decal'd onto the subject node
   entitySequence?: number;
   subjectKind: SubjectKind;
   representation: Representation;
@@ -370,7 +374,7 @@ export type Intent =
   | { type: 'place-on'; id?: string; match?: string; targetId?: string; targetMatch?: string }  // drop-on-target / "put the vase on the table" — the object rests on the entity's top surface
   | { type: 'attach-entity'; id?: string; match?: string; targetId?: string; targetMatch?: string; offset?: [number, number, number] }  // side-drop / "attach the cushion to the seat" — structural join: parent membership + local offset
   | { type: 'detach-entity'; id?: string; match?: string }   // "detach the cushion" — leaves the assembly, resumes layout/offset semantics
-  | { type: 'set-label'; id?: string; match?: string; content?: string; color?: string; size?: number; font?: string }  // "the label should say FIZZ" — edits the object's canonical text decal
+  | { type: 'set-label'; id?: string; match?: string; content?: string; color?: string; size?: number; sizeScale?: number; font?: string; weight?: string; spacing?: number; align?: 'left' | 'center' | 'right'; italic?: boolean }  // "the label should say FIZZ" — edits the object's canonical text decal; sizeScale multiplies the current height
   | { type: 'focus'; match: string }                      // "look at the counter" / reframe on entity
   | { type: 'undo' }                                      // revert latest world mutation
   | { type: 'redo' }

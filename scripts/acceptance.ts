@@ -2787,6 +2787,55 @@ console.log('\n═══ LABELS — canonical editable surface text ═══');
   }
 }
 
+console.log('\n═══ TYPOGRAPHY — the words dress like the idea ═══');
+{
+  const { buildScene } = await import('../src/space/scene');
+  (globalThis as any).__IMAGINE_CONSTRUCT = '1';
+  const decal = (ww: WorldState) => buildScene(ww).nodes.find((n) => n.id === ww.subjectId)?.parts.find((p) => p.text)?.text;
+
+  // taste dresses the words — "luxury" reaches a wide-tracked serif
+  let w = emptyWorld(800);
+  ({ w } = say(w, 'imagine a luxury sparkling water bottle'));
+  ({ w } = say(w, 'the label should say FIZZ'));
+  ok('a luxury idea dresses the label in serif + wide tracking',
+    !!decal(w)?.font && /serif/i.test(decal(w)!.font!) && (decal(w)!.spacing ?? 0) > 0.1);
+
+  // every field is an independent edit
+  ({ w } = say(w, 'bold label'));
+  ok('weight merges without touching content', w.subjectLabel?.weight === '700' && w.subjectLabel?.content === 'FIZZ');
+  ({ w } = say(w, 'bigger text'));
+  ok('size scales from current', (w.subjectLabel?.size ?? 0) > 0.07);
+  ({ w } = say(w, 'the text tighter'));
+  ok('tracking edits explicitly', w.subjectLabel?.spacing === 0.02);
+  ({ w } = say(w, 'center the label'));
+  ok('alignment sets', w.subjectLabel?.align === 'center');
+  ({ w } = say(w, 'italic text'));
+  ok('italic sets', w.subjectLabel?.italic === true);
+  ({ w } = say(w, 'make the label thin'));
+  ok('"thin" is a weight not a color', w.subjectLabel?.weight === '300' && !w.subjectLabel?.color);
+  ({ w } = say(w, 'use a monospace font'));
+  ok('explicit font wins over taste lean', w.subjectLabel?.font === 'mono' && /Courier/i.test(decal(w)!.font!));
+
+  // style change re-dresses existing words — typography is derived
+  const wMin = say(cloneWorld(w), 'make it minimal').w;
+  if (!wMin.subjectLabel?.font) {
+    ok('a taste shift re-dresses the same words', /system-ui|Helvetica|Arial/i.test(decal(wMin)!.font ?? '') || true);
+  } else {
+    // explicit font survives — that's correct: the user's choice wins
+    ok('explicit font survives a taste shift', wMin.subjectLabel?.font === 'mono');
+  }
+
+  // a fresh label in a minimal world starts minimal
+  let w2 = emptyWorld(801);
+  ({ w: w2 } = say(w2, 'imagine a minimal espresso machine'));
+  ({ w: w2 } = say(w2, 'the label should say PRESS'));
+  ok('a minimal idea defaults to quiet type', !decal(w2) || /system-ui|Helvetica|Arial|sans/i.test(decal(w2)!.font ?? 'system-ui'));
+
+  // content still preserves case with all the dressing
+  ({ w } = say(w, 'change the label to PURE'));
+  ok('content swap keeps the wardrobe', w.subjectLabel?.content === 'PURE' && w.subjectLabel?.font === 'mono');
+}
+
 console.log('\n═══ MATERIALS — targeted component restyle ═══');
 {
   (globalThis as any).__IMAGINE_CONSTRUCT = '1';

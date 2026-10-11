@@ -53,6 +53,12 @@ export interface WorldObject extends Entity {
   placedOn?: string;            // entity id this object rests on (drop-on-target / "put the vase on the table") — canonical
   attachOffset?: [number, number, number];  // structural attach: local translation under `parent` — the free object's local transform. Absent → scene derives face-flush. Canonical.
   attachYaw?: number;              // parent's rotateY at attach — the join's frame; a carrier's turn swings its members by the delta. Canonical.
+  label?: {                        // editable surface text — real canonical content, rendered as a decal; never a texture fake
+    content: string;
+    color?: string;
+    size?: number;                 // nominal letter height in meters
+    font?: string;
+  };
 }
 
 export interface Environment {
@@ -275,6 +281,12 @@ export interface ProductSpec {
 export interface ImaginationState {
   subject: string | null;
   subjectId?: string;
+  subjectLabel?: {               // the product's own editable text — canonical content decal'd onto the subject node
+    content: string;
+    color?: string;
+    size?: number;
+    font?: string;
+  };
   entitySequence?: number;
   subjectKind: SubjectKind;
   representation: Representation;
@@ -358,6 +370,7 @@ export type Intent =
   | { type: 'place-on'; id?: string; match?: string; targetId?: string; targetMatch?: string }  // drop-on-target / "put the vase on the table" — the object rests on the entity's top surface
   | { type: 'attach-entity'; id?: string; match?: string; targetId?: string; targetMatch?: string; offset?: [number, number, number] }  // side-drop / "attach the cushion to the seat" — structural join: parent membership + local offset
   | { type: 'detach-entity'; id?: string; match?: string }   // "detach the cushion" — leaves the assembly, resumes layout/offset semantics
+  | { type: 'set-label'; id?: string; match?: string; content?: string; color?: string; size?: number; font?: string }  // "the label should say FIZZ" — edits the object's canonical text decal
   | { type: 'focus'; match: string }                      // "look at the counter" / reframe on entity
   | { type: 'undo' }                                      // revert latest world mutation
   | { type: 'redo' }

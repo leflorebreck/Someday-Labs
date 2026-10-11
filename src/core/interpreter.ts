@@ -182,7 +182,7 @@ function rewindTarget(t: string): string | undefined {
   return raw.replace(/\s+(change|edit|addition|version)$/,'').replace(/^the\s+/,'');
 }
 
-function interpretPart(part: string, ctx: Ctx, intents: Intent[]): string | undefined {
+function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string): string | undefined {
   let caption: string | undefined;
   const t = part;
   const w = ctx.world;
@@ -341,6 +341,61 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[]): string | unde
     intents.push({ type: 'develop-query', query: 'cheapest' });
     return 'the cheapest path';
   }
+  // editable surface text — canonical label content decal'd onto the
+  // object, not a texture suggestion. "the label should say FIZZ",
+  // "label the bottle FIZZ", "write FIZZ on the bottle", "put FIZZ on
+  // the bottle", "give the bottle a red label", "make the label red",
+  // "remove the label". Must precede run-action ("make the label…"
+  // contains an action keyword) and place-on ("put X on Y").
+  const rawContent = (lowered: string) => {
+    const ci = raw ? raw.toLowerCase().indexOf(lowered.toLowerCase()) : -1;
+    return ci >= 0 ? (raw as string).slice(ci, ci + lowered.length) : lowered;
+  };
+  const labelTarget = (name: string | undefined) => {
+    const e = name && w ? findEntity(w, name) : null;
+    return e?.kind === 'object' ? w!.objects.find((o) => o.name === e.name)?.name : undefined;
+  };
+  const labelSay = match(t, /\b(?:the\s+)?(?:label|text|title|word|words)\s+(?:should\s+|must\s+|needs?\s+to\s+)?(?:say|says|read|reads|be|spell)\s+["'“]?(.+?)["'”]?\s*$/)
+    ?? match(t, /\b(?:write|spell)\s+["'“]?(\w[\w .&'-]*?)["'”]?\s+on(?:to)?\s+(?:the\s+|a\s+|that\s+)?([\w-][\w -]*?)\s*$/)
+    ?? match(t, /\blabel\s+(?:the\s+|a\s+|that\s+|this\s+)?((?!for\b|on\b|to\b|of\b|in\b)[\w-][\w -]*?)\s+(?:with\s+|as\s+)?["'“]?(\w[\w .&'-]*?)["'”]?\s*$/);
+  if (labelSay) {
+    // alternation order: [content] | [content,target] | [target,content]
+    const content = labelSay[2] && /^(?:write|spell)/.test(labelSay[0]) ? labelSay[1]
+      : labelSay[2] ? labelSay[2] : labelSay[1];
+    const targetName = labelSay[2] && /^label/.test(labelSay[0]) ? labelSay[1]
+      : labelSay[2] && /^(?:write|spell)/.test(labelSay[0]) ? labelSay[2] : undefined;
+    const kept = rawContent(content.trim());
+    intents.push({ type: 'set-label', match: labelTarget(targetName?.trim()), content: kept });
+    return `labeled "${kept}"`;
+  }
+  const putText = match(t, /\b(?:put|place|set)\s+(the\s+(?:text|word|label|name)\s+)?["'“]?(?:the\s+)?(\w[\w .&'-]*?)["'”]?\s+on(?:to)?\s+(?:the\s+|a\s+)?([\w-][\w -]*?)\s*$/);
+  if (putText) {
+    const kept = rawContent(putText[2].trim());
+    const quoted = !!raw && (raw.includes(`"${kept}`) || raw.includes(`'${kept}`) || raw.includes(`“${kept}`));
+    // text only when signalled — a marker word ("put the text FIZZ
+    // on…"), a quote, or all-caps writing. Otherwise it's place-on.
+    const isText = !!putText[1] || quoted || (/[A-Z]/.test(kept) && !/[a-z]/.test(kept));
+    if (isText && !(w && putText[1] === undefined && findEntity(w, putText[2].trim()))) {
+      intents.push({ type: 'set-label', match: labelTarget(putText[3].trim()), content: kept });
+      return `labeled "${kept}"`;
+    }
+  }
+  const giveLabel = match(t, /\b(?:give|add)\s+(?:the\s+|a\s+)?([\w-][\w -]*?)\s+a\s+(?:(\w+)\s+)?label\b(?:\s+(?:that\s+say[s]?|reading|with|saying)\s+["'“]?(\w[\w .&'-]*?)["'”]?)?\s*$/);
+  if (giveLabel) {
+    const i: Extract<Intent, { type: 'set-label' }> = { type: 'set-label', match: labelTarget(giveLabel[1].trim()) };
+    if (giveLabel[3]) i.content = rawContent(giveLabel[3].trim());
+    if (giveLabel[2]) i.color = giveLabel[2];
+    intents.push(i);
+    return 'labeled';
+  }
+  const labelColor = match(t, /\b(?:make|color|colour|paint|turn)\s+(?:the\s+)?(?:[\w-]+'?s\s+)?(?:label|text|title|words?)\s+(\w+)\s*$/);
+  if (labelColor) { intents.push({ type: 'set-label', color: labelColor[1] }); return `label ${labelColor[1]}`; }
+  if (match(t, /\b(?:remove|clear|delete|erase)\s+(?:the\s+|that\s+|its\s+)?(?:[\w-]+'?s\s+)?(?:label|text|title|words?)\s*$/)
+    ?? match(t, /\btake\s+(?:the\s+)?(?:label|text)\s+off\b/)) {
+    intents.push({ type: 'set-label', content: '' });
+    return 'label removed';
+  }
+
   // action requests — "build the website", "find a manufacturer",
   // "create the packaging specification", "send this to the designer"
   const runAct = match(t, /\b(?:build|create|make|produce|draft|generate|prepare|define|design|write|develop)\s+(?:the\s+|a\s+)?(.+(?:specification|spec|website|packaging|label|logo|prototype|document|assets?|campaign|package|brand|menu|plan|outline|script))\b/)
@@ -609,6 +664,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[]): string | unde
     intents.push({ type: 'resize-entity', match: scl[1].trim(), factor: /smaller/.test(scl[3] ?? '') ? 1 / n : n });
     return `resized ${scl[1].trim()}`;
   }
+
 
   // structural joins — "attach the cushion to the seat", "mount the
   // shelf on the wall", "connect the wing to the fuselage". Distinct
@@ -1148,7 +1204,7 @@ export function interpret(text: string, ctx: Ctx): Interpretation {
   let caption: string | undefined;
 
   for (const part of parts) {
-    const c = interpretPart(part, fullCtx, intents);
+    const c = interpretPart(part, fullCtx, intents, text);
     if (c) caption = c;
   }
 

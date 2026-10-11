@@ -176,6 +176,30 @@ function makeMesh(T: THREE, p: Part): InstanceType<THREE['Mesh']> {
       g = r > 0.004 ? new T.RoundedBoxGeometry(bw, bh, bd, 3, r) : new T.BoxGeometry(bw, bh, bd);
     }
   }
+  // editable surface text — canonical label content drawn honestly
+  // onto a canvas decal; the words are the object's, the pixels are ink
+  if (p.text?.content) {
+    const cw = 1024, ch = 256;
+    const c = document.createElement('canvas'); c.width = cw; c.height = ch;
+    const ctx = c.getContext('2d')!;
+    ctx.clearRect(0, 0, cw, ch);
+    // the part's material is the label paper — transparent ink only
+    // when none is given
+    if (p.material?.color) { ctx.fillStyle = p.material.color; ctx.fillRect(0, 0, cw, ch); }
+    const family = p.text.font && /^[\w -]+$/.test(p.text.font) ? p.text.font : 'system-ui, -apple-system, sans-serif';
+    ctx.font = `600 ${Math.floor(ch * 0.62)}px ${family}`;
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = p.text.color && /^#[0-9a-f]{3,8}$|^[\w ]+$/.test(p.text.color) ? p.text.color : '#1c1a17';
+    ctx.fillText(p.text.content, cw / 2, ch / 2);
+    const tex = new T.CanvasTexture(c);
+    tex.anisotropy = 8;
+    const decal = new T.Mesh(g, new T.MeshBasicMaterial({ map: tex, transparent: true, depthWrite: false }));
+    decal.name = p.name ?? 'label-decal';
+    decal.renderOrder = 3;                  // ink rides over the surface it labels
+    if (p.offset) decal.position.set(...p.offset);
+    if (p.rotate) decal.rotation.set(...p.rotate);
+    return decal;
+  }
   const mesh = new T.Mesh(g, makeMaterial(T, p.material));
   mesh.name = p.name ?? '';                // part identity — lets a rebuild
                                            // morph "the same thing" instead

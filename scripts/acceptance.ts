@@ -2701,4 +2701,90 @@ console.log('\n═══ ASSEMBLY YAW — carrier turn swings members ═══'
   }
 }
 
+console.log('\n═══ LABELS — canonical editable surface text ═══');
+{
+  const { buildScene } = await import('../src/space/scene');
+  const { stateHash } = await import('../src/core/hash');
+  (globalThis as any).__IMAGINE_CONSTRUCT = '1';
+
+  // subject-level label — the product's own words
+  let w = emptyWorld(400);
+  ({ w } = say(w, 'imagine a sparkling water bottle'));
+  const sh0 = stateHash(w);
+  let { intents } = say(cloneWorld(w), 'the label should say FIZZ');
+  ok('"the label should say FIZZ" emits set-label', intents.some((i) => i.type === 'set-label'));
+  ({ w } = say(w, 'the label should say FIZZ'));
+  ok('label content is canonical — case preserved', w.subjectLabel?.content === 'FIZZ');
+  ok('label is a real mutation — hash moved', stateHash(w) !== sh0);
+
+  ({ w } = say(w, 'make the label gold'));
+  ok('color edit merges, keeps the words', w.subjectLabel?.color === 'gold' && w.subjectLabel?.content === 'FIZZ');
+
+  ({ w } = say(w, 'label the bottle POP'));
+  ok('explicit subject target replaces content', w.subjectLabel?.content === 'POP');
+
+  ({ w } = say(w, 'put CRISP on the bottle'));
+  ok('"put X on the Y" writes text when X is writing', w.subjectLabel?.content === 'CRISP');
+
+  ({ w } = say(w, 'give the bottle a red label'));
+  ok('"give … a red label" colors without erasing', w.subjectLabel?.color === 'red' && w.subjectLabel?.content === 'CRISP');
+
+  ({ w } = say(w, 'give the bottle a label that says SPARKLING'));
+  ok('"a label that says …" sets content', w.subjectLabel?.content === 'SPARKLING');
+
+  // scene derivation — the canonical words become a decal part
+  const decalPart = (ww: WorldState, id: string | undefined) =>
+    buildScene(ww).nodes.find((n) => n.id === id)?.parts.find((p) => p.text);
+  ok('subject node carries a text decal', decalPart(w, w.subjectId)?.text?.content === 'SPARKLING'
+    && decalPart(w, w.subjectId)?.text?.color === 'red');
+
+  // negative — a lowercase placement is NOT writing
+  const wNeg = cloneWorld(w);
+  const negInt = say(wNeg, 'put the glass on the table').intents;
+  ok('"put the glass on the table" is not a label', !negInt.some((i) => i.type === 'set-label')
+    && wNeg.subjectLabel?.content === 'SPARKLING');
+
+  // remove — canonical clear
+  ({ w } = say(w, 'remove the label'));
+  ok('label removal clears canonical state', w.subjectLabel === undefined && !decalPart(w, w.subjectId));
+
+  // object-level label — a component's words
+  let wc = emptyWorld(401);
+  ({ w: wc } = say(wc, 'build a chair'));
+  const seat = wc.objects.find((o) => o.name === 'seat');
+  if (seat) {
+    ({ w: wc } = say(wc, 'label the seat MINE'));
+    const labeled = wc.objects.find((o) => o.id === seat.id);
+    ok('component label lands on the object', labeled?.label?.content === 'MINE');
+    ok('component node carries a text decal', decalPart(wc, seat.id)?.text?.content === 'MINE');
+    const wColor = say(cloneWorld(wc), 'make the label blue').w;
+    ok('color-only edit finds the labeled component', wColor.objects.find((o) => o.id === seat.id)?.label?.color === 'blue');
+  } else { ok('component label lands on the object', false); ok('component node carries a text decal', false); ok('color-only edit finds the labeled component', false); }
+
+  // persistence — labels survive serialize/restore
+  const round = JSON.parse(JSON.stringify(cloneWorld(wc)));
+  ok('persisted state keeps the component label', round.objects.find((o: { id: string }) => o.id === seat?.id)?.label?.content === 'MINE');
+  const roundB = JSON.parse(JSON.stringify(cloneWorld(say(cloneWorld(w), 'the label should say FIZZ').w)));
+  ok('persisted state keeps the subject label', roundB.subjectLabel?.content === 'FIZZ');
+
+  // engine undo/redo — the words unwind like any commit
+  {
+    const { ImagineEngine } = await import('../src/state/engine');
+    const eng = new ImagineEngine();
+    eng.startFresh();
+    eng.type('imagine a sparkling water bottle');
+    await tick(1400);
+    eng.type('the label should say FIZZ');
+    await tick(1400);
+    let snap: { world: WorldState } | null = null;
+    eng.subscribe((s) => (snap = s as { world: WorldState }));
+    ok('engine label lands', snap!.world.subjectLabel?.content === 'FIZZ');
+    eng.undo(); await tick(60);
+    ok('undo removes the label', snap!.world.subjectLabel === undefined);
+    eng.redo(); await tick(60);
+    ok('redo restores the label', snap!.world.subjectLabel?.content === 'FIZZ');
+    eng.dispose();
+  }
+}
+
 process.exit(failures ? 1 : 0);

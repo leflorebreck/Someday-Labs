@@ -517,6 +517,28 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         w.narrative.events.push(`detached ${o.name}${was ? ` from ${was.name}` : ''}`);
         break;
       }
+      case 'set-label': {
+        // editable surface text — canonical content on the object,
+        // rendered as a decal. Only the named fields change; every
+        // other property of the thing stays exactly as it was.
+        const o = (i.id ? w.objects.find((x) => x.id === i.id) : null)
+          ?? (i.match ? w.objects.find((x) => x.name === i.match || x.name.includes(i.match!) || i.match!.includes(x.name)) : null)
+          ?? w.objects.find((x) => x.label)                            // the already-labeled thing
+          ?? w.objects.find((x) => w.subject && (x.name === w.subject.toLowerCase() || /body|shell|bottle|can|box|jar/.test(x.name)));
+        const label = { ...(o ? (o.label ?? { content: '' }) : (w.subjectLabel ?? { content: '' })) };
+        if (i.content !== undefined) label.content = i.content;
+        if (i.color !== undefined) label.color = i.color;
+        if (i.size !== undefined) label.size = i.size;
+        if (i.font !== undefined) label.font = i.font;
+        if (o) {
+          if (label.content) { o.label = label as WorldObject['label']; bump(o); w.narrative.events.push(`${o.name} reads "${label.content}"`); }
+          else if (o.label) { delete o.label; bump(o); w.narrative.events.push(`${o.name}'s label removed`); }
+          else w.narrative.events.push('label — nothing to write on');
+        } else if (label.content) { w.subjectLabel = label; w.narrative.events.push(`${w.subject ?? 'it'} reads "${label.content}"`); }
+        else if (w.subjectLabel) { delete w.subjectLabel; w.narrative.events.push('label removed'); }
+        else w.narrative.events.push('label — nothing to write on');
+        break;
+      }
       case 'focus': {
         const e = findEntity(w, i.match);
         if (e) { w.camera.shot = 'close'; w.camera.zoom = Math.max(w.camera.zoom, 0.7); }

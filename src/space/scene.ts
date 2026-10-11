@@ -46,6 +46,9 @@ export interface Part {
   material: MaterialSpec;                // fallback when a glb part carries its own materials
   castShadow?: boolean;
   name?: string;
+  /** editable surface text — the part renders the canonical label
+      as a canvas decal, never a baked texture guess */
+  text?: { content: string; color?: string; font?: string };
 }
 
 export interface SceneNode {
@@ -275,6 +278,39 @@ const applyAttachments = (nodes: SceneNode[], objects: WorldObject[], subjectId?
       }
       pending.splice(i, 1);
     }
+};
+
+// ── surface text — a canonical `label` becomes a decal on the
+// object's front face (+Z extent of its own parts). Content and
+// color come from the object; placement is derived, not authored.
+const applyLabels = (nodes: SceneNode[], w: WorldState) => {
+  const byId = new Map(nodes.map((n) => [n.id, n]));
+  const targets: { id: string; label: NonNullable<WorldObject['label']> }[] = [
+    ...w.objects.filter((o) => o.label?.content).map((o) => ({ id: o.id, label: o.label! })),
+    ...(w.subjectLabel?.content && w.subjectId ? [{ id: w.subjectId, label: w.subjectLabel }] : []),
+  ];
+  for (const { id, label } of targets) {
+    const n = byId.get(id);
+    if (!n) continue;
+    // front = the deepest +Z extent among the node's own parts
+    let front = 0, midY = 0, span = 0.2;
+    for (const p of n.parts) {
+      const halfZ = p.size ? p.size[2] / 2 : (p.radius ?? 0);
+      front = Math.max(front, (p.offset?.[2] ?? 0) + halfZ);
+      midY += (p.offset?.[1] ?? 0) + (p.height ?? p.size?.[1] ?? 0) / 2;
+      span = Math.max(span, p.size?.[0] ?? (p.radius ?? 0.1) * 2);
+    }
+    midY /= Math.max(1, n.parts.length);
+    const lh = label.size ?? 0.07;                           // nominal letter height, meters
+    const w = Math.min(span * 0.92, lh * 0.62 * label.content.length + lh);
+    n.parts.push({
+      shape: 'plane', size: [w, lh * 1.6, 0],
+      offset: [0, midY, front + 0.003],
+      material: { color: '#ffffff', roughness: 0.8 },
+      castShadow: false, name: 'label-decal',
+      text: { content: label.content, color: label.color, font: label.font },
+    });
+  }
 };
 
 // ── primitive builders — pure parametric parts ───────────────
@@ -790,6 +826,7 @@ export function buildScene(w: WorldState): SceneSpec {
         scale: sizeOf(o, ow), heightScale: heightOf(ow), widthScale: widthOf(ow) });
     }
     applyAttachments(nodes, w.objects, w.subjectId);
+    applyLabels(nodes, w);
     applyStacking(nodes, w.objects);
     const camera = cameraFor(w, 1);
     const top = Math.max(...nodes.map((n) => n.position[1] + (n.parts[0].size?.[1] ?? 0) * n.scale * n.heightScale / 2));
@@ -847,6 +884,7 @@ export function buildScene(w: WorldState): SceneSpec {
       position: [1.4 + i * 0.7, 0, 0.7], rotationY: -0.4, scale: scaleOf(c.descriptors), heightScale: heightOf(c.descriptors), widthScale: widthOf(c.descriptors),
     }));
     applyAttachments(nodes, w.objects, w.subjectId);
+    applyLabels(nodes, w);
     applyStacking(nodes, w.objects);
     return { nodes, ground, lights: lightsFor(mood, false, allWords), camera: cameraFor(w, 1), ambient: mood === 'night' ? 0.2 : 0.45, mood, sky: skyFor(w, ground, mood) };
   }
@@ -874,6 +912,7 @@ export function buildScene(w: WorldState): SceneSpec {
     position: [i * 0.8 - 0.4, 0, 1.1], rotationY: Math.PI * 0.9, scale: scaleOf(c.descriptors), heightScale: heightOf(c.descriptors), widthScale: widthOf(c.descriptors),
   }));
   applyAttachments(nodes, objs, w.subjectId);
+  applyLabels(nodes, w);
   applyStacking(nodes, objs);
   return {
     nodes,

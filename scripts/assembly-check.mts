@@ -29,7 +29,12 @@ const ok = (label: string, cond: boolean) => { console.log(`  ${cond ? '✓' : '
 const objs = () => page.evaluate(() => {
   const h = JSON.parse(localStorage.getItem('imagine.history.v1') ?? 'null');
   const node = h?.nodes.find((n: any) => n.id === h.headId);
-  return (node?.world?.objects ?? []).map((o: any) => ({ id: o.id, name: o.name, parent: o.parent, off: o.attachOffset, yaw: o.attachYaw, rot: o.rotateY }));
+  return (node?.world?.objects ?? []).map((o: any) => ({ id: o.id, name: o.name, parent: o.parent, off: o.attachOffset, yaw: o.attachYaw, rot: o.rotateY, label: o.label }));
+});
+const world = () => page.evaluate(() => {
+  const h = JSON.parse(localStorage.getItem('imagine.history.v1') ?? 'null');
+  const node = h?.nodes.find((n: any) => n.id === h.headId);
+  return node?.world ?? null;
 });
 
 // ── chair: a free member joins a generated assembly ─────────
@@ -171,6 +176,31 @@ console.log('    restored world:', JSON.stringify(os));
 t = os.find((o: any) => o.name === 'table');
 const bar2 = os.find((o: any) => /bar/.test(o.name));
 ok('the join survives reload', !!t && !!bar2 && t.parent === bar2.id);
+
+// ── labels: canonical text decal'd onto the product ─────────
+// a fresh product world — "the label should say …" writes to the
+// subject, a component gets its own words, reload keeps both
+await page.evaluate(() => localStorage.clear());
+await page.reload();
+await page.waitForTimeout(600);
+await say('imagine a sparkling water bottle', 3400);
+await canvas.waitFor({ timeout: 15000 });
+await say('the label should say FIZZ');
+await say('make the label gold');
+let wl = await world();
+ok('subject label lands with case preserved', wl?.subjectLabel?.content === 'FIZZ');
+ok('label color merges without erasing', wl?.subjectLabel?.color === 'gold' && wl?.subjectLabel?.content === 'FIZZ');
+await say('label the bottle POP');
+wl = await world();
+ok('explicit target edits the same label', wl?.subjectLabel?.content === 'POP');
+await page.screenshot({ path: '/tmp/imagine-label.png' });
+await page.reload();
+await page.waitForTimeout(2500);
+wl = await world();
+ok('the label survives reload', wl?.subjectLabel?.content === 'POP' && wl?.subjectLabel?.color === 'gold');
+await say('remove the label');
+wl = await world();
+ok('label removal is canonical', !wl?.subjectLabel);
 
 await page.screenshot({ path: '/tmp/imagine-asm-final.png' });
 console.log('pageerrors:', errs.length ? errs : 'none');

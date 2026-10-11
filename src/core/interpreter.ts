@@ -57,6 +57,16 @@ const OBJECT_WORDS =
 
 const MATERIALS = /\b(marble|wood|wooden|oak|walnut|brass|copper|steel|glass|concrete|leather|velvet|linen|stone|brick|terra ?cotta|ceramic|iron|gold|silver|chrome)\b/g;
 
+// a phrase that is ENTIRELY a material spec — finish modifiers plus
+// material nouns; color words are extracted separately. "matte black"
+// → material 'matte' + set-color 'black'; "walnut" → 'walnut';
+// "paris" → null (it's a place, not a material)
+const MAT_SPEC_WORD = /^(?:brushed|polished|matte|satin|smoked|frosted|clear|tinted|glossy|anodized|stainless|raw|rough|powder|coated|wood|wooden|walnut|oak|ash|pine|teak|mahogany|steel|aluminum|aluminium|titanium|brass|chrome|iron|glass|crystal|leather|suede|fabric|linen|velvet|canvas|marble|granite|stone|concrete|ceramic|porcelain|plastic|rubber|silicone|metal|paper|cardboard|lacquer|enamel|wicker|rattan|bamboo|cork|resin)$/;
+const matSpec = (s: string): string | null => {
+  const rest = s.trim().split(/\s+/).filter((x) => !COLORS.has(x) && !/^(of|the|a|an)$/.test(x));
+  return rest.length > 0 && rest.every((x) => MAT_SPEC_WORD.test(x)) ? rest.join(' ') : null;
+};
+
 const STYLE_RE = /\b(french|italian|japanese|mediterranean|scandinavian|moroccan|mexican|american|european|english|parisian|tuscan|nordic|minimal|minimalist|modern|contemporary|brutalist|industrial|rustic|vintage|retro|art ?deco|mid-?century|victorian|gothic|colonial|bauhaus|wabi-?sabi|futurist|cyberpunk|cozy|cosy|luxurious|luxury|elegant|moody|airy|bright)\b/g;
 
 const SCALE_WORDS: Array<[RegExp, 'smaller' | 'larger' | 'intimate' | 'grand']> = [
@@ -546,6 +556,23 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     }
   }
 
+  // targeted material — "the legs in walnut", "make the seat leather",
+  // "use brushed steel on the back". Only fires when the trailing
+  // phrase IS a material spec; pure colors still take set-color below.
+  const useOn = match(t, /^use\s+(.+?)\s+(?:on|for|in)\s+(?:the\s+|a\s+)?(\w[\w -]*?)$/);
+  const inMat = !useOn && match(t, /^(?:make|give|paint|finish|cover|clad|wrap|do|turn)\s+(?:the\s+|a\s+|that\s+)?(\w[\w -]*?)\s+(?:in|with|as|out of)\s+(.+)$/);
+  const bareIn = !useOn && !inMat && match(t, /^(?:the\s+)?(\w[\w -]*?)\s+in\s+(.+)$/);
+  const makeMat = !useOn && !inMat && !bareIn && match(t, /^make\s+(?:the\s+|a\s+|that\s+)?(\w[\w -]*?)\s+(\w[\w -]*?)$/);
+  const tmatName = (useOn?.[2] ?? inMat?.[1] ?? bareIn?.[1] ?? makeMat?.[1])?.trim();
+  const tmatRaw = (useOn?.[1] ?? inMat?.[2] ?? bareIn?.[2] ?? makeMat?.[2])?.trim();
+  const tmatSpec = tmatRaw && matSpec(tmatRaw);
+  if (tmatName && tmatSpec) {
+    const colors = tmatRaw.split(/\s+/).filter((x) => COLORS.has(x));
+    intents.push({ type: 'use-material', material: tmatSpec, scope: 'all', match: tmatName });
+    if (colors[0]) intents.push({ type: 'set-color', match: tmatName, color: colors[0] });
+    return `${tmatName} → ${tmatSpec}`;
+  }
+
   const targeted = match(t, /^make\s+(the\s+\w+|that\s+\w+|him|her|them)\s+(\w+)(?:\s+and\s+(\w+))?$/);
   if (targeted && !/\b(lighting|lights?|mood|weather|time|palette|atmosphere)\b/.test(targeted[1]) && !/^(a|an|the)$/.test(targeted[2])) {
     for (const value of targeted.slice(2).filter(Boolean))
@@ -1029,8 +1056,10 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     if (re.test(t)) { intents.push({ type: 'set-weather', weather }); caption ??= weather; break; }
   const loc = extractLocation(t);
   if (loc && /\b(in|at|near|coast|outside|downtown|to|from)\b/.test(t) && !left && !went) {
-    // avoid capturing times/objects as locations
-    if (!TIMES.some(([re]) => re.test(loc.toLowerCase())))
+    // avoid capturing times/objects as locations — and a single-word
+    // material or color ("the legs in walnut") is a finish, not a place
+    const low = loc.toLowerCase();
+    if (!TIMES.some(([re]) => re.test(low)) && !(COLORS.has(low) || matSpec(low)))
       intents.push({ type: 'set-location', location: loc });
   }
   // place nouns that ARE the setting — "on a launch pad", "at the
@@ -1045,7 +1074,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   // ── attributes / objects / people ───────────────────────
   for (const [re, scale] of SCALE_WORDS)
     if (re.test(t)) { intents.push({ type: 'set-scale', scale }); break; }
-  if (t.match(MATERIALS) && !t.match(OBJECT_WORDS) && t.split(/\s+/).length <= 4)
+  if (t.match(MATERIALS) && !t.match(OBJECT_WORDS) && t.split(/\s+/).length <= 4 && !/^use\b/.test(t))
     intents.push({ type: 'describe', descriptors: [t] });
   const styles = t.match(STYLE_RE);
   if (styles) intents.push({ type: 'describe', descriptors: [...new Set(styles)] });

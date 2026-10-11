@@ -593,7 +593,28 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
       case 'use-material': {
         // stated material command — write it onto the components it
         // belongs to. accents touch detail parts; "use X" restyles the
-        // body (shell/structure), never the contents or the glazing
+        // body (shell/structure), never the contents or the glazing;
+        // a match ("the legs in walnut") restyles just that component
+        if (i.match) {
+          const m = i.match.trim().toLowerCase().replace(/^(?:the|a|an)\s+/, '');
+          const stem = m.replace(/s$/, '');
+          // "the legs in walnut" — a plural restyles every member
+          const plural = /s$/.test(m) && !/ss$/.test(m)
+            ? w.objects.filter((x) => x.name === stem || x.name === m || x.name.startsWith(stem + '-'))
+            : [];
+          const e = findEntity(w, i.match);
+          const o = e?.kind === 'object' ? w.objects.find((x) => x.name === e.name) : null;
+          const list = plural.length ? plural : (o ? [o] : []);
+          if (list.length) {
+            for (const ob of list) if (ob.material !== i.material) { ob.material = i.material; bump(ob); }
+            w.narrative.events.push(`${i.match} → ${i.material}`);
+          } else if (e?.kind === 'subject' || !e) {
+            // the product itself, or a part it doesn't have yet — the
+            // words describe the subject, not a new object
+            attribute(w.descriptors, i.material);
+          } else w.narrative.events.push(`no ${i.match} to make of ${i.material}`);
+          break;
+        }
         const comps = w.objects.filter((o) => o.form);
         if (!comps.length) { attribute(w.descriptors, i.material); break; }
         const targets = i.scope === 'accents'

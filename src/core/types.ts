@@ -383,7 +383,7 @@ export type Intent =
   | { type: 'compare' }                                   // "show me the differences"
   | { type: 'add-component'; name: string; material?: string; descriptors: string[] }  // product parts
   | { type: 'set-color'; match: string; color: string }   // "make the cap silver"
-  | { type: 'use-material'; material: string; scope: 'all' | 'accents' }  // "use brushed steel" / "walnut accents"
+  | { type: 'use-material'; material: string; scope: 'all' | 'accents'; match?: string }  // "use brushed steel" / "walnut accents" / "the legs in walnut" — match targets one component
   | { type: 'invite'; name: string; role: Role }          // "bring my brother in"
   | { type: 'rehearse'; scenario: string }                // "walk me through opening night"
   | { type: 'set-perspective'; perspective: Perspective } // "from the customer's perspective"

@@ -2787,4 +2787,50 @@ console.log('\n═══ LABELS — canonical editable surface text ═══');
   }
 }
 
+console.log('\n═══ MATERIALS — targeted component restyle ═══');
+{
+  (globalThis as any).__IMAGINE_CONSTRUCT = '1';
+  let w = emptyWorld(500);
+  ({ w } = say(w, 'build a chair'));
+
+  ({ w } = say(w, 'the legs in walnut'));
+  const legs = w.objects.filter((o) => /^leg/.test(o.name));
+  ok('plural target restyles every member', legs.length > 1 && legs.every((o) => o.material === 'walnut'));
+
+  ({ w } = say(w, 'make the seat leather'));
+  ok('singular target restyles one part', w.objects.find((o) => o.name === 'seat')?.material === 'leather');
+  ok('unrelated parts keep their material', w.objects.find((o) => o.name === 'back')?.material !== 'leather');
+
+  ({ w } = say(w, 'use brushed steel on the back'));
+  ok('"use X on the Y" scopes to the part', w.objects.find((o) => o.name === 'back')?.material === 'brushed steel');
+
+  // negative — a place is still a place, not a finish
+  const neg = say(cloneWorld(w), 'the café in paris');
+  ok('"the X in paris" is still a location', neg.intents.some((i) => i.type === 'set-location')
+    && !neg.intents.some((i) => i.type === 'use-material'));
+
+  // scope-all still works
+  ({ w } = say(w, 'use marble'));
+  ok('unscoped material restyles the assembly', w.objects.filter((o) => o.material !== undefined).every((o) => o.material === 'marble'));
+  ok('"use X" does not leak descriptor text', !w.descriptors.some((d) => /^use\b/.test(d)));
+
+  // finish + color split — "matte black" is a material AND a color
+  let wb = emptyWorld(501);
+  ({ w: wb } = say(wb, 'imagine a sparkling water bottle'));
+  const wi = say(cloneWorld(wb), 'make the cap matte black');
+  ok('finish + color split', wi.intents.some((i) => i.type === 'use-material' && i.material === 'matte')
+    && wi.intents.some((i) => i.type === 'set-color' && i.color === 'black'));
+
+  // free objects take the material too
+  let wc = emptyWorld(502);
+  ({ w: wc } = say(wc, 'imagine a small café with a marble bar and a round table'));
+  ({ w: wc } = say(wc, 'make the table walnut'));
+  ok('free object takes the material', wc.objects.find((o) => /table/.test(o.name))?.material === 'walnut');
+  ok('neighbors untouched', wc.objects.find((o) => /bar/.test(o.name))?.material !== 'walnut');
+
+  // persistence — the restyle survives serialize/restore
+  const round = JSON.parse(JSON.stringify(cloneWorld(wc)));
+  ok('persisted state keeps the restyle', round.objects.find((o: { name: string }) => /table/.test(o.name))?.material === 'walnut');
+}
+
 process.exit(failures ? 1 : 0);

@@ -430,3 +430,26 @@ summary { cursor: pointer; }
 .param-edit input { width: 100%; font-size: 12.5px; font-variant-numeric: tabular-nums; color: var(--ink); background: none; border: none; outline: none; padding: 0; }
 .param-edit em { font-size: 9px; font-style: normal; color: var(--quiet); }
 @media (max-width: 640px) { .param-edit { grid-template-columns: repeat(2, 1fr); } }
+
+.app.rocket-workspace { --paper: #1b2530; --ink: #edf2f6; --quiet: #aab9c6; --line: #3c4d5c; --accent: #9fc9e4; }
+.rocket-workspace .stage::after { background: none; }
+.rocket-status { position: absolute; top: 88px; left: 38px; display: grid; gap: 7px; max-width: calc(100% - 76px); padding: 12px 14px; border: 1px solid #52616f; border-radius: 8px; background: #1b2530eb; pointer-events: none; color: #b8c8d5; font-size: 11px; }
+.rocket-status button { pointer-events: auto; justify-self: start; color: #c1e2f7; font-size: 11px; border-bottom: 1px solid #617e93; padding: 4px 0; }
+.rocket-workspace .invitation { background: #1b2530f2; border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; opacity: 1; }
+.rocket-workspace .invitation textarea { font-family: inherit; font-size: 16px; height: 30px; line-height: 30px; }
+.rocket-workspace .thought-edge { color: #edf2f6; text-shadow: 0 1px 4px #101820; opacity: 1; }
+.rocket-status strong { color: #edf2f6; font-size: 10px; font-weight: 500; letter-spacing: .16em; text-transform: uppercase; }
+.rocket-workspace .select-chip { bottom: 170px; max-width: calc(100% - 32px); white-space: normal; text-align: center; border-radius: 6px; line-height: 1.6; }
+.rocket-workspace .sim-card { border-radius: 10px; background: #1b2530; box-shadow: 0 12px 40px #0003; }
+.rocket-workspace .flight-metrics { grid-template-columns: repeat(3, 1fr); }
+.rocket-workspace .flight-metrics strong, .rocket-workspace .track-read strong, .rocket-workspace .run-chip strong { font-family: inherit; font-variant-numeric: tabular-nums; }
+.rocket-workspace .flight-metrics .target.met strong { color: #9ac6ac; }
+.rocket-workspace .flight-metrics .target.miss strong { color: #e8b292; }
+@media (max-width: 720px) {
+  .rocket-status { top: 66px; left: 24px; font-size: 10px; }
+  .rocket-workspace.is-flying .stage { width: 100%; height: 38%; }
+  .rocket-workspace.is-flying .sim-card.flight-card { left: 16px; right: 16px; top: 40%; bottom: 140px; width: auto; }
+  .rocket-workspace.is-flying .rocket-status { top: 12px; left: auto; right: 16px; max-width: 170px; padding: 7px 10px; }
+  .rocket-workspace.is-flying .rocket-status span { display: none; }
+  .rocket-workspace.is-flying .select-chip { bottom: 8px; }
+}

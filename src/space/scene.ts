@@ -11,6 +11,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { WorldState, WorldObject } from '../core/types';
+import { isRocketAssembly } from './strategy';
 
 // ── the spec the renderer instantiates ───────────────────────
 export interface MaterialSpec {
@@ -29,7 +30,7 @@ export interface MaterialSpec {
   emissiveIntensity?: number;
 }
 
-export type Shape = 'box' | 'cylinder' | 'sphere' | 'capsule' | 'lathe' | 'plane' | 'cone' | 'glb' | 'tube' | 'ring';
+export type Shape = 'box' | 'cylinder' | 'sphere' | 'capsule' | 'lathe' | 'plane' | 'cone' | 'glb' | 'tube' | 'ring' | 'fin';
 
 export interface Part {
   shape: Shape;
@@ -72,7 +73,7 @@ export interface LightSpec {
   position?: [number, number, number];   // ambient/hemisphere don't need one
 }
 
-export type Ground = 'studio' | 'wood' | 'marble' | 'shelf' | 'counter' | 'street' | 'room' | 'pad' | 'void' | 'desert' | 'ocean' | 'meadow';
+export type Ground = 'studio' | 'wood' | 'marble' | 'shelf' | 'counter' | 'street' | 'room' | 'pad' | 'void' | 'desert' | 'ocean' | 'meadow' | 'lab';
 
 export interface SceneSpec {
   nodes: SceneNode[];            // product view: subject + components
@@ -661,6 +662,7 @@ function groundFor(w: WorldState): Ground {
   if (/street|sidewalk|outside|terrace/.test(loc)) return 'street';
   if (/fridge|refrigerator|kitchen|bathroom|vanity/.test(loc)) return 'counter';
   if (/walnut|wood|desk|living room|showroom/.test(loc)) return 'wood';
+  if (isRocketAssembly(w)) return 'lab';
   if (w.subjectKind === 'object' || w.representation === 'object') return 'studio';
   return 'room';
 }
@@ -669,7 +671,7 @@ function groundFor(w: WorldState): Ground {
 // how the air reads. An explicit backdrop word wins over the
 // location default; night always darkens.
 const SKY: Record<Ground, string> = {
-  studio: '#d3ccc0', room: '#8a8074', wood: '#c9bfae', marble: '#d9d2c6',
+  lab: '#202a35', studio: '#d3ccc0', room: '#8a8074', wood: '#c9bfae', marble: '#d9d2c6',
   shelf: '#b8b0a2', counter: '#d9d2c6', street: '#c9cdc9',
   pad: '#aec3cf', void: '#05070d', desert: '#e8cf9e', ocean: '#9cbccb', meadow: '#c2d3af',
 };
@@ -744,7 +746,34 @@ const FURNISH: Record<string, MaterialSpec> = {
 };
 
 // ── THE STRATEGY INPUT → SCENE ───────────────────────────────
+function rocketComponentParts(o: WorldObject, part: Part): Part[] {
+  const [diameter, height] = o.form!.size;
+  const r = diameter / 2;
+  if (o.name === 'fins') {
+    const reach = diameter / 2;
+    const root = diameter / 3.6 * 0.97;
+    return [0, 1, 2, 3].map((i) => ({
+      ...part, shape: 'fin', name: `fin-${i + 1}`,
+      size: [diameter, height, diameter * 0.022], bevel: 0,
+      profile: [[root, -height / 2], [reach, -height / 2], [reach, -height * 0.18], [root, height / 2]],
+      rotate: [0, i * Math.PI / 2, 0],
+    }));
+  }
+  if (/^engine-/.test(o.name) && o.material === 'dark steel')
+    part.material = { ...part.material, color: colorOf(o.descriptors) ?? '#39414b', roughness: 0.42, metalness: 0.8 };
+  if (o.name === 'nose' && o.material === 'composite fairing')
+    part.material = { ...part.material, color: colorOf(o.descriptors) ?? '#e7e9e8', roughness: 0.3, metalness: 0, clearcoat: 0.35 };
+  if (!/^stage-/.test(o.name)) return [part];
+  const seam: MaterialSpec = { color: '#4a535d', roughness: 0.4, metalness: 0.75 };
+  const bands: Part[] = [-1, 1].map((side) => ({
+    shape: 'ring', radius: r * 1.002, height: diameter * 0.018, bevel: diameter * 0.012,
+    offset: [0, side * (height / 2 - diameter * 0.035), 0], material: seam, name: `joint-${side}`,
+  }));
+  return [part, ...bands];
+}
+
 function assemblyNodes(w: WorldState): SceneNode[] {
+  const rocket = isRocketAssembly(w);
   const objects = w.objects.filter((o) => o.form);
   const rootWords = w.descriptors;
   const rootScale: [number, number, number] = [widthOf(rootWords) * scaleOf(rootWords), heightOf(rootWords) * scaleOf(rootWords), scaleOf(rootWords)];
@@ -811,7 +840,7 @@ function assemblyNodes(w: WorldState): SceneNode[] {
     const mat = materialOf(words, { color: '#d6d2c9', roughness: 0.5 });
     const part: Part = { shape: f.shape, size: f.size, radius: f.size[0] / 2, height: f.size[1],
       profile: f.profile, path: f.path, bevel: f.bevel, rotate: f.rotation, name: o.name, material: mat };
-    return { id: o.id, name: o.name, parts: [part], position: t.position, rotationY: o.rotateY ?? 0, scale: 1,
+    return { id: o.id, name: o.name, parts: rocket ? rocketComponentParts(o, part) : [part], position: t.position, rotationY: o.rotateY ?? 0, scale: 1,
       widthScale: t.scale[0], heightScale: t.scale[1], depthScale: t.scale[2], inferred: o.inferred };
   });
   const corners = nodes.flatMap((n) => {
@@ -838,7 +867,7 @@ function assemblyNodes(w: WorldState): SceneNode[] {
       : Math.max(...f.size);
     return reach + 2 * Math.max(...f.position.map(Math.abs));
   }), 0.01);
-  const scale = 1.8 / span;
+  const scale = 1.8 / (rocket ? Math.max(...hi.map((v, i) => v - lo[i]), 0.01) : span);
   for (const n of nodes) {
     n.position = [(n.position[0] - (lo[0] + hi[0]) / 2) * scale, (n.position[1] - lo[1]) * scale, (n.position[2] - (lo[2] + hi[2]) / 2) * scale];
     n.scale = scale;
@@ -878,7 +907,19 @@ export function buildScene(w: WorldState): SceneSpec {
     const top = Math.max(...nodes.map((n) => n.position[1] + (n.parts[0].size?.[1] ?? 0) * n.scale * n.heightScale / 2));
     camera.position[1] += top / 2 - camera.target[1];
     camera.target[1] = top / 2;
-    return { nodes, ground, lights: lightsFor(mood, false, allWords), camera, ambient: mood === 'night' ? 0.16 : 0.32, mood, sky: skyFor(w, ground, mood) };
+    const lab = ground === 'lab';
+    if (isRocketAssembly(w) && /^(wide|establishing|medium)$/.test(w.camera.shot ?? 'medium') && !w.perspective) {
+      const distance = 4.8 * (1.35 - Math.max(0, Math.min(1, w.camera.zoom)) * 0.7);
+      camera.position = [distance * 0.42, top / 2 + 0.3, distance * 0.91];
+      camera.fov = 32;
+    }
+    const lights = lightsFor(mood, false, allWords);
+    if (lab && mood === 'day') {
+      lights[0] = { kind: 'key', color: '#f1f5fa', intensity: 3.2, position: [3.5, 4.5, 3] };
+      lights[1] = { kind: 'fill', color: '#b4cee8', intensity: 0.8, position: [-3, 2, 2] };
+      lights[2] = { kind: 'fill', color: '#e2edff', intensity: 2.2, position: [-2.5, 3, -3] };
+    }
+    return { nodes, ground, lights, camera, ambient: mood === 'night' ? 0.16 : lab ? 0.22 : 0.32, mood, sky: skyFor(w, ground, mood) };
   }
   if (isProduct) {
     // subject node — geometry chosen by name, material by words.

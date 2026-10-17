@@ -15,7 +15,12 @@ import type { WorldState } from '../core/types';
 
 export type Channel = 'spatial' | 'image';
 
+export const isRocketAssembly = (w: WorldState): boolean =>
+  w.objects.some((o) => o.name === 'stage-1' && !!o.form)
+  && w.objects.some((o) => o.name === 'engine-1' && !!o.form);
+
 export function representationChannel(w: WorldState): Channel {
+  if (isRocketAssembly(w)) return 'spatial';
   if (!w.subject && !w.objects.length && !w.characters.length) return 'image';
   // non-spatial artifacts and cinematic modes stay on the image path
   if (w.representation === 'diagram' || w.representation === 'brand' || w.representation === 'concept') return 'image';

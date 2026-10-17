@@ -84,7 +84,7 @@ function geometryOf(p: Params, cfg: RocketConfig): Geom {
   const L = p.length ?? 8;
   const noseLen = L * 0.15;
   const bellH = Math.max(0.35, d * 0.55);
-  const bodyLen = L - noseLen - bellH * 0.4;
+  const bodyLen = L - noseLen - bellH;
   const props = cfg.stages.map((s) => Math.max(0, s.propMass));
   const totalProp = props.reduce((a, b) => a + b, 0) || 1;
   const stageLen = cfg.stages.map((_, i) =>
@@ -110,14 +110,15 @@ function stageEntities(n: number, g: Geom, base: number, propMass: number): Worl
   const throat = r * 0.34, exit = r * 0.62;
   return [
     { id: '', kind: 'component', name: `stage-${n}`, role: 'structure', v: 1,
-      descriptors: [`stage ${n}`, 'airframe'], material: 'brushed aluminum',
+      descriptors: [`stage ${n}`, 'airframe'], material: n === 1 ? 'satin white painted' : 'brushed aluminum',
       parent: 'subject',
-      form: lathe([[r, 0], [r, len * 0.94], [r * 0.96, len]], [r * 2, len, r * 2], [0, cy, 0]) },
+      form: lathe([[r * 0.985, -len / 2], [r, -len / 2 + r * 0.04], [r, len / 2 - r * 0.04], [r * 0.985, len / 2]], [r * 2, len, r * 2], [0, cy, 0]) },
     { id: '', kind: 'component', name: `engine-${n}`, role: 'detail', v: 1,
       descriptors: ['engine', 'nozzle'], material: 'dark steel',
       parent: `stage-${n}`,
-      form: lathe([[exit, -bellH / 2], [exit * 0.82, -bellH * 0.1], [throat, bellH / 2]],
-        [exit * 2, bellH, exit * 2], [0, -len / 2 - bellH / 2 + 0.02, 0]) },
+      form: lathe([[exit, -bellH / 2], [exit * 0.96, -bellH * 0.4], [exit * 0.8, -bellH * 0.15], [throat * 1.12, bellH * 0.22], [throat, bellH / 2],
+        [throat * 0.9, bellH / 2], [throat, bellH * 0.22], [exit * 0.74, -bellH * 0.15], [exit * 0.9, -bellH * 0.4], [exit * 0.94, -bellH / 2], [exit, -bellH / 2]],
+        [exit * 2, bellH, exit * 2], [0, -len / 2 - bellH / 2, 0]) },
     { id: '', kind: 'component', name: `tank-${n}`, role: 'contents', v: 1,
       descriptors: [`propellant tank`, `${Math.round(propMass)} kg propellant`], material: 'tank wall',
       parent: `stage-${n}`,
@@ -142,18 +143,24 @@ export function rocketObjects(p: Params, cfg: RocketConfig): Omit<WorldObject, '
     base = g.stageTop[n - 1];
   }
   // nose — ogive lathe on the last stage
+  const noseR = g.r * 0.985;
+  const curveR = (noseR * noseR + g.noseLen * g.noseLen) / (2 * noseR);
+  const noseProfile: [number, number][] = Array.from({ length: 25 }, (_, i) => {
+    const y = g.noseLen * i / 24;
+    return [Math.max(0, Math.sqrt(curveR * curveR - y * y) + noseR - curveR), y - g.noseLen / 2];
+  });
   out.push({ kind: 'component', name: 'nose', role: 'shell', v: 1,
     descriptors: ['nose', 'fairing'], material: 'composite fairing',
     parent: `stage-${cfg.stages.length}`,
-    form: lathe([[g.r * 0.97, 0], [g.r * 0.85, g.noseLen * 0.4], [g.r * 0.5, g.noseLen * 0.75], [g.r * 0.18, g.noseLen * 0.94], [0.01, g.noseLen]],
-      [g.r * 1.94, g.noseLen, g.r * 1.94], [0, g.stageLen[cfg.stages.length - 1] / 2 + g.noseLen / 2 - 0.02, 0]) });
-  // fins on stage 1 — one visible pair-plane (the entity is real;
-  // cruciform detail stays illustrative)
-  const fH = g.stageLen[0] * 0.3;
+    form: lathe(noseProfile,
+      [g.r * 1.97, g.noseLen, g.r * 1.97], [0, g.stageLen[cfg.stages.length - 1] / 2 + g.noseLen / 2, 0]) });
+  // fins on stage 1 — one entity; the scene layer expands the form
+  // into four swept fin meshes around the airframe
+  const fH = Math.min(g.stageLen[0] * 0.24, g.d * 1.25);
   out.push({ kind: 'component', name: 'fins', role: 'detail', v: 1,
     descriptors: ['fins', 'aerodynamic'], material: 'dark steel',
     parent: 'stage-1',
-    form: { shape: 'box', size: [g.r * 3.1, fH, g.d * 0.06], position: [0, -g.stageLen[0] / 2 + fH / 2 + g.bellH * 0.2, 0] } });
+    form: { shape: 'box', size: [g.r * 3.6, fH, g.r * 3.6], position: [0, -g.stageLen[0] / 2 + fH / 2 + g.bellH * 0.2, 0] } });
   return out;
 }
 

@@ -17,7 +17,7 @@ import type { VisualProvider, ProviderCapability } from '../generation/provider'
 import { ProviderFailure } from '../generation/provider';
 import { selectProvider, registry as visualRegistry } from '../generation';
 import { paintWorld } from '../generation/procedural';
-import { representationChannel, type Channel } from '../space/strategy';
+import { representationChannel, isRocketAssembly, type Channel } from '../space/strategy';
 import { classifyMutation } from './router';
 import { ImageJobQueue, pickFromMask, type ImageJob, type JobResult } from './jobs';
 import { hybridEnabled, hybridSettleMs } from './flags';
@@ -345,7 +345,7 @@ export class ImagineEngine {
   }
 
   private heroState(): Snapshot['hero'] {
-    if (!hybridEnabled() || !this.working.subjectId) return 'none';
+    if (!hybridEnabled() || !this.working.subjectId || isRocketAssembly(this.working)) return 'none';
     if (this.latestJob && this.latestJob.job.entityId === this.working.subjectId)
       return this.latestJob.job.stateHash === appearanceHash(this.working) ? 'ready' : 'stale';
     if (this.jobStatus === 'unavailable' || this.jobStatus === 'failed') return 'unavailable';
@@ -1191,7 +1191,7 @@ export class ImagineEngine {
   /** queue an image job when the mutation warrants one — camera and
       no-ops never do; everything else drafts after the settle */
   private maybeRouteJob(w: WorldState, worldOps: Intent[]) {
-    if (!hybridEnabled()) return;
+    if (!hybridEnabled() || isRocketAssembly(w)) return;
     if (representationChannel(w) !== 'spatial' || !w.subjectId) return;
     const cls = classifyMutation(worldOps);
     if (cls === 'camera' || cls === 'none' || cls === 'direction') return;
@@ -1413,7 +1413,7 @@ export class ImagineEngine {
     this.alternates = null;
     // directions render 3D thumbnails while browsing; the image job
     // fires only for the variant the user picks
-    if (hybridEnabled() && this.working.subjectId) this.jobs.enqueue(this.working, 'final');
+    if (hybridEnabled() && this.working.subjectId && !isRocketAssembly(this.working)) this.jobs.enqueue(this.working, 'final');
     this.flashHint('exploring this direction');
   }
 

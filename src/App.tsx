@@ -4,6 +4,7 @@ import { sampleAt, isRecorded } from './motion/playback';
 import { runStale } from './sim/run';
 import { compareRows, compareSims } from './sim/compare';
 import { resizeIntentFor, resizeReadout } from './core/manipulate';
+import { isRocketAssembly } from './space/strategy';
 import type { Intent } from './core/types';
 import type { SpatialView, DragBegin } from './space/render';
 
@@ -68,9 +69,10 @@ function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose
   useEffect(() => { viewRef.current?.setGhost(ghost ?? null); }, [ghost]);
   // selection → the gold ring + scale handle in the scene
   useEffect(() => { selectedIdRef.current = selectedId; viewRef.current?.setSelected(selectedId); }, [selectedId]);
-  const showHero = !!heroUrl && (hero === 'ready' || hero === 'stale') && !peeking && !playback;
+  const rocket = isRocketAssembly(world);
+  const showHero = !rocket && !!heroUrl && (hero === 'ready' || hero === 'stale') && !peeking && !playback;
   return (
-    <div className="stage spatial" aria-label="Imagination view — drag to look around"
+    <div className={`stage spatial ${rocket ? 'rocket-stage' : ''}`} aria-label="Imagination view — drag to look around"
       onPointerDown={(e) => {
         downAt.current = { x: e.clientX, y: e.clientY, hero: showHero };
         dragRef.current = null;
@@ -153,12 +155,20 @@ function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose
       onWheel={peek}>
       {poster && <img className="spatial-poster" src={poster} alt="" draggable={false} />}
       <canvas ref={canvasRef} className="spatial-canvas" />
-      {heroUrl && (
+      {!rocket && heroUrl && (
         <img className={`spatial-hero ${showHero ? 'on' : ''} ${hero === 'stale' ? 'stale' : ''}`}
           src={heroUrl} alt={world.subject ?? 'generated view'} draggable={false} />
       )}
-      {hero === 'stale' && !peeking && <div className="hero-badge">a moment ago</div>}
-      {hero === 'pending' && <div className="hero-badge pending">developing the view…</div>}
+      {!rocket && hero === 'stale' && !peeking && <div className="hero-badge">a moment ago</div>}
+      {!rocket && hero === 'pending' && <div className="hero-badge pending">developing the view…</div>}
+      {rocket && <div className="rocket-status">
+        <strong>{playback ? 'Recorded trajectory' : 'Assembly inspection'}</strong>
+        <span>{playback ? 'Exploratory 1-D model · compressed altitude' : 'Orbit to inspect · select a component · scroll to zoom'}</span>
+        {!playback && <button onPointerDown={(e) => e.stopPropagation()} onClick={() => {
+          const location = world.environment.location === 'Engineering laboratory' ? 'Launch Pad' : 'Engineering laboratory';
+          onGesture([{ type: 'set-location', location }], location);
+        }}>{world.environment.location === 'Engineering laboratory' ? 'Show launch pad' : 'Inspection studio'}</button>}
+      </div>}
       {dragLabel && <div className="select-chip gesture">{dragLabel}</div>}
       {poseBlock && <div className="select-chip gesture pose-block">
         that's a recorded moment — not the design
@@ -348,7 +358,7 @@ export default function App() {
     download(lines.join('\n'), 'text/plain', 'a-thought.txt');
   };
 
-  return <main className={`app ${empty ? 'is-empty' : 'has-thought'} ${hasImage ? 'has-image' : ''} ${snap.devOpen ? 'is-developing' : ''} ${snap.simOpen && snap.simulation?.trajectory ? 'is-flying' : ''} ${snap.alternates ? 'is-exploring' : ''} ${quiet && !typing && !surface && !snap.devOpen && !snap.alternates ? 'is-quiet' : ''}`}>
+  return <main className={`app ${isRocketAssembly(w) ? 'rocket-workspace' : ''} ${empty ? 'is-empty' : 'has-thought'} ${hasImage ? 'has-image' : ''} ${snap.devOpen ? 'is-developing' : ''} ${snap.simOpen && snap.simulation?.trajectory ? 'is-flying' : ''} ${snap.alternates ? 'is-exploring' : ''} ${quiet && !typing && !surface && !snap.devOpen && !snap.alternates ? 'is-quiet' : ''}`}>
     {snap.channel === 'spatial'
       ? <SpatialStage world={w} poster={hasImage || snap.frameKind === 'sketch' ? snap.frame : null} hero={snap.hero} heroUrl={snap.heroUrl} selected={snap.selected} selectedId={snap.selectedId} pose={snap.pose} playback={snap.playback} ghost={snap.ghostPose} onReturnToDesign={() => engine.stopSim()}
           onSelect={(id) => engine.selectEntity(id)}

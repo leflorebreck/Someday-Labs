@@ -15,6 +15,7 @@ import type { WorldState } from '../core/types';
 import type { Pose } from '../motion/pose';
 import { POSE_LIFT } from '../motion/rocketPose';
 import { canMove } from '../core/manipulate';
+import { isRocketAssembly } from './strategy';
 import { buildScene, type SceneSpec, type Part, type MaterialSpec, type Ground } from './scene';
 
 type THREE = typeof import('three') & {
@@ -155,6 +156,13 @@ function makeMaterial(T: THREE, m: MaterialSpec, texRepeat = 1): InstanceType<TH
 function makeMesh(T: THREE, p: Part): InstanceType<THREE['Mesh']> {
   let g: import('three').BufferGeometry;
   switch (p.shape) {
+    case 'fin': {
+      const outline = new T.Shape((p.profile ?? []).map(([x, y]) => new T.Vector2(x, y)));
+      const depth = p.size?.[2] ?? 0.02;
+      g = new T.ExtrudeGeometry(outline, { depth, bevelEnabled: false, steps: 1 });
+      g.translate(0, 0, -depth / 2);
+      break;
+    }
     case 'lathe': {
       const pts = (p.profile ?? [[0.3, 0], [0.3, 1]]).map(([x, y]) => new T.Vector2(x, y));
       g = new T.LatheGeometry(pts, 48); break;
@@ -396,6 +404,13 @@ function buildGround(T: THREE, ground: Ground, spec: SceneSpec, scene: InstanceT
     wall.position.set(0, 1.4, -4.2 * dir);
     if (dir < 0) wall.rotation.y = Math.PI;
     wall.receiveShadow = true; scene.add(wall);
+  } else if (ground === 'lab') {
+    const floor = new T.Mesh(cycloramaGeometry(T), mat({ color: '#27313d', roughness: 0.65, metalness: 0.15 }));
+    floor.receiveShadow = true; scene.add(floor);
+    for (const r of [0.46, 0.62]) {
+      const ring = new T.Mesh(new T.RingGeometry(r, r + 0.003, 96), mat({ color: '#52616f', roughness: 0.8 }));
+      ring.rotation.x = -Math.PI / 2; ring.position.y = 0.002; ring.receiveShadow = true; scene.add(ring);
+    }
   } else if (ground === 'street') {
     const floor = new T.Mesh(new T.PlaneGeometry(30, 30), mat({ color: '#8f8b84', roughness: 0.9 }));
     floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
@@ -695,7 +710,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       outer.userData.isFlame = inner.userData.isFlame = true;
       f.add(outer, inner, light);
       const box = new T.Box3().setFromObject(g);
-      f.position.y = Number.isFinite(box.min.y) ? box.min.y - g.position.y : -0.1;
+      f.position.y = Number.isFinite(box.min.y) ? g.worldToLocal(new T.Vector3(g.position.x, box.min.y, g.position.z)).y : -0.1;
       g.add(f);
       g.userData.flame = f;
       return f;
@@ -1147,7 +1162,11 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
 
     inner = {
       async setWorld(next: WorldState) {
-        spec = buildScene(next);
+        const nextSpec = buildScene(next);
+        const keepOrbit = isRocketAssembly(next)
+          && spec.nodes.some((n) => n.name === 'stage-1' && next.objects.some((o) => o.id === n.id))
+          && JSON.stringify(spec.camera) === JSON.stringify(nextSpec.camera);
+        spec = nextSpec;
         const prev = scene;
         const prevGroups = new Map<string, InstanceType<THREE['Object3D']>>();
         const prevLights = new Map<string, InstanceType<THREE['Light']>>();
@@ -1205,14 +1224,15 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
           if (!li.isLight || !li.name || !li.name.startsWith('lt:')) return;
           const pl = prevLights.get(li.name);
           if (!pl) return;
-          const toI = li.intensity; const toC = li.color.clone();
+          const toI = li.intensity; const toC = li.color.clone(); const toP = li.position.toArray() as [number, number, number];
           li.intensity = pl.intensity; li.color.copy(pl.color); li.position.copy(pl.position);
+          vec(li.position, toP, 700);
           num(li as unknown as Record<string, number>, 'intensity', toI, 700);
           col(li.color, toC, 700);
         });
         // camera swings around the subject on a spherical arc — never
         // cuts straight through the object the way a position lerp does
-        {
+        if (!keepOrbit) {
           const t0 = controls.target.clone();
           const t1 = new T.Vector3(...spec.camera.target);
           const s0 = new T.Spherical().setFromVector3(cam.position.clone().sub(t0));

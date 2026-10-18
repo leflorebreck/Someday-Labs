@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useRef, useState, type ReactNode, type PointerEvent as ReactPointerEvent } from 'react';
 import { ImagineEngine, type Snapshot } from './state/engine';
 import { sampleAt, isRecorded } from './motion/playback';
 import { runStale } from './sim/run';
@@ -495,16 +495,25 @@ const SERIES: Record<string, { label: string; unit: string; scale?: number }> = 
   v: { label: 'velocity', unit: 'm/s' },
   a: { label: 'acceleration', unit: 'g', scale: 9.80665 },
   m: { label: 'vehicle mass', unit: 'kg' },
+  q: { label: 'dynamic pressure', unit: 'kPa', scale: 1000 },
+  th: { label: 'thrust', unit: 'kN', scale: 1000 },
   deg: { label: 'tip angle', unit: '°' },
   om: { label: 'angular rate', unit: '°/s' },
 };
-const HIDE_SERIES = new Set(['stage', 'engine', 'prop', 'drag', 'rho', 'q', 'th']);
-const SERIES_ORDER = ['h', 'v', 'a', 'm', 'deg', 'om'];
+const HIDE_SERIES = new Set(['stage', 'engine', 'prop', 'drag', 'rho']);
+const SERIES_ORDER = ['h', 'v', 'a', 'm', 'q', 'th', 'deg', 'om'];
 
 // editable model parameters — commits go through the same
 // conversational path as typed commands, so intent, canonical
 // state, and rerun all stay single-sourced
 const PARAM_EDIT: Array<{ key: string; unit?: string; scale?: number }> = [
+  // staged keys first — a two-stage vehicle edits per stage; keys
+  // absent from the run's variables render nothing, so the same
+  // list serves single-stage and staged models
+  { key: 's1.thrust', unit: 'kN', scale: 1000 }, { key: 's2.thrust', unit: 'kN', scale: 1000 }, { key: 's3.thrust', unit: 'kN', scale: 1000 },
+  { key: 's1.dryMass', unit: 'kg' }, { key: 's2.dryMass', unit: 'kg' }, { key: 's3.dryMass', unit: 'kg' },
+  { key: 's1.propMass', unit: 'kg' }, { key: 's2.propMass', unit: 'kg' }, { key: 's3.propMass', unit: 'kg' },
+  { key: 's1.isp', unit: 's' }, { key: 's2.isp', unit: 's' }, { key: 's3.isp', unit: 's' },
   { key: 'thrust', unit: 'N' }, { key: 'isp', unit: 's' }, { key: 'dryMass', unit: 'kg' },
   { key: 'propMass', unit: 'kg' }, { key: 'cd' }, { key: 'diameter', unit: 'm' },
   { key: 'targetAlt', unit: 'km', scale: 1000 }, { key: 'length', unit: 'm' },
@@ -605,7 +614,8 @@ function FlightPanel({ sim, runs, engine, pb, w, onCompare }: { sim: Sim; runs: 
           const s = SERIES[k];
           return <MiniChart key={k} pts={pts} dur={dur} t={t}
             pick={(p) => (Number((p as unknown as Record<string, unknown>)[k]) || 0) / (s.scale ?? 1)}
-            label={s.label} unit={s.unit} target={k === 'h' && targetKm ? targetKm : undefined} />;
+            label={s.label} unit={s.unit} target={k === 'h' && targetKm ? targetKm : undefined}
+            onSeek={engine ? (tt) => { if (!mine) engine.playSim(sim.id); engine.pauseSim(); engine.seekSim(tt); } : undefined} />;
         })}
       </div>
       {isRocket && <div className="flight-track" aria-label="Altitude track">
@@ -646,7 +656,7 @@ function FlightPanel({ sim, runs, engine, pb, w, onCompare }: { sim: Sim; runs: 
       <p className="eyebrow">vs {sim.vs.runA}</p>
       <div className="vs-deltas">{sim.vs.deltas.filter((d) => d.delta !== 0).map((d) =>
         <span key={d.key} className={`vs-delta ${(d.delta ?? 0) > 0 ? 'up' : 'down'}`}>
-          {d.label}<strong>{d.key === 'targetMet' ? (d.to ? 'now reached' : 'now missed') : `${(d.delta ?? 0) > 0 ? '+' : ''}${d.unit === 'km' ? `${((d.delta ?? 0) / 1000).toFixed(2)} km` : d.unit === 'g' ? `${((d.delta ?? 0) / 9.80665).toFixed(1)} g` : Math.round(d.delta ?? 0).toLocaleString() + (d.unit ? ` ${d.unit}` : '')}`}</strong>
+          {d.label}<strong>{d.key === 'targetMet' ? (d.to ? 'now reached' : 'now missed') : `${(d.delta ?? 0) > 0 ? '+' : ''}${d.unit === 'km' ? `${((d.delta ?? 0) / 1000).toFixed(2)} km` : d.unit === 'g' ? `${((d.delta ?? 0) / 9.80665).toFixed(1)} g` : d.unit === 'kPa' ? `${((d.delta ?? 0) / 1000).toFixed(1)} kPa` : d.unit === 'N' && Math.abs(d.delta ?? 0) >= 1000 ? `${((d.delta ?? 0) / 1000).toFixed(0)} kN` : Math.round(d.delta ?? 0).toLocaleString() + (d.unit ? ` ${d.unit}` : '')}`}</strong>
         </span>)}
       </div>
       {!!sim.vs.changed.length && <div className="vs-changed">{sim.vs.changed.map((c) =>
@@ -657,22 +667,39 @@ function FlightPanel({ sim, runs, engine, pb, w, onCompare }: { sim: Sim; runs: 
   </div>;
 }
 
-function MiniChart({ pts, dur, t, pick, label, unit, target }: { pts: TPoint[]; dur: number; t: number; pick: (p: TPoint) => number; label: string; unit: string; target?: number }) {
+function MiniChart({ pts, dur, t, pick, label, unit, target, onSeek }: { pts: TPoint[]; dur: number; t: number; pick: (p: TPoint) => number; label: string; unit: string; target?: number; onSeek?: (t: number) => void }) {
   const W = 300, H = 84, PAD = 4;
+  const [hover, setHover] = useState<number | null>(null);
+  const [scrubbing, setScrubbing] = useState(false);
   const vals = pts.map(pick);
   const max = Math.max(target ?? 0, ...vals) * 1.06 || 1;
   const min = Math.min(0, ...vals);
   const X = (tt: number) => PAD + (tt / Math.max(dur, 1e-9)) * (W - PAD * 2);
   const Y = (v: number) => H - PAD - ((v - min) / (max - min || 1)) * (H - PAD * 2);
   const d = pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${Y(pick(p)).toFixed(1)}`).join(' ');
+  // hover reads the same interpolated sample the pose and readouts
+  // use — the chart never shows a different state than the viewport
+  const probe = pts.length ? sampleAt(pts, hover ?? t) : null;
   const cur = pts.length ? pts.reduce((a, b) => Math.abs(b.t - t) < Math.abs(a.t - t) ? b : a, pts[0]) : null;
+  const tOf = (e: ReactPointerEvent<SVGSVGElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return Math.max(0, Math.min(dur, ((e.clientX - r.left) / r.width) * dur));
+  };
   return <div className="mini-chart">
-    <div className="mini-chart-head"><span>{label}</span><strong>{cur ? `${pick(cur).toLocaleString(undefined, { maximumFractionDigits: 1 })} ${unit}` : ''}</strong></div>
-    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`${label} over time`}>
+    <div className="mini-chart-head"><span>{label}</span><strong>{probe ? `${pick(probe as TPoint).toLocaleString(undefined, { maximumFractionDigits: 1 })} ${unit}` : ''}</strong></div>
+    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label={`${label} over time`}
+      onPointerMove={(e) => { const tt = tOf(e); setHover(tt); if (scrubbing && onSeek) onSeek(tt); }}
+      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setScrubbing(true); const tt = tOf(e); setHover(tt); if (onSeek) onSeek(tt); }}
+      onPointerUp={() => setScrubbing(false)}
+      onPointerLeave={() => { setHover(null); setScrubbing(false); }}>
       {target !== undefined && <line x1={X(0)} x2={X(dur)} y1={Y(target)} y2={Y(target)} className="chart-target" />}
       <path d={d} className="chart-line" />
+      {hover !== null && <line x1={X(hover)} x2={X(hover)} y1={PAD} y2={H - PAD} className="chart-hover" />}
       {cur && <line x1={X(t)} x2={X(t)} y1={PAD} y2={H - PAD} className="chart-play" />}
     </svg>
+    <div className="mini-chart-axes"><span>{max.toLocaleString(undefined, { maximumFractionDigits: 1 })} {unit}</span>
+      <span>{hover !== null ? `t+${hover.toFixed(1)}s` : ''}</span>
+      <span>0 → {dur.toFixed(0)}s</span></div>
   </div>;
 }
 
@@ -692,6 +719,8 @@ function ComparePanel({ compare, sims, engine, pb }: { compare: NonNullable<Snap
   const fmt = (v: number | undefined, unit?: string, digits = 1) =>
     v === undefined ? '—' : unit === 'km' ? `${(v / 1000).toFixed(digits)} km`
       : unit === 'g' ? `${(v / 9.80665).toFixed(digits)} g`
+      : unit === 'kPa' ? `${(v / 1000).toFixed(digits)} kPa`
+      : unit === 'N' && Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(digits)} kN`
       : `${v.toLocaleString(undefined, { maximumFractionDigits: digits })}${unit ? ` ${unit}` : ''}`;
   const bIdx = sims.findIndex((s) => s.id === b.id);
   const aIdx = sims.findIndex((s) => s.id === a.id);
@@ -710,6 +739,9 @@ function ComparePanel({ compare, sims, engine, pb }: { compare: NonNullable<Snap
         <strong>B</strong> {b.name}<small>{b.model} {b.modelVersion} · the ghost</small>
       </button>
     </div>
+    {a.trajectory?.length && b.trajectory?.length
+      ? <OverlayChart a={a} b={b} pb={pb} onSeek={engine ? (tt) => { if (pb?.runId !== a.id) engine.playSim(a.id); engine.pauseSim(); engine.seekSim(tt); } : undefined} />
+      : null}
     <table className="cmp-table"><tbody>
       <tr><th></th><th>A</th><th>B</th><th>Δ</th></tr>
       {rows.filter((r) => r.a !== undefined || r.b !== undefined).map((r) =>
@@ -727,6 +759,46 @@ function ComparePanel({ compare, sims, engine, pb }: { compare: NonNullable<Snap
         <button className="primary" onClick={() => engine?.restoreRun(bIdx)}>keep B — the second version</button>
       </div>
     </div>
+  </div>;
+}
+
+// both recorded trajectories on ONE axis pair — shared altitude
+// scale is what makes the comparison honest: a lower flight reads
+// lower here and in the viewport ghost
+function OverlayChart({ a, b, pb, onSeek }: { a: Sim; b: Sim; pb?: Snapshot['playback']; onSeek?: (t: number) => void }) {
+  const W = 300, H = 96, PAD = 4;
+  const [hover, setHover] = useState<number | null>(null);
+  const [scrubbing, setScrubbing] = useState(false);
+  const pa = a.trajectory!, pbb = b.trajectory!;
+  const dur = Math.max(pa.at(-1)?.t ?? 1, pbb.at(-1)?.t ?? 1);
+  const tgt = Math.max(Number(a.metrics?.targetAlt) || 0, Number(b.metrics?.targetAlt) || 0);
+  const max = Math.max(tgt, ...pa.map((p) => p.h ?? 0), ...pbb.map((p) => p.h ?? 0)) * 1.06 || 1;
+  const X = (tt: number) => PAD + (tt / dur) * (W - PAD * 2);
+  const Y = (v: number) => H - PAD - (v / max) * (H - PAD * 2);
+  const path = (pts: TPoint[]) => pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${Y(p.h ?? 0).toFixed(1)}`).join(' ');
+  const t = hover ?? ((pb?.runId === a.id || pb?.runId === b.id) ? pb.t : 0);
+  const sa = sampleAt(pa, t), sb = sampleAt(pbb, t);
+  const apo = (s: Sim) => typeof s.metrics?.apogee === 'number' ? `${((s.metrics.apogee as number) / 1000).toFixed(1)} km` : '—';
+  const tOf = (e: ReactPointerEvent<SVGSVGElement>) => {
+    const r = e.currentTarget.getBoundingClientRect();
+    return Math.max(0, Math.min(dur, ((e.clientX - r.left) / r.width) * dur));
+  };
+  return <div className="cmp-overlay">
+    <div className="mini-chart-head"><span>altitude — shared scale · compressed display</span>
+      <strong>{`t+${t.toFixed(1)}s · A ${((sa?.h ?? 0) / 1000).toFixed(2)} km · B ${((sb?.h ?? 0) / 1000).toFixed(2)} km`}</strong></div>
+    <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Both trajectories on shared axes"
+      onPointerMove={(e) => { const tt = tOf(e); setHover(tt); if (scrubbing && onSeek) onSeek(tt); }}
+      onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setScrubbing(true); const tt = tOf(e); setHover(tt); if (onSeek) onSeek(tt); }}
+      onPointerUp={() => setScrubbing(false)}
+      onPointerLeave={() => { setHover(null); setScrubbing(false); }}>
+      {tgt > 0 && <line x1={X(0)} x2={X(dur)} y1={Y(tgt)} y2={Y(tgt)} className="chart-target" />}
+      <path d={path(pa)} className="chart-line" />
+      <path d={path(pbb)} className="chart-line ghost-line" />
+      <line x1={X(t)} x2={X(t)} y1={PAD} y2={H - PAD} className="chart-play" />
+    </svg>
+    <div className="mini-chart-axes"><span>{(max / 1000).toFixed(1)} km</span>
+      <span className="ov-legend"><i className="lg-a" />A {a.name} · {apo(a)}<i className="lg-b" />B {b.name} · {apo(b)}</span>
+      <span>0 → {dur.toFixed(0)}s</span></div>
   </div>;
 }
 
@@ -753,9 +825,21 @@ function SimCard({ sim, runs = [], sims = [], subject, engine, pb, opt, w, compa
       {sim.outcomes.map((o, i) => <li key={i}><span>{o.label}</span><strong>{o.value}</strong><small>{o.note ?? o.kind}</small></li>)}
     </ul>}
     {!!sim.sensitivities?.length && <div className="sim-sens">
-      <p className="eyebrow">What moves the answer</p>
-      {sim.sensitivities.slice(0, 3).map((s) => <div key={s.key} className="sim-sens-row"><span>{s.label}</span><i><b style={{ width: `${Math.max(6, (s.impact / maxImpact) * 100)}%` }} /></i></div>)}
+      <p className="eyebrow">What moves the answer — each row is a real solver run at +10%</p>
+      {sim.sensitivities.slice(0, 3).map((s) => <div key={s.key} className="sim-sens-row"><span>{s.label}</span><i><b style={{ width: `${Math.max(6, (s.impact / maxImpact) * 100)}%` }} /></i>
+        {s.value !== undefined && <strong className={s.delta !== undefined && s.delta < 0 ? 'sens-down' : 'sens-up'}>{s.unit === 'm' && Math.abs(s.value) >= 1000 ? `${(s.value / 1000).toFixed(2)} km` : fmtActual(s.value, s.unit)}{s.delta !== undefined && s.delta !== 0 ? ` (${s.delta > 0 ? '+' : '−'}${s.unit === 'm' && Math.abs(s.delta) >= 1000 ? `${(Math.abs(s.delta) / 1000).toFixed(2)} km` : fmtActual(Math.abs(s.delta), s.unit)})` : ''}</strong>}
+      </div>)}
     </div>}
+    {!!sim.variables?.length && <details className="sim-inputs">
+      <summary>model inputs & limits{sim.modelVersion !== undefined ? ` · ${sim.model} v${sim.modelVersion}` : ''}</summary>
+      <div className="sim-vars">
+        {sim.variables.filter((v) => v.value != null).map((v) =>
+          <span key={v.key} className={`sim-var ${v.source}`} title={v.source === 'known' ? 'stated by you' : v.source === 'assumed' ? 'inferred default' : 'not supplied'}>
+            {v.label}<strong>{v.value!.toLocaleString(undefined, { maximumFractionDigits: 2 })}{v.unit ? ` ${v.unit}` : ''}</strong><small>{v.source === 'known' ? 'yours' : v.source === 'assumed' ? 'inferred' : 'missing'}</small>
+          </span>)}
+      </div>
+      {sim.solver && <p className="sim-solver">{sim.solver}</p>}
+    </details>}
     <p className="sim-verdict">{sim.verdict}</p>
     {sim.nextTest && <p className="sim-next"><em>Next useful test —</em> {sim.nextTest}</p>}
     {sim.uncertainty && <p className="sim-unc">{sim.uncertainty}</p>}

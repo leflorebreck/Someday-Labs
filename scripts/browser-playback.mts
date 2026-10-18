@@ -146,6 +146,32 @@ await page.waitForTimeout(300);
 const apo = await page.locator('.flight-metrics strong').first().textContent();
 console.log('run-1 apogee in panel:', apo);
 await page.screenshot({ path: '/tmp/imagine-playback.png' });
+// B6 — stage parameters editable, charts carry axes, comparison overlays
+await expect(page.locator('.param-edit label', { hasText: 'stage 1 thrust' })).toBeVisible();
+await expect(page.locator('.param-edit label', { hasText: 'stage 2 dry mass' })).toBeVisible();
+await expect(page.locator('.mini-chart-axes').first()).toBeVisible();
+await expect(page.locator('.sim-inputs summary')).toBeVisible();
+await page.locator('.cmp-open').click();
+await expect(page.locator('.cmp-overlay')).toBeVisible({ timeout: 5000 });
+await expect(page.locator('.cmp-overlay svg path')).toHaveCount(2);
+await expect(page.locator('.cmp-table')).toContainText('time to apogee');
+await expect(page.locator('.cmp-table')).toContainText('max-Q');
+// shared altitude scale: the lower run's line peaks below the axis top
+const cmp = await page.evaluate(() => {
+  const paths = [...document.querySelectorAll('.cmp-overlay svg path')] as SVGPathElement[];
+  const highs = paths.map((p) => {
+    const ys = (p.getAttribute('d') ?? '').match(/-?\d+\.?\d*/g)!.filter((_, i) => i % 2 === 1).map(Number);
+    return Math.min(...ys);
+  });
+  return highs;
+});
+expect(cmp.length).toBe(2);
+// scrub the overlay → readout echoes both recorded altitudes
+const ov = await page.locator('.cmp-overlay svg').boundingBox();
+await page.mouse.click(ov!.x + ov!.width * 0.5, ov!.y + ov!.height * 0.5);
+await expect(page.locator('.cmp-overlay .mini-chart-head strong')).toContainText('B');
+await page.screenshot({ path: '/tmp/imagine-compare.png' });
+await page.locator('.cmp-close').click();
 await page.setViewportSize({ width: 390, height: 844 });
 await page.waitForTimeout(1200);
 const mobileCanvas = (await canvas.boundingBox())!;

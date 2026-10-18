@@ -44,11 +44,15 @@ export interface RocketPose {
 
 const ALL_PARTS = /^stage-\d+$|^engine-\d+$|^tank-\d+$|^interstage-\d+$|^nose$|^fins$/;
 
-export function rocketPose(w: WorldState, sim: Simulation, t: number): RocketPose | null {
+export function rocketPose(w: WorldState, sim: Simulation, t: number, apogeeRef?: number): RocketPose | null {
   const pts = sim.trajectory;
   if (!pts?.length) return null;
   const p = sampleAt(pts, t)!;
-  const apogee = typeof sim.metrics?.apogee === 'number' && sim.metrics.apogee > 0 ? sim.metrics.apogee : Math.max(...pts.map((x) => x.h ?? 0), 1);
+  // solo playback normalizes to this run's own apogee; during a
+  // comparison the caller passes the shared max so a lower flight
+  // actually flies lower — the pose stays honest about the records
+  const own = typeof sim.metrics?.apogee === 'number' && sim.metrics.apogee > 0 ? sim.metrics.apogee : Math.max(...pts.map((x) => x.h ?? 0), 1);
+  const apogee = apogeeRef && apogeeRef > 0 ? apogeeRef : own;
   const active = p.stage ?? 0;                       // 0-based solver stage index
 
   const lift: string[] = [], hide: string[] = [], burn: string[] = [];

@@ -180,7 +180,12 @@ export interface SimConstraint {
   met: 'met' | 'unmet' | 'marginal' | 'unresolved';
   source: 'stated' | 'inferred';
 }
-export interface SimSensitivity { key: string; label: string; impact: number } // |Δmetric| per +10% perturbation
+export interface SimSensitivity {
+  key: string; label: string; impact: number; // |Δmetric| per +10% perturbation
+  value?: number;              // the metric under the perturbation — a real solver output
+  delta?: number;              // value − baseline metric, signed
+  unit?: string;               // the metric's unit
+}
 
 export interface Simulation {
   id: string;

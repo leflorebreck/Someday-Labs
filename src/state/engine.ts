@@ -331,9 +331,9 @@ export class ImagineEngine {
             duration: this.playbackSession.clock.duration,
             playing: this.playbackSession.clock.playing, speed: this.playbackSession.clock.speed }
         : null,
-      pose: poseFor(this.working, this.playbackSim(), this.playbackSession?.clock.time ?? 0),
+      pose: poseFor(this.working, this.playbackSim(), this.playbackSession?.clock.time ?? 0, this.compareAltitudeRef()),
       compare: this.simCompare,
-      ghostPose: poseFor(this.working, this.ghostSim(), this.playbackSession?.clock.time ?? 0),
+      ghostPose: poseFor(this.working, this.ghostSim(), this.playbackSession?.clock.time ?? 0, this.compareAltitudeRef()),
       opt: this.simOpen ? this.working.optRuns?.at(-1) ?? null : null,
       simDraft: (this.working.simDraft ?? []).map((d) => ({ label: d.label, value: d.value })),
       hero: this.heroState(),
@@ -378,6 +378,21 @@ export class ImagineEngine {
     const id = this.simCompare?.bId;
     if (!id) return null;
     return this.working.simulations?.find((s) => s.id === id && (s.trajectory?.length ?? 0) > 0) ?? null;
+  }
+
+  /** when comparing two rocket runs, both poses normalize against the
+      larger apogee — a lower flight actually climbs lower in the
+      viewport instead of each run stretching to its own max. Display
+      scale only; still a compressed presentation mapping, never km-true. */
+  private compareAltitudeRef(): number | undefined {
+    const cmp = this.simCompare;
+    if (!cmp) return undefined;
+    const runs = this.working.simulations ?? [];
+    const a = runs.find((s) => s.id === cmp.aId), b = runs.find((s) => s.id === cmp.bId);
+    if (a?.model !== 'rocket' || b?.model !== 'rocket') return undefined;
+    const ap = (s?: Simulation) => typeof s?.metrics?.apogee === 'number' ? s.metrics.apogee as number : 0;
+    const m = Math.max(ap(a), ap(b));
+    return m > 0 ? m : undefined;
   }
 
   /** compare two recorded runs — A drives the shared clock, B ghosts.

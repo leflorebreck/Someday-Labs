@@ -1952,6 +1952,68 @@ console.log('\n═══ MOTION — shared clock, pose, honesty ═══');
   eng.dispose();
 }
 
+console.log('\n═══ B6 — params, sensitivity, honest comparison ═══');
+{
+  (globalThis as any).__IMAGINE_CONSTRUCT = '1';
+  const { rocketPose } = await import('../src/motion/rocketPose');
+  const { poseFor } = await import('../src/motion/pose');
+  const { compareRows } = await import('../src/sim/compare');
+
+  let w = emptyWorld(85);
+  ({ w } = say(w, 'build me a two-stage rocket to reach 30 km'));
+  ({ w } = say(w, 'run the simulation'));
+  const base = w.simulations.at(-1)!;
+
+  // every editable model input is declared on the run — the panel
+  // reads this list; stage keys must exist for a staged vehicle
+  const varKeys = new Set((base.variables ?? []).map((v) => v.key));
+  ok('run declares stage parameters', ['s1.thrust', 's2.thrust', 's1.dryMass', 's2.dryMass', 's1.propMass', 's2.propMass'].every((k) => varKeys.has(k)));
+  ok('run declares vehicle parameters', ['cd', 'diameter', 'targetAlt', 'length'].every((k) => varKeys.has(k)));
+  ok('run declares initial conditions', (base.variables ?? []).some((v) => v.key === 'h0' && v.value === 0) && (base.variables ?? []).some((v) => v.key === 'v0' && v.value === 0));
+
+  // absolute stage edit through the same conversational path
+  ({ w } = say(w, 'set stage 1 thrust to 150 kn'));
+  ok('set-to lands on the stage key', w.simParams['s1.thrust'] === 150000 && w.simParams['s2.thrust'] === undefined);
+  ({ w } = say(w, 'set stage 2 dry mass to 90 kg'));
+  ok('stage 2 mass scoped', w.simParams['s2.dryMass'] === 90 && w.simParams['s1.dryMass'] === undefined);
+  const edited = w.simulations.at(-1)!;
+  ok('edited run is a new immutable record', edited.id !== base.id && edited.configSnapshot?.['s1.thrust'] === 150000);
+  ok('baseline record untouched', w.simulations[0].configHash === base.configHash && w.simulations[0].metrics?.apogee === base.metrics?.apogee);
+
+  // sensitivity rows carry the real solver outcome, not just a bar
+  const sens = edited.sensitivities ?? [];
+  ok('sensitivity evaluated', sens.length >= 2);
+  ok('sensitivity carries the perturbed outcome', sens.every((s) => typeof s.value === 'number' && typeof s.delta === 'number' && s.unit === 'm'));
+  // pick any top sensitivity and prove its recorded value equals
+  // the real solver output for that same perturbation — replayed
+  // through the same persisted-params path a conversational edit takes
+  const { runScenario, persistedParamSpecs } = await import('../src/sim/run');
+  const probeSens = sens.find((x) => x.value !== undefined && (edited.configSnapshot?.[x.key] as number) !== undefined);
+  const probeW = probeSens === undefined ? null : { ...w, simParams: {
+    ...(edited.configSnapshot as Record<string, number>),
+    [probeSens.key]: (edited.configSnapshot![probeSens.key] as number) * 1.1,
+  } };
+  const probeSim = probeW ? runScenario(probeW, persistedParamSpecs(probeW), 'probe') : null;
+  ok('sensitivity outcome equals a real evaluation',
+    !!probeSim && Math.abs((probeSim.metrics?.apogee as number) - probeSens!.value!) < 1);
+
+  // the comparison table names time-to-apogee with a unit
+  const rows = compareRows(base, edited);
+  const tRow = rows.find((r) => r.key === 'tApogee');
+  ok('comparison includes time to apogee', tRow?.label === 'time to apogee' && tRow.unit === 's' && typeof tRow.a === 'number' && typeof tRow.b === 'number');
+  ok('comparison includes max-Q', rows.find((r) => r.key === 'maxQ')?.unit === 'kPa');
+
+  // shared altitude reference — a lower flight reads lower
+  const apA = base.metrics!.apogee as number, apB = edited.metrics!.apogee as number;
+  const shared = Math.max(apA, apB);
+  const weak = apA <= apB ? base : edited;
+  const own = rocketPose(w, weak, weak.metrics!.tApogee as number)!;
+  const scaled = rocketPose(w, weak, weak.metrics!.tApogee as number, shared)!;
+  ok('solo pose still reaches its own top', own.climb > 0.99);
+  ok('shared ref keeps a lower flight lower', Math.abs(scaled.climb - Math.min(apA, apB) / shared) < 0.02 && scaled.climb <= own.climb + 1e-9);
+  ok('poseFor passes the shared ref', (poseFor(w, weak, weak.metrics!.tApogee as number, shared) as { climb: number }).climb === scaled.climb);
+  ok('no ref → own apogee (backwards compatible)', rocketPose(w, weak, weak.metrics!.tApogee as number)!.climb === own.climb);
+}
 console.log('\n═══ ENVIRONMENT — grounds, sky, backdrop ═══');
 {
   (globalThis as any).__IMAGINE_CONSTRUCT = '1';

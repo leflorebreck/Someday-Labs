@@ -817,7 +817,7 @@ function checkConstraints(model: FeasModel, w: WorldState, ev: EvalResult): SimC
   });
 }
 
-function sensitivities(model: FeasModel, base: Params, metric: number): SimSensitivity[] {
+function sensitivities(model: FeasModel, base: Params, metric: number, unit?: string): SimSensitivity[] {
   const out: SimSensitivity[] = [];
   const defs = model.variables;
   for (const v of defs) {
@@ -826,7 +826,9 @@ function sensitivities(model: FeasModel, base: Params, metric: number): SimSensi
     const perturbed = { ...base, [v.key]: bv * 1.1 };
     const m2 = model.evaluate(perturbed).metric;
     const impact = Math.abs((m2 - metric) / (Math.abs(metric) || 1e-9));
-    if (impact > 0.001) out.push({ key: v.key, label: v.label, impact });
+    // impact ranks; value/delta are the recorded outcome so the UI
+    // shows the actual number the perturbation produced, not a bar
+    if (impact > 0.001) out.push({ key: v.key, label: v.label, impact, value: m2, delta: m2 - metric, unit });
   }
   return out.sort((a, b) => b.impact - a.impact);
 }
@@ -894,7 +896,7 @@ export function runScenario(w: WorldState, stated: AssumptionSpec[] = [], name?:
   // change; unrelated edits (other objects, camera, speech) never match
   sim.depSignature = depSigOf(p, w, model.id);
   sim.constraints = checkConstraints(model, w, ev);
-  const sens = sensitivities(model, p, ev.metric);
+  const sens = sensitivities(model, p, ev.metric, ev.metricUnit);
   sim.sensitivities = sens.slice(0, 4);
   sim.dominant = sens[0]?.label;
 

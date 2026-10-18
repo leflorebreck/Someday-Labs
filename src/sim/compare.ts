@@ -14,6 +14,11 @@ const METRIC_LABELS: Record<string, { label: string; unit?: string; digits?: num
   duration: { label: 'flight time', unit: 's', digits: 1 },
   propUsed: { label: 'propellant burned', unit: 'kg', digits: 0 },
   tBurnout: { label: 'burn time', unit: 's', digits: 1 },
+  tApogee: { label: 'time to apogee', unit: 's', digits: 1 },
+  maxQ: { label: 'max-Q', unit: 'kPa', digits: 1 },
+  tMaxQ: { label: 'time of max-Q', unit: 's', digits: 1 },
+  tTarget: { label: 'time to target', unit: 's', digits: 1 },
+  targetAlt: { label: 'target altitude', unit: 'km', digits: 1 },
   // chair-tip metrics — same table, same honesty
   tipT: { label: 'fall time', unit: 's', digits: 2 },
   thetaStar: { label: 'balance angle', unit: '°', digits: 1 },
@@ -60,6 +65,8 @@ export function compareRows(a: Simulation, b: Simulation): CompareRow[] {
 const fmt = (n: number, unit?: string, digits = 1) =>
   unit === 'km' ? `${(n / 1000).toFixed(digits)} km`
     : unit === 'g' ? `${(n / 9.80665).toFixed(digits)} g`
+    : unit === 'kPa' ? `${(n / 1000).toFixed(digits)} kPa`
+    : unit === 'N' && Math.abs(n) >= 1000 ? `${(n / 1000).toFixed(digits)} kN`
     : `${n.toLocaleString(undefined, { maximumFractionDigits: digits })}${unit ? ` ${unit}` : ''}`;
 
 export function compareSims(prev: Simulation, cur: Simulation): SimComparison {

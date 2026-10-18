@@ -17,9 +17,9 @@ import { chairPose, type ChairPose } from './chairPose';
 
 export type Pose = RocketPose | ChairPose;
 
-export function poseFor(w: WorldState, sim: Simulation | null, t: number): Pose | null {
+export function poseFor(w: WorldState, sim: Simulation | null, t: number, apogeeRef?: number): Pose | null {
   if (!sim?.trajectory?.length) return null;
   if (sim.model === 'chair') return chairPose(w, sim, t);
-  if (sim.model === 'rocket') return rocketPose(w, sim, t);
+  if (sim.model === 'rocket') return rocketPose(w, sim, t, apogeeRef);
   return null;
 }

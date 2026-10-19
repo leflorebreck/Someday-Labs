@@ -219,6 +219,7 @@ export interface Simulation {
     deg?: number; om?: number;       // angle + angular rate — rotational models (deg, deg/s)
     prop?: number; drag?: number; rho?: number; q?: number;
     stage?: number; engine?: string;   // staged solvers — drive motion & playback
+    chute?: number;                    // 0|1 — recovery canopy deployed (discrete state)
   }[];
   events?: { t: number; kind: string; detail: string }[];  // located events (burnout, separation, apogee, impact)
   warnings?: string[];               // model-limitation notices carried on the result

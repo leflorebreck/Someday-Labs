@@ -398,6 +398,14 @@ const stagedRocketModel: FeasModel = {
     { key: 'targetAlt', label: 'target altitude', unit: 'm', infer: (w) => numSI(ideaText(w), /(?:reach|target|hit|attain|aim for|fly to|get to)\s*(?:an?\s*)?(?:target\s+)?(?:altitude\s*(?:of|target)?\s*|about\s+)?\s*(\d[\d,]*)\s*(km|kilometers?|m)\b/i, 'km') ?? TWO_STAGE_30KM.targetAlt ?? 0, wasStated: (w) => /reach|target/.test(ideaText(w)) && /\d/.test(ideaText(w)) },
     { key: 'h0', label: 'initial altitude', unit: 'm', infer: () => 0 },
     { key: 'v0', label: 'initial velocity', unit: 'm/s', infer: () => 0 },
+    // recovery — "reusable" is an inference to a single parachute on
+    // the returning stack; the solver declares the simplification.
+    { key: 'chuteArea', label: 'main chute area', unit: 'm²',
+      infer: (w) => numSI(ideaText(w), /(?:chute|parachute|canopy)\s*(?:area\s*)?(?:of|is|=)?\s*(\d+(?:\.\d+)?)\s*(?:m2|m²|sq\s*m|square meters?)/i, 'm') ?? (/reusable|recover|parachute|\bchute\b|lands? (?:back|soft|gently)|touches? down/i.test(ideaText(w)) ? 6 : 0),
+      wasStated: (w) => /(?:chute|parachute|canopy)\s*(?:area\s*)?(?:of|is|=)?\s*(\d+(?:\.\d+)?)\s*(?:m2|m²|sq\s*m|square meters?)/i.test(ideaText(w)) },
+    { key: 'deployAlt', label: 'chute deploy altitude', unit: 'm',
+      infer: (w) => numSI(ideaText(w), /deploy(?:s|ed|ment)?\s*(?:the chute\s*|at\s*)?(?:an? altitude of\s*)?(?:at\s+)?(\d[\d,]*)\s*(km|kilometers?|m)\b/i, 'km') ?? (/reusable|recover|parachute|\bchute\b/.test(ideaText(w)) ? 1200 : 0),
+      wasStated: (w) => /deploy/.test(ideaText(w)) && /\d/.test(ideaText(w)) },
   ],
   requirements: rocketModel.requirements,
   evaluate: (p) => {
@@ -412,6 +420,7 @@ const stagedRocketModel: FeasModel = {
       { label: 'burnouts', value: m.burnouts.length ? m.burnouts.map((t, i) => `stage ${i + 1} @ ${t.toFixed(0)} s`).join(' · ') : 'engine never lit', kind: 'derived' },
       { label: 'propellant burned', value: `${Math.round(m.propUsed)} kg of ${Math.round(p[`s1.propMass`] + (p[`s2.propMass`] ?? 0) + (p[`s3.propMass`] ?? 0))}`, kind: 'derived' },
       { label: 'flight duration', value: `${m.duration.toFixed(0)} s`, kind: 'derived' },
+      ...(m.vImpact != null ? [{ label: 'touchdown', value: `${m.vImpact.toFixed(1)} m/s${m.tDeploy != null ? ' — under chute' : ' — ballistic'}`, kind: 'derived' as const, note: m.tDeploy != null ? `chute deployed at t=${m.tDeploy.toFixed(1)} s — survivability not modeled` : 'no recovery system modeled' }] : []),
     ];
     if (!res.ok) outcomes.unshift({ label: 'cannot fly', value: res.issues.join('; '), kind: 'derived' });
     else if (!m.liftOff) outcomes.unshift({ label: 'did not lift', value: `thrust never exceeded weight${m.termination === 'did-not-lift' ? ' — propellant exhausted on the pad' : ''}`, kind: 'derived' });
@@ -600,7 +609,12 @@ const PARAM_ALIAS: [RegExp, string[]][] = [
   [/dry mass|empty mass|structural mass/, ['dryMass']],
   [/drag coefficient|\bcd\b|drag/, ['cd']],
   [/body diameter|diameter/, ['diameter']],
+  // 'deploy' precedes generic 'altitude' and 'parachute' — first match
+  // wins, so "deploy the chute at 1.2 km" is deployAlt, not targetAlt
+  // or chuteArea. Only reachable when a rocket model is live.
+  [/deploy/, ['deployAlt']],
   [/target altitude|altitude target|altitude/, ['targetAlt']],
+  [/parachute|chute|canopy/, ['chuteArea']],
   [/stages?|stage count/, ['stageCount']],
   [/overall length|vehicle length|rocket length|\blength\b|\bheight\b/, ['length', 'height']],
   [/seat depth|\bdepth\b/, ['depth']],

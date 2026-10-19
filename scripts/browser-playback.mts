@@ -172,6 +172,15 @@ await page.mouse.click(ov!.x + ov!.width * 0.5, ov!.y + ov!.height * 0.5);
 await expect(page.locator('.cmp-overlay .mini-chart-head strong')).toContainText('B');
 await page.screenshot({ path: '/tmp/imagine-compare.png' });
 await page.locator('.cmp-close').click();
+// recovery — a chute on the stack: event chip, honest touchdown, canopy
+await say('set parachute area to 6 square meters');
+await say('deploy the parachute at 1200 meters');
+await expect(page.locator('.ev-seek', { hasText: 'chute' })).toBeVisible({ timeout: 15000 });
+await expect(page.locator('.flight-metrics')).toContainText('touchdown');
+await expect(page.locator('.flight-metrics')).toContainText('chute');
+await page.locator('.ev-seek', { hasText: 'chute' }).click();
+await page.waitForTimeout(900);
+await page.screenshot({ path: '/tmp/imagine-recovery.png' });
 await page.setViewportSize({ width: 390, height: 844 });
 await page.waitForTimeout(1200);
 const mobileCanvas = (await canvas.boundingBox())!;

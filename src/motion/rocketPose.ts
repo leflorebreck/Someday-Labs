@@ -40,6 +40,8 @@ export interface RocketPose {
   v: number;
   /** raw altitude in meters — the number, not the pose */
   h: number;
+  /** parachute deployed at t — the record's discrete state */
+  chute: boolean;
 }
 
 const ALL_PARTS = /^stage-\d+$|^engine-\d+$|^tank-\d+$|^interstage-\d+$|^nose$|^fins$/;
@@ -76,5 +78,5 @@ export function rocketPose(w: WorldState, sim: Simulation, t: number, apogeeRef?
   // is the immutable record, never the live config
   const rated = sim.configSnapshot?.[`s${active + 1}.thrust`];
   const power = rated && rated > 0 ? Math.min(1, Math.max(0, (p.th ?? 0) / rated)) : (p.th ?? 0) > 0 ? 1 : 0;
-  return { t: p.t, climb: Math.max(0, p.h ?? 0) / apogee, lift, hide, burn, power, v: p.v ?? 0, h: p.h ?? 0 };
+  return { t: p.t, climb: Math.max(0, p.h ?? 0) / apogee, lift, hide, burn, power, v: p.v ?? 0, h: p.h ?? 0, chute: (p.chute ?? 0) >= 0.5 };
 }

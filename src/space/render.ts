@@ -715,6 +715,28 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       g.userData.flame = f;
       return f;
     };
+    // recovery canopy — lazily built once on the nose group, anchored
+    // at its bounding-box top: a dome plus a short riser to the apex.
+    // Visibility follows the recorded chute flag only.
+    const canopyFor = (g: InstanceType<THREE['Group']>) => {
+      let c = g.userData.canopy as InstanceType<THREE['Group']> | undefined;
+      if (c) return c;
+      c = new T.Group();
+      const fabric = new T.MeshPhysicalMaterial({ color: 0xe8622a, roughness: 0.7, side: T.DoubleSide, transparent: true, opacity: 0.92 });
+      const dome = new T.Mesh(new T.SphereGeometry(0.34, 24, 10, 0, Math.PI * 2, 0, Math.PI / 2.3), fabric);
+      dome.position.y = 0.52;
+      const riser = new T.Mesh(new T.ConeGeometry(0.3, 0.5, 16, 1, true),
+        new T.MeshBasicMaterial({ color: 0xd9d2c4, transparent: true, opacity: 0.28, side: T.DoubleSide, depthWrite: false }));
+      riser.position.y = 0.25; riser.rotation.x = Math.PI;
+      dome.userData.isFlame = riser.userData.isFlame = true;   // ghosts show geometry, not effects
+      c.add(dome, riser);
+      const box = new T.Box3().setFromObject(g);
+      c.position.y = Number.isFinite(box.max.y) ? g.worldToLocal(new T.Vector3(g.position.x, box.max.y, g.position.z)).y : 0.4;
+      c.visible = false;
+      g.add(c);
+      g.userData.canopy = c;
+      return c;
+    };
     const applyPose = () => {
       const pose = latestPose;
       // a spin pose is a rigid-body rotation — the pivot is the
@@ -770,6 +792,10 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
             if (burning) { mat.emissive.setHex(0xff8a2a); mat.emissiveIntensity = 1.6; }
             else { mat.emissive.setHex(mm.userData.e0.c); mat.emissiveIntensity = mm.userData.e0.i; }
           });
+          // the chute rides the record — deployed iff the sample says so
+          const noseId = latest.objects.find((o) => o.name === 'nose')?.id;
+          const canopy = g.userData.canopy ?? (flyPose.chute && id === noseId ? canopyFor(g) : undefined);
+          if (canopy) canopy.visible = flyPose.chute === true && id === noseId && g.visible;
         } else if (g.userData.posed) {
           // released — back to the assembled at-rest presentation
           g.visible = true;
@@ -779,6 +805,8 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
           g.rotation.x = baseRotX.get(id) ?? 0;
           const flame = g.userData.flame as InstanceType<THREE['Group']> | undefined;
           if (flame) flame.visible = false;
+          const canopy = g.userData.canopy as InstanceType<THREE['Group']> | undefined;
+          if (canopy) canopy.visible = false;
           g.traverse((m) => {
             const mm = m as InstanceType<THREE['Mesh']>;
             if (!mm.isMesh || Array.isArray(mm.material) || mm.userData.e0 === undefined) return;

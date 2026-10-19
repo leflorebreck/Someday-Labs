@@ -18,7 +18,7 @@ export interface TimedPoint { t: number; [k: string]: number | string | undefine
 export interface SimEvent { t: number; kind: string; detail: string }
 
 // fields that are states, not magnitudes — they step, never lerp
-const DISCRETE = new Set(['stage', 'engine']);
+const DISCRETE = new Set(['stage', 'engine', 'chute']);
 
 /** deterministic sample of a recorded time series at t.
     Continuous numeric fields interpolate linearly between the

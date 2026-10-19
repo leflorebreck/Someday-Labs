@@ -517,6 +517,7 @@ const PARAM_EDIT: Array<{ key: string; unit?: string; scale?: number }> = [
   { key: 'thrust', unit: 'N' }, { key: 'isp', unit: 's' }, { key: 'dryMass', unit: 'kg' },
   { key: 'propMass', unit: 'kg' }, { key: 'cd' }, { key: 'diameter', unit: 'm' },
   { key: 'targetAlt', unit: 'km', scale: 1000 }, { key: 'length', unit: 'm' },
+  { key: 'chuteArea', unit: 'm²' }, { key: 'deployAlt', unit: 'm' },
 ];
 function ParamEdit({ sim, onEdit }: { sim: Sim; onEdit: (label: string, text: string) => void }) {
   const vars = sim.variables ?? [];
@@ -599,6 +600,7 @@ function FlightPanel({ sim, runs, engine, pb, w, onCompare }: { sim: Sim; runs: 
       <div><small>max accel</small><strong>{(num(m.amax) / 9.80665).toFixed(1)} g</strong></div>
       <div><small>burn time</small><strong>{m.tBurnout != null ? `${num(m.tBurnout).toFixed(0)} s` : '—'}</strong></div>
       <div><small>propellant used</small><strong>{Math.round(num(m.propUsed))} kg</strong></div>
+      {m.vImpact !== undefined && <div><small>touchdown</small><strong>{m.vImpact == null ? 'not recorded' : `${num(m.vImpact).toFixed(1)} m/s${m.tDeploy != null ? ' · chute' : ''}`}</strong></div>}
       <div className={`target ${m.targetMet ? 'met' : 'miss'}`}><small>{targetKm} km target</small><strong>{m.targetMet ? 'reached' : 'missed'}</strong></div>
     </div>}
     {!isRocket && <div className="flight-metrics" aria-label="Results">

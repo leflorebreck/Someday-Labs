@@ -2049,6 +2049,85 @@ console.log('\n═══ ENVIRONMENT — grounds, sky, backdrop ═══');
   ok('power is deterministic', rocketPose(w, sim, Math.max(1, tBo - 2))!.power === pBurn.power);
 }
 
+console.log('\n═══ RECOVERY — parachute, touchdown, honesty ═══');
+{
+  (globalThis as any).__IMAGINE_CONSTRUCT = '1';
+  const { simulateFlight, TWO_STAGE_30KM } = await import('../src/sim/rocket2');
+  const { sampleAt } = await import('../src/motion/playback');
+  const { rocketPose } = await import('../src/motion/rocketPose');
+  const { stateHash } = await import('../src/core/hash');
+
+  // no chute configured → pure ballistic record, unchanged behavior
+  const ball = simulateFlight(TWO_STAGE_30KM);
+  ok('ballistic crash is honest', ball.metrics.vImpact > 50 && ball.metrics.termination === 'impact');
+  ok('no chute → no deploy, no chute event', ball.metrics.tDeploy === null && !ball.events.some((e) => e.kind === 'chute'));
+  ok('no chute → flag stays 0', ball.points.every((p) => p.chute === 0));
+
+  // a chute deploys, slows the stack, and lands under canopy
+  const rec = simulateFlight({ ...TWO_STAGE_30KM, chuteArea: 6, deployAlt: 1200 });
+  const deploy = rec.events.find((e) => e.kind === 'chute');
+  ok('chute event recorded', !!deploy && deploy.t === rec.metrics.tDeploy);
+  ok('deploy happened at the stated altitude', !!deploy && Math.abs(rec.points.reduce((a, b) => Math.abs(b.t - deploy.t) < Math.abs(a.t - deploy.t) ? b : a).h - 1200) < 0.01);
+  ok('canopy reduces modeled touchdown speed without a safety claim', rec.metrics.vImpact! > 0 && rec.metrics.vImpact! < 20 && rec.metrics.vImpact! < ball.metrics.vImpact! / 4);
+  ok('deploy extends the flight', rec.metrics.duration > ball.metrics.duration);
+  ok('chute flag on after deploy', rec.points.filter((p) => p.t > rec.metrics.tDeploy!).every((p) => p.chute === 1));
+  ok('chute flag steps, never lerps', Number.isInteger(sampleAt(rec.points, rec.metrics.tDeploy! + 0.01)!.chute));
+  ok('recovery limitation is declared', rec.warnings.some((w) => /parachute|chute|recovery/i.test(w)));
+
+  // apogee deploy (area, no altitude) + stability at extreme areas
+  const apo = simulateFlight({ ...TWO_STAGE_30KM, chuteArea: 6 });
+  ok('no altitude → deploys at apogee', Math.abs(apo.metrics.tDeploy! - apo.metrics.tApogee) < 1);
+  const huge = simulateFlight({ ...TWO_STAGE_30KM, chuteArea: 80, deployAlt: 2000 });
+  ok('large canopy stays bounded', Number.isFinite(huge.metrics.vImpact) && huge.metrics.vImpact > 0 && huge.metrics.vImpact < 10);
+
+  // determinism — the record is a pure function of config
+  const again = simulateFlight({ ...TWO_STAGE_30KM, chuteArea: 6, deployAlt: 1200 });
+  ok('recovery run is deterministic', JSON.stringify(rec.points) === JSON.stringify(again.points) && JSON.stringify(rec.events) === JSON.stringify(again.events));
+
+  // config validation
+  ok('negative chute area rejected', simulateFlight({ ...TWO_STAGE_30KM, chuteArea: -3 }).issues.length > 0 || !simulateFlight({ ...TWO_STAGE_30KM, chuteArea: -3 }).ok);
+
+  // conversational path — "reusable" infers a chute through the canonical vars
+  let w = emptyWorld(90);
+  ({ w } = say(w, 'build me a reusable two-stage rocket to reach 30 km'));
+  ({ w } = say(w, 'run the simulation'));
+  const sim = w.simulations.at(-1)!;
+  ok('reusable infers a chute variable', (sim.variables ?? []).some((v) => v.key === 'chuteArea' && (v.value as number) > 0));
+  ok('run record carries the deploy event', sim.events?.some((e) => e.kind === 'chute') === true);
+  ok('run metrics carry touchdown + deploy', (sim.metrics!.vImpact as number) > 0 && sim.metrics!.tDeploy != null);
+  ok('trajectory carries the chute flag', sim.trajectory!.some((p) => p.chute === 1));
+
+  // the pose reads the recorded flag — false before, true after
+  const tDep = sim.metrics!.tDeploy as number;
+  ok('chute down before deploy', rocketPose(w, sim, tDep - 0.5)!.chute === false);
+  ok('chute out after deploy', rocketPose(w, sim, tDep + 0.5)!.chute === true);
+  const sh = stateHash(w);
+  rocketPose(w, sim, tDep + 3);
+  ok('canopy pose leaves the world untouched', stateHash(w) === sh);
+
+  // explicit conversational override through sim-assume
+  ({ w } = say(w, 'set parachute area to 20 square meters'));
+  const sim2 = w.simulations.at(-1)!;
+  const ca = (sim2.variables ?? []).find((v) => v.key === 'chuteArea');
+  ok('parachute assumption lands on chuteArea', ca !== undefined && (ca.value as number) === 20 && ca.source !== 'inferred');
+  const { compareRows, compareSims } = await import('../src/sim/compare');
+  const { parseAssumption } = await import('../src/sim/run');
+  ok('no touchdown at horizon means unavailable, not zero', apo.metrics.termination === 'horizon' && apo.metrics.vImpact === null);
+  const horizonSim = { ...sim, metrics: { ...sim.metrics, vImpact: apo.metrics.vImpact } };
+  ok('missing touchdown never creates a delta', compareRows(horizonSim, sim).find((r) => r.key === 'vImpact')?.delta === undefined && !compareSims(horizonSim, sim).deltas.some((d) => d.key === 'vImpact'));
+  ok('event seek samples deployed canopy exactly', sampleAt(rec.points, deploy!.t)!.chute === 1);
+  ok('immediately before deploy canopy is absent', sampleAt(rec.points, deploy!.t - 0.01)!.chute === 0);
+  ok('deploy alias does not edit area or target', ['set chute deploy altitude to 1200 m', 'deploy the parachute at 1200 meters'].every((t) => parseAssumption(t)?.candidates[0] === 'deployAlt'));
+  ok('nonfinite recovery inputs rejected', [NaN, Infinity].every((v) => !simulateFlight({ ...TWO_STAGE_30KM, chuteArea: v }).ok && !simulateFlight({ ...TWO_STAGE_30KM, deployAlt: v }).ok));
+  ok('numerically unresolved canopy rejected', !simulateFlight({ ...TWO_STAGE_30KM, chuteArea: 1e12 }).ok);
+  const above = simulateFlight({ ...TWO_STAGE_30KM, chuteArea: 6, deployAlt: 40000 });
+  ok('above-apogee threshold cannot reverse event time', above.points.every((p, i) => !i || p.t >= above.points[i - 1].t) && above.metrics.tDeploy! >= above.metrics.tApogee);
+  const elevated = simulateFlight({ ...TWO_STAGE_30KM, h0: 2000, chuteArea: 6, deployAlt: 1200 });
+  ok('below-ground threshold never deploys', elevated.metrics.tDeploy === null && elevated.metrics.termination === 'impact');
+  const fine = simulateFlight({ ...TWO_STAGE_30KM, chuteArea: 80, deployAlt: 2000, dt: 0.025 });
+  ok('large canopy touchdown converges with half step', Math.abs(fine.metrics.vImpact! - huge.metrics.vImpact!) < 0.01);
+}
+
 console.log('\n═══ OPTIMIZATION — bounded search ═══');
 {
   (globalThis as any).__IMAGINE_CONSTRUCT = '1';

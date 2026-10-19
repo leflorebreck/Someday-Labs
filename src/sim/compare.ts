@@ -19,6 +19,8 @@ const METRIC_LABELS: Record<string, { label: string; unit?: string; digits?: num
   tMaxQ: { label: 'time of max-Q', unit: 's', digits: 1 },
   tTarget: { label: 'time to target', unit: 's', digits: 1 },
   targetAlt: { label: 'target altitude', unit: 'km', digits: 1 },
+  vImpact: { label: 'touchdown speed', unit: 'm/s', digits: 1 },
+  tDeploy: { label: 'time to canopy deployment', unit: 's', digits: 1 },
   // chair-tip metrics — same table, same honesty
   tipT: { label: 'fall time', unit: 's', digits: 2 },
   thetaStar: { label: 'balance angle', unit: '°', digits: 1 },

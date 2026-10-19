@@ -55,6 +55,8 @@ export function paramsToConfig(p: Params): RocketConfig {
     targetAlt: p.targetAlt ?? TWO_STAGE_30KM.targetAlt,
     h0: p.h0 ?? 0,
     v0: p.v0 ?? 0,
+    chuteArea: p.chuteArea,
+    deployAlt: p.deployAlt,
     dt: p.dt, maxT: p.maxT,
   };
 }

@@ -23,7 +23,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { Params } from './run';
-import { EXPERIMENT_MODEL_VERSION } from './experiment';
+export const ROCKET_MODEL_VERSION = 3;
 
 export const G0 = 9.80665;              // m/s²
 export const R_E = 6_371_000;           // m
@@ -60,6 +60,11 @@ export interface RocketConfig {
   h0?: number;           // m — launch elevation (default 0)
   v0?: number;           // m/s — default 0
   targetAlt?: number;    // m — 0/undefined → no target
+  // recovery — a single parachute on the surviving stack (the final
+  // stage + nose; dropped stages still fall unmodeled). >0 area turns
+  // the model on; deploy altitude ≤0 means "at apogee".
+  chuteArea?: number;    // m² — canopy area, drag Cd fixed at CHUTE_CD
+  deployAlt?: number;    // m — deploy altitude; ≤0 → deploys at apogee
   dt?: number;           // s — solver step (default DT)
   maxT?: number;         // s — horizon (default MAX_T)
 }
@@ -75,9 +80,10 @@ export interface FlightPoint {
   q: number;             // Pa — dynamic pressure ½ρv²
   stage: number;         // index of active stage (-1: all spent)
   engine: EngineState;
+  chute: 0 | 1;          // parachute deployed at this sample
 }
 
-export interface FlightEvent { t: number; kind: 'liftoff' | 'burnout' | 'separation' | 'ignition' | 'target' | 'apogee' | 'impact' | 'horizon' | 'hold-exhaust'; detail: string }
+export interface FlightEvent { t: number; kind: 'liftoff' | 'burnout' | 'separation' | 'ignition' | 'target' | 'apogee' | 'chute' | 'impact' | 'horizon' | 'hold-exhaust'; detail: string }
 
 export interface FlightMetrics {
   apogee: number; tApogee: number;
@@ -89,6 +95,8 @@ export interface FlightMetrics {
   duration: number;
   liftOff: boolean;
   propUsed: number;         // kg — summed across stages
+  tDeploy: number | null;   // s — chute deploy time, null when none
+  vImpact: number | null;   // m/s — |v| at touchdown, null before/none
   targetAlt: number; targetMet: boolean;
   termination: 'did-not-lift' | 'impact' | 'horizon';
 }
@@ -122,6 +130,13 @@ export function validateConfig(c: RocketConfig): string[] {
   if (c.diameter !== undefined && (!Number.isFinite(c.diameter) || c.diameter <= 0)) issues.push('diameter must be positive');
   if (c.refArea === undefined && (c.diameter === undefined || c.diameter <= 0)) issues.push('refArea or a positive diameter is required');
   if ((c.targetAlt ?? 0) < 0) issues.push('target altitude cannot be negative');
+  for (const [key, value] of Object.entries({ chuteArea: c.chuteArea, deployAlt: c.deployAlt }))
+    if (value !== undefined && (!Number.isFinite(value) || value < 0)) issues.push(`${key} must be nonnegative and finite`);
+  if ((c.chuteArea ?? 0) > 0 && c.stages?.length) {
+    const minMass = Math.min(...c.stages.map((s) => s.dryMass));
+    const maxStep = 0.5 * Math.sqrt(2 * minMass / (1.225 * CHUTE_CD * c.chuteArea! * G0));
+    if ((c.dt ?? DT) > maxStep) issues.push('time step too large for canopy damping — reduce dt or chute area');
+  }
   if (c.dt !== undefined && (!Number.isFinite(c.dt) || c.dt <= 0)) issues.push('time step must be positive and finite');
   if (c.maxT !== undefined && (!Number.isFinite(c.maxT) || c.maxT <= 0)) issues.push('horizon must be positive and finite');
   if (c.v0 !== undefined && c.v0 < 0) issues.push('initial velocity cannot be negative (vehicle starts on the ground)');
@@ -141,7 +156,10 @@ interface Sim {
   engine: EngineState;
   coastLeft: number;
   A: number;
+  chute: boolean;               // main parachute deployed — linear canopy damping on
 }
+
+export const CHUTE_CD = 1.4;    // canopy drag coefficient — declared, not fitted
 
 export function simulateFlight(cfg: RocketConfig): FlightResult {
   const solver = `RK4 fixed-step dt=${cfg.dt ?? DT}s + bisected events · layered ISA atmosphere (≤40km) · inverse-square g · 1-D vertical · staged`;
@@ -150,29 +168,53 @@ export function simulateFlight(cfg: RocketConfig): FlightResult {
   const metrics: FlightMetrics = {
     apogee: 0, tApogee: 0, vmax: 0, amax: 0, maxQ: 0, tMaxQ: 0,
     burnouts: [], separations: [], tTarget: null, duration: 0,
-    liftOff: false, propUsed: 0, targetAlt: cfg.targetAlt ?? 0, targetMet: false,
+    liftOff: false, propUsed: 0, tDeploy: null, vImpact: null,
+    targetAlt: cfg.targetAlt ?? 0, targetMet: false,
     termination: 'horizon',
   };
   const events: FlightEvent[] = [];
-  if (issues.length) return { ok: false, issues, solver, modelVersion: EXPERIMENT_MODEL_VERSION, metrics, events, warnings, points: [] };
+  if (issues.length) return { ok: false, issues, solver, modelVersion: ROCKET_MODEL_VERSION, metrics, events, warnings, points: [] };
 
   const dt = cfg.dt ?? DT, maxT = cfg.maxT ?? MAX_T;
   const h0 = cfg.h0 ?? 0;
+  // chute deploy altitude — area with no altitude → deploy at apogee
+  const depAlt = (cfg.chuteArea ?? 0) > 0
+    ? ((cfg.deployAlt ?? 0) > 0 ? cfg.deployAlt! : Number.POSITIVE_INFINITY)
+    : -Infinity;
   const sim: Sim = {
     cfg, stageIdx: 0, engine: 'firing',
     upperMass: cfg.stages.slice(1).reduce((m, s) => m + s.dryMass + s.propMass, 0),
     coastLeft: 0,
     A: cfg.refArea ?? Math.PI * (cfg.diameter! / 2) ** 2,
+    chute: false,
   };
   const stage = () => sim.stageIdx >= 0 && sim.stageIdx < cfg.stages.length ? cfg.stages[sim.stageIdx] : undefined;
   const mass = (prop: number) => sim.upperMass + (stage()?.dryMass ?? 0) + prop;
   const thrust = (prop: number) => sim.engine === 'firing' && prop > 0 ? stage()!.thrust : 0;
+  // drag = quadratic airframe + linearized canopy. A quadratic chute
+  // at deploy speed is numerically stiff — one RK4 step overshoots
+  // and diverges. The canopy is therefore a damper sized to the same
+  // terminal velocity: F = m·g·v/v_t(h) with v_t(h) = √(2mg/ρ(h)CdA).
+  // The canopy-only equilibrium matches the quadratic model;
+  // airframe drag remains additive. Validation bounds the timestep
+  // against the canopy damping timescale. Inflation loads and
+  // structural survivability are not represented.
+  const chuteDrag = (h: number, v: number, m: number): number => {
+    const area = sim.chute ? (sim.cfg.chuteArea ?? 0) : 0;
+    const rr = rho(h);
+    if (!(area > 0) || m <= 0 || rr <= 0) return 0;
+    const gg = g(h);
+    const vt = Math.sqrt(2 * m * gg / (rr * CHUTE_CD * area));
+    return m * gg * (v / Math.max(vt, 1e-6));
+  };
+  const dragN = (h: number, v: number, prop: number): number =>
+    0.5 * rho(h) * v * Math.abs(v) * sim.cfg.cd * sim.A + chuteDrag(h, v, mass(prop));
 
   const deriv = (s: Vec): Vec => {
     const [h, v, prop] = s;
     const m = mass(prop);
     const th = thrust(prop);
-    const drag = 0.5 * rho(h) * v * Math.abs(v) * sim.cfg.cd * sim.A;
+    const drag = dragN(h, v, prop);
     const dm = th > 0 ? -(stage()!.thrust / (stage()!.isp * G0)) : 0;
     return [v, m > 0 ? (th - drag) / m - g(h) : -g(h), dm];
   };
@@ -202,8 +244,8 @@ export function simulateFlight(cfg: RocketConfig): FlightResult {
   const point = (t: number, s: Vec): FlightPoint => {
     const [h, v, prop] = s;
     const m = mass(prop), th = thrust(prop), rr = rho(h);
-    const dr = 0.5 * rr * v * Math.abs(v) * sim.cfg.cd * sim.A;
-    return { t, h, v, a: m > 0 ? (th - dr) / m - g(h) : -g(h), m, prop, th, drag: dr, rho: rr, q: 0.5 * rr * v * v, stage: sim.stageIdx, engine: sim.engine };
+    const dr = dragN(h, v, prop);
+    return { t, h, v, a: m > 0 ? (th - dr) / m - g(h) : -g(h), m, prop, th, drag: dr, rho: rr, q: 0.5 * rr * v * v, stage: sim.stageIdx, engine: sim.engine, chute: sim.chute ? 1 : 0 };
   };
   const keep = new Set<number>();   // raw indices adjacent to events —
                                     // they always survive downsampling
@@ -323,11 +365,27 @@ export function simulateFlight(cfg: RocketConfig): FlightResult {
       track(t, s);
       flew = false;  // handled once — the descent keeps integrating
     }
+    // ── chute deploy — on descent at/below deployAlt. An area with
+    //    no altitude means "at apogee" (depAlt → ∞). The canopy is a
+    //    discrete state change: drag jumps, no inflation transient. ──
+    if (!sim.chute && sim.engine === 'spent' && (cfg.chuteArea ?? 0) > 0 && depAlt > h0 && s[1] < 0 && s[0] <= depAlt) {
+      if (Number.isFinite(depAlt) && sPrev[0] > depAlt) { const r = refine(tPrev, sPrev, (x) => x[0] > depAlt, t - tPrev); s = r.s; t = r.t; }
+      if (s[0] > h0) {
+        track(t, s);
+        sim.chute = true;
+        metrics.tDeploy = +t.toFixed(4);
+        event(t, 'chute', `main chute out at ${(s[0] / 1000).toFixed(1)} km`);
+        track(t, s);
+        continue;
+      }
+      // fall through — touchdown is still a later step's event
+    }
     // ── ground impact — never sink below the pad ──
     if (metrics.liftOff && s[1] < 0 && s[0] <= h0) {
       const r = refine(tPrev, sPrev, (x) => x[0] > h0, t - tPrev);
       s = r.s; t = r.t; s[0] = h0;
-      event(t, 'impact', `touched down at ${Math.abs(s[1]).toFixed(1)} m/s`);
+      metrics.vImpact = Math.abs(s[1]);
+      event(t, 'impact', `touched down at ${Math.abs(s[1]).toFixed(1)} m/s${sim.chute ? ' — under chute' : ''}`);
       metrics.termination = 'impact';
       track(t, s);
       break;
@@ -344,13 +402,16 @@ export function simulateFlight(cfg: RocketConfig): FlightResult {
 
   if (cfg.cd > 0.8) warnings.push('Cd > 0.8 is unusual for a slender body — check the value');
   if (!metrics.liftOff) warnings.push('vehicle never produced more thrust than weight');
+  if ((cfg.chuteArea ?? 0) > 0)
+    warnings.push(`recovery modeled as a single parachute on the surviving stack after engine shutdown — Cd ${CHUTE_CD}, simplified linear damping matched to canopy-only terminal velocity; instant inflation, no reefing, opening-load or survivability model; dropped stages still fall unmodeled; canopy display is schematic, not area-scaled`);
+  if (metrics.liftOff && metrics.termination === 'horizon') warnings.push('simulation horizon reached before touchdown — touchdown speed is unavailable');
   warnings.push('Exploratory vertical-flight analysis — constant T/Isp/Cd per stage, no steering or dispersion; altitude ≠ orbit');
 
   // downsample to ≤640 points — event-adjacent samples are kept so
   // discontinuities (separation, ignition, apogee) stay exact
   const stride = Math.max(1, Math.ceil(raw.length / 640));
   const points = raw.filter((_, i) => i % stride === 0 || i === raw.length - 1 || keep.has(i));
-  return { ok: true, issues, solver, modelVersion: EXPERIMENT_MODEL_VERSION, metrics, events, warnings, points };
+  return { ok: true, issues, solver, modelVersion: ROCKET_MODEL_VERSION, metrics, events, warnings, points };
 }
 
 // ── the default demonstration vehicle ────────────────────────

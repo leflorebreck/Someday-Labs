@@ -805,6 +805,14 @@ function OverlayChart({ a, b, pb, onSeek }: { a: Sim; b: Sim; pb?: Snapshot['pla
       {tgt > 0 && <line x1={X(0)} x2={X(dur)} y1={Y(tgt)} y2={Y(tgt)} className="chart-target" />}
       <path d={path(pa)} className="chart-line" />
       <path d={path(pbb)} className="chart-line ghost-line" />
+      {(a.events ?? []).map((e, i) => {
+        const p = sampleAt(pa, e.t); if (!p) return null;
+        return <circle key={`a${i}`} cx={X(e.t)} cy={Y(p.h ?? 0)} r={1.7} className="ov-ev"><title>{`${e.detail || e.kind} · t+${e.t.toFixed(1)}s`}</title></circle>;
+      })}
+      {(b.events ?? []).map((e, i) => {
+        const p = sampleAt(pbb, e.t); if (!p) return null;
+        return <circle key={`b${i}`} cx={X(e.t)} cy={Y(p.h ?? 0)} r={1.7} className="ov-ev ov-ev-b"><title>{`B — ${e.detail || e.kind} · t+${e.t.toFixed(1)}s`}</title></circle>;
+      })}
       <line x1={X(t)} x2={X(t)} y1={PAD} y2={H - PAD} className="chart-play" />
     </svg>
     <div className="mini-chart-axes"><span>{(max / 1000).toFixed(1)} km</span>
@@ -816,7 +824,7 @@ function OverlayChart({ a, b, pb, onSeek }: { a: Sim; b: Sim; pb?: Snapshot['pla
 // ── a scenario run — consequences, honestly labeled ─────────
 // feasibility, not validation: every number says what it is.
 function SimCard({ sim, runs = [], sims = [], subject, engine, pb, opt, w, compare, onClose }: { sim: Sim; runs?: Sim[]; sims?: Sim[]; subject: string | null; engine?: ImagineEngine; pb?: Snapshot['playback']; opt?: Snapshot['opt']; w?: Snapshot['world']; compare?: Snapshot['compare']; onClose: () => void }) {
-  const maxImpact = sim.sensitivities?.[0]?.impact ?? 1;
+  const maxDelta = Math.max(...(sim.sensitivities ?? []).map((s) => Math.max(Math.abs(s.delta ?? 0), Math.abs(s.loDelta ?? 0))), 1e-9);
   const fmtActual = (n: number, unit?: string) => unit === '$' ? `$${Math.round(n).toLocaleString()}` : unit === '°F' ? `${n.toFixed(0)}°F` : `${n.toLocaleString(undefined, { maximumFractionDigits: 1 })}${unit ? ` ${unit}` : ''}`;
   return <section className={`sim-card ${sim.trajectory ? 'flight-card' : ''}`} aria-label="Scenario results">
     <header><p className="eyebrow">{subject ? `If ${subject.toLowerCase()} —` : 'Run'} {sim.name !== 'baseline' ? sim.name : ''}</p>
@@ -836,10 +844,17 @@ function SimCard({ sim, runs = [], sims = [], subject, engine, pb, opt, w, compa
       {sim.outcomes.map((o, i) => <li key={i}><span>{o.label}</span><strong>{o.value}</strong><small>{o.note ?? o.kind}</small></li>)}
     </ul>}
     {!!sim.sensitivities?.length && <div className="sim-sens">
-      <p className="eyebrow">What moves the answer — each row is a real solver run at +10%</p>
-      {sim.sensitivities.slice(0, 3).map((s) => <div key={s.key} className="sim-sens-row"><span>{s.label}</span><i><b style={{ width: `${Math.max(6, (s.impact / maxImpact) * 100)}%` }} /></i>
-        {s.value !== undefined && <strong className={s.delta !== undefined && s.delta < 0 ? 'sens-down' : 'sens-up'}>{s.unit === 'm' && Math.abs(s.value) >= 1000 ? `${(s.value / 1000).toFixed(2)} km` : fmtActual(s.value, s.unit)}{s.delta !== undefined && s.delta !== 0 ? ` (${s.delta > 0 ? '+' : '−'}${s.unit === 'm' && Math.abs(s.delta) >= 1000 ? `${(Math.abs(s.delta) / 1000).toFixed(2)} km` : fmtActual(Math.abs(s.delta), s.unit)})` : ''}</strong>}
-      </div>)}
+      <p className="eyebrow">What moves the answer — each row is two real solver runs at ±10%</p>
+      {sim.sensitivities.slice(0, 3).map((s) => {
+        const lo = s.loDelta ?? 0, hi = s.delta ?? 0;
+        const x = (d: number) => 50 + (d / maxDelta) * 48;
+        const l = x(Math.min(lo, hi)), rr = x(Math.max(lo, hi));
+        const fmtV = (v?: number) => v === undefined ? '—' : s.unit === 'm' && Math.abs(v) >= 1000 ? `${(v / 1000).toFixed(2)} km` : fmtActual(v, s.unit);
+        return <div key={s.key} className="sim-sens-row"><span>{s.label}</span>
+          <i className="sens-range"><em /><b style={{ left: `${l}%`, width: `${Math.max(1.5, rr - l)}%` }} /></i>
+          <strong>{fmtV(s.lo)} ⇄ {fmtV(s.value)}</strong>
+        </div>;
+      })}
     </div>}
     {!!sim.variables?.length && <details className="sim-inputs">
       <summary>model inputs & limits{sim.modelVersion !== undefined ? ` · ${sim.model} v${sim.modelVersion}` : ''}</summary>

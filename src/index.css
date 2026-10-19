@@ -319,8 +319,11 @@ summary { cursor: pointer; }
 .sim-sens-row span { font-size: 12px; color: var(--quiet); }
 .sim-sens-row strong { font-size: 11px; font-variant-numeric: tabular-nums; color: var(--ink); white-space: nowrap; }
 .sim-sens-row strong.sens-down { color: #b97f5e; }
-.sim-sens-row i { display: block; height: 2px; background: color-mix(in srgb, var(--line) 60%, transparent); }
-.sim-sens-row i b { display: block; height: 100%; background: var(--accent); }
+.sim-sens-row i { display: block; position: relative; height: 2px; background: color-mix(in srgb, var(--line) 60%, transparent); }
+.sim-sens-row i b { position: absolute; top: 0; display: block; height: 100%; background: var(--accent); border-radius: 1px; }
+.sim-sens-row i em { position: absolute; left: 50%; top: -2px; width: 1px; height: 6px; background: var(--quiet); opacity: 0.55; }
+.ov-ev { fill: var(--accent); stroke: var(--bg); stroke-width: 0.6; }
+.ov-ev-b { fill: var(--quiet); }
 .sim-inputs { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 10px; }
 .sim-inputs summary { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--quiet); cursor: pointer; list-style-position: inside; }
 .sim-vars { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 10px; }

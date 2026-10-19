@@ -181,9 +181,11 @@ export interface SimConstraint {
   source: 'stated' | 'inferred';
 }
 export interface SimSensitivity {
-  key: string; label: string; impact: number; // |Δmetric| per +10% perturbation
-  value?: number;              // the metric under the perturbation — a real solver output
+  key: string; label: string; impact: number; // max |Δmetric| over ±10% perturbations
+  value?: number;              // the metric at +10% — a real solver output
   delta?: number;              // value − baseline metric, signed
+  lo?: number;                 // the metric at −10% — the other direction of the same probe
+  loDelta?: number;            // lo − baseline metric, signed
   unit?: string;               // the metric's unit
 }
 

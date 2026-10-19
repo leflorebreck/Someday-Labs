@@ -837,12 +837,13 @@ function sensitivities(model: FeasModel, base: Params, metric: number, unit?: st
   for (const v of defs) {
     const bv = base[v.key];
     if (bv === undefined || bv === 0) continue;
-    const perturbed = { ...base, [v.key]: bv * 1.1 };
-    const m2 = model.evaluate(perturbed).metric;
-    const impact = Math.abs((m2 - metric) / (Math.abs(metric) || 1e-9));
-    // impact ranks; value/delta are the recorded outcome so the UI
-    // shows the actual number the perturbation produced, not a bar
-    if (impact > 0.001) out.push({ key: v.key, label: v.label, impact, value: m2, delta: m2 - metric, unit });
+    const hi = model.evaluate({ ...base, [v.key]: bv * 1.1 }).metric;
+    const lo = model.evaluate({ ...base, [v.key]: bv * 0.9 }).metric;
+    const denom = Math.abs(metric) || 1e-9;
+    const impact = Math.max(Math.abs((hi - metric) / denom), Math.abs((lo - metric) / denom));
+    // impact ranks; value/lo are the recorded outcomes so the UI
+    // shows the actual numbers both perturbations produced, not a bar
+    if (impact > 0.001) out.push({ key: v.key, label: v.label, impact, value: hi, delta: hi - metric, lo, loDelta: lo - metric, unit });
   }
   return out.sort((a, b) => b.impact - a.impact);
 }

@@ -231,9 +231,14 @@ await expect(page.locator('.param-edit label', { hasText: 'stage 1 thrust' })).t
 await expect(page.locator('.param-edit label', { hasText: 'stage 2 dry mass' })).toBeVisible();
 await expect(page.locator('.mini-chart-axes').first()).toBeVisible();
 await expect(page.locator('.sim-inputs summary')).toBeVisible();
+// two-sided sensitivity — each row's range is a pair of real solver runs
+await expect(page.locator('.sim-sens-row').first()).toContainText('⇄');
 await page.locator('.cmp-open').click();
 await expect(page.locator('.cmp-overlay')).toBeVisible({ timeout: 5000 });
 await expect(page.locator('.cmp-overlay svg path')).toHaveCount(2);
+// recorded events mark both trajectories — not interpolated decoration
+await expect(page.locator('.cmp-overlay svg .ov-ev').first()).toBeVisible();
+expect(await page.locator('.cmp-overlay svg .ov-ev').count()).toBeGreaterThanOrEqual(6);
 await expect(page.locator('.cmp-table')).toContainText('time to apogee');
 await expect(page.locator('.cmp-table')).toContainText('max-Q');
 // shared altitude scale: the lower run's line peaks below the axis top

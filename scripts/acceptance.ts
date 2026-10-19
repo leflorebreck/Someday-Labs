@@ -1984,6 +1984,12 @@ console.log('\n═══ B6 — params, sensitivity, honest comparison ═══
   const sens = edited.sensitivities ?? [];
   ok('sensitivity evaluated', sens.length >= 2);
   ok('sensitivity carries the perturbed outcome', sens.every((s) => typeof s.value === 'number' && typeof s.delta === 'number' && s.unit === 'm'));
+  // two-sided — every row also records the −10% probe so the UI's
+  // range is a pair of real evaluations, not a mirrored guess
+  ok('sensitivity is two-sided', sens.every((s) => typeof s.lo === 'number' && typeof s.loDelta === 'number' &&
+    Math.abs(s.loDelta - (s.lo! - (edited.metrics!.apogee as number))) < 1e-6));
+  ok('impact ranks the larger side', sens.every((s) =>
+    Math.abs(s.impact - Math.max(Math.abs(s.delta!), Math.abs(s.loDelta!)) / (Math.abs(edited.metrics!.apogee as number) || 1e-9)) < 1e-6));
   // pick any top sensitivity and prove its recorded value equals
   // the real solver output for that same perturbation — replayed
   // through the same persisted-params path a conversational edit takes
@@ -1996,6 +2002,14 @@ console.log('\n═══ B6 — params, sensitivity, honest comparison ═══
   const probeSim = probeW ? runScenario(probeW, persistedParamSpecs(probeW), 'probe') : null;
   ok('sensitivity outcome equals a real evaluation',
     !!probeSim && Math.abs((probeSim.metrics?.apogee as number) - probeSens!.value!) < 1);
+  // and the −10% side is equally real
+  const probeLo = probeW ? { ...probeW, simParams: {
+    ...(edited.configSnapshot as Record<string, number>),
+    [probeSens!.key]: (edited.configSnapshot![probeSens!.key] as number) * 0.9,
+  } } : null;
+  const probeSimLo = probeLo ? runScenario(probeLo, persistedParamSpecs(probeLo), 'probe-lo') : null;
+  ok('sensitivity lo outcome equals a real evaluation',
+    !!probeSimLo && Math.abs((probeSimLo.metrics?.apogee as number) - probeSens!.lo!) < 1);
 
   // the comparison table names time-to-apogee with a unit
   const rows = compareRows(base, edited);

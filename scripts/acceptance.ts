@@ -3037,4 +3037,87 @@ console.log('\n═══ MATERIALS — targeted component restyle ═══');
   ok('persisted state keeps the restyle', round.objects.find((o: { name: string }) => /table/.test(o.name))?.material === 'walnut');
 }
 
+console.log('\n═══ CINEMATIC — runway adapter seam ═══');
+{
+  const { cinematicEnabled, createCinematicHandlers } = await import('../src/generation/cinematic-server');
+  const { runwayCinematic } = await import('../src/generation/cinematic');
+
+  // disabled by default — key alone is not enough, flag alone is not enough
+  ok('off without the flag even when keyed', !cinematicEnabled({ RUNWAY_API_KEY: 'k' }));
+  ok('off without a key even when flagged', !cinematicEnabled({ IMAGINE_RUNWAY: '1' }));
+  ok('on only when flagged AND keyed', cinematicEnabled({ IMAGINE_RUNWAY: '1', RUNWAY_API_KEY: 'k' }));
+
+  const env = { IMAGINE_RUNWAY: '1', RUNWAY_API_KEY: 'sekrit' };
+  const calls: string[] = [];
+  const okTask = (async (url: unknown) => {
+    calls.push(String(url));
+    return new Response(JSON.stringify({ id: 'task_1' }), { status: 200 });
+  }) as typeof fetch;
+  const h = createCinematicHandlers(env, okTask);
+  ok('status reports enabled', (await h.status()).status === 200);
+  ok('off-status reports disabled', (await createCinematicHandlers({ RUNWAY_API_KEY: 'k' }).status()).status === 503);
+
+  ok('create requires a first frame', (await h.create({ prompt: 'launch' })).status === 400);
+  ok('create requires a prompt', (await h.create({ image: 'data:image/png;base64,AAA=' })).status === 400);
+  const r1 = await h.create({ prompt: 'launch', image: 'data:image/png;base64,AAA=' });
+  ok('task created', r1.status === 200 && (r1.body as { id?: string }).id === 'task_1');
+  const r2 = await h.create({ prompt: 'launch', image: 'data:image/png;base64,AAA=' });
+  ok('identical request dedupes to one upstream task', (r2.body as { id?: string }).id === 'task_1' && calls.length === 1);
+
+  // upstream auth failure types honestly and never leaks the key
+  const hAuth = createCinematicHandlers(env, (async () => new Response(JSON.stringify({ error: 'invalid key sekrit' }), { status: 401 })) as typeof fetch);
+  const ra = await hAuth.create({ prompt: 'x', image: 'data:image/png;base64,AAA=' });
+  ok('upstream 401 passes through', ra.status === 401);
+  ok('credential redacted from error', !JSON.stringify(ra.body).includes('sekrit'));
+
+  // budget — a fresh handler burns all six creates
+  const hBudget = createCinematicHandlers(env, (async () => new Response(JSON.stringify({ id: 't' }), { status: 200 })) as typeof fetch);
+  for (let i = 0; i < 6; i++) await hBudget.create({ prompt: `p${i}`, image: 'data:image/png;base64,AAA=' });
+  ok('seventh task exceeds the session budget', (await hBudget.create({ prompt: 'p7', image: 'data:image/png;base64,AAA=' })).status === 429);
+
+  // poll maps upstream task state honestly
+  const hPoll = createCinematicHandlers(env, (async () =>
+    new Response(JSON.stringify({ status: 'SUCCEEDED', output: ['https://cdn.example/clip.mp4'] }), { status: 200 })) as typeof fetch);
+  const rp = await hPoll.poll('task_1');
+  ok('succeeded task returns its url', (rp.body as { url?: string }).url === 'https://cdn.example/clip.mp4');
+  const hFail = createCinematicHandlers(env, (async () => new Response(JSON.stringify({ status: 'FAILED', failure: 'content filter' }), { status: 200 })) as typeof fetch);
+  const rf = await hFail.poll('task_1');
+  ok('failed task reports its failure', (rf.body as { status?: string }).status === 'FAILED' && /content filter/.test(JSON.stringify(rf.body)));
+  ok('bogus task id rejected', (await hPoll.poll('..')).status === 400);
+
+  // client adapter — mocked proxy: probe, create, poll to a real url
+  const realFetch = globalThis.fetch;
+  let created = false;
+  globalThis.fetch = (async (url: unknown, init?: { method?: string }) => {
+    const u = String(url);
+    if (u.endsWith('/api/imagine/cinematic/status')) return new Response(JSON.stringify({ enabled: true }), { status: 200 });
+    if (u.endsWith('/api/imagine/cinematic') && init?.method === 'POST') { created = true; return new Response(JSON.stringify({ id: 'task_1' }), { status: 200 }); }
+    if (u.includes('/api/imagine/cinematic/task')) return new Response(JSON.stringify({ status: 'SUCCEEDED', url: 'https://cdn.example/clip.mp4' }), { status: 200 });
+    return new Response('{}', { status: 404 });
+  }) as typeof fetch;
+  const adapter = runwayCinematic({ pollMs: 1 });
+  ok('adapter probes the proxy honestly', await adapter.available());
+  const clip = await adapter.generate({ prompt: 'launch', image: 'data:image/png;base64,AAA=' });
+  ok('generate returns the task url', clip.url === 'https://cdn.example/clip.mp4' && clip.id === 'task_1' && created);
+  ok('advertises video only', adapter.capability === 'video');
+
+  // disabled proxy → unavailable, never a fake clip
+  globalThis.fetch = (async () => new Response(JSON.stringify({ enabled: false }), { status: 503 })) as typeof fetch;
+  ok('disabled proxy reports unavailable', await adapter.available() === false);
+  globalThis.fetch = (async () => new Response(JSON.stringify({ error: 'no cinematic credential' }), { status: 503 })) as typeof fetch;
+  let fail: string | null = null;
+  try { await adapter.generate({ prompt: 'x', image: 'data:image/png;base64,AAA=' }); } catch (e) { fail = (e as { kind?: string }).kind ?? null; }
+  ok('failed create is a typed failure', fail === 'provider_unavailable');
+
+  // task failure → typed, honest
+  globalThis.fetch = (async (_url: unknown, init?: { method?: string }) => {
+    if (init?.method === 'POST') return new Response(JSON.stringify({ id: 'task_9' }), { status: 200 });
+    return new Response(JSON.stringify({ status: 'FAILED', error: 'generation failed' }), { status: 200 });
+  }) as typeof fetch;
+  fail = null;
+  try { await adapter.generate({ prompt: 'x', image: 'data:image/png;base64,AAA=' }); } catch (e) { fail = (e as { kind?: string }).kind ?? null; }
+  ok('failed task is a typed failure', fail === 'representation_failed');
+  globalThis.fetch = realFetch;
+}
+
 process.exit(failures ? 1 : 0);

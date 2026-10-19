@@ -3,6 +3,7 @@ import { defineConfig, loadEnv, type Plugin } from 'vite'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { writeFileSync } from 'node:fs'
 import { ASSEMBLY_INSTRUCTION, parseAssembly } from './src/core/assembly.ts'
+import { createCinematicHandlers } from './src/generation/cinematic-server.ts'
 
 // ─────────────────────────────────────────────────────────────
 // IMAGINATION PROXY — keeps the image credential server-side.
@@ -151,9 +152,34 @@ function imagineProxy(env: Record<string, string>): Plugin {
     return send(res, 200, result)
   }
 
+  // cinematic seam — Runway image-to-video behind the same server-side
+  // credential pattern. Disabled unless IMAGINE_RUNWAY=1 AND RUNWAY_API_KEY
+  // are both set; the key is never bundled. Handlers are pure and unit-tested.
+  const cinematic = createCinematicHandlers(env)
+  const cinematicCreate = async (req: IncomingMessage, res: ServerResponse) => {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method not allowed' })
+    let body: { prompt?: string; image?: string; duration?: number; ratio?: string }
+    try { body = JSON.parse(await readBody(req)) } catch { return send(res, 400, { error: 'invalid request' }) }
+    const r = await cinematic.create(body)
+    send(res, r.status, r.body)
+  }
+  const cinematicPoll = async (req: IncomingMessage, res: ServerResponse) => {
+    if (req.method !== 'GET') return send(res, 405, { error: 'method not allowed' })
+    const id = new URL(req.url ?? '/', 'http://localhost').searchParams.get('id') ?? ''
+    const r = await cinematic.poll(id)
+    send(res, r.status, r.body)
+  }
+  const cinematicStatus = async (_req: IncomingMessage, res: ServerResponse) => {
+    const r = await cinematic.status()
+    send(res, r.status, r.body)
+  }
+
   const mount = (middlewares: { use: (path: string, fn: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void }) => {
     middlewares.use('/api/imagine/assemble', (req, res) => void assemble(req, res).catch((e) => { console.error('[assemble]', e); send(res, 502, { error: 'Product interpretation unavailable' }) }))
     middlewares.use('/api/imagine/status', (req, res) => void status(req, res))
+    middlewares.use('/api/imagine/cinematic/status', (req, res) => void cinematicStatus(req, res).catch((e) => { console.error('[cinematic]', e); send(res, 502, { error: 'Cinematic service unavailable' }) }))
+    middlewares.use('/api/imagine/cinematic/task', (req, res) => void cinematicPoll(req, res).catch((e) => { console.error('[cinematic]', e); send(res, 502, { error: 'Cinematic service unavailable' }) }))
+    middlewares.use('/api/imagine/cinematic', (req, res) => void cinematicCreate(req, res).catch((e) => { console.error('[cinematic]', e); send(res, 502, { error: 'Cinematic service unavailable' }) }))
     middlewares.use('/api/imagine/represent', (req, res, next) => void represent(req, res).catch(next))
   }
 

@@ -749,12 +749,16 @@ const FURNISH: Record<string, MaterialSpec> = {
 function rocketComponentParts(o: WorldObject, part: Part): Part[] {
   const [diameter, height] = o.form!.size;
   const r = diameter / 2;
+  if (o.material === 'dark steel' && (o.name === 'fins' || /^interstage-/.test(o.name)))
+    part.material = { ...part.material, color: colorOf(o.descriptors) ?? '#515963', roughness: 0.46, metalness: 0.82 };
+  if (o.material === 'satin white painted')
+    part.material = { ...part.material, clearcoat: 0.18, clearcoatRoughness: 0.42 };
   if (o.name === 'fins') {
     const reach = diameter / 2;
     const root = diameter / 3.6 * 0.97;
     return [0, 1, 2, 3].map((i) => ({
       ...part, shape: 'fin', name: `fin-${i + 1}`,
-      size: [diameter, height, diameter * 0.022], bevel: 0,
+      size: [diameter, height, diameter * 0.008], bevel: diameter * 0.002,
       profile: [[root, -height / 2], [reach, -height / 2], [reach, -height * 0.18], [root, height / 2]],
       rotate: [0, i * Math.PI / 2, 0],
     }));
@@ -766,8 +770,8 @@ function rocketComponentParts(o: WorldObject, part: Part): Part[] {
   if (!/^stage-/.test(o.name)) return [part];
   const seam: MaterialSpec = { color: '#4a535d', roughness: 0.4, metalness: 0.75 };
   const bands: Part[] = [-1, 1].map((side) => ({
-    shape: 'ring', radius: r * 1.002, height: diameter * 0.018, bevel: diameter * 0.012,
-    offset: [0, side * (height / 2 - diameter * 0.035), 0], material: seam, name: `joint-${side}`,
+    shape: 'ring', radius: r, height: Math.min(height * 0.02, diameter * 0.012), bevel: diameter * 0.008,
+    offset: [0, side * (height / 2 - Math.min(diameter * 0.035, height * 0.1)), 0], material: seam, name: `joint-${side}`,
   }));
   return [part, ...bands];
 }
@@ -788,7 +792,7 @@ function assemblyNodes(w: WorldState): SceneNode[] {
     const local = [widthOf(words), heightOf(words), /\bthinner\b/.test(words.join(' ')) ? 0.72 : 1].map((v) => v * scaleOf(words));
     const position = f.position.map((v, i) => pt.position[i] + (v + (f.anchor?.[i] ?? 0) * (parent?.form?.size[i] ?? 0)) * pt.scale[i]) as [number, number, number];
     const result = { position, scale: local.map((v, i) => v * pt.scale[i]) as [number, number, number] };
-    if (parent && f.shape !== 'tube') {
+    if (parent && f.shape !== 'tube' && !(rocket && /^(stage|engine|tank|interstage)-\d+$|^nose$|^fins$/.test(o.name))) {
       // model-inferred offsets drift — a component separated from its
       // parent on exactly one axis is meant to sit ON that face, not hover.
       // a rotated part's reach along an axis is its projected extent
@@ -915,9 +919,9 @@ export function buildScene(w: WorldState): SceneSpec {
     }
     const lights = lightsFor(mood, false, allWords);
     if (lab && mood === 'day') {
-      lights[0] = { kind: 'key', color: '#f1f5fa', intensity: 3.2, position: [3.5, 4.5, 3] };
-      lights[1] = { kind: 'fill', color: '#b4cee8', intensity: 0.8, position: [-3, 2, 2] };
-      lights[2] = { kind: 'fill', color: '#e2edff', intensity: 2.2, position: [-2.5, 3, -3] };
+      lights[0] = { kind: 'key', color: '#f1f3f5', intensity: 2.4, position: [-3, 5, 3] };
+      lights[1] = { kind: 'fill', color: '#c6d4df', intensity: 0.45, position: [3, 2, 1] };
+      lights[2] = { kind: 'fill', color: '#e2edff', intensity: 1.6, position: [2, 3, -3] };
     }
     return { nodes, ground, lights, camera, ambient: mood === 'night' ? 0.16 : lab ? 0.22 : 0.32, mood, sky: skyFor(w, ground, mood) };
   }

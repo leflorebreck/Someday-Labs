@@ -159,13 +159,15 @@ function makeMesh(T: THREE, p: Part): InstanceType<THREE['Mesh']> {
     case 'fin': {
       const outline = new T.Shape((p.profile ?? []).map(([x, y]) => new T.Vector2(x, y)));
       const depth = p.size?.[2] ?? 0.02;
-      g = new T.ExtrudeGeometry(outline, { depth, bevelEnabled: false, steps: 1 });
-      g.translate(0, 0, -depth / 2);
+      const bevel = Math.min(p.bevel ?? 0, depth / 3);
+      g = new T.ExtrudeGeometry(outline, { depth: depth - bevel * 2, bevelEnabled: bevel > 0,
+        bevelSize: bevel, bevelOffset: -bevel, bevelThickness: bevel, bevelSegments: 1, steps: 1 });
+      g.translate(0, 0, -depth / 2 + bevel);
       break;
     }
     case 'lathe': {
       const pts = (p.profile ?? [[0.3, 0], [0.3, 1]]).map(([x, y]) => new T.Vector2(x, y));
-      g = new T.LatheGeometry(pts, 48); break;
+      g = new T.LatheGeometry(pts, /^(stage|engine|interstage)-\d+$|^nose$/.test(p.name ?? '') ? 80 : 48); break;
     }
     case 'tube': g = new T.TubeGeometry(new T.CatmullRomCurve3((p.path ?? [[0, 0, 0], [0, 1, 0]]).map((v) => new T.Vector3(...v))), 48, p.radius ?? 0.01, 12, false); break;
     case 'ring': {
@@ -405,10 +407,10 @@ function buildGround(T: THREE, ground: Ground, spec: SceneSpec, scene: InstanceT
     if (dir < 0) wall.rotation.y = Math.PI;
     wall.receiveShadow = true; scene.add(wall);
   } else if (ground === 'lab') {
-    const floor = new T.Mesh(cycloramaGeometry(T), mat({ color: '#27313d', roughness: 0.65, metalness: 0.15 }));
+    const floor = new T.Mesh(cycloramaGeometry(T), mat({ color: '#151c24', roughness: 0.82, metalness: 0 }));
     floor.receiveShadow = true; scene.add(floor);
     for (const r of [0.46, 0.62]) {
-      const ring = new T.Mesh(new T.RingGeometry(r, r + 0.003, 96), mat({ color: '#52616f', roughness: 0.8 }));
+      const ring = new T.Mesh(new T.RingGeometry(r, r + 0.0015, 96), mat({ color: '#303c48', roughness: 0.9 }));
       ring.rotation.x = -Math.PI / 2; ring.position.y = 0.002; ring.receiveShadow = true; scene.add(ring);
     }
   } else if (ground === 'street') {
@@ -501,7 +503,12 @@ function applyLights(T: THREE, spec: SceneSpec, scene: InstanceType<THREE['Scene
         d.shadow.camera.near = 0.5; d.shadow.camera.far = 25;
         d.shadow.camera.left = -5; d.shadow.camera.right = 5;
         d.shadow.camera.top = 5; d.shadow.camera.bottom = -5;
-        d.shadow.bias = -0.0006; d.shadow.normalBias = 0.025; d.shadow.radius = 6;
+        const lab = spec.ground === 'lab';
+        if (lab) {
+          d.shadow.camera.left = -2.5; d.shadow.camera.right = 2.5;
+          d.shadow.camera.top = 3; d.shadow.camera.bottom = -2;
+        }
+        d.shadow.bias = lab ? -0.00008 : -0.0006; d.shadow.normalBias = lab ? 0.002 : 0.025; d.shadow.radius = 6;
       }
       d.name = name; scene.add(d);
     }
@@ -556,7 +563,7 @@ function applyAtmosphere(T: THREE, spec: SceneSpec, scene: InstanceType<THREE['S
   // the room environment is the dominant illuminant — mood means
   // nothing unless it dims too ("make it nighttime" must read)
   scene.environmentIntensity =
-    night ? 0.16 : spec.mood === 'golden' ? 0.75 : spec.mood === 'overcast' ? 0.7 : 1.0;
+    night ? 0.16 : spec.mood === 'golden' ? 0.75 : spec.mood === 'overcast' ? 0.7 : spec.ground === 'lab' ? 0.5 : 1.0;
 }
 
 // full scene build — camera plus the entity-id → object map the
@@ -907,10 +914,11 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     // ── direct manipulation — the hand catches entities. The drag
     // previews on the live groups only; the release is the caller's
     // typed intent — the scene never writes to the world.
-    const selRing = new T.Mesh(new T.RingGeometry(0.72, 1, 48),
+    const rocketHandles = isRocketAssembly(latest);
+    const selRing = new T.Mesh(new T.RingGeometry(rocketHandles ? 0.94 : 0.72, 1, 48),
       new T.MeshBasicMaterial({ color: 0xb9975b, transparent: true, opacity: 0.7, side: T.DoubleSide, depthWrite: false }));
     selRing.rotation.x = -Math.PI / 2;
-    const selHandle = new T.Mesh(new T.SphereGeometry(0.055, 18, 18),
+    const selHandle = new T.Mesh(new T.SphereGeometry(rocketHandles ? 0.026 : 0.055, 18, 18),
       new T.MeshBasicMaterial({ color: 0xc9a86a, depthTest: false, transparent: true, opacity: 0.95 }));
     selHandle.renderOrder = 20;
     // drop target marker — what the held thing would land on
@@ -1172,8 +1180,10 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     };
 
     let raf = 0; let alive = true;
+    let cameraLift = 0;
     const loop = () => {
       if (!alive) return;
+      cam.position.y -= cameraLift; controls.target.y -= cameraLift;
       const now = performance.now();
       tweens = tweens.filter((tw) => {
         const k = Math.min(1, (now - tw.t0) / tw.dur);
@@ -1184,6 +1194,9 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       applyPose();                               // derived pose last — it wins over tweens
       applyGhost();                              // compare ghost rides the same clock
       updateAdorn();                             // adornment tracks the live bounds
+      cameraLift = Math.max(latestPose && 'climb' in latestPose ? latestPose.climb : 0,
+        latestGhost && 'climb' in latestGhost ? latestGhost.climb : 0) * POSE_LIFT;
+      cam.position.y += cameraLift; controls.target.y += cameraLift;
       controls.update(); renderer.render(scene, cam); raf = requestAnimationFrame(loop);
     };
     loop();
@@ -1261,6 +1274,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         // camera swings around the subject on a spherical arc — never
         // cuts straight through the object the way a position lerp does
         if (!keepOrbit) {
+          cam.position.y -= cameraLift; controls.target.y -= cameraLift; cameraLift = 0;
           const t0 = controls.target.clone();
           const t1 = new T.Vector3(...spec.camera.target);
           const s0 = new T.Spherical().setFromVector3(cam.position.clone().sub(t0));

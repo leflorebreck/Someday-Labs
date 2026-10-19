@@ -85,8 +85,8 @@ function geometryOf(p: Params, cfg: RocketConfig): Geom {
   const d = p.diameter ?? cfg.diameter ?? 0.85;
   const L = p.length ?? 8;
   const noseLen = L * 0.15;
-  const bellH = Math.max(0.35, d * 0.55);
-  const bodyLen = L - noseLen - bellH;
+  const bellH = Math.min(L * 0.08, Math.max(0.35, d * 0.55));
+  const bodyLen = L - noseLen - bellH * cfg.stages.length;
   const props = cfg.stages.map((s) => Math.max(0, s.propMass));
   const totalProp = props.reduce((a, b) => a + b, 0) || 1;
   const stageLen = cfg.stages.map((_, i) =>
@@ -96,7 +96,7 @@ function geometryOf(p: Params, cfg: RocketConfig): Geom {
   for (let i = 0; i < stageLen.length; i++) stageLen[i] *= bodyLen / sum;
   const stageTop: number[] = [];
   let y = bellH;
-  for (const l of stageLen) { y += l; stageTop.push(y); }
+  for (const l of stageLen) { y += l; stageTop.push(y); y += bellH; }
   return { d, r: d / 2, L, noseLen, bellH, stageLen, stageTop };
 }
 
@@ -109,18 +109,28 @@ function stageEntities(n: number, g: Geom, base: number, propMass: number): Worl
   const { r, bellH } = g;
   const len = g.stageLen[n - 1];
   const cy = base + len / 2;                       // stage body center, absolute
-  const throat = r * 0.34, exit = r * 0.62;
+  const throat = r * 0.34, exit = r * 0.72;
+  const edge = Math.min(r * 0.04, len * 0.05);
+  const seamAt = Math.min(r * 2 * 0.035, len * 0.1);
+  const seamH = Math.min(len * 0.02, r * 2 * 0.012);
+  const lower: [number, number][] = [[0, -len / 2], [r * 0.985, -len / 2], [r, -len / 2 + edge],
+    [r, -len / 2 + seamAt - seamH / 2], [r * 0.99, -len / 2 + seamAt - seamH / 2],
+    [r * 0.99, -len / 2 + seamAt + seamH / 2], [r, -len / 2 + seamAt + seamH / 2]];
+  const shell: [number, number][] = [...lower, ...lower.toReversed().map(([radius, y]): [number, number] => [radius, -y])];
+  const outer: [number, number][] = Array.from({ length: 25 }, (_, i) => {
+    const u = i / 24;
+    return [throat + (exit - throat) * (1 - u) ** 1.65, (u - 0.5) * bellH];
+  });
+  const bell = [...outer, ...outer.toReversed().map(([radius, y]): [number, number] => [radius - r * 0.025, y]), outer[0]];
   return [
     { id: '', kind: 'component', name: `stage-${n}`, role: 'structure', v: 1,
       descriptors: [`stage ${n}`, 'airframe'], material: n === 1 ? 'satin white painted' : 'brushed aluminum',
       parent: 'subject',
-      form: lathe([[r * 0.985, -len / 2], [r, -len / 2 + r * 0.04], [r, len / 2 - r * 0.04], [r * 0.985, len / 2]], [r * 2, len, r * 2], [0, cy, 0]) },
+      form: lathe(shell, [r * 2, len, r * 2], [0, cy, 0]) },
     { id: '', kind: 'component', name: `engine-${n}`, role: 'detail', v: 1,
       descriptors: ['engine', 'nozzle'], material: 'dark steel',
       parent: `stage-${n}`,
-      form: lathe([[exit, -bellH / 2], [exit * 0.96, -bellH * 0.4], [exit * 0.8, -bellH * 0.15], [throat * 1.12, bellH * 0.22], [throat, bellH / 2],
-        [throat * 0.9, bellH / 2], [throat, bellH * 0.22], [exit * 0.74, -bellH * 0.15], [exit * 0.9, -bellH * 0.4], [exit * 0.94, -bellH / 2], [exit, -bellH / 2]],
-        [exit * 2, bellH, exit * 2], [0, -len / 2 - bellH / 2, 0]) },
+      form: lathe(bell, [exit * 2, bellH, exit * 2], [0, -len / 2 - bellH / 2, 0]) },
     { id: '', kind: 'component', name: `tank-${n}`, role: 'contents', v: 1,
       descriptors: [`propellant tank`, `${Math.round(propMass)} kg propellant`], material: 'tank wall',
       parent: `stage-${n}`,
@@ -140,16 +150,20 @@ export function rocketObjects(p: Params, cfg: RocketConfig): Omit<WorldObject, '
       out.push({ kind: 'component', name: `interstage-${n}`, role: 'structure', v: 1,
         descriptors: ['interstage', 'separation plane'], material: 'dark steel',
         parent: 'subject',
-        form: { shape: 'cylinder', size: [g.r * 2.06, g.L * 0.012, g.r * 2.06], position: [0, y, 0] } });
+        form: lathe([[g.r * 0.95, -g.bellH / 2], [g.r, -g.bellH / 2], [g.r, g.bellH / 2], [g.r * 0.95, g.bellH / 2], [g.r * 0.95, -g.bellH / 2]],
+          [g.d, g.bellH, g.d], [0, y + g.bellH / 2, 0]) });
     }
-    base = g.stageTop[n - 1];
+    base = g.stageTop[n - 1] + g.bellH;
   }
   // nose — ogive lathe on the last stage
   const noseR = g.r * 0.985;
   const curveR = (noseR * noseR + g.noseLen * g.noseLen) / (2 * noseR);
   const noseProfile: [number, number][] = Array.from({ length: 25 }, (_, i) => {
     const y = g.noseLen * i / 24;
-    return [Math.max(0, Math.sqrt(curveR * curveR - y * y) + noseR - curveR), y - g.noseLen / 2];
+    const radius = g.noseLen >= noseR
+      ? Math.max(0, Math.sqrt(curveR * curveR - y * y) + noseR - curveR)
+      : noseR * Math.sqrt(Math.max(0, 1 - (y / g.noseLen) ** 2));
+    return [i === 24 ? 0 : radius, y - g.noseLen / 2];
   });
   out.push({ kind: 'component', name: 'nose', role: 'shell', v: 1,
     descriptors: ['nose', 'fairing'], material: 'composite fairing',
@@ -181,7 +195,7 @@ export function syncRocketAssembly(w: WorldState, p: Params, cfg: RocketConfig):
     if (!/^(stage|engine|tank|interstage)-\d+$/.test(o.name)) return true;
     if (wanted.has(o.name)) return true;
     const n = +o.name.split('-')[1];
-    return n <= cfg.stages.length;   // interstage-N only exists below stage N+1
+    return /^interstage-/.test(o.name) ? n < cfg.stages.length : n <= cfg.stages.length;   // interstage-N only exists below stage N+1
   });
   if (w.objects.length !== before) changed = true;
   const byName = (n: string) => w.objects.find((o) => o.name === n);

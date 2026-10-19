@@ -4,6 +4,7 @@ import { interpret } from '../src/core/interpreter';
 import { buildScene } from '../src/space/scene';
 import { representationChannel } from '../src/space/strategy';
 import { stateHash } from '../src/core/hash';
+import { paramsToConfig, rocketObjects, syncRocketAssembly } from '../src/construct/rocketAssembly';
 import { chromium, expect } from '@playwright/test';
 
 (globalThis as any).__IMAGINE_CONSTRUCT = true;
@@ -15,6 +16,42 @@ const mutate = (text: string) => {
 mutate('build me a two-stage rocket to reach 30 km');
 const ids = design.objects.map((o) => o.id);
 assert.equal(ids.length, 9);
+for (const stageCount of [1, 2, 3]) for (const [length, diameter] of [[8, 0.85], [2, 1.2], [12, 0.5]]) {
+  const p = { stageCount, length, diameter };
+  const objects = rocketObjects(p, paramsToConfig(p));
+  const at = (name: string) => objects.find((o) => o.name === name)!;
+  const y = (name: string): number => {
+    const o = objects.find((o) => o.name === name);
+    return o?.form ? o.form.position[1] + y(o.parent ?? '') : 0;
+  };
+  assert.ok(Math.abs(y('nose') + at('nose').form!.size[1] / 2 - length) < 1e-8, 'parameter length equals full stack');
+  assert.ok(Math.abs(y('engine-1') - at('engine-1').form!.size[1] / 2) < 1e-8, 'engine exit at ground datum');
+  for (let n = 1; n < stageCount; n++) {
+    const lowerTop = y(`stage-${n}`) + at(`stage-${n}`).form!.size[1] / 2;
+    const upperBottom = y(`stage-${n + 1}`) - at(`stage-${n + 1}`).form!.size[1] / 2;
+    const nozzleBottom = y(`engine-${n + 1}`) - at(`engine-${n + 1}`).form!.size[1] / 2;
+    assert.ok(nozzleBottom >= lowerTop - 1e-8, 'upper nozzle does not intersect lower airframe');
+    const bay = at(`interstage-${n}`).form!;
+    assert.equal(bay.shape, 'lathe', 'interstage is a hollow shell, not a solid plug');
+    assert.ok(Math.abs(bay.position[1] - bay.size[1] / 2 - lowerTop) < 1e-8);
+    assert.ok(Math.abs(bay.position[1] + bay.size[1] / 2 - upperBottom) < 1e-8);
+  }
+  for (const o of objects) {
+    const f = o.form!;
+    assert.ok(f.size.every((v) => Number.isFinite(v) && v > 0), `${o.name}: positive dimensions`);
+    if (f.profile) {
+      assert.ok(f.profile.every(([r, y]) => Number.isFinite(r) && r >= 0 && Number.isFinite(y)));
+      assert.ok(Math.abs(Math.max(...f.profile.map(([r]) => r)) * 2 - f.size[0]) < 1e-8, `${o.name}: radial bounds`);
+      assert.ok(Math.abs(Math.max(...f.profile.map(([, y]) => y)) - Math.min(...f.profile.map(([, y]) => y)) - f.size[1]) < 1e-8, `${o.name}: axial bounds`);
+    }
+  }
+  assert.ok(at('nose').form!.profile!.at(-1)![0] < 1e-8, 'nose closes at the tip even for squat proportions');
+}
+const reduced = structuredClone(design);
+syncRocketAssembly(reduced, { stageCount: 3 }, paramsToConfig({ stageCount: 3 }));
+syncRocketAssembly(reduced, { stageCount: 1 }, paramsToConfig({ stageCount: 1 }));
+assert.equal(reduced.objects.filter((o) => /^interstage-/.test(o.name)).length, 0, 'stage reduction removes every obsolete interstage');
+for (const o of reduced.objects) assert.equal(o.id, design.objects.find((original) => original.name === o.name)?.id, 'surviving identities stay stable');
 for (const o of design.objects.filter((o) => o.form?.shape === 'lathe')) {
   const ys = o.form!.profile!.map((p) => p[1]);
   assert.ok(Math.abs(Math.min(...ys) + Math.max(...ys)) < 1e-8, `${o.name}: centered profile`);
@@ -33,6 +70,24 @@ assert.equal(stateHash(design), hash, 'scene derivation is pure');
 assert.equal(scene.nodes.find((n) => n.name === 'fins')!.parts.length, 4, 'four fins share one identity');
 assert.equal(scene.ground, 'pad', 'existing launch environment is preserved');
 assert.equal(buildScene(applyIntents(design, [{ type: 'set-location', location: 'Engineering laboratory' }])).ground, 'lab');
+const { three, buildAll } = await import('../src/space/render');
+const T = await three();
+const inspection = structuredClone(scene);
+inspection.ground = 'lab';
+for (const n of inspection.nodes) for (const p of n.parts) p.material.texture = undefined;
+const geometryScene = new T.Scene();
+const { groups } = await buildAll(T, inspection, geometryScene);
+for (const o of design.objects) {
+  const box = new T.Box3().setFromObject(groups.get(o.id)!);
+  const node = scene.nodes.find((n) => n.id === o.id)!;
+  const size = box.getSize(new T.Vector3());
+  assert.ok(Math.abs(size.y - o.form!.size[1] * node.scale) < 1e-6, `${o.name}: rendered height matches canonical envelope`);
+  assert.ok(Math.abs(size.x - o.form!.size[0] * node.scale) < 1e-6, `${o.name}: rendered width matches canonical envelope`);
+  assert.ok(Math.abs(box.min.y - (worldY(o.id) - o.form!.size[1] / 2) * node.scale) < 1e-6, `${o.name}: renderer honors component transform`);
+}
+geometryScene.traverse((o) => {
+  if (o instanceof T.Mesh) { o.geometry.dispose(); for (const m of Array.isArray(o.material) ? o.material : [o.material]) m.dispose(); }
+});
 mutate('make the diameter 1.2 meters');
 assert.deepEqual(design.objects.map((o) => o.id), ids, 'geometry edits preserve identity');
 mutate('use brass on the stage-1');
@@ -82,7 +137,17 @@ expect(stateHash(await storedWorld())).toBe(stateHash(beforeOrbit));
 await page.screenshot({ path: '/tmp/imagine-rocket-b2-orbit.png' });
 await page.mouse.click(bounds.x + bounds.width / 2, bounds.y + bounds.height * 0.55);
 await expect(page.locator('.select-chip')).toContainText(/stage-/);
+await expect(page.getByLabel('Component dimensions')).toBeVisible();
+const pickedName = await page.locator('.component-envelope strong').textContent();
+const pickedForm = beforeOrbit.objects.find((o: any) => o.name === pickedName).form;
+expect(await page.locator('.component-envelope dd').allTextContents()).toEqual(pickedForm.size.map((v: number) => v.toFixed(3)));
 expect(stateHash(await storedWorld())).toBe(stateHash(beforeOrbit));
+await page.mouse.move(bounds.x + bounds.width * 0.5, bounds.y + bounds.height * 0.73);
+await page.mouse.wheel(0, -320);
+await page.waitForTimeout(900);
+await page.screenshot({ path: '/tmp/imagine-rocket-precision-closeup.png' });
+await page.mouse.wheel(0, 320);
+await page.waitForTimeout(700);
 await say('use brass on the stage-2');
 expect((await storedWorld()).objects.find((o: any) => o.name === 'stage-2').material).toBe('brass');
 await page.screenshot({ path: '/tmp/imagine-rocket-b2-material.png' });
@@ -105,11 +170,20 @@ await say('build me a two-stage rocket to reach 30 km');
 await say('run the simulation');
 await expect(page.locator('.flight')).toBeVisible({ timeout: 15000 });
 const tRead = page.locator('.track-read em');
+await expect(tRead).toHaveCount(1, { timeout: 15000 }).catch(async (error) => {
+  await page.screenshot({ path: '/tmp/imagine-playback-failure.png' });
+  console.log('playback diagnostics', errs, await page.locator('body').innerText());
+  throw error;
+});
 const t0 = await tRead.textContent();
 // play → time advances
 await page.getByRole('button', { name: 'Play trajectory' }).click();
 await page.waitForTimeout(1500);
-const t1 = await tRead.textContent();
+const t1 = await tRead.textContent({ timeout: 5000 }).catch(async (error) => {
+  await page.screenshot({ path: '/tmp/imagine-playback-failure.png' });
+  console.log('after play diagnostics', errs, await page.locator('body').innerText());
+  throw error;
+});
 console.log('play:', t0, '→', t1);
 expect(t1).not.toBe(t0);
 // pause holds
@@ -135,6 +209,12 @@ const evName = await ev.textContent();
 await ev.click();
 const tE = await tRead.textContent();
 console.log('event seek', evName, '→', tE);
+const beforeTracking = stateHash(await storedWorld());
+await page.locator('.ev-seek', { hasText: 'apogee' }).click();
+await page.waitForTimeout(400);
+await page.screenshot({ path: '/tmp/imagine-rocket-precision-apogee.png' });
+expect(stateHash(await storedWorld())).toBe(beforeTracking);
+await ev.click();
 // speed control
 await page.getByLabel('Playback speed').selectOption('4');
 await page.screenshot({ path: '/tmp/imagine-flight-mid.png' });

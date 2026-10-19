@@ -451,16 +451,53 @@ summary { cursor: pointer; }
 .param-edit em { font-size: 9px; font-style: normal; color: var(--quiet); }
 @media (max-width: 640px) { .param-edit { grid-template-columns: repeat(2, 1fr); } }
 
-.app.rocket-workspace { --paper: #1b2530; --ink: #edf2f6; --quiet: #aab9c6; --line: #3c4d5c; --accent: #9fc9e4; }
+.app.rocket-workspace { --paper: #171e26; --ink: #edf2f6; --quiet: #acb8c4; --line: #35414e; --accent: #a9c7dc; --surface: #202a35; --rail: 420px; }
+.rocket-workspace button:focus-visible, .rocket-workspace select:focus-visible, .rocket-workspace input:focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }
+.rocket-workspace button:disabled { opacity: .45; cursor: not-allowed; }
+.rocket-workspace .sim-card > header { position: sticky; top: -18px; background: var(--paper); z-index: 2; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.rocket-workspace .param-edit { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 12px; }
+.rocket-workspace .param-edit small { text-transform: none; letter-spacing: 0; font-size: 11px; }
+.rocket-workspace .param-edit span { min-height: 34px; background: var(--surface); }
+.rocket-workspace .param-edit input { min-width: 0; }
+.rocket-workspace .param-edit span:focus-within { outline: 1px solid var(--accent); }
+.rocket-workspace .flight-play { gap: 6px; }
+.rocket-workspace .flight-play button { min-height: 32px; padding: 6px 9px; letter-spacing: .04em; }
+.rocket-workspace .flight-play select { background: var(--surface); border: 1px solid var(--line); border-radius: 6px; padding: 6px; color: var(--ink); }
+.rocket-workspace .flight-play button:hover, .rocket-workspace .run-chip:hover { background: var(--surface); }
+.rocket-workspace .flight-metrics small { font-size: 10px; text-transform: none; letter-spacing: 0; }
+.rocket-workspace .flight-metrics strong { font-size: 15px; }
+.rocket-workspace .flight-metrics .target { grid-column: 1 / -1; display: flex; align-items: baseline; justify-content: space-between; }
+.rocket-workspace .sim-card > header .sim-stale-badge { display: none; }
+.rocket-workspace .sim-stale, .rocket-workspace .sim-stale button, .rocket-workspace .chip-stale { color: #d8ac78; border-color: #8e714e; }
+.rocket-workspace .cmp { padding: 10px; }
+.rocket-workspace .cmp-head { gap: 12px; }
+.rocket-workspace .cmp-table td, .rocket-workspace .cmp-table th { padding: 5px 4px; }
+.rocket-workspace .cmp-table td:not(:first-child) { white-space: nowrap; }
+.rocket-workspace .cmp-overlay .mini-chart-head { flex-wrap: wrap; gap: 5px; }
+.rocket-workspace .cmp-overlay .mini-chart-axes { flex-wrap: wrap; gap: 4px 10px; }
+.rocket-workspace .cmp-overlay .ov-legend { order: 1; flex-basis: 100%; flex-wrap: wrap; }
+.rocket-workspace .track-dot { box-shadow: none; }
+.rocket-workspace .sim-sens-row { grid-template-columns: minmax(70px, 1fr) 36px auto; gap: 8px; }
+.rocket-workspace .sim-sens-row strong { white-space: normal; text-align: right; }
+.component-envelope { border-top: 1px solid var(--line); padding-top: 12px; margin-top: 3px; display: grid; gap: 7px; }
+.component-envelope dl { display: grid; grid-template-columns: repeat(3, 1fr); gap: 16px; margin: 2px 0; }
+.component-envelope dt { font-size: 10px; color: var(--quiet); }
+.component-envelope dd { margin: 4px 0 0; font-size: 14px; color: var(--ink); font-variant-numeric: tabular-nums; }
+@media (min-width: 1000px) {
+  .rocket-workspace.is-flying .stage { width: calc(100% - var(--rail)); }
+  .rocket-workspace.is-flying .sim-card.flight-card { right: 0; top: 68px; bottom: 72px; width: var(--rail); border-radius: 0; border: 0; border-left: 1px solid var(--line); box-shadow: none; padding: 18px 20px 24px; }
+  .rocket-workspace.is-flying .invitation { left: calc((100% - var(--rail)) / 2); width: min(580px, calc(100% - var(--rail) - 64px)); }
+}
 .rocket-workspace .stage::after { background: none; }
-.rocket-status { position: absolute; top: 88px; left: 38px; display: grid; gap: 7px; max-width: calc(100% - 76px); padding: 12px 14px; border: 1px solid #52616f; border-radius: 8px; background: #1b2530eb; pointer-events: none; color: #b8c8d5; font-size: 11px; }
+.rocket-status { position: absolute; top: 88px; left: 38px; display: grid; gap: 8px; max-width: min(310px, calc(100% - 76px)); padding: 14px 16px; border: 1px solid var(--line); border-radius: 8px; background: var(--paper); pointer-events: none; color: var(--quiet); font-size: 11px; line-height: 1.5; }
 .rocket-status button { pointer-events: auto; justify-self: start; color: #c1e2f7; font-size: 11px; border-bottom: 1px solid #617e93; padding: 4px 0; }
-.rocket-workspace .invitation { background: #1b2530f2; border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; opacity: 1; }
+.rocket-workspace .invitation { background: var(--paper); border: 1px solid var(--line); border-radius: 10px; padding: 10px 16px; opacity: 1; }
+.rocket-workspace .invitation:focus-within { border-color: var(--accent); }
 .rocket-workspace .invitation textarea { font-family: inherit; font-size: 16px; height: 30px; line-height: 30px; }
 .rocket-workspace .thought-edge { color: #edf2f6; text-shadow: 0 1px 4px #101820; opacity: 1; }
 .rocket-status strong { color: #edf2f6; font-size: 10px; font-weight: 500; letter-spacing: .16em; text-transform: uppercase; }
 .rocket-workspace .select-chip { bottom: 170px; max-width: calc(100% - 32px); white-space: normal; text-align: center; border-radius: 6px; line-height: 1.6; }
-.rocket-workspace .sim-card { border-radius: 10px; background: #1b2530; box-shadow: 0 12px 40px #0003; }
+.rocket-workspace .sim-card { border-radius: 10px; background: var(--paper); box-shadow: 0 8px 24px #0002; backdrop-filter: none; scrollbar-width: thin; scrollbar-color: var(--line) var(--paper); }
 .rocket-workspace .flight-metrics { grid-template-columns: repeat(3, 1fr); }
 .rocket-workspace .flight-metrics strong, .rocket-workspace .track-read strong, .rocket-workspace .run-chip strong { font-family: inherit; font-variant-numeric: tabular-nums; }
 .rocket-workspace .flight-metrics .target.met strong { color: #9ac6ac; }

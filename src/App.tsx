@@ -3,7 +3,7 @@ import { ImagineEngine, type Snapshot } from './state/engine';
 import { sampleAt, isRecorded } from './motion/playback';
 import { runStale } from './sim/run';
 import { compareRows, compareSims } from './sim/compare';
-import { resizeIntentFor, resizeReadout } from './core/manipulate';
+import { canMove, resizeIntentFor, resizeReadout } from './core/manipulate';
 import { isRocketAssembly } from './space/strategy';
 import type { Intent } from './core/types';
 import type { SpatialView, DragBegin } from './space/render';
@@ -70,6 +70,7 @@ function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose
   // selection → the gold ring + scale handle in the scene
   useEffect(() => { selectedIdRef.current = selectedId; viewRef.current?.setSelected(selectedId); }, [selectedId]);
   const rocket = isRocketAssembly(world);
+  const component = rocket ? world.objects.find((o) => o.id === selectedId) : undefined;
   const showHero = !rocket && !!heroUrl && (hero === 'ready' || hero === 'stale') && !peeking && !playback;
   return (
     <div className={`stage spatial ${rocket ? 'rocket-stage' : ''}`} aria-label="Imagination view — drag to look around"
@@ -163,11 +164,17 @@ function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose
       {!rocket && hero === 'pending' && <div className="hero-badge pending">developing the view…</div>}
       {rocket && <div className="rocket-status">
         <strong>{playback ? 'Recorded trajectory' : 'Assembly inspection'}</strong>
-        <span>{playback ? 'Exploratory 1-D model · compressed altitude' : 'Orbit to inspect · select a component · scroll to zoom'}</span>
+        <span>{playback ? 'Exploratory 1-D model · compressed altitude · tracking camera' : 'Orbit to inspect · select a component · scroll to zoom'}</span>
         {!playback && <button onPointerDown={(e) => e.stopPropagation()} onClick={() => {
           const location = world.environment.location === 'Engineering laboratory' ? 'Launch Pad' : 'Engineering laboratory';
           onGesture([{ type: 'set-location', location }], location);
         }}>{world.environment.location === 'Engineering laboratory' ? 'Show launch pad' : 'Inspection studio'}</button>}
+        {!playback && component?.form && <div className="component-envelope" aria-label="Component dimensions">
+          <strong>{component.name}</strong>
+          <span>Local form envelope · meters</span>
+          <dl>{component.form.size.map((v, i) => <div key={i}><dt>{['Width', 'Height', 'Depth'][i]}</dt><dd>{v.toFixed(3)}</dd></div>)}</dl>
+          <span>Parameterized geometry · illustrative construction</span>
+        </div>}
       </div>}
       {dragLabel && <div className="select-chip gesture">{dragLabel}</div>}
       {poseBlock && <div className="select-chip gesture pose-block">
@@ -186,7 +193,9 @@ function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose
           pid = p.parent;
         }
         return chain.length ? ` · ${chain.join(' → ')}` : '';
-      })()} · drag to move · ring to turn · dot to resize · ⌥drag to copy</div>}
+      })()}{rocket && !canMove(world, selectedId ?? undefined)
+        ? ' · parameter-bound component · use properties or the resize handle'
+        : ' · drag to move · ring to turn · dot to resize · ⌥drag to copy'}</div>}
     </div>
   );
 }

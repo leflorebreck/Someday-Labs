@@ -15,9 +15,9 @@ export function RouterProvider({ children }: { children: ReactNode }) {
     return () => window.removeEventListener('popstate', onPop);
   }, []);
   const navigate = (to: string) => {
-    if (to === window.location.pathname) return;
+    if (to === window.location.pathname + window.location.search) return;
     window.history.pushState(null, '', to);
-    setRoute(matchRoute(to));
+    setRoute(matchRoute(to.split(/[?#]/)[0])); // routes match on pathname only
   };
   return <RouteCtx.Provider value={{ route, navigate }}>{children}</RouteCtx.Provider>;
 }

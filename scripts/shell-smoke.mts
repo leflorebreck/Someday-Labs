@@ -29,6 +29,33 @@ await page.waitForTimeout(2200);
 await page.screenshot({ path: 'docs/screens/after/home-1440.png' });
 ok('home renders the prompt', (await page.locator('input[aria-label]').count()) > 0);
 
+// bare /play invites a command instead of staring at empty stage
+// (fresh browser profile → no restored history → empty world)
+await page.goto('http://localhost:5199/play');
+await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 15000 });
+await page.waitForTimeout(1200);
+ok('empty workspace invites a description', await page.locator('.empty-invite').isVisible());
+await page.locator('.empty-invite').click();
+await page.locator('.command input').fill('a marble run');
+await page.locator('.command input').press('Enter');
+await page.waitForSelector('.outline-row', { timeout: 20000 });
+await page.waitForTimeout(1600);
+ok('the command bar created a world from blank', (await page.locator('.outline-row').count()) >= 18);
+// unrecognized input gets an honest hint, not silence
+await page.locator('.command input').fill('zzzqqq nonsense gibberish');
+await page.locator('.command input').press('Enter');
+await page.waitForTimeout(1200);
+ok('unrecognized input surfaces a hint', await page.locator('.toast').count() > 0);
+
+// surprise me must land on a seeded world — not the alternates no-op
+await page.goto('http://localhost:5199/');
+await page.waitForTimeout(800);
+await page.locator('.chip.spark').click();
+await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 15000 });
+await page.waitForFunction(`(window.__imagine.engine["working"].subject ?? null) !== null`, undefined, { timeout: 20000 });
+const seeded = await page.evaluate('window.__imagine.engine["working"].subject');
+ok('surprise me seeded a real world', !!seeded, seeded ?? 'no subject');
+
 console.log('\n═══ WORKSPACE ═══');
 await page.goto('http://localhost:5199/play?idea=' + encodeURIComponent('a marble run'));
 await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 15000 });

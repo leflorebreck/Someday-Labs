@@ -49,6 +49,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const [outline, setOutline] = useState(true);
   const [chrome, setChrome] = useState(true);
   const [cmdResult, setCmdResult] = useState<string | null>(null);
+  const [viewErr, setViewErr] = useState(false);
   const viewRef = useRef<SpatialView | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -56,10 +57,17 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const downAt = useRef<{ x: number; y: number } | null>(null);
   const cmdRef = useRef<HTMLInputElement>(null);
   const worldRef = useRef(snap?.world ?? null);
+  const seenHint = useRef<string | null>(null);
+  const seenFail = useRef<unknown>(null);
 
-  // engine → view
+  // engine → view. hints and typed failures are honest engine
+  // feedback — surface them instead of swallowing
   useEffect(() => {
-    const off = engine.subscribe((s) => { bus.track(s); worldRef.current = s.world; setSnap(s); });
+    const off = engine.subscribe((s) => {
+      bus.track(s); worldRef.current = s.world; setSnap(s);
+      if (s.hint && s.hint !== seenHint.current) { seenHint.current = s.hint; toast(s.hint); }
+      if (s.failure && s.failure !== seenFail.current) { seenFail.current = s.failure; toast(s.failure.detail, { tone: 'warn' }); }
+    });
     (window as unknown as { __imagine?: unknown }).__imagine = { engine, bus }; // test seam
     if (projectId) engine.resumeProject(projectId);
     else {
@@ -76,8 +84,14 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     let dead = false;
     void import('../space/render').then((m) => {
       if (dead || !canvasRef.current) return;
-      viewRef.current = m.createSpatialView(canvasRef.current, snap.world);
-    });
+      try {
+        viewRef.current = m.createSpatialView(canvasRef.current, snap.world);
+      } catch {
+        // WebGL/context failure — the engine's image channel still
+        // carries the idea; say so instead of showing a dead stage
+        setViewErr(true);
+      }
+    }).catch(() => setViewErr(true));
     return () => { dead = true; };
   }, [snap]);
   useEffect(() => () => { viewRef.current?.dispose(); viewRef.current = null; }, []);
@@ -175,13 +189,18 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     if (!text.trim()) return;
     const before = worldRef.current;
     engine.type(text);
-    setTimeout(() => {
-      const after = worldRef.current;
-      if (before && after && before !== after) {
-        setCmdResult(diffCaption(diffWorlds(before, after)));
-        setTimeout(() => setCmdResult(null), 5200);
-      }
-    }, 200);
+    // interpretation is queued async — watch for the first snapshot
+    // whose world differs, instead of guessing at a fixed delay
+    let done = false;
+    const timer = setTimeout(() => { done = true; off(); }, 3500);
+    const off = engine.subscribe((s) => {
+      if (done || !before || s.world === before) return;
+      done = true;
+      clearTimeout(timer);
+      off();
+      setCmdResult(diffCaption(diffWorlds(before, s.world)));
+      setTimeout(() => setCmdResult(null), 5200);
+    });
   };
 
   const save = () => {
@@ -204,6 +223,17 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         onPointerLeave={() => { viewRef.current?.cancelDrag(); dragRef.current = null; }}
         role="application" aria-label="Imagination viewport — drag to orbit, click an object to select">
         <canvas ref={canvasRef} className="spatial-canvas" aria-label="3D scene" />
+        {viewErr && <div className="view-fallback">
+          {snap?.frame ? <img src={snap.frame} alt="latest render" /> : null}
+          <Chip tone="warn">Live 3D unavailable on this device{snap?.frame ? ' — showing the latest render' : ''}</Chip>
+        </div>}
+        {snap?.materializing && <div className="materializing glass"><span className="pulse" />imagining…</div>}
+        {snap && !snap.hasWorld && !snap.materializing && (
+          <button className="empty-invite" onClick={() => cmdRef.current?.focus()}>
+            <em>Nothing here yet.</em>
+            <span>Describe an idea below — “a marble run”, “a chair I can knock over”, “a floating city”.</span>
+          </button>
+        )}
       </div>
 
       {chrome && <>

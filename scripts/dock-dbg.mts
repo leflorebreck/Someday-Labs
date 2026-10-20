@@ -1,0 +1,18 @@
+import { chromium } from '@playwright/test';
+import { existsSync } from 'node:fs';
+const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'], ...(existsSync(chrome) ? { executablePath: chrome } : {}) });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+page.on('console', m => { if (m.type() === 'error') console.log('CONSOLE:', m.text().slice(0, 300)); });
+page.on('pageerror', e => console.log('PAGEERROR:', (e.stack ?? e.message).slice(0, 500)));
+await page.addInitScript(() => { (globalThis as any).__IMAGINE_CONSTRUCT = true; });
+await page.route(/\/api\/imagine\/|pollinations\.ai|googleapis\.com/, (r) => r.fulfill({ status: 503, body: '{}' }));
+await page.goto('http://localhost:5199/');
+await page.waitForTimeout(1500);
+console.log('chips:', await page.locator('.chip').count(), 'spark chips:', await page.locator('.chip.spark').count());
+await page.locator('.chip.spark').click();
+await page.waitForTimeout(4000);
+console.log('url:', page.url());
+console.log('__imagine:', await page.evaluate('!!window.__imagine'));
+console.log('workspace el:', await page.locator('.workspace').count());
+await browser.close();

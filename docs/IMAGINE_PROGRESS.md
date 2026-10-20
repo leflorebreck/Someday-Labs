@@ -9,7 +9,7 @@
 - M2 renderer upgrade (tone mapping, shadows, materials, env) — done
 - M2 selection + gizmos + contextual toolbar + inspector + object list — done (`3a0bbff`; selbar, focus/reset-view camera API, reset-position op, 981 checks 0 fail, shell smoke 15/15)
 - M3 marble playground + playback dock (`src/shell/Dock.tsx`) + measurements + run history + stale badges + scrub/speed/event-seek — done (engine `gesture()` now counts volatile-only changes — sim-run ops landed no-op before; mobile inspector moved to a top sheet; shell smoke 22/22)
-- M4 Home + creation pipeline + fallbacks + NL commands + Surprise me + Library — pending
+- M4 Home + creation pipeline + fallbacks + NL commands + Surprise me + Library — done (router query-string nav fix — in-SPA `/play?idea=` never routed before; verified seeds for Surprise/Explore/PROMPTS so every entry produces `imagine`; engine hints/failures toast; materializing pill; empty-state invite; WebGL fallback notice; command diff via snapshot watch; shell smoke 27/27)
 - M5 Tower Topple + Ball-to-Basket + Invention Lab + Rocket Lab + World Creator + challenges — pending
 - M6 versions + run history compare + variants/branching + share/export/capture — pending
 - M7 polish + a11y (axe) + perf + visual QA 4 sizes + e2e + docs — pending

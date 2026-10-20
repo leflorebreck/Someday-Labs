@@ -7,22 +7,36 @@ import { Link } from './router';
 import { useRoute } from './route';
 import { Segmented } from './kit';
 
+// every entry phrase is verified to produce an `imagine` intent on an
+// empty world — a bare modifier ("tiny", "enormous") alone is a no-op
 const PROMPTS = [
   'Build a machine that launches a ball into a basket.',
   'Create a tower that I can knock down.',
   'Build a futuristic city floating above the ocean.',
-  'Make a vehicle with enormous wheels.',
+  'Build me a vehicle with enormous wheels.',
   'a marble run',
 ];
 
+// surprise picks a real seed — typed "surprise me" on an empty world
+// would land as an alternates no-op
+const SURPRISE = [
+  'build me a marble run',
+  'a reusable two-stage rocket designed to reach 30 km',
+  'build me a chair I can knock over',
+  'a café on a corner',
+  'a miniature city floating above the ocean',
+  'an absurd chain-reaction machine',
+];
+const surprise = () => SURPRISE[Math.floor(Math.random() * SURPRISE.length)];
+
 const EXPLORE = [
-  { label: 'Surprise me', idea: 'surprise me', note: 'seeds a world for you' },
+  { label: 'Surprise me', idea: '', surprise: true, note: 'seeds a world for you' },
   { label: 'Create a marble run', idea: 'a marble run', note: 'playable physics' },
   { label: 'Build a miniature city', idea: 'a miniature city', note: 'a world to wander' },
-  { label: 'Invent a futuristic vehicle', idea: 'a futuristic vehicle with enormous wheels', note: 'then drive it' },
+  { label: 'Invent a futuristic vehicle', idea: 'build me a futuristic vehicle with enormous wheels', note: 'then drive it' },
   { label: 'Build an absurd machine', idea: 'an absurd chain-reaction machine', note: 'a rube-goldberg' },
   { label: 'Create an impossible world', idea: 'a floating city above the ocean', note: 'physics optional' },
-  { label: 'Try a physics challenge', idea: 'a chair I can knock over', note: 'find its tipping point' },
+  { label: 'Try a physics challenge', idea: 'build me a chair I can knock over', note: 'find its tipping point' },
 ];
 
 export function Home() {
@@ -53,7 +67,7 @@ export function Home() {
         </form>
         <div className="home-chips">
           {PROMPTS.slice(0, 4).map((p) => <button key={p} className="chip actionable" onClick={() => go(p)}>{p}</button>)}
-          <button className="chip actionable spark" onClick={() => go('surprise me')}>Surprise me</button>
+          <button className="chip actionable spark" onClick={() => go(surprise())}>Surprise me</button>
         </div>
       </div>
       <div className="home-lanes">
@@ -64,7 +78,7 @@ export function Home() {
         {lane === 'explore'
           ? <div className="card-grid">
               {EXPLORE.map((c) => (
-                <button key={c.label} className="card" onClick={() => go(c.idea)}>
+                <button key={c.label} className="card" onClick={() => go(c.surprise ? surprise() : c.idea)}>
                   <div className="thumb"><span>✦</span></div>
                   <strong>{c.label}</strong>
                   <small>{c.note}</small>

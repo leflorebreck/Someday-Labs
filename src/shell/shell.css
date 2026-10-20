@@ -237,6 +237,17 @@
 .legacy-mount { position: fixed; inset: 0; z-index: 5; }
 .legacy-back { position: fixed; top: 12px; right: 16px; z-index: 9999; }
 
+/* engine feedback — materializing + the empty invite */
+.materializing { position: absolute; top: var(--s-4); left: 50%; transform: translateX(-50%); z-index: 24; padding: 7px var(--s-4); border-radius: var(--r-pill); font: 500 var(--t-13)/1 var(--font-mono); color: var(--fg-1); display: flex; align-items: center; gap: var(--s-2); }
+.materializing .pulse { width: 7px; height: 7px; border-radius: 50%; background: var(--spark-b); animation: pulse 1.1s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .25; } }
+.empty-invite { position: absolute; left: 50%; top: 46%; transform: translate(-50%, -50%); z-index: 23; display: flex; flex-direction: column; gap: var(--s-2); align-items: center; max-width: 360px; text-align: center; color: var(--fg-1); }
+.empty-invite em { font: italic 500 var(--t-20)/1.2 var(--font-serif); color: var(--fg-0); }
+.empty-invite span { font-size: var(--t-13); line-height: 1.5; }
+.view-fallback { position: absolute; inset: 0; display: grid; place-items: center; }
+.view-fallback img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.view-fallback .chip { position: relative; z-index: 2; }
+
 /* responsive */
 @media (max-width: 860px) {
   .inspector { top: 68px; bottom: auto; left: var(--s-3); right: var(--s-3); width: auto; max-height: 38%; overflow-y: auto; }

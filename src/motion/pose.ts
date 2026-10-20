@@ -14,12 +14,14 @@
 import type { WorldState, Simulation } from '../core/types';
 import { rocketPose, type RocketPose } from './rocketPose';
 import { chairPose, type ChairPose } from './chairPose';
+import { marblePose, type MarblePose } from './marblePose';
 
-export type Pose = RocketPose | ChairPose;
+export type Pose = RocketPose | ChairPose | MarblePose;
 
 export function poseFor(w: WorldState, sim: Simulation | null, t: number, apogeeRef?: number): Pose | null {
   if (!sim?.trajectory?.length) return null;
   if (sim.model === 'chair') return chairPose(w, sim, t);
+  if (sim.model === 'marble') return marblePose(w, sim, t);
   if (sim.model === 'rocket') return rocketPose(w, sim, t, apogeeRef);
   return null;
 }

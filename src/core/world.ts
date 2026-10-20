@@ -8,6 +8,7 @@ import { analyzeDevelopment } from '../develop/analyze';
 import { parseAssumption, runScenario, solveFor, optimizeFor, activeModelId, isMotionModel, applyParamOverride, persistedParamSpecs, effectiveParams } from '../sim/run';
 import { syncRocketAssembly, paramsToConfig, GEOM_KEYS } from '../construct/rocketAssembly';
 import { syncChairAssembly } from '../construct/chairAssembly';
+import { syncMarbleAssembly } from '../construct/marbleAssembly';
 import { resolveOptRequest } from '../optimize/propose';
 import { coordinate } from '../optimize/coordinator';
 import { domainFor } from '../construct/domains';
@@ -708,6 +709,17 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         if (src?.configSnapshot) {
           w.simParams = { ...src.configSnapshot };
           w.simDraft = [];
+          // transform-owned layouts (the marble table) restore their
+          // recorded arrangement too — params alone aren't the design
+          if (src.entitySnapshot) {
+            for (const o of w.objects) {
+              const s = src.entitySnapshot[o.name ?? ''];
+              if (!s || !o.form) continue;
+              if (s.offset) o.offset = [...s.offset]; else delete o.offset;
+              if (s.rotateY !== undefined) o.rotateY = s.rotateY; else delete o.rotateY;
+              if (s.sizeScale !== undefined) o.sizeScale = s.sizeScale; else delete o.sizeScale;
+            }
+          }
           recordSim(w, runScenario(w, persistedParamSpecs(w), `restored run ${idx + 1}`));
           w.narrative.events.push(`restored run ${idx + 1}'s configuration — reran`);
         } else w.narrative.events.push(`run ${idx + 1} has no recorded configuration`);
@@ -844,7 +856,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
   // behind (e.g. a spec that preceded the subject it describes)
   // and rerun once so the consequence is immediately visible.
   const modelId = activeModelId(w);
-  if (modelId === 'rocket' || modelId === 'chair') {
+  if (modelId === 'rocket' || modelId === 'chair' || modelId === 'marble') {
     const specs = (w.simDraft ?? []).map((d) => parseAssumption(d.text ?? '')).filter((x): x is NonNullable<typeof x> => !!x);
     for (const s of specs) {
       const r = applyParamOverride(w, s);
@@ -867,6 +879,28 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         }
       } else {
         const applied = syncChairAssembly(w, effectiveParams(w));
+        if (applied && !rerunRocket.length) w.stateVersion = (w.stateVersion ?? 0) + 1;
+      }
+    }
+    if (constructEnabled() && modelId === 'marble') {
+      // the canonical marble table — same plan→validate→assemble
+      // contract: rejected plans change nothing. Layout lives in
+      // entity transforms; params own the physics.
+      // 'ball' is the marker — a stray user 'table' must not block
+      // the kit; the sync will adopt it as the canonical surface
+      const creating = !w.objects.some((o) => o.name === 'ball');
+      if (creating) {
+        const domain = domainFor(w.subject ?? '');
+        const plan = domain?.templates['marble-table']?.(w.subject ?? 'a marble run');
+        const errors = plan ? validatePlan(plan, domain) : ['no construction domain handles this subject'];
+        if (plan && !errors.length) {
+          const applied = syncMarbleAssembly(w, effectiveParams(w), true);
+          if (applied) w.narrative.events.push(`constructed ${plan.entities.length}-entity assembly — plan validated (${plan.ops.length} ops, ${plan.assumptions.length} assumptions)`);
+        } else {
+          w.narrative.events.push(`construction plan rejected — ${errors.slice(0, 2).join('; ') || 'no domain'}`);
+        }
+      } else {
+        const applied = syncMarbleAssembly(w, effectiveParams(w));
         if (applied && !rerunRocket.length) w.stateVersion = (w.stateVersion ?? 0) + 1;
       }
     }

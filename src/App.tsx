@@ -4,7 +4,7 @@ import { sampleAt, isRecorded } from './motion/playback';
 import { runStale } from './sim/run';
 import { compareRows, compareSims } from './sim/compare';
 import { canMove, resizeIntentFor, resizeReadout } from './core/manipulate';
-import { isRocketAssembly } from './space/strategy';
+import { isRocketAssembly, isMarbleAssembly } from './space/strategy';
 import type { Intent } from './core/types';
 import type { SpatialView, DragBegin } from './space/render';
 
@@ -70,6 +70,7 @@ function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose
   // selection → the gold ring + scale handle in the scene
   useEffect(() => { selectedIdRef.current = selectedId; viewRef.current?.setSelected(selectedId); }, [selectedId]);
   const rocket = isRocketAssembly(world);
+  const marbleWorld = isMarbleAssembly(world);
   const component = rocket ? world.objects.find((o) => o.id === selectedId) : undefined;
   const showHero = !rocket && !!heroUrl && (hero === 'ready' || hero === 'stale') && !peeking && !playback;
   return (
@@ -175,6 +176,10 @@ function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose
           <dl>{component.form.size.map((v, i) => <div key={i}><dt>{['Width', 'Height', 'Depth'][i]}</dt><dd>{v.toFixed(3)}</dd></div>)}</dl>
           <span>Parameterized geometry · illustrative construction</span>
         </div>}
+      </div>}
+      {marbleWorld && <div className="rocket-status marble-status">
+        <strong>{playback ? 'Recorded run' : 'Marble table'}</strong>
+        <span>{playback ? 'Planar rigid body · solver record on the shared clock' : 'Drag a rail or a peg · ring to turn · say “release the marble”'}</span>
       </div>}
       {dragLabel && <div className="select-chip gesture">{dragLabel}</div>}
       {poseBlock && <div className="select-chip gesture pose-block">
@@ -405,6 +410,20 @@ export default function App() {
           {draft.trim() && <button className="express" type="submit" aria-label="Express thought">↗</button>}</div>
       </div>
       {empty && <p className="invitation-foot">Give a thought a little room. Type, or speak.</p>}
+      {empty && <div className="invitation-chips" aria-label="Ways to begin">
+        {[
+          ['a marble run', 'build me a marble run'],
+          ['a rocket', 'a reusable two-stage rocket designed to reach 30 km'],
+          ['a chair', 'a chair I can knock over'],
+          ['a tiny café', 'a tiny café on a corner'],
+        ].map(([label, utterance]) => (
+          <button key={label} type="button" className="begin-chip" onClick={() => express(utterance)}>{label}</button>
+        ))}
+        <button type="button" className="begin-chip surprise" onClick={() => {
+          const pick = ['build me a marble run', 'a reusable two-stage rocket designed to reach 30 km', 'a chair I can knock over', 'a tiny café on a corner'];
+          express(pick[Math.floor(Math.random() * pick.length)]);
+        }}>surprise me</button>
+      </div>}
     </form>
 
     {!empty && <footer className="thought-edge">
@@ -508,9 +527,12 @@ const SERIES: Record<string, { label: string; unit: string; scale?: number }> = 
   th: { label: 'thrust', unit: 'kN', scale: 1000 },
   deg: { label: 'tip angle', unit: '°' },
   om: { label: 'angular rate', unit: '°/s' },
+  x: { label: 'table x', unit: 'm' },
+  z: { label: 'table z', unit: 'm' },
+  sp: { label: 'speed', unit: 'm/s' },
 };
-const HIDE_SERIES = new Set(['stage', 'engine', 'prop', 'drag', 'rho']);
-const SERIES_ORDER = ['h', 'v', 'a', 'm', 'q', 'th', 'deg', 'om'];
+const HIDE_SERIES = new Set(['stage', 'engine', 'prop', 'drag', 'rho', 'roll']);
+const SERIES_ORDER = ['h', 'v', 'a', 'm', 'q', 'th', 'deg', 'om', 'sp', 'x', 'z'];
 
 // editable model parameters — commits go through the same
 // conversational path as typed commands, so intent, canonical
@@ -572,13 +594,16 @@ function FlightPanel({ sim, runs, engine, pb, w, onCompare }: { sim: Sim; runs: 
   const m = sim.metrics ?? {};
   const num = (v: unknown) => typeof v === 'number' ? v : 0;
   const isRocket = sim.model === 'rocket';
+  const isMarble = sim.model === 'marble';
   const apogeeKm = num(m.apogee) / 1000;
   const targetKm = num(m.targetAlt) / 1000;
   // the chips name their run's headline metric — apogee for rockets,
-  // the outcome for the chair
+  // goal state for the marble table, the outcome for the chair
   const chipMetric = (r: Sim) => isRocket
     ? (typeof r.metrics?.apogee === 'number' ? `${((r.metrics.apogee as number) / 1000).toFixed(1)} km` : '—')
-    : r.metrics?.outcome === 'fell' ? 'fell' : r.metrics?.outcome === 'recovered' ? 'stood' : '—';
+    : isMarble
+      ? `${r.metrics?.goal ? '✓ ' : ''}${typeof r.metrics?.flightT === 'number' ? `${(r.metrics.flightT as number).toFixed(1)}s` : '—'}`
+      : r.metrics?.outcome === 'fell' ? 'fell' : r.metrics?.outcome === 'recovered' ? 'stood' : '—';
   const chips = runs.map((r, i) => ({ i, r }));
   // staleness is computed against the CURRENT design each render —
   // stored records are never rewritten to mark themselves
@@ -612,7 +637,15 @@ function FlightPanel({ sim, runs, engine, pb, w, onCompare }: { sim: Sim; runs: 
       {m.vImpact !== undefined && <div><small>touchdown</small><strong>{m.vImpact == null ? 'not recorded' : `${num(m.vImpact).toFixed(1)} m/s${m.tDeploy != null ? ' · chute' : ''}`}</strong></div>}
       <div className={`target ${m.targetMet ? 'met' : 'miss'}`}><small>{targetKm} km target</small><strong>{m.targetMet ? 'reached' : 'missed'}</strong></div>
     </div>}
-    {!isRocket && <div className="flight-metrics" aria-label="Results">
+    {isMarble && <div className="flight-metrics" aria-label="Results">
+      <div className={`target ${m.goal ? 'met' : 'miss'}`}><small>goal</small><strong>{m.outcome === 'goal' ? 'through the gate' : m.outcome === 'missed' ? 'off the edge' : m.outcome === 'settled' ? 'came to rest' : 'still rolling'}</strong></div>
+      <div><small>run time</small><strong>{m.flightT != null ? `${num(m.flightT).toFixed(2)} s` : '—'}</strong></div>
+      <div><small>path length</small><strong>{m.pathL != null ? `${num(m.pathL).toFixed(2)} m` : '—'}</strong></div>
+      <div><small>peak speed</small><strong>{m.maxSpeed != null ? `${num(m.maxSpeed).toFixed(2)} m/s` : '—'}</strong></div>
+      <div><small>contacts</small><strong>{m.hits ?? 0}</strong></div>
+      {m.missBy ? <div><small>missed by</small><strong>{num(m.missBy).toFixed(2)} m</strong></div> : null}
+    </div>}
+    {!isRocket && !isMarble && <div className="flight-metrics" aria-label="Results">
       <div><small>outcome</small><strong>{m.outcome === 'fell' ? 'fell over' : m.outcome === 'recovered' ? 'stood back up' : '—'}</strong></div>
       <div><small>tip time</small><strong>{m.tipT != null ? `${num(m.tipT).toFixed(2)} s` : '—'}</strong></div>
       <div><small>balance angle</small><strong>{m.thetaStar != null ? `${num(m.thetaStar).toFixed(1)}°` : '—'}</strong></div>
@@ -640,7 +673,27 @@ function FlightPanel({ sim, runs, engine, pb, w, onCompare }: { sim: Sim; runs: 
           <em>t+{(cur?.t ?? 0).toFixed(1)}s · {isRecorded(pts, cur?.t ?? 0) ? 'solver' : 'interp'}</em>
         </div>
       </div>}
-      {!isRocket && <div className="flight-track" aria-label="Tip angle track">
+      {isMarble && (() => {
+        // a top-down plan view of the run — the same recorded samples
+        // the charts use, drawn in the table's own frame
+        const xs = pts.map((p) => p.x ?? 0);
+        const zs = pts.map((p) => p.z ?? 0);
+        const x0 = xs.length ? Math.min(...xs, 0) : 0, x1 = xs.length ? Math.max(...xs, 0.35) : 0.35;
+        const z0 = zs.length ? Math.min(...zs, 0) : 0, z1 = zs.length ? Math.max(...zs, 0.65) : 0.65;
+        const sx = (v: number) => `${(12 + (v - x0) / Math.max(0.01, x1 - x0) * 76).toFixed(1)}%`;
+        const sy = (v: number) => `${(12 + (v - z0) / Math.max(0.01, z1 - z0) * 76).toFixed(1)}%`;
+        return <div className="flight-track marble-track" aria-label="Table plan">
+          <div className="track-line" />
+          <div className="track-goal" style={{ left: sx(0), bottom: '4%' }}><small>goal</small></div>
+          <div className="track-dot" style={{ left: sx(cur?.x ?? 0), bottom: sy(cur?.z ?? 0) }} />
+          <div className="track-read">
+            <strong>{(cur?.sp ?? 0).toFixed(2)} m/s</strong>
+            <span>x {(cur?.x ?? 0).toFixed(2)} · z {(cur?.z ?? 0).toFixed(2)}</span>
+            <em>t+{(cur?.t ?? 0).toFixed(2)}s · {isRecorded(pts, cur?.t ?? 0) ? 'solver' : 'interp'}</em>
+          </div>
+        </div>;
+      })()}
+      {!isRocket && !isMarble && <div className="flight-track" aria-label="Tip angle track">
         <div className="track-line" />
         <div className="track-dot" style={{ bottom: `${Math.min(100, (cur?.deg ?? 0) / 90 * 100)}%` }} />
         <div className="track-read">
@@ -782,21 +835,30 @@ function OverlayChart({ a, b, pb, onSeek }: { a: Sim; b: Sim; pb?: Snapshot['pla
   const [scrubbing, setScrubbing] = useState(false);
   const pa = a.trajectory!, pbb = b.trajectory!;
   const dur = Math.max(pa.at(-1)?.t ?? 1, pbb.at(-1)?.t ?? 1);
-  const tgt = Math.max(Number(a.metrics?.targetAlt) || 0, Number(b.metrics?.targetAlt) || 0);
-  const max = Math.max(tgt, ...pa.map((p) => p.h ?? 0), ...pbb.map((p) => p.h ?? 0)) * 1.06 || 1;
+  // the honest axis is whatever the solver recorded — altitude for a
+  // rocket, speed for a marble run, tip angle for the chair
+  const field: 'h' | 'sp' | 'deg' = pa[0]?.h !== undefined ? 'h' : pa[0]?.sp !== undefined ? 'sp' : 'deg';
+  const unit = field === 'h' ? 'km' : field === 'sp' ? 'm/s' : '°';
+  const scale = field === 'h' ? 1000 : 1;
+  const axisLabel = field === 'h' ? 'altitude — shared scale · compressed display' : field === 'sp' ? 'speed — shared scale' : 'tip angle — shared scale';
+  const tgt = field === 'h' ? Math.max(Number(a.metrics?.targetAlt) || 0, Number(b.metrics?.targetAlt) || 0) : 0;
+  const max = Math.max(tgt, ...pa.map((p) => p[field] ?? 0), ...pbb.map((p) => p[field] ?? 0)) * 1.06 || 1;
   const X = (tt: number) => PAD + (tt / dur) * (W - PAD * 2);
   const Y = (v: number) => H - PAD - (v / max) * (H - PAD * 2);
-  const path = (pts: TPoint[]) => pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${Y(p.h ?? 0).toFixed(1)}`).join(' ');
+  const path = (pts: TPoint[]) => pts.map((p, i) => `${i ? 'L' : 'M'}${X(p.t).toFixed(1)},${Y(p[field] ?? 0).toFixed(1)}`).join(' ');
   const t = hover ?? ((pb?.runId === a.id || pb?.runId === b.id) ? pb.t : 0);
   const sa = sampleAt(pa, t), sb = sampleAt(pbb, t);
-  const apo = (s: Sim) => typeof s.metrics?.apogee === 'number' ? `${((s.metrics.apogee as number) / 1000).toFixed(1)} km` : '—';
+  const fmtVal = (v: number) => `${(v / scale).toFixed(field === 'h' ? 2 : 1)} ${unit}`;
+  const apo = (s: Sim) => typeof s.metrics?.apogee === 'number' ? `${((s.metrics.apogee as number) / 1000).toFixed(1)} km`
+    : s.model === 'marble' ? `${s.metrics?.goal ? '✓ goal' : (s.metrics?.outcome ?? '—')}`
+    : `${(s.metrics?.outcome ?? '—')}`;
   const tOf = (e: ReactPointerEvent<SVGSVGElement>) => {
     const r = e.currentTarget.getBoundingClientRect();
     return Math.max(0, Math.min(dur, ((e.clientX - r.left) / r.width) * dur));
   };
   return <div className="cmp-overlay">
-    <div className="mini-chart-head"><span>altitude — shared scale · compressed display</span>
-      <strong>{`t+${t.toFixed(1)}s · A ${((sa?.h ?? 0) / 1000).toFixed(2)} km · B ${((sb?.h ?? 0) / 1000).toFixed(2)} km`}</strong></div>
+    <div className="mini-chart-head"><span>{axisLabel}</span>
+      <strong>{`t+${t.toFixed(1)}s · A ${fmtVal(sa?.[field] ?? 0)} · B ${fmtVal(sb?.[field] ?? 0)}`}</strong></div>
     <svg viewBox={`0 0 ${W} ${H}`} preserveAspectRatio="none" role="img" aria-label="Both trajectories on shared axes"
       onPointerMove={(e) => { const tt = tOf(e); setHover(tt); if (scrubbing && onSeek) onSeek(tt); }}
       onPointerDown={(e) => { e.currentTarget.setPointerCapture(e.pointerId); setScrubbing(true); const tt = tOf(e); setHover(tt); if (onSeek) onSeek(tt); }}
@@ -811,11 +873,11 @@ function OverlayChart({ a, b, pb, onSeek }: { a: Sim; b: Sim; pb?: Snapshot['pla
       })}
       {(b.events ?? []).map((e, i) => {
         const p = sampleAt(pbb, e.t); if (!p) return null;
-        return <circle key={`b${i}`} cx={X(e.t)} cy={Y(p.h ?? 0)} r={1.7} className="ov-ev ov-ev-b"><title>{`B — ${e.detail || e.kind} · t+${e.t.toFixed(1)}s`}</title></circle>;
+        return <circle key={`b${i}`} cx={X(e.t)} cy={Y(p[field] ?? 0)} r={1.7} className="ov-ev ov-ev-b"><title>{`B — ${e.detail || e.kind} · t+${e.t.toFixed(1)}s`}</title></circle>;
       })}
       <line x1={X(t)} x2={X(t)} y1={PAD} y2={H - PAD} className="chart-play" />
     </svg>
-    <div className="mini-chart-axes"><span>{(max / 1000).toFixed(1)} km</span>
+    <div className="mini-chart-axes"><span>{(max / scale).toFixed(1)} {unit}</span>
       <span className="ov-legend"><i className="lg-a" />A {a.name} · {apo(a)}<i className="lg-b" />B {b.name} · {apo(b)}</span>
       <span>0 → {dur.toFixed(0)}s</span></div>
   </div>;

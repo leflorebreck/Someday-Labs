@@ -11,7 +11,8 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { WorldState, WorldObject } from '../core/types';
-import { isRocketAssembly } from './strategy';
+import { isRocketAssembly, isMarbleAssembly } from './strategy';
+import { marbleSurface, marbleLift, MARBLE_SNAP } from '../construct/marbleAssembly';
 
 // ── the spec the renderer instantiates ───────────────────────
 export interface MaterialSpec {
@@ -871,14 +872,34 @@ function assemblyNodes(w: WorldState): SceneNode[] {
       : Math.max(...f.size);
     return reach + 2 * Math.max(...f.position.map(Math.abs));
   }), 0.01);
-  const scale = 1.8 / (rocket ? Math.max(...hi.map((v, i) => v - lo[i]), 0.01) : span);
+  // the marble table opts OUT of normalization — its stored
+  // coordinates ARE the solver's; scaling them would divorce the
+  // render from the physics. A ~1.9 m slab needs no shrink anyway.
+  const marble = isMarbleAssembly(w);
+  const surf = marble ? marbleSurface(w) : null;
+  const scale = marble ? 1 : 1.8 / (rocket ? Math.max(...hi.map((v, i) => v - lo[i]), 0.01) : span);
   for (const n of nodes) {
-    n.position = [(n.position[0] - (lo[0] + hi[0]) / 2) * scale, (n.position[1] - lo[1]) * scale, (n.position[2] - (lo[2] + hi[2]) / 2) * scale];
+    if (!marble) n.position = [(n.position[0] - (lo[0] + hi[0]) / 2) * scale, (n.position[1] - lo[1]) * scale, (n.position[2] - (lo[2] + hi[2]) / 2) * scale];
     n.scale = scale;
     // a drag offset is in scene space — applied after normalization
     const src = objects.find((o) => o.id === n.id);
     if (src?.offset) n.position = [n.position[0] + src.offset[0], n.position[1] + src.offset[1], n.position[2] + src.offset[2]];
     if (src?.sizeScale) n.scale *= src.sizeScale;
+  }
+  if (surf) for (const n of nodes) {
+    const name = n.name ?? '';
+    if (!MARBLE_SNAP.test(name) && !/^leg-\d+$/.test(name)) continue;
+    // the table's yaw rotates the whole rig — a turned table is a
+    // turned game, and the solver's table frame never notices.
+    // The stored position is table-frame; the offset already in
+    // n.position stays post-rotation so a world-axis drag still
+    // lands under the pointer — the solver un-rotates it.
+    const src = objects.find((o) => o.id === n.id);
+    const ox = src?.offset?.[0] ?? 0, oz = src?.offset?.[2] ?? 0;
+    const [bx, bz] = surf.toWorld(n.position[0] - ox, n.position[2] - oz);
+    n.position[0] = bx + ox; n.position[2] = bz + oz;
+    n.rotationY += surf.yaw;
+    if (MARBLE_SNAP.test(name)) n.position[1] = surf.y(bx + ox, bz + oz) + marbleLift(name);
   }
   return nodes;
 }
@@ -889,7 +910,7 @@ export function buildScene(w: WorldState): SceneSpec {
   const allWords = [...w.descriptors, ...w.lighting, ...w.style];
   const ground = groundFor(w);
   const nodes: SceneNode[] = [];
-  const isProduct = w.subjectKind === 'object' || w.representation === 'object' || !!w.product;
+  const isProduct = w.subjectKind === 'object' || w.representation === 'object' || !!w.product || isMarbleAssembly(w);
 
   if (isProduct && w.objects.some((o) => o.form)) {
     nodes.push(...assemblyNodes(w));

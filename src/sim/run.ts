@@ -15,6 +15,8 @@ import { genericModelFor } from './generic';
 import { simulateRocket, ROCKET_DEFAULTS } from './rocket';
 import { simulateFlight, TWO_STAGE_30KM } from './rocket2';
 import { simulateTip } from './chairTip';
+import { simulateMarble } from './marble';
+import * as marble from '../construct/marbleAssembly';
 import { paramsToConfig, defaultStage, MAX_STAGES } from '../construct/rocketAssembly';
 import { configHashOf } from './experiment';
 import { constructEnabled } from '../state/flags';
@@ -54,7 +56,7 @@ export interface FeasModel {
   uncertainty: string;
   variables: VarDef[];
   requirements: (w: WorldState) => ReqDef[];
-  evaluate: (p: Params, missing?: Set<string>) => EvalResult;
+  evaluate: (p: Params, missing?: Set<string>, w?: WorldState) => EvalResult;
   nextTest: (dominant: string | undefined, unmet: string[]) => string;
 }
 
@@ -489,7 +491,58 @@ const chairTipModel: FeasModel = {
   nextTest: () => 'Measure the real chair — COM height and base depth decide the tipping threshold, not the block approximation.',
 };
 
-const MODELS: FeasModel[] = [rocketModel, chairTipModel, droneModel, vesselModel, hotelModel, restaurantModel, beverageModel];
+// ── marble — a tilted table you rearrange, then release a ball ──
+// The playful domain: layout lives in entity transforms (drag/turn/
+// resize stales the run through the dep signature), params own the
+// physics. The solver (./marble.ts) declares what it does not model.
+const marbleModel: FeasModel = {
+  id: 'marble',
+  match: (w) => constructEnabled() && /\b(?:marble\s*(?:run|table)|ball\s*run|plinko|pachinko|pinball|galton|chain[\s-]?reaction)\b/i.test(ideaText(w)),
+  fidelity: 'illustrative planar rigid body — not a physics-grade simulation',
+  uncertainty: 'Point-circle ball on a tilted plane; rails/pegs are footprints; one friction, one restitution; spin is derived, not torque. A real marble can hop, rattle, and jump a low rail.',
+  variables: [
+    { key: 'tilt', label: 'table tilt', unit: '°', infer: (w) => qty(ideaText(w), /(\d+(?:\.\d+)?)\s*(?:degrees?|°)\s*(?:tilt|incline|slope|angle)/) ?? 10, wasStated: (w) => /tilt|incline|slope|angle/.test(ideaText(w)) && /\d/.test(ideaText(w)) },
+    { key: 'mu', label: 'rolling resistance', unit: '', infer: (w) => /slick|ice|polished|slippery/i.test(ideaText(w)) ? 0.005 : /rough|sticky|felt|carpet/i.test(ideaText(w)) ? 0.06 : 0.02, wasStated: (w) => /slick|ice|polished|slippery|rough|sticky|friction/i.test(ideaText(w)) },
+    { key: 'restitution', label: 'restitution', unit: '', infer: () => 0.55, wasStated: (w) => /bounc|restitution|elastic/i.test(ideaText(w)) },
+    { key: 'push', label: 'initial push', unit: 'm/s', infer: (w) => /flick|launch|throw|push/i.test(ideaText(w)) ? 1.2 : 0, wasStated: (w) => /flick|launch|throw|push/i.test(ideaText(w)) },
+  ],
+  requirements: () => [],
+  evaluate: (p, _missing, w) => {
+    const { marbleLayout } = marble;
+    // a removed table or marble means there is honestly nothing to
+    // run — say so rather than solving an invisible default table
+    if (w && !w.objects.some((o) => o.name === 'table'))
+      return { metric: 0, metricLabel: 'unresolved', outcomes: [{ label: 'issue', value: 'the table is gone — nothing to play on', kind: 'estimate' as const }], status: 'failed', warnings: [], solver: 'marble — no table', configSnapshot: { ...p } };
+    if (w && !w.objects.some((o) => o.name === 'ball'))
+      return { metric: 0, metricLabel: 'unresolved', outcomes: [{ label: 'issue', value: 'the marble is gone — there is nothing to release', kind: 'estimate' as const }], status: 'failed', warnings: [], solver: 'marble — no marble', configSnapshot: { ...p } };
+    const layout = marbleLayout(w ?? null, p);
+    const res = simulateMarble(layout, { tilt: (p.tilt ?? 10) * Math.PI / 180, push: p.push ?? 0, mu: p.mu ?? 0.02, restitution: p.restitution ?? 0.55 });
+    if (!res.ok) return { metric: 0, metricLabel: 'unresolved', outcomes: res.issues.map((i) => ({ label: 'issue', value: i, kind: 'estimate' as const })), status: 'failed', warnings: res.warnings, solver: res.solver, modelVersion: res.modelVersion, configSnapshot: { ...p } };
+    const m = res.metrics;
+    const outcomes: SimOutcome[] = [
+      { label: 'outcome', value: m.outcome === 'goal' ? `through the gate in ${num(m.flightT as number, 2)} s` : m.outcome === 'missed' ? `missed the gate by ${num(m.missBy as number, 2)} m` : m.outcome === 'settled' ? `settled on the table${m.missBy ? ` — ${num(m.missBy as number, 2)} m from the gate` : ''}` : 'still rolling at the horizon', kind: 'derived' },
+      { label: 'path', value: `${num(m.pathL as number, 2)} m · ${m.hits} contacts`, kind: 'derived' },
+      { label: 'max speed', value: `${num(m.maxSpeed as number, 2)} m/s`, kind: 'derived' },
+      { label: 'setup', value: `${num(p.tilt, 1)}° tilt · ${layout.segs.length} rails/walls · ${layout.pegs.length} pegs`, kind: 'derived' },
+    ];
+    return {
+      metric: m.progress as number, metricLabel: 'goal progress', metricUnit: '',
+      actuals: { goal: m.goal ? 1 : 0 },
+      outcomes,
+      trajectory: res.points,
+      metrics: m,
+      solver: res.solver,
+      modelVersion: res.modelVersion,
+      status: 'completed',
+      events: res.events,
+      warnings: res.warnings,
+      configSnapshot: { ...p },
+    };
+  },
+  nextTest: () => 'Move a rail or re-aim it and run again — the answer is goal or miss, and by how much.',
+};
+
+const MODELS: FeasModel[] = [rocketModel, chairTipModel, marbleModel, droneModel, vesselModel, hotelModel, restaurantModel, beverageModel];
 
 // the canonical entities each model's geometry depends on — a run's
 // dependency signature covers these entities' transform fields
@@ -498,6 +551,9 @@ const MODELS: FeasModel[] = [rocketModel, chairTipModel, droneModel, vesselModel
 const MODEL_PARTS: Record<string, RegExp> = {
   rocket: /^stage-\d+$|^engine-\d+$|^tank-\d+$|^interstage-\d+$|^nose$|^fins$/,
   chair: /^seat$|^back$|^leg-\d+$/,
+  // every formed object can land on the table — the run consumes all
+  // transforms, not just the assembly's own parts
+  marble: /.*/,
 };
 
 /** the transform fields a model actually consumes on its own entities —
@@ -505,7 +561,7 @@ const MODEL_PARTS: Record<string, RegExp> = {
 function partTransforms(w: WorldState, modelId: string): unknown[] {
   const names = MODEL_PARTS[modelId];
   if (!names) return [];
-  return w.objects.filter((o) => names.test(o.name ?? ''))
+  return w.objects.filter((o) => names.test(o.name ?? '') && (modelId !== 'marble' || !!o.form))
     .map((o) => {
       const e: Record<string, unknown> = { n: o.name };
       if (o.offset) e.off = o.offset;
@@ -540,7 +596,7 @@ export function activeModelId(w: WorldState): string | null { return pickModel(w
     whose stated-param edits auto-rerun through the batch pipeline */
 export function isMotionModel(w: WorldState): boolean {
   const id = activeModelId(w);
-  return id === 'rocket' || id === 'chair';
+  return id === 'rocket' || id === 'chair' || id === 'marble';
 }
 
 // ── persistent stated parameters — the experiment model ──────
@@ -619,8 +675,12 @@ const PARAM_ALIAS: [RegExp, string[]][] = [
   [/overall length|vehicle length|rocket length|\blength\b|\bheight\b/, ['length', 'height']],
   [/seat depth|\bdepth\b/, ['depth']],
   [/push|shove|nudge|tip(?:ping)? force/, ['push']],
-  [/\btilt\b|\blean(?:ing|ed)?\s+back\b/, ['tilt']],
+  [/\btilt\b|\blean(?:ing|ed)?\s+back\b|incline|slope|table angle/, ['tilt']],
   [/center of (?:mass|gravity)|centre of (?:mass|gravity)|\bcom\b|balance point|weight distribution/, ['com']],
+  // marble table — resolves only when the marble model is live
+  [/rolling resistance|friction|rough surface|slick surface/, ['mu']],
+  [/bounc\w*|restitution|elasticity|springy/, ['restitution']],
+  [/flick|launch speed|initial speed|give it a push/, ['push']],
   [/seats?|covers?/, ['seats']],
   [/rooms?/, ['rooms']],
   [/occupancy/, ['occupancy']],
@@ -831,14 +891,14 @@ function checkConstraints(model: FeasModel, w: WorldState, ev: EvalResult): SimC
   });
 }
 
-function sensitivities(model: FeasModel, base: Params, metric: number, unit?: string): SimSensitivity[] {
+function sensitivities(model: FeasModel, base: Params, metric: number, unit?: string, w?: WorldState): SimSensitivity[] {
   const out: SimSensitivity[] = [];
   const defs = model.variables;
   for (const v of defs) {
     const bv = base[v.key];
     if (bv === undefined || bv === 0) continue;
-    const hi = model.evaluate({ ...base, [v.key]: bv * 1.1 }).metric;
-    const lo = model.evaluate({ ...base, [v.key]: bv * 0.9 }).metric;
+    const hi = model.evaluate({ ...base, [v.key]: bv * 1.1 }, undefined, w).metric;
+    const lo = model.evaluate({ ...base, [v.key]: bv * 0.9 }, undefined, w).metric;
     const denom = Math.abs(metric) || 1e-9;
     const impact = Math.max(Math.abs((hi - metric) / denom), Math.abs((lo - metric) / denom));
     // impact ranks; value/lo are the recorded outcomes so the UI
@@ -892,7 +952,7 @@ export function runScenario(w: WorldState, stated: AssumptionSpec[] = [], name?:
     : `${num(v.value ?? 0, Math.abs(v.value ?? 0) < 10 ? 2 : 0).replace(/\.?0+$/, '')}${v.unit ?? ''}`;
   sim.assumptions.push(...vars.filter((v) => v.source === 'assumed' && reqs.every((r) => r.key !== v.key)).slice(0, 5).map((v) => ({ key: v.key, label: v.label, value: fmtVar(v), source: 'inferred' as const })));
 
-  const ev = model.evaluate(p, missing);
+  const ev = model.evaluate(p, missing, w);
   sim.outcomes = ev.outcomes;
   if (ev.trajectory) { sim.trajectory = ev.trajectory; sim.motion = { mode: 'computed' }; }
   if (ev.metrics) sim.metrics = ev.metrics;
@@ -910,8 +970,22 @@ export function runScenario(w: WorldState, stated: AssumptionSpec[] = [], name?:
   // dependency signature — the run is stale iff the inputs it consumed
   // change; unrelated edits (other objects, camera, speech) never match
   sim.depSignature = depSigOf(p, w, model.id);
+  // marble layout lives in transforms, not params — the run records
+  // them so "keep that version" restores the actual arrangement,
+  // not just the physics knobs
+  if (model.id === 'marble') {
+    sim.entitySnapshot = {};
+    for (const o of w.objects) {
+      if (!o.form || !o.name) continue;
+      const e: NonNullable<Simulation['entitySnapshot']>[string] = {};
+      if (o.offset) e.offset = [...o.offset];
+      if (o.rotateY !== undefined) e.rotateY = o.rotateY;
+      if (o.sizeScale !== undefined) e.sizeScale = o.sizeScale;
+      sim.entitySnapshot[o.name] = e;
+    }
+  }
   sim.constraints = checkConstraints(model, w, ev);
-  const sens = sensitivities(model, p, ev.metric, ev.metricUnit);
+  const sens = sensitivities(model, p, ev.metric, ev.metricUnit, w);
   sim.sensitivities = sens.slice(0, 4);
   sim.dominant = sens[0]?.label;
 

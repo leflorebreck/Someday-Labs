@@ -3120,4 +3120,104 @@ console.log('\n═══ CINEMATIC — runway adapter seam ═══');
   globalThis.fetch = realFetch;
 }
 
+console.log('\n═══ MARBLE TABLE — third motion domain ═══');
+{
+  (globalThis as any).__IMAGINE_CONSTRUCT = '1';
+  const { simulateMarble } = await import('../src/sim/marble');
+  const { marbleLayout, marbleSurface, syncMarbleAssembly } = await import('../src/construct/marbleAssembly');
+  const { marblePose } = await import('../src/motion/marblePose');
+  const { poseFor } = await import('../src/motion/pose');
+  const { buildScene } = await import('../src/space/scene');
+  const { activeModelId, runStale } = await import('../src/sim/run');
+  const { stateHash } = await import('../src/core/hash');
+  const { canMove } = await import('../src/core/manipulate');
+
+  // utterance → canonical assembly — same plan contract as chair/rocket
+  let w = emptyWorld(97);
+  ({ w } = say(w, 'build me a marble run'));
+  ok('marble model active', activeModelId(w) === 'marble');
+  const names = w.objects.map((o) => o.name);
+  ok('table assembled — slab, legs, rims, rails, pegs, ball, goal',
+    ['table', 'leg-1', 'rim-left', 'rim-right', 'rim-top', 'ramp-1', 'ramp-2', 'ramp-3', 'peg-1', 'ball', 'goal'].every((n) => names.includes(n)));
+  ok('assembly ids are stable names', w.objects.some((o) => o.id === 'marble-ball'));
+
+  // the surface plane is the single source — uphill high, downhill low
+  const surf = marbleSurface(w)!;
+  ok('surface tilts the right way', surf.y(0, surf.zT + 0.05) > surf.y(0, surf.zB - 0.05));
+  ok('surface bounds match the slab', Math.abs(surf.xR - surf.xL - 1.5) < 1e-9 && Math.abs(surf.zB - surf.zT - 1.9) < 1e-9);
+
+  // the layout reads stored transforms — rails as segs, pegs as circles
+  const lay = marbleLayout(w, { tilt: 10 });
+  ok('layout carries rails and walls', lay.segs.length >= 6);
+  ok('layout carries the pegs', lay.pegs.length === 5);
+  ok('ball spawns uphill', lay.spawn.z < lay.zT + lay.xR);
+
+  // the solver — deterministic, bounded, honest about what ends it
+  const res = simulateMarble(lay, { tilt: 10 * Math.PI / 180, push: 0, mu: 0.02, restitution: 0.55 });
+  ok('solver completed', res.ok && res.points.length > 50);
+  ok('deterministic — same layout, same run', JSON.stringify(simulateMarble(lay, { tilt: 10 * Math.PI / 180, push: 0, mu: 0.02, restitution: 0.55 }).points) === JSON.stringify(res.points));
+  ok('run terminates on a real condition', ['goal', 'miss', 'settle', 'horizon'].includes(res.events.at(-1)!.kind));
+  ok('gravity pulls downhill (+z)', res.points.at(-1)!.z > res.points[0].z);
+  ok('the record carries the planar state', res.points.every((p) => typeof p.x === 'number' && typeof p.z === 'number' && typeof p.sp === 'number'));
+  ok('solver refuses nonsense honestly', !simulateMarble(lay, { tilt: 1.2, push: 0, mu: 0.02, restitution: 0.55 }).ok);
+  ok('steeper tilt rolls faster', simulateMarble(lay, { tilt: 20 * Math.PI / 180, push: 0, mu: 0.02, restitution: 0.55 }).metrics.maxSpeed as number > res.metrics.maxSpeed as number);
+  ok('warnings name what is not modeled', res.warnings.length >= 3);
+
+  // the run through the world — release is a sim-run intent
+  ({ w } = say(w, 'release the marble'));
+  const sim = w.simulations.at(-1)!;
+  ok('release produced a recorded run', sim.model === 'marble' && (sim.trajectory?.length ?? 0) > 50);
+  ok('events recorded — release, contacts, an ending', sim.events!.some((e) => e.kind === 'release') && ['goal', 'miss', 'settle', 'horizon'].includes(sim.events!.at(-1)!.kind));
+  ok('run carries solver + warnings', /marble/.test(sim.solver ?? '') && (sim.warnings?.length ?? 0) >= 3);
+  ok('entity snapshot recorded for restore', !!sim.entitySnapshot && 'ramp-1' in sim.entitySnapshot);
+
+  // pose — the record drives the real ball entity in world space
+  const pose = marblePose(w, sim, 0.4)!;
+  ok('pose names the ball entity', pose.ball === w.objects.find((o) => o.name === 'ball')!.id);
+  const pAt = sim.trajectory!.reduce((a, b) => Math.abs(b.t - 0.4) < Math.abs(a.t - 0.4) ? b : a);
+  ok('pose sits on the recorded point', Math.abs(pose.at[0] - (pAt.x ?? 0)) < 0.05 && Math.abs(pose.at[2] - (pAt.z ?? 0)) < 0.05);
+  ok('pose rides the surface — not a flat plane', Math.abs(pose.at[1] - (surf.y(pose.at[0], pose.at[2]) + 0.038)) < 0.01);
+  ok('poseFor dispatches the marble domain', 'ball' in (poseFor(w, sim, 0.4) ?? {}));
+
+  // direct manipulation — a dragged rail stales the run, a moved
+  // mug doesn't (well — on the table it does, honestly)
+  const rail = w.objects.find((o) => o.name === 'ramp-1')!;
+  ok('rails are draggable', canMove(w, rail.id));
+  const w2 = applyIntents(w, [{ type: 'move-entity', id: rail.id, delta: [0.2, 0, 0.15] }]);
+  const lay2 = marbleLayout(w2, { tilt: 10 });
+  const seg = lay2.segs.find((s) => s.name === 'ramp-1')!;
+  ok('the drag moved the solver rail', Math.abs((seg.ax + seg.bx) / 2 - (0.2 - 0.3)) < 1e-6);
+  ok('a moved rail stales the recorded run', runStale(sim, w2) && !runStale(sim, w));
+
+  // the scene snaps the parts onto the surface the solver used —
+  // render and physics read the same plane
+  const scene = buildScene(w);
+  const railNode = scene.nodes.find((n) => n.name === 'ramp-1')!;
+  const railObj = w.objects.find((o) => o.id === railNode.id)!;
+  const railY = surf.y(railNode.position[0], railNode.position[2]) + 0.014;
+  ok('rails render on the surface plane', Math.abs(railNode.position[1] - railY) < 0.02);
+  void railObj;
+
+  // a table yaw turns the whole rig — the solver frame never notices
+  const tw = applyIntents(w, [{ type: 'rotate-entity', id: w.objects.find((o) => o.name === 'table')!.id, delta: 0.5 }]);
+  const surf2 = marbleSurface(tw)!;
+  ok('the yaw reaches the surface', Math.abs(surf2.yaw - 0.5) < 1e-9);
+  const sc2 = buildScene(tw);
+  const ball2 = sc2.nodes.find((n) => n.name === 'ball')!;
+  const ballL = surf2.toLocal(ball2.position[0], ball2.position[2]);
+  ok('a yawed rig keeps the ball at its table-frame spot', Math.abs(ballL[0] + 0.48) < 0.02 && Math.abs(ballL[1] + 0.72) < 0.02);
+
+  // deleting a part changes the next run honestly — no resurrection
+  const w3 = applyIntents(w, [{ type: 'remove-object', match: 'peg-3' }]);
+  ok('the peg is gone', !w3.objects.some((o) => o.name === 'peg-3'));
+  syncMarbleAssembly(w3, { tilt: 10 });
+  ok('a user deletion is not resurrected', !w3.objects.some((o) => o.name === 'peg-3'));
+  ok('the layout lost the peg', marbleLayout(w3, { tilt: 10 }).pegs.length === 4);
+
+  // the sim pipeline is untouched by all of this — hash hygiene
+  const sh0 = stateHash(w);
+  marblePose(w, sim, 0.9);
+  ok('playback math leaves the world untouched', stateHash(w) === sh0);
+}
+
 process.exit(failures ? 1 : 0);

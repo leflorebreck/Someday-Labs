@@ -424,6 +424,19 @@ summary { cursor: pointer; }
 .track-read strong { font-family: var(--serif); font-size: 15px; }
 .track-read span { font-size: 10px; color: var(--quiet); font-variant-numeric: tabular-nums; }
 .track-read em { font-size: 9.5px; color: var(--quiet); font-style: normal; margin-top: 3px; }
+/* entry chips — real starting points, typed through the same
+   utterance path the input uses; nothing decorative */
+.invitation-chips { display: flex; flex-wrap: wrap; gap: 6px; justify-content: center; margin-top: 10px; }
+.begin-chip { font: inherit; font-size: 11.5px; letter-spacing: .02em; color: var(--quiet); background: color-mix(in srgb, var(--ink) 5%, transparent); border: 1px solid var(--line); border-radius: 999px; padding: 5px 12px; cursor: pointer; transition: color .15s, border-color .15s, background .15s; }
+.begin-chip:hover { color: var(--ink); border-color: var(--accent); background: color-mix(in srgb, var(--accent) 8%, transparent); }
+.begin-chip.surprise { border-style: dashed; }
+
+/* marble table — the plan view reuses the flight-track chrome with
+   a free x/z dot instead of a vertical track */
+.marble-track .track-line { display: none; }
+.marble-track .track-dot { margin-left: -4px; transition: left .06s linear, bottom .06s linear; }
+.marble-track .track-goal { position: absolute; width: 12px; height: 12px; margin-left: -6px; margin-bottom: -6px; border: 1.5px solid var(--accent); border-radius: 50%; }
+.marble-track .track-goal small { position: absolute; left: 16px; top: -1px; font-size: 8.5px; letter-spacing: .08em; color: var(--quiet); text-transform: uppercase; }
 .flight-play { display: flex; align-items: center; flex-wrap: wrap; gap: 10px; margin-top: 12px; }
 .flight-play button { font-size: 10.5px; letter-spacing: .1em; text-transform: uppercase; color: var(--ink); border: 1px solid var(--line); border-radius: 6px; padding: 7px 12px; }
 .flight-play button:hover { border-color: var(--accent); color: var(--accent); }

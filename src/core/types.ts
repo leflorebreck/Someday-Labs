@@ -222,11 +222,17 @@ export interface Simulation {
     prop?: number; drag?: number; rho?: number; q?: number;
     stage?: number; engine?: string;   // staged solvers — drive motion & playback
     chute?: number;                    // 0|1 — recovery canopy deployed (discrete state)
+    x?: number; z?: number;            // planar position — surface-table models (m)
+    vx?: number; vz?: number;          // planar velocity (m/s)
+    sp?: number; roll?: number;        // speed + accumulated roll angle (rad)
   }[];
   events?: { t: number; kind: string; detail: string }[];  // located events (burnout, separation, apogee, impact)
   warnings?: string[];               // model-limitation notices carried on the result
   configSnapshot?: Record<string, number>;  // the exact resolved params the run used — immutable
   configHash?: string;               // hash of the snapshot — 'earlier revision' vs 'matches current'
+  entitySnapshot?: Record<string, { offset?: [number, number, number]; rotateY?: number; sizeScale?: number }>;
+                                     // models whose layout lives in transforms (marble table) —
+                                     // restored alongside configSnapshot on sim-restore
   depSignature?: string;             // hash of ONLY the design inputs the run consumed —
                                      // resolved params + transform fields of the entities
                                      // the model covers. Stale iff it differs from the

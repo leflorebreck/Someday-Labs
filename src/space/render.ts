@@ -694,6 +694,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     let baseY = new Map<string, number>(spec.nodes.map((n) => [n.id, n.position[1]]));
     let basePos = new Map<string, [number, number, number]>(spec.nodes.map((n) => [n.id, [...n.position] as [number, number, number]]));
     let baseRotX = new Map<string, number>(spec.nodes.map((n) => [n.id, groups.get(n.id)?.rotation.x ?? 0]));
+    let baseRotY = new Map<string, number>(spec.nodes.map((n) => [n.id, groups.get(n.id)?.rotation.y ?? 0]));
     type Mat = InstanceType<THREE['MeshPhysicalMaterial']>;
     // exhaust plume — lazily built once per engine group, anchored at
     // the group's bounding-box bottom. Length follows pose.power (the
@@ -750,7 +751,8 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       // contact edge the solver used, resolved from the spinning
       // groups' own geometry (bottom, rear = the −z edge)
       const spinPose = pose && 'spin' in pose ? pose : null;
-      const flyPose = pose && !('spin' in pose) ? pose : null;
+      const ballPose = pose && 'ball' in pose ? pose : null;
+      const flyPose = pose && !('spin' in pose) && !('ball' in pose) ? pose : null;
       let pivot: InstanceType<THREE['Vector3']> | null = null;
       if (spinPose && spinPose.rad > 1e-6) {
         const box = new T.Box3();
@@ -759,8 +761,14 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
           pivot = new T.Vector3((box.min.x + box.max.x) / 2, box.min.y, spinPose.edge === 'rear' ? box.min.z : box.max.z);
       }
       for (const [id, g] of groups) {
-        const inPose = !!pose && (spinPose ? spinPose.spin.includes(id) : flyPose!.lift.includes(id));
-        if (inPose && spinPose) {
+        const inPose = !!pose && (spinPose ? spinPose.spin.includes(id) : ballPose ? id === ballPose.ball : flyPose!.lift.includes(id));
+        if (inPose && ballPose) {
+          // the recorded sample carries the marble across the table —
+          // position from the record; roll is the derived spin
+          g.visible = true;
+          g.position.set(ballPose.at[0], ballPose.at[1], ballPose.at[2]);
+          g.rotation.set(ballPose.roll, ballPose.yaw, 0, 'YXZ');
+        } else if (inPose && spinPose) {
           // the whole assembly swings about the pivot — position on
           // the arc, frame rotating with the body
           g.visible = true;
@@ -810,6 +818,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
           if (bp) g.position.set(bp[0], bp[1], bp[2]);
           else { const by = baseY.get(id); if (by !== undefined) g.position.y = by; }
           g.rotation.x = baseRotX.get(id) ?? 0;
+          g.rotation.y = baseRotY.get(id) ?? 0;
           const flame = g.userData.flame as InstanceType<THREE['Group']> | undefined;
           if (flame) flame.visible = false;
           const canopy = g.userData.canopy as InstanceType<THREE['Group']> | undefined;
@@ -844,7 +853,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     };
     const ensureGhosts = () => {
       const p = latestGhost;
-      const ids = p ? ('spin' in p ? p.spin : p.lift) : [];
+      const ids = p ? ('spin' in p ? p.spin : 'ball' in p ? [p.ball] : p.lift) : [];
       const key = ids.join('|');
       if (key === ghostKey) return;
       clearGhosts();
@@ -892,6 +901,9 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
             ghostPivot.z + dy * Math.sin(a) + dz * Math.cos(a));
           g.rotation.x = (baseRotX.get(id) ?? 0) + a;
         }
+      } else if ('ball' in p) {
+        const g = ghosts.get(p.ball);
+        if (g) { g.position.set(p.at[0], p.at[1], p.at[2]); g.rotation.set(p.roll, p.yaw, 0, 'YXZ'); }
       } else {
         for (const id of p.lift) {
           const g = ghosts.get(id); const by = baseY.get(id);
@@ -1236,6 +1248,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         baseY = new Map(spec.nodes.map((n) => [n.id, n.position[1]]));
         basePos = new Map(spec.nodes.map((n) => [n.id, [...n.position] as [number, number, number]]));
         baseRotX = new Map(spec.nodes.map((n) => [n.id, groups.get(n.id)?.rotation.x ?? 0]));
+        baseRotY = new Map(spec.nodes.map((n) => [n.id, groups.get(n.id)?.rotation.y ?? 0]));
         for (const n of spec.nodes) {
           const g = groups.get(n.id)!;
           const old = prevGroups.get(n.id);

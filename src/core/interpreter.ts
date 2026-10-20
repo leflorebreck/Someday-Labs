@@ -858,6 +858,12 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   }
 
   // ── simulation — a scenario is assumptions; RUN yields consequences.
+  // play verbs release the run when a motion model is live —
+  // "release the marble", "drop the ball", "let it roll"
+  if (/\b(?:release|drop|roll|launch|flick|send|fire)\s+(?:the\s+|it\s+|that\s+)*(?:marble|ball)\b|\blet\s+(?:it|the (?:marble|ball))\s+(?:go|roll|fly|rip)\b|\blet it rip\b/.test(t)) {
+    intents.push({ type: 'sim-run' });
+    return 'release';
+  }
   // economic hypotheticals ("what if rent goes up 15%") are stated
   // assumptions on the idea, not visual branches
   if (/\b(?:run|simulate|compute|work out|do)\s+(?:it|this|that|the (?:scenario|simulation|numbers?|economics|math|model|forecast))\b|\brun it\b|\b(?:what would (?:this|it) (?:actually )?(?:cost|make)|would (?:this|it) make money|does the math work|the unit economics|the economics)\b|\bstress\s*test\b|\bfeasib(?:le|ility)\b|\bfirst[\s-]?pass (?:model|analysis|feasibility)\b/.test(t)) {

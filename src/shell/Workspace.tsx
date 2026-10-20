@@ -1,0 +1,354 @@
+// ─────────────────────────────────────────────────────────────
+// WORKSPACE — the world is the interface. Full-bleed viewport,
+// glass chrome floating over it. All mutations flow through the
+// engine's gesture/type path (ops bus for shell-initiated ops).
+// ─────────────────────────────────────────────────────────────
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { ImagineEngine, type Snapshot } from '../state/engine';
+import type { SpatialView } from '../space/render';
+import type { WorldObject } from '../core/types';
+import { canMove, resizeIntentFor, resizeReadout } from '../core/manipulate';
+import { CommandBus } from './bus';
+import { diffCaption, diffWorlds } from '../core/ops';
+import { Link } from './router';
+import { useRoute } from './route';
+import { toast } from './toast';
+import { Btn, Chip, Drawer, Slider, Scrubber } from './kit';
+import * as I from './icons';
+
+const frac = (e: { clientX: number; clientY: number }, el: HTMLElement) => {
+  const r = el.getBoundingClientRect();
+  return { fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height };
+};
+
+const MATS = [
+  { id: 'walnut', label: 'Walnut', css: '#6b4a2e' },
+  { id: 'brushed steel', label: 'Brushed steel', css: 'linear-gradient(135deg,#aab2bd,#6f7784)' },
+  { id: 'polished steel', label: 'Polished steel', css: 'linear-gradient(135deg,#e8edf4,#9aa4b2)' },
+  { id: 'matte ceramic', label: 'Matte ceramic', css: '#d8d3c9' },
+  { id: 'rubber', label: 'Rubber', css: '#23252c' },
+  { id: 'glass', label: 'Glass', css: 'linear-gradient(135deg,rgba(160,200,255,.6),rgba(90,120,160,.25))' },
+  { id: 'brass', label: 'Brass', css: 'linear-gradient(135deg,#d8b25c,#8f6f2c)' },
+  { id: 'concrete', label: 'Concrete', css: '#8f8f8b' },
+];
+
+const MODE_BADGE: Record<string, string> = {
+  marble: 'Physics · planar rigid body',
+  chair: 'Physics · rigid body',
+  rocket: 'Analytical · rocket',
+};
+
+export function Workspace({ projectId, readOnly }: { projectId?: string; readOnly?: boolean }) {
+  const { navigate } = useRoute();
+  const engine = useMemo(() => new ImagineEngine(), []);
+  const bus = useMemo(() => new CommandBus(engine), [engine]);
+
+  const [snap, setSnap] = useState<Snapshot | null>(null);
+  const [title, setTitle] = useState('untitled');
+  const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'err'>('idle');
+  const [tool, setTool] = useState<'select' | 'rotate' | 'duplicate'>('select');
+  const [details, setDetails] = useState(false);
+  const [outline, setOutline] = useState(true);
+  const [chrome, setChrome] = useState(true);
+  const [cmdResult, setCmdResult] = useState<string | null>(null);
+  const viewRef = useRef<SpatialView | null>(null);
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const stageRef = useRef<HTMLDivElement>(null);
+  const dragRef = useRef<{ kind: string; id: string } | null>(null);
+  const downAt = useRef<{ x: number; y: number } | null>(null);
+  const cmdRef = useRef<HTMLInputElement>(null);
+  const worldRef = useRef(snap?.world ?? null);
+
+  // engine → view
+  useEffect(() => {
+    const off = engine.subscribe((s) => { bus.track(s); worldRef.current = s.world; setSnap(s); });
+    if (projectId) engine.resumeProject(projectId);
+    else {
+      const idea = new URLSearchParams(window.location.search).get('idea');
+      if (idea) { engine.startFresh(); engine.type(idea); }
+    }
+    return off;
+  }, [engine, bus, projectId]);
+
+  // the view binds once the first snapshot arrives — snap is null
+  // on the first render, so this effect must wait for it
+  useEffect(() => {
+    if (!snap || viewRef.current) return;
+    let dead = false;
+    void import('../space/render').then((m) => {
+      if (dead || !canvasRef.current) return;
+      viewRef.current = m.createSpatialView(canvasRef.current, snap.world);
+    });
+    return () => { dead = true; };
+  }, [snap]);
+  useEffect(() => () => { viewRef.current?.dispose(); viewRef.current = null; }, []);
+
+  useEffect(() => {
+    if (!snap) return;
+    viewRef.current?.setWorld(snap.world);
+    viewRef.current?.setSelected(snap.selectedId ?? null);
+    viewRef.current?.setPose(snap.pose);
+    viewRef.current?.setGhost(snap.ghostPose);
+  }, [snap]);
+
+  // keyboard
+  useEffect(() => {
+    const onKey = (e: KeyboardEvent) => {
+      const typing = /INPUT|TEXTAREA/.test((e.target as HTMLElement).tagName);
+      if (e.key === '/' && !typing) { e.preventDefault(); cmdRef.current?.focus(); }
+      if ((e.metaKey || e.ctrlKey) && e.key === 'k') { e.preventDefault(); cmdRef.current?.focus(); }
+      if (typing) return;
+      if (e.key === 'Tab') { e.preventDefault(); setChrome((c) => !c); }
+      if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === 'z') { e.preventDefault(); engine.undo(); }
+      if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); engine.redo(); }
+      if (e.key === 'Escape') engine.selectEntity(null);
+      if (e.key === 'd' && snap?.selectedId) engine.gesture([{ type: 'duplicate-entity', id: snap.selectedId }], `another ${snap.selected}`);
+      if (e.key === 'Delete' || e.key === 'Backspace') {
+        const id = snap?.selectedId; const name = snap?.selected;
+        if (id && name) {
+          bus.apply({ kind: 'delete-entity', id }, `removed ${name}`);
+          toast(`Removed ${name}`, { action: { label: 'Undo', run: () => engine.undo() } });
+        }
+      }
+      if (e.key === ' ') { e.preventDefault(); if (snap?.playback?.playing) engine.pauseSim(); else engine.playSim(); }
+    };
+    window.addEventListener('keydown', onKey);
+    return () => window.removeEventListener('keydown', onKey);
+  }, [engine, bus, snap]);
+
+  const world = snap?.world ?? null;
+  const objects = world?.objects ?? [];
+  const selected = objects.find((o) => o.id === snap?.selectedId)
+    ?? (world && snap?.selectedId && snap.selectedId === world.subjectId
+      ? { id: world.subjectId!, name: world.subject, kind: 'subject', descriptors: [] } as WorldObject
+      : null);
+  const sim = snap?.simulation ?? null;
+  const pb = snap?.playback ?? null;
+
+  const onPointerDown = (e: React.PointerEvent) => {
+    downAt.current = { x: e.clientX, y: e.clientY };
+    dragRef.current = null;
+    if (pb && pb.t > 0.001) { toast('That\'s a recorded moment — not the design', { tone: 'warn' }); return; }
+    const { fx, fy } = frac(e, e.currentTarget as HTMLElement);
+    const mods = { alt: e.altKey || tool === 'duplicate', shift: e.shiftKey || tool === 'rotate' };
+    const g = viewRef.current?.beginDrag(fx, fy, mods) ?? null;
+    if (g) { dragRef.current = g; engine.selectEntity(g.id); }
+  };
+  const onPointerMove = (e: React.PointerEvent) => {
+    if (!downAt.current || !(e.buttons & 1) || !dragRef.current) return;
+    const { fx, fy } = frac(e, e.currentTarget as HTMLElement);
+    viewRef.current?.dragTo(fx, fy);
+  };
+  const onPointerUp = (e: React.PointerEvent) => {
+    const d = downAt.current; downAt.current = null;
+    const g = dragRef.current; dragRef.current = null;
+    if (!d) return;
+    if (g) {
+      const end = viewRef.current?.endDrag() ?? null;
+      if (!end) return;
+      const w = worldRef.current!;
+      const name = w.objects.find((o) => o.id === end.id)?.name ?? end.id;
+      if (end.kind === 'move' || end.kind === 'duplicate') {
+        if (Math.hypot(end.delta[0], end.delta[2]) < 0.01 && !end.droppedOn) return;
+        if (end.kind === 'duplicate') engine.gesture([{ type: 'duplicate-entity', id: end.id, delta: end.delta, targetId: end.droppedOn ?? undefined }], `another ${name}`);
+        else if (end.droppedOn && end.dropFace === 'side') engine.gesture([{ type: 'attach-entity', id: end.id, targetId: end.droppedOn, offset: end.attachOffset }], `attached ${name}`);
+        else if (end.droppedOn) engine.gesture([{ type: 'place-on', id: end.id, targetId: end.droppedOn }], `${name} on it`);
+        else engine.gesture([{ type: 'move-entity', id: end.id, delta: end.delta }], `moved ${name}`);
+      } else if (end.kind === 'rotate') {
+        if (Math.abs(end.rad) > 0.02) engine.gesture([{ type: 'rotate-entity', id: end.id, delta: end.rad }], `turned ${name}`);
+      } else if (Math.abs(end.factor - 1) > 0.02) {
+        const intent = resizeIntentFor(w, end.id, end.factor);
+        if (intent) engine.gesture([intent], resizeReadout(w, end.id, end.factor));
+      }
+      return;
+    }
+    const dx = e.clientX - d.x, dy = e.clientY - d.y;
+    if (dx * dx + dy * dy > 36) return;
+    const { fx, fy } = frac(e, e.currentTarget as HTMLElement);
+    engine.selectEntity(viewRef.current?.pick(fx, fy) ?? null);
+  };
+
+  const runCommand = (text: string) => {
+    if (!text.trim()) return;
+    const before = worldRef.current;
+    engine.type(text);
+    setTimeout(() => {
+      const after = worldRef.current;
+      if (before && after && before !== after) {
+        setCmdResult(diffCaption(diffWorlds(before, after)));
+        setTimeout(() => setCmdResult(null), 5200);
+      }
+    }, 200);
+  };
+
+  const save = () => {
+    setSaveState('saving');
+    engine.saveCurrent(title || undefined);
+    setTimeout(() => {
+      setSaveState('saved');
+      toast('Saved — stored on this device');
+      setTimeout(() => setSaveState('idle'), 3000);
+    }, 400);
+  };
+
+  const selObj = selected && 'form' in selected ? selected : null;
+  const movable = selObj ? canMove(world!, selObj.id) : false;
+
+  return (
+    <div className="workspace" data-testid="workspace">
+      <div className="viewport" ref={stageRef}
+        onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
+        onPointerLeave={() => { viewRef.current?.cancelDrag(); dragRef.current = null; }}
+        role="application" aria-label="Imagination viewport — drag to orbit, click an object to select">
+        <canvas ref={canvasRef} className="spatial-canvas" aria-label="3D scene" />
+      </div>
+
+      {chrome && <>
+        {/* top-left: brand + title + save state */}
+        <div className="chrome chrome-tl">
+          <div className="glass title-chip">
+            <Link to="/" className="btn icon" aria-label="Home"><I.IBack /></Link>
+            <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Project title"
+              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+            <span className={`save-status ${saveState === 'err' ? 'err' : ''}`}>
+              {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved locally' : saveState === 'err' ? "Couldn't save" : 'Stored on this device'}
+            </span>
+          </div>
+        </div>
+
+        {/* top-right: history + save + details */}
+        <div className="chrome chrome-tr">
+          <div className="glass">
+            <Btn variant="icon" tip="Undo" kbd="⌘Z" disabled={!snap?.canUndo} onClick={() => engine.undo()} aria="Undo"><I.IUndo /></Btn>
+            <Btn variant="icon" tip="Redo" kbd="⇧⌘Z" disabled={!snap?.canRedo} onClick={() => engine.redo()} aria="Redo"><I.IRedo /></Btn>
+            <Btn variant="icon" tip="Library" onClick={() => navigate('/library')} aria="Library"><I.ILibrary /></Btn>
+            <Btn variant="icon" tip="Save" kbd="" onClick={save} aria="Save"><I.ISave /></Btn>
+            <Btn variant="icon" tip="Details" active={details} onClick={() => setDetails((d) => !d)} aria="Details"><I.IDetails /></Btn>
+          </div>
+        </div>
+
+        {/* tool rail */}
+        <div className="glass tool-rail" role="toolbar" aria-label="Tools">
+          <Btn variant="icon" tip="Select" kbd="V" active={tool === 'select'} onClick={() => setTool('select')} aria="Select tool"><I.ISelect /></Btn>
+          <Btn variant="icon" tip="Rotate (drag the ring)" kbd="R" active={tool === 'rotate'} onClick={() => setTool('rotate')} aria="Rotate tool"><I.IRotate /></Btn>
+          <Btn variant="icon" tip="Duplicate (⌥-drag)" kbd="D" active={tool === 'duplicate'} onClick={() => setTool('duplicate')} aria="Duplicate tool"><I.IDuplicate /></Btn>
+          <div className="sep" />
+          <Btn variant="icon" tip="Objects" active={outline} onClick={() => setOutline((o) => !o)} aria="Object list"><I.ILibrary /></Btn>
+        </div>
+
+        {/* object list */}
+        {outline && <div className="glass outline" role="tree" aria-label="Scene objects">
+          <div className="outline-head"><span>OBJECTS</span><span>{objects.length}</span></div>
+          <div className="outline-list">
+            {objects.map((o) => (
+              <button key={o.id} role="treeitem" className={`outline-row ${snap?.selectedId === o.id ? 'sel' : ''}`}
+                onClick={() => engine.selectEntity(o.id)}>
+                <span className="ico"><I.ISelect /></span>{o.name}
+              </button>
+            ))}
+            {!objects.length && <div className="outline-row" style={{ color: 'var(--fg-2)' }}>empty scene</div>}
+          </div>
+        </div>}
+
+        {/* inspector */}
+        <div className={`glass inspector ${details ? '' : ''}`} role="complementary" aria-label="Inspector">
+          <div className="inspector-head">
+            <strong>{selected ? selected.name : 'Scene'}</strong>
+            <small>{selected ? (selObj?.material ?? selected.kind) : world?.subject ?? 'nothing selected'}</small>
+          </div>
+          {selObj && <>
+            <div className="insp-sec">
+              <h4>Transform</h4>
+              <div className="insp-grid">
+                <Scrubber label="x" value={selObj.offset?.[0] ?? 0} step={0.02} unit="m"
+                  onChange={(v) => bus.apply({ kind: 'transform-entity', id: selObj.id, delta: [v - (selObj.offset?.[0] ?? 0), 0, 0] }, 'moved x')} />
+                <Scrubber label="z" value={selObj.offset?.[2] ?? 0} step={0.02} unit="m"
+                  onChange={(v) => bus.apply({ kind: 'transform-entity', id: selObj.id, delta: [0, 0, v - (selObj.offset?.[2] ?? 0)] }, 'moved z')} />
+                <Scrubber label="°" value={(selObj.rotateY ?? 0) * 180 / Math.PI} step={1}
+                  onChange={(v) => bus.apply({ kind: 'transform-entity', id: selObj.id, rotateY: (v - (selObj.rotateY ?? 0) * 180 / Math.PI) * Math.PI / 180 }, 'turned')} />
+              </div>
+              <div style={{ marginTop: 8 }}>
+                <Slider label="scale" min={0.4} max={2.5} value={selObj.sizeScale ?? 1}
+                  onChange={(v) => bus.apply({ kind: 'transform-entity', id: selObj.id, scale: v / (selObj.sizeScale ?? 1) }, 'resized')} />
+              </div>
+            </div>
+            <div className="insp-sec">
+              <h4>Material</h4>
+              <div className="mat-swatches">
+                {MATS.map((m) => (
+                  <button key={m.id} className={`mat-swatch ${selObj.material === m.id ? 'sel' : ''}`}
+                    style={{ background: m.css }} title={m.label} aria-label={m.label}
+                    onClick={() => bus.apply({ kind: 'set-material', id: selObj.id, material: m.id }, `${selObj.name} → ${m.label}`)} />
+                ))}
+              </div>
+            </div>
+            <div className="insp-sec">
+              <h4>Actions</h4>
+              <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                <Btn variant="secondary" tip="Duplicate" onClick={() => engine.gesture([{ type: 'duplicate-entity', id: selObj.id }], `another ${selObj.name}`)}><I.IDuplicate /> Copy</Btn>
+                <Btn variant="secondary" tip="Delete" onClick={() => { bus.apply({ kind: 'delete-entity', id: selObj.id }, `removed ${selObj.name}`); toast(`Removed ${selObj.name}`, { action: { label: 'Undo', run: () => engine.undo() } }); }}><I.IDelete /> Delete</Btn>
+                {!movable && <Chip tone="warn" title="this part is param-owned">plan-owned</Chip>}
+              </div>
+            </div>
+          </>}
+          {!selObj && world?.simParams && Object.keys(world.simParams).length > 0 && (
+            <div className="insp-sec">
+              <h4>Initial conditions</h4>
+              {Object.entries(world.simParams).map(([k, v]) => (
+                <Slider key={k} label={k} min={0} max={k === 'tilt' ? 45 : 3 * Math.abs(v) || 10} value={v}
+                  onChange={(nv) => bus.apply({ kind: 'set-param', key: k, value: nv }, `${k} → ${nv}`)} />
+              ))}
+            </div>
+          )}
+        </div>
+
+        {/* command bar */}
+        <div className="command">
+          {cmdResult && <div className="command-result"><Chip tone="spark">{cmdResult} <button onClick={() => engine.undo()} style={{ color: 'var(--spark-b)', fontWeight: 600 }}>Undo</button></Chip></div>}
+          <div className="glass command-inner">
+            <I.ICommand />
+            <input ref={cmdRef} placeholder="Tell Imagine what to change…" aria-label="Command"
+              onKeyDown={(e) => { if (e.key === 'Enter') { runCommand((e.target as HTMLInputElement).value); (e.target as HTMLInputElement).value = ''; } }} />
+            <span className="command-hint">/ or ⌘K</span>
+          </div>
+        </div>
+
+        {/* playback dock */}
+        {sim && <div className="glass dock" role="group" aria-label="Playback">
+          <span className="mode-badge">{MODE_BADGE[sim.model ?? ''] ?? 'Recording'}</span>
+          <Btn variant="icon" tip={pb?.playing ? 'Pause' : 'Play'} kbd="Space"
+            onClick={() => pb?.playing ? engine.pauseSim() : engine.playSim(sim.id)}
+            aria={pb?.playing ? 'Pause' : 'Play'}>{pb?.playing ? <I.IPause /> : <I.IPlay />}</Btn>
+          <Btn variant="icon" tip="Return to design" onClick={() => { engine.stopSim(); }} aria="Reset"><I.IReset /></Btn>
+          {pb && <span className="metric">t+<b>{pb.t.toFixed(2)}</b>s</span>}
+          {typeof sim.metrics?.maxSpeed === 'number' && <span className="metric">peak <b>{(sim.metrics.maxSpeed as number).toFixed(2)}</b> m/s</span>}
+          {typeof sim.metrics?.flightT === 'number' && <span className="metric">run <b>{(sim.metrics.flightT as number).toFixed(1)}</b>s</span>}
+        </div>}
+
+        {/* details drawer */}
+        <Drawer open={details} title="Details" onClose={() => setDetails(false)}>
+          <div className="insp-sec" style={{ border: 'none', padding: 0 }}>
+            <h4>State</h4>
+            <div style={{ color: 'var(--fg-2)', fontSize: 12, display: 'flex', flexDirection: 'column', gap: 4 }}>
+              <span>channel — {snap?.channel}</span>
+              <span>objects — {objects.length}</span>
+              <span>runs — {world?.simulations?.length ?? 0}</span>
+              <span>versions — {snap?.versions.length ?? 0}</span>
+            </div>
+          </div>
+          <div className="insp-sec" style={{ border: 'none', padding: 0 }}>
+            <h4>Run history</h4>
+            {(world?.simulations ?? []).map((s, i) => (
+              <button key={s.id} className="outline-row" onClick={() => engine.viewSim(s.id)}>
+                run {i + 1} · {s.model} {typeof s.metrics?.flightT === 'number' ? `· ${(s.metrics.flightT as number).toFixed(1)}s` : ''}
+              </button>
+            ))}
+            {!(world?.simulations?.length) && <div style={{ color: 'var(--fg-2)', fontSize: 12 }}>no runs yet — say “release the marble”</div>}
+          </div>
+          {readOnly && <Chip tone="warn">read-only shared view</Chip>}
+        </Drawer>
+      </>}
+    </div>
+  );
+}

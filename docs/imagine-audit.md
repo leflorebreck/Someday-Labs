@@ -44,7 +44,7 @@ Baseline (commit `8e2986c`, 2026-06-24): `npm run build` exit 0 (tsc -b + vite; 
 |---|---|---|
 | Routing | ~80-line internal History-API router (`src/shell/router.tsx`) | App is a single component; react-router is 40 kB + conventions we don't need for 5 routes |
 | Physics (tower topple, vehicles) | **No Rapier.** Extend the bespoke solver family: `marble.ts` planar solver is already deterministic & recorded; new `topple.ts` (2.5-D rigid boxes + impulse) and wheel drive approximated honestly | Rapier WASM ~1.5 MB + non-reproducible float paths conflict with immutable deterministic run records; bespoke solvers already satisfy determinism + recording |
-| Fonts | Vendored woff2 in `public/fonts` (Geist, Instrument Serif, JetBrains Mono) + `@font-face` | No font infra exists; `@fontsource` deps only wrap files we can vendor directly; zero runtime requests either way |
+| Fonts | `@fontsource-variable/geist`, `@fontsource-variable/jetbrains-mono`, `@fontsource/instrument-serif` (devDeps, bundled woff2) | No font infra exists; fontsource ships the same woff2s we'd vendor, with maintained version pins; zero runtime requests |
 | Share links | `pako` (zlib) — the ONE new runtime dep | URL-fragment share needs real compression; hand-rolled LZ is worse |
 | a11y check | `axe-playwright` (devDep) | no a11y tooling exists |
 | Post FX | `three/examples/jsm` EffectComposer/passes | already bundled in three |

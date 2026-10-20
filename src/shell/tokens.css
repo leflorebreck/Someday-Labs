@@ -1,0 +1,80 @@
+/* ─────────────────────────────────────────────────────────────
+   OBSIDIAN STUDIO — design tokens. Single source for the new
+   shell; legacy screens keep src/index.css until parity.
+   ───────────────────────────────────────────────────────────── */
+@import '@fontsource-variable/geist';
+@import '@fontsource/instrument-serif/latin-400.css';
+@import '@fontsource/instrument-serif/latin-400-italic.css';
+@import '@fontsource-variable/jetbrains-mono';
+
+:root {
+  /* background ramp — near-black ink, never flat */
+  --bg-0: #06070B;
+  --bg-1: #0B0D14;
+  --bg-2: #12151F;
+  --vignette: radial-gradient(120% 90% at 50% 38%, rgba(38,44,66,.42) 0%, rgba(11,13,20,0) 62%);
+
+  /* glass surfaces */
+  --surface-1: rgba(18,21,31,.62);
+  --surface-2: rgba(24,28,42,.72);
+  --surface-solid: #12151F;
+  --hairline: rgba(255,255,255,.08);
+  --hairline-hi: rgba(255,255,255,.05);
+  --glass-blur: blur(22px) saturate(140%);
+
+  /* text */
+  --fg-0: #F4F6FB;
+  --fg-1: #A7AEC2;
+  --fg-2: #6B7390;
+  --fg-dim: #4A5168;
+
+  /* spark — the only saturated accent */
+  --spark-a: #7C5CFF;           /* electric violet */
+  --spark-b: #38D6F5;           /* cyan */
+  --spark: linear-gradient(120deg, var(--spark-a), var(--spark-b));
+  --spark-soft: rgba(124,92,255,.18);
+  --spark-ring: 0 0 0 1.5px rgba(124,92,255,.55), 0 0 18px rgba(56,214,245,.22);
+  --amber: #FFB454;             /* energy events — launch, impact, success */
+  --amber-soft: rgba(255,180,84,.16);
+
+  /* semantic */
+  --ok: #4FDFA8;
+  --ok-soft: rgba(79,223,168,.13);
+  --warn: #FFB454;
+  --warn-soft: rgba(255,180,84,.13);
+  --err: #FF7A6E;
+  --err-soft: rgba(255,122,110,.13);
+
+  /* radius */
+  --r-8: 8px;
+  --r-12: 12px;
+  --r-20: 20px;
+  --r-pill: 999px;
+
+  /* spacing — strict 4pt grid */
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px;
+  --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-10: 40px; --s-12: 48px;
+
+  /* elevation — three levels only */
+  --elev-1: 0 2px 10px rgba(0,0,0,.28);
+  --elev-2: 0 8px 28px rgba(0,0,0,.4);
+  --elev-3: 0 18px 60px rgba(0,0,0,.55), inset 0 1px 0 var(--hairline-hi);
+
+  /* motion */
+  --dur-1: 120ms; --dur-2: 200ms; --dur-3: 320ms;
+  --ease: cubic-bezier(.2,.8,.2,1);
+  --spring: cubic-bezier(.34,1.35,.44,1);
+
+  /* type */
+  --font-ui: 'Geist Variable', 'Geist', system-ui, -apple-system, sans-serif;
+  --font-serif: 'Instrument Serif', Georgia, serif;
+  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
+  --t-12: 12px; --t-13: 13px; --t-14: 14px; --t-16: 16px;
+  --t-20: 20px; --t-28: 28px; --t-44: 44px; --t-64: 64px;
+  --lh-tight: 1.12; --lh-body: 1.5;
+  --track-wide: .16em;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  :root { --dur-1: 1ms; --dur-2: 1ms; --dur-3: 1ms; }
+}

@@ -3220,4 +3220,54 @@ console.log('\n═══ MARBLE TABLE — third motion domain ═══');
   ok('playback math leaves the world untouched', stateHash(w) === sh0);
 }
 
+console.log('\n═══ OPS — the shell command contract ═══');
+{
+  const { applyOp, opIntents, invertOp, diffCaption } = await import('../src/core/ops');
+  // a marble world gives real entities to move
+  let w0 = emptyWorld(97);
+  ({ w: w0 } = say(w0, 'build me a marble run'));
+  const rail = w0.objects.find((o) => o.name === 'ramp-1')!;
+
+  // transform applies + inverts round-trip
+  const moved = applyOp(w0, { kind: 'transform-entity', id: rail.id, delta: [0.2, 0, 0.1] });
+  ok('move op writes a canonical offset', Math.abs((moved.world.objects.find((o) => o.id === rail.id)!.offset?.[0] ?? 0) - 0.2) < 1e-9);
+  ok('the diff names the entity and field', moved.diff.some((d) => d.entity === rail.id && d.field === 'offset'));
+  const back = applyOp(moved.world, invertOp(w0, { kind: 'transform-entity', id: rail.id, delta: [0.2, 0, 0.1] })[0]!);
+  ok('inverse restores the offset', Math.abs((back.world.objects.find((o) => o.id === rail.id)!.offset?.[0] ?? 0)) < 1e-9);
+
+  // scale applies + inverts through the same path
+  const grown = applyOp(w0, { kind: 'transform-entity', id: rail.id, scale: 1.5 });
+  ok('scale op writes sizeScale', Math.abs((grown.world.objects.find((o) => o.id === rail.id)!.sizeScale ?? 1) - 1.5) < 1e-9);
+  const shrunk = applyOp(grown.world, invertOp(w0, { kind: 'transform-entity', id: rail.id, scale: 1.5 })[0]!);
+  ok('inverse scale returns to 1', Math.abs((shrunk.world.objects.find((o) => o.id === rail.id)!.sizeScale ?? 1) - 1) < 1e-9);
+
+  // delete removes; the inverse re-adds the same entity
+  const gone = applyOp(w0, { kind: 'delete-entity', id: rail.id });
+  ok('delete removes the entity', !gone.world.objects.some((o) => o.id === rail.id));
+  ok('the diff reports the removal', gone.diff.some((d) => d.field === 'objects' && d.after === 'removed'));
+  const restored = applyOp(gone.world, invertOp(w0, { kind: 'delete-entity', id: rail.id })[0]!);
+  ok('inverse re-adds the same identity', restored.world.objects.some((o) => o.name === 'ramp-1'));
+
+  // set-param lowers through the validated interpreter path
+  const tilted = applyOp(w0, { kind: 'set-param', key: 'tilt', value: 22 });
+  ok('set-param lands on the model', (tilted.world.simParams?.tilt ?? 0) === 22);
+
+  // environment edits diff honestly
+  const night = applyOp(w0, { kind: 'set-environment', field: 'time', value: 'night' });
+  ok('environment op lands', night.world.environment?.timeOfDay === 'night');
+
+  // a no-op reports no change — never a fake success
+  const noop = applyOp(w0, { kind: 'transform-entity', id: rail.id, delta: [0, 0, 0] });
+  ok('a zero delta reports no change', !noop.changed);
+  ok('caption is honest about nothing changing', diffCaption([]) === 'no change');
+
+  // batch lowers every op in order
+  const batched = applyOp(w0, { kind: 'batch', ops: [
+    { kind: 'transform-entity', id: rail.id, delta: [0.1, 0, 0] },
+    { kind: 'set-param', key: 'tilt', value: 30 },
+  ]});
+  ok('batch applies all ops', batched.diff.length >= 2 && (batched.world.simParams?.tilt ?? 0) === 30);
+  ok('opIntents lowers to intents', opIntents({ kind: 'detach', id: rail.id }, w0).every((i) => typeof i.type === 'string'));
+}
+
 process.exit(failures ? 1 : 0);

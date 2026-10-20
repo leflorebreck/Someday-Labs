@@ -45,3 +45,4 @@ export const IBranch = (p: P) => <Icon paths={['M6 3v6a3 3 0 0 0 3 3h9', 'M6 3a2
 export const IHome = (p: P) => <Icon paths={['M4 11l8-7 8 7', 'M6 10v10h12V10']} {...p} />;
 export const ILibrary = (p: P) => <Icon paths={['M4 4h5v16H4zM10 4h5v16H4zM16 4h4v16h-4z']} {...p} />;
 export const IScrub = (p: P) => <Icon paths="M8 6l-4 6 4 6M16 6l4 6-4 6" {...p} />;
+export const ITarget = (p: P) => <Icon paths={['M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'M12 1v3M12 20v3M1 12h3M20 12h3']} {...p} />;

@@ -63,6 +63,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   // engine → view
   useEffect(() => {
     const off = engine.subscribe((s) => { bus.track(s); worldRef.current = s.world; setSnap(s); });
+    (window as unknown as { __imagine?: unknown }).__imagine = { engine, bus }; // test seam
     if (projectId) engine.resumeProject(projectId);
     else {
       const idea = new URLSearchParams(window.location.search).get('idea');
@@ -103,6 +104,11 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === 'z') { e.preventDefault(); engine.undo(); }
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); engine.redo(); }
       if (e.key === 'Escape') engine.selectEntity(null);
+      if (e.key === 'v') setTool('select');
+      if (e.key === 'r') setTool('rotate');
+      if (e.key === 'f' && snap?.selectedId) viewRef.current?.frameEntity(snap.selectedId);
+      if (e.key === 'f' && !snap?.selectedId) viewRef.current?.resetView();
+      if (e.key === '0') viewRef.current?.resetView();
       if (e.key === 'd' && snap?.selectedId) engine.gesture([{ type: 'duplicate-entity', id: snap.selectedId }], `another ${snap.selected}`);
       if (e.key === 'Delete' || e.key === 'Backspace') {
         const id = snap?.selectedId; const name = snap?.selected;
@@ -234,8 +240,20 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
           <Btn variant="icon" tip="Rotate (drag the ring)" kbd="R" active={tool === 'rotate'} onClick={() => setTool('rotate')} aria="Rotate tool"><I.IRotate /></Btn>
           <Btn variant="icon" tip="Duplicate (⌥-drag)" kbd="D" active={tool === 'duplicate'} onClick={() => setTool('duplicate')} aria="Duplicate tool"><I.IDuplicate /></Btn>
           <div className="sep" />
+          <Btn variant="icon" tip="Reset view" kbd="0" onClick={() => viewRef.current?.resetView()} aria="Reset camera"><I.ITarget /></Btn>
           <Btn variant="icon" tip="Objects" active={outline} onClick={() => setOutline((o) => !o)} aria="Object list"><I.ILibrary /></Btn>
         </div>
+
+        {/* contextual bar — actions on the selection */}
+        {selObj && <div className="glass selbar" role="toolbar" aria-label={`Actions for ${selObj.name}`}>
+          <span className="selbar-who">{selObj.name}</span>
+          <Btn variant="icon" tip="Focus" kbd="F" onClick={() => viewRef.current?.frameEntity(selObj.id)} aria={`Focus ${selObj.name}`}><I.ITarget /></Btn>
+          <Btn variant="icon" tip="Rotate mode" kbd="R" active={tool === 'rotate'} onClick={() => setTool(tool === 'rotate' ? 'select' : 'rotate')} aria="Rotate mode"><I.IRotate /></Btn>
+          <Btn variant="icon" tip="Duplicate" kbd="D" onClick={() => engine.gesture([{ type: 'duplicate-entity', id: selObj.id }], `another ${selObj.name}`)} aria="Duplicate"><I.IDuplicate /></Btn>
+          <Btn variant="icon" tip="Reset position" onClick={() => bus.apply({ kind: 'reset-position', id: selObj.id }, `reset ${selObj.name}`)} aria="Reset position"><I.IReset /></Btn>
+          {selObj.parent && <Btn variant="icon" tip="Detach" onClick={() => bus.apply({ kind: 'detach', id: selObj.id }, `detached ${selObj.name}`)} aria="Detach"><I.IBranch /></Btn>}
+          <Btn variant="icon" tip="Delete" kbd="⌫" onClick={() => { bus.apply({ kind: 'delete-entity', id: selObj.id }, `removed ${selObj.name}`); toast(`Removed ${selObj.name}`, { action: { label: 'Undo', run: () => engine.undo() } }); }} aria="Delete"><I.IDelete /></Btn>
+        </div>}
 
         {/* object list */}
         {outline && <div className="glass outline" role="tree" aria-label="Scene objects">
@@ -243,7 +261,8 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
           <div className="outline-list">
             {objects.map((o) => (
               <button key={o.id} role="treeitem" className={`outline-row ${snap?.selectedId === o.id ? 'sel' : ''}`}
-                onClick={() => engine.selectEntity(o.id)}>
+                onClick={() => engine.selectEntity(o.id)}
+                onDoubleClick={() => { engine.selectEntity(o.id); viewRef.current?.frameEntity(o.id); }}>
                 <span className="ico"><I.ISelect /></span>{o.name}
               </button>
             ))}
@@ -273,6 +292,10 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
                   onChange={(v) => bus.apply({ kind: 'transform-entity', id: selObj.id, scale: v / (selObj.sizeScale ?? 1) }, 'resized')} />
               </div>
             </div>
+            {selObj.descriptors?.length > 0 && <div className="insp-sec">
+              <h4>Descriptors</h4>
+              <div className="desc-chips">{selObj.descriptors.map((d) => <Chip key={d}>{d}</Chip>)}</div>
+            </div>}
             <div className="insp-sec">
               <h4>Material</h4>
               <div className="mat-swatches">
@@ -287,6 +310,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
               <h4>Actions</h4>
               <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
                 <Btn variant="secondary" tip="Duplicate" onClick={() => engine.gesture([{ type: 'duplicate-entity', id: selObj.id }], `another ${selObj.name}`)}><I.IDuplicate /> Copy</Btn>
+                <Btn variant="secondary" tip="Reset position" onClick={() => bus.apply({ kind: 'reset-position', id: selObj.id }, `reset ${selObj.name}`)}><I.IReset /> Reset</Btn>
                 <Btn variant="secondary" tip="Delete" onClick={() => { bus.apply({ kind: 'delete-entity', id: selObj.id }, `removed ${selObj.name}`); toast(`Removed ${selObj.name}`, { action: { label: 'Undo', run: () => engine.undo() } }); }}><I.IDelete /> Delete</Btn>
                 {!movable && <Chip tone="warn" title="this part is param-owned">plan-owned</Chip>}
               </div>

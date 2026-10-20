@@ -579,10 +579,10 @@ export async function buildAll(T: THREE, spec: SceneSpec, scene: InstanceType<TH
   return { cam, groups };
 }
 
-export function baseRenderer(T: THREE, canvas: InstanceType<THREE['WebGLRenderer']>['domElement'] extends never ? never : HTMLCanvasElement, w: number, h: number) {
+export function baseRenderer(T: THREE, canvas: InstanceType<THREE['WebGLRenderer']>['domElement'] extends never ? never : HTMLCanvasElement, w: number, h: number, ratio = 1) {
   const r = new T.WebGLRenderer({ canvas, antialias: true, preserveDrawingBuffer: true, alpha: false });
   r.setSize(w, h, false);
-  r.setPixelRatio(1);
+  r.setPixelRatio(ratio);
   r.outputColorSpace = T.SRGBColorSpace;
   r.toneMapping = T.ACESFilmicToneMapping;
   r.toneMappingExposure = 1.05;
@@ -654,6 +654,10 @@ export interface SpatialView {
   endDrag(): DragEnd | null;
   /** aborted gesture — restores the base transform, commits nothing */
   cancelDrag(): void;
+  /** swing the camera to the scene's authored shot */
+  resetView(): void;
+  /** swing the camera to frame one entity (current azimuth kept) */
+  frameEntity(id: string): void;
   dispose(): void;
 }
 
@@ -674,10 +678,13 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
   // pick raycasts the actual scene against entity-id groups — the
   // facade is inert until init wires it
   let livePick: ((nx: number, ny: number) => string | null) | null = null;
+  let resetView: (() => void) | null = null;
+  let frameEntity: ((id: string) => void) | null = null;
   void (async () => {
     const T = await three();
     const { OrbitControls } = await import('three/examples/jsm/controls/OrbitControls.js');
-    const renderer = baseRenderer(T, canvas, canvas.clientWidth || 800, canvas.clientHeight || 450);
+    const renderer = baseRenderer(T, canvas, canvas.clientWidth || 800, canvas.clientHeight || 450,
+      Math.min(window.devicePixelRatio || 1, 2));
     const env = await envOf(T, renderer);
     let scene = new T.Scene(); scene.environment = env;
     let spec = buildScene(latest);
@@ -1153,6 +1160,31 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     let tweens: Tween[] = [];
     const ease = (t: number) => 1 - Math.pow(1 - t, 3);
     const add = (dur: number, fn: (k: number) => void, done?: () => void) => tweens.push({ t0: performance.now(), dur, fn, done });
+    // camera swings around the subject on a spherical arc — never
+    // cuts straight through the object the way a position lerp does.
+    // Shared by world rebuilds, reset-view, and frame-entity.
+    const swingCamera = (toPos: [number, number, number], toTarget: [number, number, number], fov: number, dur = 950) => {
+      cam.position.y -= cameraLift; controls.target.y -= cameraLift; cameraLift = 0;
+      const t0 = controls.target.clone();
+      const t1 = new T.Vector3(...toTarget);
+      const s0 = new T.Spherical().setFromVector3(cam.position.clone().sub(t0));
+      const s1 = new T.Spherical().setFromVector3(new T.Vector3(...toPos).sub(t1));
+      let dTheta = s1.theta - s0.theta;
+      while (dTheta > Math.PI) dTheta -= 2 * Math.PI;
+      while (dTheta < -Math.PI) dTheta += 2 * Math.PI;
+      const fov0 = cam.fov;
+      add(dur, (k) => {
+        const tt = t0.clone().lerp(t1, k);
+        const sp = new T.Spherical(
+          s0.radius + (s1.radius - s0.radius) * k,
+          s0.phi + (s1.phi - s0.phi) * k,
+          s0.theta + dTheta * k);
+        controls.target.copy(tt);
+        cam.position.copy(tt).add(new T.Vector3().setFromSpherical(sp));
+        cam.fov = fov0 + (fov - fov0) * k;
+        cam.updateProjectionMatrix();
+      });
+    };
     const num = (o: Record<string, number>, k: string, to: number, dur = 650) => {
       const from = o[k]; if (Math.abs(from - to) < 1e-4) return;
       add(dur, (t) => { o[k] = from + (to - from) * t; });
@@ -1284,30 +1316,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
           num(li as unknown as Record<string, number>, 'intensity', toI, 700);
           col(li.color, toC, 700);
         });
-        // camera swings around the subject on a spherical arc — never
-        // cuts straight through the object the way a position lerp does
-        if (!keepOrbit) {
-          cam.position.y -= cameraLift; controls.target.y -= cameraLift; cameraLift = 0;
-          const t0 = controls.target.clone();
-          const t1 = new T.Vector3(...spec.camera.target);
-          const s0 = new T.Spherical().setFromVector3(cam.position.clone().sub(t0));
-          const s1 = new T.Spherical().setFromVector3(new T.Vector3(...spec.camera.position).sub(t1));
-          let dTheta = s1.theta - s0.theta;
-          while (dTheta > Math.PI) dTheta -= 2 * Math.PI;
-          while (dTheta < -Math.PI) dTheta += 2 * Math.PI;
-          const fov0 = cam.fov;
-          add(950, (k) => {
-            const tt = t0.clone().lerp(t1, k);
-            const sp = new T.Spherical(
-              s0.radius + (s1.radius - s0.radius) * k,
-              s0.phi + (s1.phi - s0.phi) * k,
-              s0.theta + dTheta * k);
-            controls.target.copy(tt);
-            cam.position.copy(tt).add(new T.Vector3().setFromSpherical(sp));
-            cam.fov = fov0 + (spec.camera.fov - fov0) * k;
-            cam.updateProjectionMatrix();
-          });
-        }
+        if (!keepOrbit) swingCamera(spec.camera.position, spec.camera.target, spec.camera.fov);
         s2.add(selRing, selHandle, dropRing);           // adornments ride the swap
         scene = s2;
         // the outgoing scene is fully replaced — nodes that faded out
@@ -1329,6 +1338,22 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       return entityIdOf(hit?.object ?? null);
     };
 
+    resetView = () => swingCamera(spec.camera.position, spec.camera.target, spec.camera.fov, 800);
+    frameEntity = (id: string) => {
+      const g = groups.get(id);
+      if (!g) return;
+      const box = new T.Box3().setFromObject(g);
+      if (box.isEmpty()) return;
+      const center = box.getCenter(new T.Vector3());
+      const radius = Math.max(box.getSize(new T.Vector3()).length() / 2, 0.3);
+      // keep the current azimuth — the camera slides to the subject,
+      // it doesn't teleport the stage under your hand
+      const dir = cam.position.clone().sub(controls.target).normalize();
+      const dist = Math.max(radius * 2.4 / Math.tan((cam.fov / 2) * Math.PI / 180) * Math.tan(Math.PI / 6), radius * 2.2);
+      const pos = center.clone().add(dir.multiplyScalar(dist));
+      swingCamera([pos.x, pos.y, pos.z], [center.x, center.y, center.z], cam.fov, 800);
+    };
+
     inner.setWorld(latest); // catch up if the world moved while three loaded
   })();
   return {
@@ -1341,6 +1366,8 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     dragTo: (nx: number, ny: number) => dragTo?.(nx, ny) ?? null,
     endDrag: () => endDrag?.() ?? null,
     cancelDrag: () => { cancelDrag?.(); },
+    resetView: () => { resetView?.(); },
+    frameEntity: (id: string) => { frameEntity?.(id); },
     dispose: () => { inner?.dispose(); inner = null; },
   };
 }

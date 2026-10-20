@@ -3268,6 +3268,22 @@ console.log('\n═══ OPS — the shell command contract ═══');
   ]});
   ok('batch applies all ops', batched.diff.length >= 2 && (batched.world.simParams?.tilt ?? 0) === 30);
   ok('opIntents lowers to intents', opIntents({ kind: 'detach', id: rail.id }, w0).every((i) => typeof i.type === 'string'));
+
+  // reset-position clears the user delta — authored yaw/scale stay
+  const posed = applyOp(w0, { kind: 'batch', ops: [
+    { kind: 'transform-entity', id: rail.id, delta: [0.3, 0, 0.2] },
+    { kind: 'transform-entity', id: rail.id, rotateY: 0.5, scale: 1.4 },
+  ]});
+  const posedObj = posed.world.objects.find((o) => o.id === rail.id)!;
+  const reset = applyOp(posed.world, { kind: 'reset-position', id: rail.id });
+  const after = reset.world.objects.find((o) => o.id === rail.id)!;
+  ok('reset clears the offset', !after.offset || Math.hypot(...after.offset) < 1e-9);
+  ok('reset keeps authored rotation + scale', (after.rotateY ?? 0) === (posedObj.rotateY ?? 0)
+    && (after.sizeScale ?? 1) === (posedObj.sizeScale ?? 1));
+  const unreset = applyOp(reset.world, invertOp(posed.world, { kind: 'reset-position', id: rail.id })[0]!);
+  const back2 = unreset.world.objects.find((o) => o.id === rail.id)!;
+  ok('inverse restores the prior offset', Math.abs((back2.offset?.[0] ?? 0) - 0.3) < 1e-9);
+  ok('reset on an untransformed entity is a no-op', !applyOp(w0, { kind: 'reset-position', id: rail.id }).changed);
 }
 
 process.exit(failures ? 1 : 0);

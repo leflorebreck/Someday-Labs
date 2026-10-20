@@ -1,0 +1,120 @@
+// SHELL SMOKE — the Obsidian shell's browser gate.
+// Covers: route renders, world boot, selection, canonical drag,
+// toolbar ops (duplicate/delete), undo, reset view, persistence.
+// Run against `npx vite --port 5199` (dev server).
+
+import { chromium } from '@playwright/test';
+import { existsSync } from 'node:fs';
+
+const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'], ...(existsSync(chrome) ? { executablePath: chrome } : {}) });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+const errs: string[] = [];
+const fails: string[] = [];
+const ok = (name: string, cond: boolean, extra = '') => {
+  if (!cond) fails.push(name + (extra ? ' — ' + extra : ''));
+  console.log(`  ${cond ? '✓' : '✗'} ${name}${extra ? '  (' + extra + ')' : ''}`);
+};
+
+page.on('pageerror', (e) => errs.push(e.stack ?? e.message));
+page.on('console', (m) => { if (m.type() === 'error' && !m.text().includes('503')) errs.push('console: ' + m.text()); });
+await page.addInitScript(() => { (globalThis as any).__IMAGINE_CONSTRUCT = true; });
+await page.route(/\/api\/imagine\/|pollinations\.ai|googleapis\.com/, (r) => r.fulfill({ status: 503, contentType: 'application/json', body: '{"configured":false}' }));
+
+const world = async () => JSON.parse(await page.evaluate('JSON.stringify(window.__imagine.engine["working"] ?? {})') as string);
+
+console.log('═══ ROUTES ═══');
+await page.goto('http://localhost:5199/');
+await page.waitForTimeout(2200);
+await page.screenshot({ path: 'docs/screens/after/home-1440.png' });
+ok('home renders the prompt', (await page.locator('input[aria-label]').count()) > 0);
+
+console.log('\n═══ WORKSPACE ═══');
+await page.goto('http://localhost:5199/play?idea=' + encodeURIComponent('a marble run'));
+await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 15000 });
+await page.waitForSelector('.outline-row', { timeout: 15000 });
+await page.waitForTimeout(3200); // three.js chunk + first frames + commit coalesce
+await page.screenshot({ path: 'docs/screens/after/workspace-1440.png' });
+
+const rows = await page.locator('.outline-row').count();
+ok('assembly landed — 18 objects', rows === 18, `got ${rows}`);
+
+// selection via the object list
+await page.locator('.outline-row').filter({ hasText: 'peg-1' }).first().click();
+await page.waitForTimeout(600);
+ok('list select opens the contextual bar', await page.locator('.selbar').isVisible());
+ok('selbar names the entity', (await page.locator('.selbar-who').textContent()) === 'peg-1');
+ok('inspector shows the entity', (await page.locator('.inspector-head strong').textContent()) === 'peg-1');
+
+// a real canvas drag moves canonical state
+const w0 = await world();
+const cv = page.locator('canvas.spatial-canvas');
+const bb = await cv.boundingBox()!;
+await page.mouse.move(bb.x + bb.width * 0.5, bb.y + bb.height * 0.45);
+await page.mouse.down();
+await page.mouse.move(bb.x + bb.width * 0.62, bb.y + bb.height * 0.45, { steps: 12 });
+await page.mouse.up();
+await page.waitForTimeout(1400); // coalesced commit
+const w1 = await world();
+const movedObj = w1.objects.find((o: any) => o.offset && Math.hypot(...o.offset) > 0.01);
+ok('a pointer drag wrote a canonical offset', JSON.stringify(w0) !== JSON.stringify(w1), movedObj ? `${movedObj.name} +${movedObj.offset?.[0]?.toFixed(2)}` : 'world unchanged');
+
+// toolbar duplicate → object count grows, and it's canonical
+await page.locator('.outline-row').filter({ hasText: 'peg-1' }).first().click();
+await page.waitForTimeout(400);
+await page.locator('.selbar').getByRole('button', { name: 'Duplicate' }).click();
+await page.waitForTimeout(1400);
+const w2 = await world();
+ok('duplicate adds an entity', w2.objects.length === w1.objects.length + 1, `${w1.objects.length} → ${w2.objects.length}`);
+
+// delete via keyboard → objects drop; undo restores
+await page.locator('.outline-row').filter({ hasText: 'peg-2' }).first().click();
+await page.waitForTimeout(400);
+await page.keyboard.press('Delete');
+await page.waitForTimeout(1400);
+const w3 = await world();
+ok('delete removes an entity', w3.objects.length === w2.objects.length - 1);
+await page.keyboard.press('Meta+z');
+await page.waitForTimeout(1400);
+const w4 = await world();
+ok('undo restores it', w4.objects.length === w2.objects.length);
+
+// reset transform returns the peg to its authored pose
+await page.locator('.outline-row').filter({ hasText: 'peg-1' }).first().click();
+await page.waitForTimeout(400);
+await page.locator('.selbar').getByRole('button', { name: 'Reset position' }).click();
+await page.waitForTimeout(1400);
+const w5 = await world();
+const peg1 = w5.objects.find((o: any) => o.name === 'peg-1');
+ok('reset returns peg-1 to its designed pose', !peg1?.offset || Math.hypot(...peg1.offset) < 0.001,
+  peg1?.offset ? `offset ${JSON.stringify(peg1.offset)}` : 'offset cleared');
+
+// camera controls don't throw
+await page.keyboard.press('f');   // frame selected
+await page.waitForTimeout(400);
+await page.keyboard.press('0');   // reset view
+await page.waitForTimeout(400);
+ok('focus + reset-view ran without errors', errs.length === 0);
+
+// command bar is the same canonical path
+const wA = await world();
+await page.locator('.command input').fill('tilt it back 18 degrees');
+await page.locator('.command input').press('Enter');
+await page.waitForTimeout(1600);
+const wB = await world();
+ok('command bar edits canonical state', JSON.stringify(wA.simParams) !== JSON.stringify(wB.simParams) || JSON.stringify(wA) !== JSON.stringify(wB));
+
+console.log('\n═══ LIBRARY + LEGACY ═══');
+await page.goto('http://localhost:5199/library');
+await page.waitForTimeout(800);
+await page.screenshot({ path: 'docs/screens/after/library-1440.png' });
+ok('library renders', await page.locator('text=Library').count() > 0);
+await page.goto('http://localhost:5199/legacy');
+await page.waitForTimeout(4500);
+await page.screenshot({ path: 'docs/screens/after/legacy-1440.png' });
+ok('legacy app intact', await page.locator('main.app').count() > 0);
+
+console.log(`\nerrors: ${errs.length ? errs.join(' | ') : 'none'}`);
+if (fails.length || errs.length) { console.log(`\n${fails.length} failed, ${errs.length} page errors`); process.exit(1); }
+console.log('\nshell smoke: all checks passed');
+await browser.close();

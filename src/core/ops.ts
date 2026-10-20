@@ -21,6 +21,7 @@ export type Op =
   | { kind: 'place-on'; id: string; targetId: string }
   | { kind: 'attach'; id: string; targetId: string; offset?: [number, number, number] }
   | { kind: 'detach'; id: string }
+  | { kind: 'reset-position'; id: string }
   | { kind: 'batch'; ops: Op[]; label?: string };
 
 export interface DiffEntry {
@@ -82,6 +83,14 @@ export function opIntents(op: Op, world: WorldState): Intent[] {
       return [{ type: 'attach-entity', id: op.id, targetId: op.targetId, offset: op.offset }];
     case 'detach':
       return [{ type: 'detach-entity', id: op.id }];
+    case 'reset-position': {
+      // `offset` is the only field that's a pure user delta over the
+      // authored layout — rotateY/sizeScale are absolute authored
+      // values, so "reset" can only honestly mean the position delta
+      const o = world.objects.find((x) => x.id === op.id);
+      if (!o || !o.offset || Math.hypot(...o.offset) < 0.005) return [];
+      return [{ type: 'move-entity', id: op.id, delta: [-o.offset[0], -o.offset[1], -o.offset[2]] }];
+    }
     case 'batch':
       return op.ops.flatMap((o) => opIntents(o, world));
   }
@@ -176,6 +185,11 @@ export function invertOp(world: WorldState, op: Op): Op[] {
     case 'detach': {
       const o = obj(op.id);
       return o?.parent ? [{ kind: 'attach', id: op.id, targetId: o.parent, offset: o.attachOffset }] : [];
+    }
+    case 'reset-position': {
+      const o = obj(op.id);
+      if (!o || !o.offset) return [];
+      return [{ kind: 'transform-entity', id: op.id, delta: [...o.offset] }];
     }
     case 'batch':
       return [...op.ops].reverse().flatMap((o) => invertOp(world, o));

@@ -11,6 +11,7 @@ import type { WorldObject } from '../core/types';
 import { canMove, resizeIntentFor, resizeReadout } from '../core/manipulate';
 import { CommandBus } from './bus';
 import { diffCaption, diffWorlds } from '../core/ops';
+import { encodeShare } from './share';
 import { Link } from './router';
 import { useRoute } from './route';
 import { toast } from './toast';
@@ -50,6 +51,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const [chrome, setChrome] = useState(true);
   const [cmdResult, setCmdResult] = useState<string | null>(null);
   const [viewErr, setViewErr] = useState(false);
+  const [shareLink, setShareLink] = useState<string | null>(null);
   const viewRef = useRef<SpatialView | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
@@ -213,6 +215,31 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     }, 400);
   };
 
+  const download = (url: string, name: string) => {
+    const a = document.createElement('a');
+    a.href = url; a.download = name; a.click();
+  };
+
+  const share = () => {
+    if (!world) { toast('Imagine something first'); return; }
+    try {
+      setShareLink(`${location.origin}/s/${encodeShare(title || 'untitled', world)}`);
+    } catch { toast("Couldn't build the link", { tone: 'warn' }); }
+  };
+
+  const capturePng = () => {
+    const url = canvasRef.current?.toDataURL('image/png');
+    if (!url) { toast('Nothing to capture yet', { tone: 'warn' }); return; }
+    download(url, `${title || 'imagine'}.png`);
+    toast('Saved a PNG of this view');
+  };
+
+  const exportJson = () => {
+    if (!world) { toast('Nothing to export yet', { tone: 'warn' }); return; }
+    download(`data:application/json,${encodeURIComponent(JSON.stringify({ v: 1, name: title || 'untitled', world }, null, 2))}`, `${title || 'imagine'}.json`);
+    toast('Exported the canonical state');
+  };
+
   const selObj = selected && 'form' in selected ? selected : null;
   const movable = selObj ? canMove(world!, selObj.id) : false;
 
@@ -256,8 +283,22 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
             <Btn variant="icon" tip="Redo" kbd="⇧⌘Z" disabled={!snap?.canRedo} onClick={() => engine.redo()} aria="Redo"><I.IRedo /></Btn>
             <Btn variant="icon" tip="Library" onClick={() => navigate('/library')} aria="Library"><I.ILibrary /></Btn>
             <Btn variant="icon" tip="Save" kbd="" onClick={save} aria="Save"><I.ISave /></Btn>
+            <Btn variant="icon" tip="Share & export" active={!!shareLink} onClick={() => shareLink ? setShareLink(null) : share()} aria="Share and export"><I.IShare /></Btn>
             <Btn variant="icon" tip="Details" active={details} onClick={() => setDetails((d) => !d)} aria="Details"><I.IDetails /></Btn>
           </div>
+          {shareLink && <div className="glass sharepop" role="dialog" aria-label="Share and export">
+            <div className="sharepop-head"><strong>Share a copy</strong>
+              <button className="btn icon" aria-label="Close" onClick={() => setShareLink(null)}><I.IClose /></button></div>
+            <p className="sharepop-note">Anyone with this link opens a read-only copy of <em>{title || 'this idea'}</em> — “open a copy” gives them their own editable version. Nothing is uploaded; the idea travels inside the link itself.</p>
+            <div className="sharepop-link">
+              <input readOnly value={shareLink} onFocus={(e) => e.target.select()} aria-label="Share link" />
+              <Btn variant="primary" onClick={() => void navigator.clipboard?.writeText(shareLink).then(() => toast('Link copied'), () => toast('Select and copy the link above', { tone: 'warn' }))}>Copy</Btn>
+            </div>
+            <div className="sharepop-exports">
+              <Btn variant="secondary" onClick={capturePng}><I.ICamera /> Save PNG</Btn>
+              <Btn variant="secondary" onClick={exportJson}><I.IDownload /> Export JSON</Btn>
+            </div>
+          </div>}
         </div>
 
         {/* tool rail */}
@@ -367,6 +408,22 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         {/* playback dock — the physics runtime chrome */}
         {world && snap && <Dock engine={engine} snap={snap} world={world} />}
 
+        {/* alternates tray — pick a direction; the unchosen stay
+            in the version graph as their own branches */}
+        {snap?.alternates && snap.alternates.length > 0 && (
+          <div className="alttray" role="dialog" aria-label="Choose a direction">
+            <div className="alttray-cards">
+              {snap.alternates.map((n) => (
+                <button key={n.id} className="altcard glass" onClick={() => engine.chooseAlternate(n.id)}>
+                  {n.frame ? <img src={n.frame} alt="" /> : <span className="altcard-ph" />}
+                  <strong>{n.world.direction ?? n.label}</strong>
+                </button>
+              ))}
+            </div>
+            <Btn variant="secondary" onClick={() => engine.dismissAlternates()}>keep the current one</Btn>
+          </div>
+        )}
+
         {/* details drawer */}
         <Drawer open={details} title="Details" onClose={() => setDetails(false)}>
           <div className="insp-sec" style={{ border: 'none', padding: 0 }}>
@@ -386,6 +443,32 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
               </button>
             ))}
             {!(world?.simulations?.length) && <div style={{ color: 'var(--fg-2)', fontSize: 12 }}>no runs yet — say “release the marble”</div>}
+          </div>
+          <div className="insp-sec" style={{ border: 'none', padding: 0 }}>
+            <h4>Versions</h4>
+            <div className="ver-list">
+              {[...(snap?.versions ?? [])].reverse().map((v) => (
+                <button key={v.id} className={`outline-row ver-row ${v.active ? 'sel' : ''}`}
+                  onClick={() => engine.restoreVersion(v.id)}>
+                  <span className="ver-idx">v{v.index}</span>
+                  <span className="ver-label">{v.label}</span>
+                  {v.saved && <Chip tone="spark">saved</Chip>}
+                  {v.branch !== 'main' && <small className="ver-branch">{v.branch}</small>}
+                </button>
+              ))}
+              {!(snap?.versions.length) && <div style={{ color: 'var(--fg-2)', fontSize: 12 }}>versions appear as you shape the idea</div>}
+            </div>
+          </div>
+          <div className="insp-sec" style={{ border: 'none', padding: 0 }}>
+            <h4>Directions</h4>
+            {(snap?.branches ?? []).map((b) => (
+              <button key={b.id} className={`outline-row ver-row ${b.active ? 'sel' : ''}`}
+                onClick={() => engine.restoreVersion(b.headId)}>
+                <span className="ver-label">{b.label}</span>
+                <small className="ver-branch">{b.count} versions{b.active ? ' · current' : ''}</small>
+              </button>
+            ))}
+            <Btn variant="secondary" onClick={() => engine.type('another version')}><I.IBranch /> New direction</Btn>
           </div>
           {readOnly && <Chip tone="warn">read-only shared view</Chip>}
         </Drawer>

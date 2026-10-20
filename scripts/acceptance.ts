@@ -240,6 +240,36 @@ console.log('\n═══ PROJECTS ═══');
   ok('delete works', !Projects.listProjects().some((x) => x.id === p!.id));
 }
 
+console.log('\n═══ SHARE + VERSION RESTORE ═══');
+{
+  const { encodeShare, decodeShare } = await import('../src/shell/share');
+  const w = emptyWorld(3); w.subject = 'teahouse'; w.mode = 'idea';
+  w.objects.push({ id: 'o1', name: 'counter', kind: 'furniture', descriptors: ['oak'], material: 'walnut' } as any);
+  w.simParams = { tilt: 12 };
+  const payload = encodeShare('my teahouse', w);
+  ok('share payload is a string', typeof payload === 'string' && payload.length > 10);
+  const back = decodeShare(payload);
+  ok('share round-trips the title', back?.t === 'my teahouse');
+  ok('share round-trips the world', back?.w.subject === 'teahouse' && back?.w.objects.length === 1 && back?.w.simParams?.tilt === 12);
+  ok('corrupt payload decodes to null', decodeShare('not-a-real-payload!!!') === null);
+
+  // version restore — the timeline is a graph, not a stack
+  store.clear();
+  const eng = new ImagineEngine();
+  eng.startFresh();
+  let snap: any; eng.subscribe((s) => (snap = s));
+  eng.type('imagine a windmill'); await tick(1100); // past the commit coalesce window
+  ok('world built', snap.world.subject?.includes('windmill'));
+  eng.type('make it taller'); await tick(1100);
+  const v1 = snap.versions[0], v2 = snap.versions.at(-1);
+  ok('two versions committed', snap.versions.length >= 2 && v1.id !== v2.id);
+  eng.restoreVersion(v1.id); await tick(30);
+  ok('restore returns to the earlier version', snap.versions.find((v: any) => v.active)?.id === v1.id);
+  ok('restored world is canonical', snap.world.subject?.includes('windmill'));
+  eng.restoreVersion(v2.id); await tick(30);
+  ok('re-restore returns forward', snap.versions.find((v: any) => v.active)?.id === v2.id);
+}
+
 console.log('\n═══ SPEECH-LAYER RESILIENCE ═══');
 {
   store.clear(); // isolate from persisted history of earlier engines

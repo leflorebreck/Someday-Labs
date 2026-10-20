@@ -227,6 +227,33 @@
 .run-row-main small { color: var(--fg-2); font-size: var(--t-12); }
 .run-row.sel .run-row-main { background: var(--spark-soft); color: var(--fg-0); }
 .dock-compare { margin-top: 2px; }
+.dock-compare .delta { color: var(--fg-2); font-style: normal; }
+
+/* share + export popover — hangs off the top-right chrome */
+.sharepop { position: absolute; top: calc(100% + var(--s-2)); right: 0; z-index: 31; width: 340px; padding: var(--s-3); border-radius: var(--r-12); display: flex; flex-direction: column; gap: var(--s-2); }
+.sharepop-head { display: flex; align-items: center; justify-content: space-between; }
+.sharepop-head strong { font-size: var(--t-14); }
+.sharepop-note { margin: 0; font-size: var(--t-12); line-height: 1.5; color: var(--fg-2); }
+.sharepop-note em { color: var(--fg-1); font-style: normal; }
+.sharepop-link { display: flex; gap: var(--s-2); }
+.sharepop-link input { flex: 1; min-width: 0; background: var(--bg-2); border: 1px solid var(--hairline); border-radius: var(--r-8); padding: 7px 9px; font: 400 var(--t-12)/1.4 var(--font-mono); color: var(--fg-1); }
+.sharepop-exports { display: flex; gap: var(--s-2); border-top: 1px solid var(--hairline); padding-top: var(--s-2); }
+.sharepop-exports .btn { flex: 1; justify-content: center; }
+
+/* alternates tray — direction cards over the viewport */
+.alttray { position: absolute; bottom: 150px; left: 50%; transform: translateX(-50%); z-index: 28; display: flex; flex-direction: column; align-items: center; gap: var(--s-2); }
+.alttray-cards { display: flex; gap: var(--s-2); }
+.altcard { display: flex; flex-direction: column; gap: var(--s-1); align-items: center; padding: var(--s-2); border-radius: var(--r-12); cursor: pointer; min-width: 120px; }
+.altcard img, .altcard .altcard-ph { width: 104px; height: 64px; border-radius: var(--r-8); object-fit: cover; background: var(--bg-2); }
+.altcard strong { font-size: var(--t-13); color: var(--fg-0); text-transform: capitalize; }
+.altcard:hover { outline: 2px solid var(--spark-b); }
+
+/* versions + directions rows inside the details drawer */
+.ver-list { display: flex; flex-direction: column; max-height: 220px; overflow-y: auto; }
+.ver-row { display: flex; align-items: baseline; gap: var(--s-2); }
+.ver-idx { font: 500 var(--t-12)/1 var(--font-mono); color: var(--fg-2); flex-shrink: 0; }
+.ver-label { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ver-branch { color: var(--fg-2); font-size: var(--t-12); }
 
 .obj-toolbar { position: absolute; z-index: 26; display: flex; gap: 2px; padding: 4px; transform: translate(-50%, -110%); transition: left var(--dur-2) var(--spring), top var(--dur-2) var(--spring); }
 

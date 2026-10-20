@@ -1424,6 +1424,11 @@ export class ImagineEngine {
     this.lastSubjectId = this.frameKind === 'final' ? this.working.subjectId : undefined;
     this.renderError = null;
     this.alternates = null;
+    // the playing record belongs to the version we just left — a
+    // restored world must never keep scrubbing a run it doesn't hold
+    this.playbackSession = null;
+    this.simViewId = null;
+    this.simCompare = null;
     this.render(this.working);
     H.persist(this.history);
     this.notify();

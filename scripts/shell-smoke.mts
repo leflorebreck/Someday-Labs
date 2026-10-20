@@ -5,6 +5,7 @@
 
 import { chromium } from '@playwright/test';
 import { existsSync } from 'node:fs';
+import { decodeShare } from '../src/shell/share';
 
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'], ...(existsSync(chrome) ? { executablePath: chrome } : {}) });
@@ -211,11 +212,71 @@ ok('the shot recorded a run', shot?.model === 'launcher' && (shot?.trajectory?.l
 ok('the stock shot is scored honestly', shot?.metrics?.outcome === 'scored', String(shot?.metrics?.outcome));
 ok('launcher playback drives the pose', errs.length === 0, errs[0] ?? '');
 
+console.log('\n═══ PERSISTENCE — versions, share, save/open ═══');
+// save → the project lands in the on-device library
+await page.locator('button[aria-label="Save"]').click();
+await page.waitForTimeout(800);
+ok('save reports a local write', await page.locator('.save-status').textContent().then((t) => t?.includes('Saved') ?? false));
+
+// versions — the details drawer lists the version graph; restoring
+// an earlier version rewinds the canonical world, not a copy
+await page.locator('button[aria-label="Details"]').click();
+await page.waitForTimeout(400);
+const verRows = await page.locator('.ver-list .ver-row').count();
+ok('versions listed in details', verRows >= 2, `${verRows} rows`);
+await page.locator('.ver-list .ver-row').last().click(); // oldest first version
+await page.waitForTimeout(700);
+const wBack = await world();
+ok('restoring the first version rewinds the world', (wBack.simulations ?? []).length === 0, `sims: ${wBack.simulations?.length}`);
+await page.locator('.ver-list .ver-row').first().click(); // back to newest
+await page.waitForTimeout(700);
+const wFwd = await world();
+ok('re-restoring returns the run', (wFwd.simulations ?? []).length >= 1);
+await page.locator('button[aria-label="Close panel"]').click(); // the drawer closes itself — it overlays the toggle
+await page.waitForTimeout(300);
+
+// share — the idea travels inside the link itself, no backend
+await page.locator('button[aria-label="Share and export"]').click();
+await page.waitForTimeout(300);
+ok('share popover opens', await page.locator('.sharepop').isVisible());
+const shareLink = await page.locator('.sharepop-link input').inputValue();
+ok('share link carries a payload', shareLink.includes('/s/') && shareLink.length > 80);
+const payload = decodeShare(shareLink.split('/s/')[1]!);
+ok('share payload decodes to this world', payload?.w.subject === wFwd.subject && (payload?.w.objects?.length ?? 0) === wFwd.objects.length,
+  `${payload?.w.subject} vs ${wFwd.subject}`);
+// the shared view opens read-only and offers a copy
+await page.goto(shareLink);
+await page.waitForTimeout(1200);
+ok('share view renders the copy', await page.locator('text=/open a copy|read-only|copy/i').count() > 0);
+await page.goto('http://localhost:5199/play?idea=' + encodeURIComponent('a machine that launches a ball into a basket'));
+await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 15000 });
+await page.waitForSelector('.outline-row', { timeout: 20000 });
+await page.waitForTimeout(1200);
+
+// directions — 'another version' forks alternates; the tray offers them
+await page.locator('.command input').fill('another version');
+await page.locator('.command input').press('Enter');
+await page.waitForTimeout(1800);
+const altCards = await page.locator('.altcard').count();
+ok('alternates tray offers directions', altCards >= 1, `${altCards} cards`);
+if (altCards > 0) {
+  await page.locator('.altcard').first().click();
+  await page.waitForTimeout(800);
+  ok('choosing a direction keeps a world', (await world()).subject != null);
+}
+
 console.log('\n═══ LIBRARY + LEGACY ═══');
 await page.goto('http://localhost:5199/library');
 await page.waitForTimeout(800);
 await page.screenshot({ path: 'docs/screens/after/library-1440.png' });
 ok('library renders', await page.locator('text=Library').count() > 0);
+ok('the saved project is listed', (await page.locator('.card').count()) >= 1);
+await page.locator('.card').first().click();
+await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 15000 });
+await page.waitForSelector('.outline-row', { timeout: 20000 });
+await page.waitForTimeout(1000);
+const wResumed = await world();
+ok('opening resumes the saved world', wResumed.subject != null && (wResumed.objects?.length ?? 0) > 0, wResumed.subject ?? 'no subject');
 await page.goto('http://localhost:5199/legacy');
 await page.waitForTimeout(4500);
 await page.screenshot({ path: 'docs/screens/after/legacy-1440.png' });

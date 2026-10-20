@@ -9,6 +9,7 @@ import { useMemo, useState } from 'react';
 import type { ImagineEngine, Snapshot } from '../state/engine';
 import type { Simulation, WorldState } from '../core/types';
 import { activeModelId, runStale } from '../sim/run';
+import { compareRows } from '../sim/compare';
 import { Btn, Chip } from './kit';
 import * as I from './icons';
 
@@ -148,7 +149,26 @@ export function Dock({ engine, snap, world }: { engine: ImagineEngine; snap: Sna
           </>
         )}
       </div>
-      {snap.compare && <div className="dock-compare"><Chip tone="spark">comparing runs — B is the ghost</Chip></div>}
+      {snap.compare && (() => {
+        const a = world.simulations?.find((s) => s.id === snap.compare!.aId);
+        const b = world.simulations?.find((s) => s.id === snap.compare!.bId);
+        if (!a || !b) return null;
+        const rows = compareRows(a, b).filter((r) => r.delta !== undefined && Math.abs(r.delta) > 1e-9).slice(0, 6);
+        const f = (n?: number, d = 1) => n === undefined ? '—' : n.toLocaleString(undefined, { maximumFractionDigits: d });
+        return <div className="glass dock-panel dock-compare" role="region" aria-label="Run comparison">
+          <div className="dock-panel-head"><span>COMPARE</span><span>A solid · B ghost</span></div>
+          {rows.map((r) => (
+            <div key={r.key} className="mrow"><span className="mk">{r.label}</span>
+              <span className="mv">{f(r.a, r.digits)} → {f(r.b, r.digits)}{r.unit ? ` ${r.unit}` : ''} <em className="delta">({r.delta! > 0 ? '+' : ''}{f(r.delta, r.digits)})</em></span></div>
+          ))}
+          {!rows.length && <div className="mrow"><span className="mv">identical metrics — same inputs, same record</span></div>}
+          <div className="mrow"><span className="mk">decide</span>
+            <span className="mv" style={{ display: 'flex', gap: 6 }}>
+              <Btn variant="secondary" onClick={() => engine.restoreRun(world.simulations!.indexOf(b))} aria="Keep run B's design">Keep B</Btn>
+              <Btn variant="secondary" onClick={() => engine.stopCompare()} aria="Back to one run">Back to A</Btn>
+            </span></div>
+        </div>;
+      })()}
     </div>
   );
 }

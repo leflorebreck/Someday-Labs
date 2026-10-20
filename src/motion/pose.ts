@@ -15,13 +15,17 @@ import type { WorldState, Simulation } from '../core/types';
 import { rocketPose, type RocketPose } from './rocketPose';
 import { chairPose, type ChairPose } from './chairPose';
 import { marblePose, type MarblePose } from './marblePose';
+import { towerPose, type TowerPose } from './towerPose';
+import { launcherPose, type LauncherPose } from './launcherPose';
 
-export type Pose = RocketPose | ChairPose | MarblePose;
+export type Pose = RocketPose | ChairPose | MarblePose | TowerPose | LauncherPose;
 
 export function poseFor(w: WorldState, sim: Simulation | null, t: number, apogeeRef?: number): Pose | null {
   if (!sim?.trajectory?.length) return null;
   if (sim.model === 'chair') return chairPose(w, sim, t);
   if (sim.model === 'marble') return marblePose(w, sim, t);
   if (sim.model === 'rocket') return rocketPose(w, sim, t, apogeeRef);
+  if (sim.model === 'tower') return towerPose(w, sim, t);
+  if (sim.model === 'launcher') return launcherPose(w, sim, t);
   return null;
 }

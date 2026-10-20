@@ -26,17 +26,20 @@ const SURPRISE = [
   'a café on a corner',
   'a miniature city floating above the ocean',
   'an absurd chain-reaction machine',
+  'build me a block tower I can knock down',
+  'a machine that launches a ball into a basket',
 ];
 const surprise = () => SURPRISE[Math.floor(Math.random() * SURPRISE.length)];
 
 const EXPLORE = [
   { label: 'Surprise me', idea: '', surprise: true, note: 'seeds a world for you' },
+  { label: 'Tower Topple', idea: 'build me a block tower I can knock down', note: 'find the push that does it' },
+  { label: 'Ball-to-Basket', idea: 'a machine that launches a ball into a basket', note: 'dial the shot in' },
   { label: 'Create a marble run', idea: 'a marble run', note: 'playable physics' },
-  { label: 'Build a miniature city', idea: 'a miniature city', note: 'a world to wander' },
-  { label: 'Invent a futuristic vehicle', idea: 'build me a futuristic vehicle with enormous wheels', note: 'then drive it' },
-  { label: 'Build an absurd machine', idea: 'an absurd chain-reaction machine', note: 'a rube-goldberg' },
-  { label: 'Create an impossible world', idea: 'a floating city above the ocean', note: 'physics optional' },
-  { label: 'Try a physics challenge', idea: 'build me a chair I can knock over', note: 'find its tipping point' },
+  { label: 'Rocket Lab', idea: 'a reusable two-stage rocket designed to reach 30 km', note: 'staged flight' },
+  { label: 'Invention Lab', idea: 'an absurd chain-reaction machine', note: 'a rube-goldberg' },
+  { label: 'World Creator', idea: 'a floating city above the ocean', note: 'a world to wander' },
+  { label: 'Physics challenge', idea: 'build me a chair I can knock over', note: 'find its tipping point' },
 ];
 
 export function Home() {

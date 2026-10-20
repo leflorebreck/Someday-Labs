@@ -177,6 +177,40 @@ const staleCount = await page.locator('.run-row .chip', { hasText: 'stale' }).co
   + (await page.locator('.dock-runid').textContent())?.includes('stale');
 ok('the design change marked a run stale', staleCount > 0, `stale markers: ${staleCount}`);
 
+console.log('\n═══ TOWER + LAUNCHER EXPERIENCES ═══');
+// tower — the stated push auto-runs on creation, so the dock opens
+// on a recorded topple, labeled for what it is
+await page.goto('http://localhost:5199/play?idea=' + encodeURIComponent('build me a block tower I can knock down'));
+await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 15000 });
+await page.waitForSelector('.outline-row', { timeout: 20000 });
+await page.waitForTimeout(1600);
+ok('tower dock mounts', await page.locator('.dockwrap').isVisible());
+ok('tower badge is honest', (await page.locator('.mode-badge').textContent())?.includes('rigid column') ?? false);
+ok('tower run recorded on entry', (await page.locator('.dock-runid').textContent())?.includes('run 1') ?? false);
+await page.locator('.dock').getByRole('button', { name: 'Replay' }).click();
+await page.waitForTimeout(700);
+ok('tower playback drives the pose', errs.length === 0, errs[0] ?? '');
+await page.locator('.dock').getByRole('button', { name: 'Measurements' }).click();
+await page.waitForTimeout(300);
+ok('tower measurements name the outcome', (await page.locator('.dock-panel .mrow').count()) > 0);
+await page.locator('.dock').getByRole('button', { name: 'Reset' }).click();
+await page.waitForTimeout(300);
+
+// launcher — no auto-run: the Fire trigger is the shot's release
+await page.goto('http://localhost:5199/play?idea=' + encodeURIComponent('a machine that launches a ball into a basket'));
+await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 15000 });
+await page.waitForSelector('.outline-row', { timeout: 20000 });
+await page.waitForTimeout(1600);
+ok('launcher dock mounts', await page.locator('.dockwrap').isVisible());
+ok('launcher badge is honest', (await page.locator('.mode-badge').textContent())?.includes('projectile') ?? false);
+await page.locator('.dock').getByRole('button', { name: /Fire/ }).click();
+await page.waitForFunction('!!window.__imagine.engine["working"].simulations?.length', undefined, { timeout: 10000 });
+await page.waitForTimeout(900);
+const shot = await page.evaluate('window.__imagine.engine["working"].simulations.at(-1)');
+ok('the shot recorded a run', shot?.model === 'launcher' && (shot?.trajectory?.length ?? 0) > 20, `${shot?.model}:${shot?.status}`);
+ok('the stock shot is scored honestly', shot?.metrics?.outcome === 'scored', String(shot?.metrics?.outcome));
+ok('launcher playback drives the pose', errs.length === 0, errs[0] ?? '');
+
 console.log('\n═══ LIBRARY + LEGACY ═══');
 await page.goto('http://localhost:5199/library');
 await page.waitForTimeout(800);

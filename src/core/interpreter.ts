@@ -7,7 +7,7 @@
 
 import type { Interpretation, Intent, Mode, Environment, SubjectKind, WorldState, Perspective, OptGoal } from './types';
 import { findEntity, COLORS } from './world';
-import { parseAssumption } from '../sim/run';
+import { parseAssumption, activeModelId } from '../sim/run';
 import { rocketScope } from '../construct/rocketAssembly';
 
 const PERSPECTIVES: Record<string, Perspective> = {
@@ -863,6 +863,15 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   if (/\b(?:release|drop|roll|launch|flick|send|fire)\s+(?:the\s+|it\s+|that\s+)*(?:marble|ball)\b|\blet\s+(?:it|the (?:marble|ball))\s+(?:go|roll|fly|rip)\b|\blet it rip\b/.test(t)) {
     intents.push({ type: 'sim-run' });
     return 'release';
+  }
+  // launch verbs for the launcher rig — "fire", "take the shot" —
+  // gated to the live model: 'fire it' on a rocket or a marble run
+  // stays its own thing. Topple words need no rule — "knock it over"
+  // is already the stated-push path that every column model shares.
+  if (ctx.world && activeModelId(ctx.world) === 'launcher'
+    && /\b(?:fire|launch|shoot)\s+(?:it|that|the launcher|the rig|a shot)\b|\btake (?:the|a|that) shot\b|\blet it fly\b/.test(t)) {
+    intents.push({ type: 'sim-run' });
+    return 'take the shot';
   }
   // economic hypotheticals ("what if rent goes up 15%") are stated
   // assumptions on the idea, not visual branches

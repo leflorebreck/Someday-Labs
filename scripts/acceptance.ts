@@ -3220,6 +3220,177 @@ console.log('\n═══ MARBLE TABLE — third motion domain ═══');
   ok('playback math leaves the world untouched', stateHash(w) === sh0);
 }
 
+console.log('\n═══ TOWER — a stack you can knock down ═══');
+{
+  (globalThis as any).__IMAGINE_CONSTRUCT = '1';
+  const { simulateTip } = await import('../src/sim/chairTip');
+  const { syncTowerAssembly, TOWER } = await import('../src/construct/towerAssembly');
+  const { towerPose } = await import('../src/motion/towerPose');
+  const { poseFor } = await import('../src/motion/pose');
+  const { activeModelId, runStale } = await import('../src/sim/run');
+  const { stateHash } = await import('../src/core/hash');
+  const { canMove } = await import('../src/core/manipulate');
+
+  // utterance → canonical assembly — same plan contract as marble/chair.
+  // "I can knock down" is also the stated push — the same parse the
+  // chair uses — so the very first run already topples on record.
+  let w = emptyWorld(131);
+  ({ w } = say(w, 'build me a block tower I can knock down'));
+  ok('tower model active', activeModelId(w) === 'tower');
+  const names = w.objects.map((o) => o.name);
+  ok('tower assembled — plinth + alternating blocks', names.includes('plinth')
+    && names.filter((n) => /^block-\d+$/.test(n)).length === 7);
+  ok('blocks alternate their yaw', w.objects.filter((o) => /^block-\d+$/.test(o.name ?? '')).some((o) => (o.rotateY ?? 0) > 0.5)
+    && w.objects.filter((o) => /^block-\d+$/.test(o.name ?? '')).some((o) => (o.rotateY ?? 0) < 0.5));
+  ok('blocks stack upward', w.objects.find((o) => o.name === 'block-7')!.form!.position[1] > w.objects.find((o) => o.name === 'block-1')!.form!.position[1]);
+
+  // the count is a param — '9 blocks' grows the stack with new
+  // entities above the old top
+  ({ w } = say(w, 'stack 9 blocks'));
+  ok('a taller order rebuilds the stack', w.objects.filter((o) => /^block-\d+$/.test(o.name ?? '')).length === 9);
+
+  // the dynamics are the shared topple solver — deterministic, bounded
+  const n = 9, H = TOWER.blockH * n, D = TOWER.blockW;
+  const res = simulateTip({ mass: 0.4 * n, height: H, depth: D, width: D, push: 2.4, tilt: 0, com: 0 });
+  ok('topple solver completed', res.points.length > 10 && res.metrics.outcome === 'fell');
+  ok('deterministic — same config, same run',
+    JSON.stringify(simulateTip({ mass: 0.4 * n, height: H, depth: D, width: D, push: 2.4, tilt: 0, com: 0 }).points) === JSON.stringify(res.points));
+  ok('a gentle nudge is honestly insufficient', simulateTip({ mass: 0.4 * n, height: H, depth: D, width: D, push: 0.01, tilt: 0, com: 0 }).metrics.outcome !== 'fell');
+  ok('warnings name what is not modeled', res.warnings.length >= 2);
+
+  // the run through the world — "knock it over" is the stated push,
+  // the same conversational impulse the chair takes
+  ({ w } = say(w, 'knock it over'));
+  const sim = w.simulations.at(-1)!;
+  ok('topple produced a recorded run', sim.model === 'tower' && (sim.trajectory?.length ?? 0) > 10);
+  ok('run carries solver + warnings', /rigid|tip|block/.test(sim.solver ?? '') && (sim.warnings?.length ?? 0) >= 2);
+  ok('entity snapshot recorded for restore', !!sim.entitySnapshot && 'block-1' in sim.entitySnapshot);
+  ok('the stack is declared rigid — no scatter claim', sim.warnings!.some((x) => /shear|scatter|slide/i.test(x)));
+
+  // pose — the blocks spin as one rigid column; the plinth stays put
+  const pose = towerPose(w, sim, 0.3)!;
+  const plinth = w.objects.find((o) => o.name === 'plinth')!.id;
+  const b1 = w.objects.find((o) => o.name === 'block-1')!.id;
+  ok('pose spins the blocks, not the plinth', pose.spin.includes(b1) && !pose.spin.includes(plinth));
+  ok('poseFor dispatches the tower domain', 'spin' in (poseFor(w, sim, 0.3) ?? {}));
+  const pEnd = sim.trajectory!.at(-1)!;
+  ok('the record ends at rest on the floor', (pEnd.deg ?? 0) > 85);
+
+  // dragging a block is a real change — the run stales
+  const blk = w.objects.find((o) => o.name === 'block-3')!;
+  ok('blocks are draggable', canMove(w, blk.id));
+  const w2 = applyIntents(w, [{ type: 'move-entity', id: blk.id, delta: [0.1, 0, 0] }]);
+  ok('a moved block stales the recorded run', runStale(sim, w2) && !runStale(sim, w));
+
+  // deleting a part is honest — no resurrection
+  const w3 = applyIntents(w, [{ type: 'remove-object', match: 'block-3' }]);
+  ok('the block is gone', !w3.objects.some((o) => o.name === 'block-3'));
+  syncTowerAssembly(w3, { blocks: 9 });
+  ok('a user deletion is not resurrected', !w3.objects.some((o) => o.name === 'block-3'));
+
+  // a count edit prunes extras, never resurrects a deletion
+  const w4 = applyIntents(w, [{ type: 'remove-object', match: 'block-9' }]);
+  syncTowerAssembly(w4, { blocks: 5 });
+  ok('a smaller count trims the stack', w4.objects.filter((o) => /^block-\d+$/.test(o.name ?? '')).length === 5
+    && !w4.objects.some((o) => o.name === 'block-9'));
+  // growth tops up only above the standing top — a deleted block
+  // below stays deleted even when the count asks for more
+  const w5 = applyIntents(w, [{ type: 'remove-object', match: 'block-2' }]);
+  syncTowerAssembly(w5, { blocks: 9 }, false, true);
+  ok('growth adds new layers above the top', w5.objects.some((o) => o.name === 'block-9'));
+  ok('growth never resurrects a mid-stack deletion', !w5.objects.some((o) => o.name === 'block-2'));
+
+  const sh0 = stateHash(w);
+  towerPose(w, sim, 0.9);
+  ok('playback math leaves the world untouched', stateHash(w) === sh0);
+}
+
+console.log('\n═══ LAUNCHER — a ball into a basket ═══');
+{
+  (globalThis as any).__IMAGINE_CONSTRUCT = '1';
+  const { simulateLaunch } = await import('../src/sim/launcher');
+  const { launcherLayout, syncLauncherAssembly, LAUNCHER } = await import('../src/construct/launcherAssembly');
+  const { launcherPose } = await import('../src/motion/launcherPose');
+  const { poseFor } = await import('../src/motion/pose');
+  const { activeModelId, runStale } = await import('../src/sim/run');
+  const { stateHash } = await import('../src/core/hash');
+  const { canMove } = await import('../src/core/manipulate');
+
+  // utterance → canonical rig — tube, ball, stand, basket
+  let w = emptyWorld(173);
+  ({ w } = say(w, 'a machine that launches a ball into a basket'));
+  ok('launcher model active', activeModelId(w) === 'launcher');
+  const names = w.objects.map((o) => o.name);
+  ok('rig assembled — base, tube, ball, stand, basket',
+    ['base', 'launcher', 'ball', 'stand', 'basket'].every((n) => names.includes(n)));
+  const tube = w.objects.find((o) => o.name === 'launcher')!;
+  ok('the tube carries the elevation as its rotation', Array.isArray(tube.form?.rotation) && (tube.form!.rotation![0] as number) > 0);
+
+  // the layout reads stored transforms — the basket's place is the
+  // target: downrange is measured FROM the muzzle, not the base
+  const lay = launcherLayout(w, { angle: 55 });
+  ok('layout resolves the basket in launch frame', Math.abs(lay.basket.dist - (LAUNCHER.dist - lay.release.z)) < 1e-6 && Math.abs(lay.basket.lat) < 1e-9);
+  ok('release sits at the muzzle tip', lay.release.y > 0.2 && lay.release.z > 0.1);
+
+  // the solver — deterministic, bounded, honest about what it is.
+  // the default 3.2 m/s at 55° is the tuned shot — it scores.
+  const cfg = { speed: 3.2, angle: lay.angle, h0: lay.release.y, ballR: lay.ballR, dist: lay.basket.dist, lat: 0, rimH: lay.basket.rimH, rimR: lay.basket.rimR };
+  const res = simulateLaunch(cfg);
+  ok('solver completed', res.ok && res.points.length > 20);
+  ok('deterministic — same config, same run', JSON.stringify(simulateLaunch(cfg).points) === JSON.stringify(res.points));
+  ok('the record carries the launch-frame state', res.points.every((p) => typeof p.x === 'number' && typeof p.h === 'number' && typeof p.vx === 'number'));
+  ok('run terminates on a real condition', ['score', 'rim', 'miss', 'land', 'horizon'].includes(res.events.at(-1)!.kind));
+  ok('the tuned stock shot scores', res.metrics.outcome === 'scored');
+  ok('solver refuses nonsense honestly', !simulateLaunch({ ...cfg, speed: 0 }).ok && !simulateLaunch({ ...cfg, angle: 2 }).ok);
+  ok('warnings name what is not modeled', res.warnings.length >= 3);
+  const far = simulateLaunch({ ...cfg, dist: 3.2 });
+  ok('a farther basket is a different honest answer', far.ok && far.metrics.outcome !== res.metrics.outcome);
+
+  // the run through the world — "take the shot" is a sim-run intent
+  ({ w } = say(w, 'take the shot'));
+  const sim = w.simulations.at(-1)!;
+  ok('the shot produced a recorded run', sim.model === 'launcher' && (sim.trajectory?.length ?? 0) > 20);
+  ok('run carries solver + warnings', /projectile|ballistic/.test(sim.solver ?? '') && (sim.warnings?.length ?? 0) >= 3);
+  ok('entity snapshot recorded for restore', !!sim.entitySnapshot && 'basket' in sim.entitySnapshot);
+  ok('events recorded — launch and an ending', sim.events!.some((e) => e.kind === 'launch')
+    && ['score', 'rim', 'miss', 'land', 'horizon'].includes(sim.events!.at(-1)!.kind));
+
+  // pose — the record drives the real ball in world space
+  const pose = launcherPose(w, sim, 0.3)!;
+  ok('pose names the ball entity', pose.ball === w.objects.find((o) => o.name === 'ball')!.id);
+  const pAt = sim.trajectory!.reduce((a, b) => Math.abs(b.t - 0.3) < Math.abs(a.t - 0.3) ? b : a);
+  ok('pose height is the recorded height', Math.abs(pose.at[1] - (pAt.h ?? 0)) < 0.05);
+  ok('pose is downrange of the muzzle', pose.at[2] >= lay.release.z - 1e-6);
+  ok('poseFor dispatches the launcher domain', 'ball' in (poseFor(w, sim, 0.3) ?? {}));
+
+  // dragging the basket is a real change — the run stales
+  const basket = w.objects.find((o) => o.name === 'basket')!;
+  ok('the basket is draggable', canMove(w, basket.id));
+  const w2 = applyIntents(w, [{ type: 'move-entity', id: basket.id, delta: [0.3, 0, 0.4] }]);
+  ok('a moved basket stales the recorded run', runStale(sim, w2) && !runStale(sim, w));
+  const lay2 = launcherLayout(w2, { angle: 55 });
+  ok('the solver sees the moved target', Math.abs(lay2.basket.dist - lay.basket.dist) > 0.05 || Math.abs(lay2.basket.lat - lay.basket.lat) > 0.05);
+
+  // a param change reruns honestly — '8 m/s' is a stated input
+  ({ w } = say(w, 'set launch speed to 8 m/s'));
+  const sim2 = w.simulations.at(-1)!;
+  ok('a faster shot is a new recorded run', sim2.model === 'launcher' && sim2.id !== sim.id);
+  ok('the stated speed reached the solver', sim2.configSnapshot?.speed === 8);
+
+  // deleting the basket fails honestly — nothing to aim at
+  const w3 = applyIntents(w, [{ type: 'remove-object', match: 'basket' }]);
+  ok('the basket is gone', !w3.objects.some((o) => o.name === 'basket'));
+  syncLauncherAssembly(w3, { angle: 55 });
+  ok('a user deletion is not resurrected', !w3.objects.some((o) => o.name === 'basket'));
+  const { runScenario, persistedParamSpecs } = await import('../src/sim/run');
+  const orphan = runScenario(w3, persistedParamSpecs(w3), 'orphan');
+  ok('no basket → honest failure, not a fake arc', orphan.status === 'failed' && !(orphan.trajectory?.length));
+
+  const sh0 = stateHash(w);
+  launcherPose(w, sim, 0.6);
+  ok('playback math leaves the world untouched', stateHash(w) === sh0);
+}
+
 console.log('\n═══ OPS — the shell command contract ═══');
 {
   const { applyOp, opIntents, invertOp, diffCaption } = await import('../src/core/ops');

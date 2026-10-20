@@ -9,6 +9,8 @@ import { parseAssumption, runScenario, solveFor, optimizeFor, activeModelId, isM
 import { syncRocketAssembly, paramsToConfig, GEOM_KEYS } from '../construct/rocketAssembly';
 import { syncChairAssembly } from '../construct/chairAssembly';
 import { syncMarbleAssembly } from '../construct/marbleAssembly';
+import { syncTowerAssembly } from '../construct/towerAssembly';
+import { syncLauncherAssembly } from '../construct/launcherAssembly';
 import { resolveOptRequest } from '../optimize/propose';
 import { coordinate } from '../optimize/coordinator';
 import { domainFor } from '../construct/domains';
@@ -856,7 +858,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
   // behind (e.g. a spec that preceded the subject it describes)
   // and rerun once so the consequence is immediately visible.
   const modelId = activeModelId(w);
-  if (modelId === 'rocket' || modelId === 'chair' || modelId === 'marble') {
+  if (modelId === 'rocket' || modelId === 'chair' || modelId === 'marble' || modelId === 'tower' || modelId === 'launcher') {
     const specs = (w.simDraft ?? []).map((d) => parseAssumption(d.text ?? '')).filter((x): x is NonNullable<typeof x> => !!x);
     for (const s of specs) {
       const r = applyParamOverride(w, s);
@@ -901,6 +903,46 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         }
       } else {
         const applied = syncMarbleAssembly(w, effectiveParams(w));
+        if (applied && !rerunRocket.length) w.stateVersion = (w.stateVersion ?? 0) + 1;
+      }
+    }
+    if (constructEnabled() && modelId === 'tower') {
+      // the canonical block stack — same plan→validate→assemble
+      // contract; `blocks` owns the count, transforms stay the user's
+      const creating = !w.objects.some((o) => o.name === 'plinth');
+      if (creating) {
+        const domain = domainFor(w.subject ?? '');
+        const plan = domain?.templates['block-tower']?.(w.subject ?? 'a block tower');
+        const errors = plan ? validatePlan(plan, domain) : ['no construction domain handles this subject'];
+        if (plan && !errors.length) {
+          const applied = syncTowerAssembly(w, effectiveParams(w), true);
+          if (applied) w.narrative.events.push(`constructed ${plan.entities.length}-entity assembly — plan validated (${plan.ops.length} ops, ${plan.assumptions.length} assumptions)`);
+        } else {
+          w.narrative.events.push(`construction plan rejected — ${errors.slice(0, 2).join('; ') || 'no domain'}`);
+        }
+      } else {
+        // `blocks` changed this batch → growth may top the stack up;
+        // any other rerun syncs forms only — deletions always hold
+        const applied = syncTowerAssembly(w, effectiveParams(w), false, rocketKeys.has('blocks'));
+        if (applied && !rerunRocket.length) w.stateVersion = (w.stateVersion ?? 0) + 1;
+      }
+    }
+    if (constructEnabled() && modelId === 'launcher') {
+      // the canonical launcher rig — `angle` owns the tube's aim;
+      // dragging the basket is a real change to the target
+      const creating = !w.objects.some((o) => o.name === 'launcher');
+      if (creating) {
+        const domain = domainFor(w.subject ?? '');
+        const plan = domain?.templates['ball-launcher']?.(w.subject ?? 'a ball launcher');
+        const errors = plan ? validatePlan(plan, domain) : ['no construction domain handles this subject'];
+        if (plan && !errors.length) {
+          const applied = syncLauncherAssembly(w, effectiveParams(w), true);
+          if (applied) w.narrative.events.push(`constructed ${plan.entities.length}-entity assembly — plan validated (${plan.ops.length} ops, ${plan.assumptions.length} assumptions)`);
+        } else {
+          w.narrative.events.push(`construction plan rejected — ${errors.slice(0, 2).join('; ') || 'no domain'}`);
+        }
+      } else {
+        const applied = syncLauncherAssembly(w, effectiveParams(w));
         if (applied && !rerunRocket.length) w.stateVersion = (w.stateVersion ?? 0) + 1;
       }
     }

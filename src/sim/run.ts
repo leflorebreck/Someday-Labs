@@ -16,7 +16,10 @@ import { simulateRocket, ROCKET_DEFAULTS } from './rocket';
 import { simulateFlight, TWO_STAGE_30KM } from './rocket2';
 import { simulateTip } from './chairTip';
 import { simulateMarble } from './marble';
+import { simulateLaunch } from './launcher';
 import * as marble from '../construct/marbleAssembly';
+import * as launcher from '../construct/launcherAssembly';
+import { TOWER } from '../construct/towerAssembly';
 import { paramsToConfig, defaultStage, MAX_STAGES } from '../construct/rocketAssembly';
 import { configHashOf } from './experiment';
 import { constructEnabled } from '../state/flags';
@@ -542,7 +545,104 @@ const marbleModel: FeasModel = {
   nextTest: () => 'Move a rail or re-aim it and run again — the answer is goal or miss, and by how much.',
 };
 
-const MODELS: FeasModel[] = [rocketModel, chairTipModel, marbleModel, droneModel, vesselModel, hotelModel, restaurantModel, beverageModel];
+// ── tower — a stack of blocks you can topple ──────────────────
+// The column tips as one rigid body — the shared topple solver
+// (./chairTip.ts) does the dynamics; the assembly supplies the
+// geometry. Blocks are real entities — dragging one stales the run.
+const towerModel: FeasModel = {
+  id: 'tower',
+  match: (w) => constructEnabled() && /\btowers?\b|stack(?:ed)?\s+of\s+blocks|block\s+(?:tower|stack)|jenga/i.test(ideaText(w)),
+  fidelity: 'illustrative rigid column — not a physics-grade multi-body simulation',
+  uncertainty: 'The stack tips as one rigid column — individual blocks do not shear, scatter, or bounce; an uneven stack still reads as a column.',
+  variables: [
+    { key: 'blocks', label: 'blocks', infer: (w) => qty(ideaText(w), /(\d+)\s*(?:blocks?|slabs?|stories|storeys?)/) ?? 7, wasStated: (w) => /\d+\s*(?:blocks?|slabs?)/.test(ideaText(w)) },
+    { key: 'mass', label: 'mass a block', unit: 'kg', infer: (w) => qty(ideaText(w), /(\d+(?:\.\d+)?)\s*kg/) ?? 0.4, wasStated: (w) => /\d+\s*kg/.test(ideaText(w)) },
+    { key: 'depth', label: 'footprint', unit: 'm', infer: (w) => qty(ideaText(w), /(\d+(?:\.\d+)?)\s*m\s*(?:wide|deep)/) ?? TOWER.blockW },
+    { key: 'tilt', label: 'initial tilt', unit: '°', infer: (w) => qty(ideaText(w), /(?:tilt|lean)(?:ed|ing)?\s*(?:back|to)?\s*(\d+(?:\.\d+)?)\s*(?:degrees?|°)/) ?? 0, wasStated: (w) => /tilt|lean/.test(ideaText(w)) && /\d/.test(ideaText(w)) },
+    { key: 'com', label: 'COM offset', unit: 'm', infer: () => 0, wasStated: (w) => /center of mass|centre of mass|\bcom\b|balance point/i.test(ideaText(w)) },
+    { key: 'push', label: 'initial push', unit: 'rad/s', infer: (w) => /gentle|nudge|barely|light(?:ly)?/.test(ideaText(w)) ? 0.7 : /hard|slam|violent|demolish|smash/.test(ideaText(w)) ? 3.4 : /tip|topple|shove|push|knock/.test(ideaText(w)) ? 2.4 : 0 },
+  ],
+  requirements: () => [],
+  evaluate: (p) => {
+    const n = Math.max(TOWER.minBlocks, Math.min(TOWER.maxBlocks, Math.round(p.blocks ?? 7)));
+    const res = simulateTip({ mass: (p.mass ?? 0.4) * n, height: TOWER.blockH * n, depth: p.depth ?? TOWER.blockW, width: TOWER.blockW, push: p.push, tilt: p.tilt, com: p.com });
+    const m = res.metrics;
+    const fell = m.outcome === 'fell';
+    const outcomes: SimOutcome[] = [
+      { label: 'outcome', value: fell ? `the tower came down in ${num(m.tipT as number, 2)} s` : m.outcome === 'recovered' ? 'rocked back upright' : 'still rocking', kind: 'derived', note: m.pushAuto ? `auto push — resolved to ${num(m.push as number, 2)} rad/s, just past the ${num(m.pushMin as number, 2)} threshold` : `push ${num(m.push as number, 2)} rad/s — needs ${num(m.pushMin as number, 2)}` },
+      { label: 'balance angle', value: `${num(m.thetaStar as number, 1)}°`, kind: 'derived', note: 'the point of no return' },
+      ...(fell ? [{ label: 'top edge at impact', value: `${num(m.vTopImpact as number, 1)} m/s`, kind: 'derived' as const }] : []),
+      { label: 'stack', value: `${n} blocks · ${num(TOWER.blockH * n, 2)} m tall · ${num(p.depth ?? TOWER.blockW, 2)} m footprint`, kind: 'derived' },
+    ];
+    return {
+      metric: fell ? 90 : +(res.metrics.thetaStar as number), metricLabel: fell ? 'toppled' : 'peak angle', metricUnit: 'deg',
+      actuals: { outcome: fell ? 1 : 0 },
+      outcomes,
+      trajectory: res.points,
+      metrics: m,
+      solver: res.solver,
+      modelVersion: res.modelVersion,
+      status: 'completed',
+      events: res.events,
+      warnings: [
+        'the stack is one rigid column — individual blocks do not shear, slide off, or scatter',
+        'pivot is fixed — no floor compliance, no rebound, no rocking oscillation',
+        'an uneven stack still reads as a straight column — block positions are the arrangement, not the dynamics',
+      ],
+      configSnapshot: { ...p },
+    };
+  },
+  nextTest: () => 'Change the stack — more blocks, a narrower base, an off-center load — and run again; height and footprint decide the threshold.',
+};
+
+// ── launcher — a projectile into a basket ─────────────────────
+// Params own the shot (speed, elevation); the basket's transform
+// owns the target — move it and the shot honestly changes.
+const launcherModel: FeasModel = {
+  id: 'launcher',
+  match: (w) => constructEnabled() && /launch(?:es|er|ing)?[^.]*\bball|ball[^.]*\b(?:basket|hoop)|catapult|basketball|\bhoop\b|free[\s-]?throw/i.test(ideaText(w)),
+  fidelity: 'illustrative projectile — vacuum ballistics, not a physics-grade flight model',
+  uncertainty: 'No air resistance or spin; a rim graze drops the ball; the shot stays on the vertical plane. A real shot hooks, drifts, and bounces off the ring.',
+  variables: [
+    { key: 'speed', label: 'launch speed', unit: 'm/s', infer: (w) => qty(ideaText(w), /(\d+(?:\.\d+)?)\s*m\/s/) ?? (/hard|powerful|fast|strong/.test(ideaText(w)) ? 5 : /gentle|soft|lob/.test(ideaText(w)) ? 2.4 : 3.2), wasStated: (w) => /\d+\s*m\/s|hard|soft|gentle|powerful/.test(ideaText(w)) },
+    { key: 'angle', label: 'launch angle', unit: '°', infer: (w) => qty(ideaText(w), /(\d+(?:\.\d+)?)\s*(?:degrees?|°)/) ?? 55, wasStated: (w) => /\d+\s*(?:degrees?|°)/.test(ideaText(w)) },
+  ],
+  requirements: () => [],
+  evaluate: (p, _missing, w) => {
+    const L = launcher.launcherLayout(w ?? null, p);
+    if (w && !w.objects.some((o) => o.name === 'launcher'))
+      return { metric: 0, metricLabel: 'unresolved', outcomes: [{ label: 'issue', value: 'the launcher is gone — nothing to fire', kind: 'estimate' as const }], status: 'failed', warnings: [], solver: 'launcher — no tube', configSnapshot: { ...p } };
+    if (w && !w.objects.some((o) => o.name === 'ball'))
+      return { metric: 0, metricLabel: 'unresolved', outcomes: [{ label: 'issue', value: 'the ball is gone — there is nothing to launch', kind: 'estimate' as const }], status: 'failed', warnings: [], solver: 'launcher — no ball', configSnapshot: { ...p } };
+    if (w && !L.hasBasket)
+      return { metric: 0, metricLabel: 'unresolved', outcomes: [{ label: 'issue', value: 'the basket is gone — there is nothing to aim at', kind: 'estimate' as const }], status: 'failed', warnings: [], solver: 'launcher — no basket', configSnapshot: { ...p } };
+    const res = simulateLaunch({ speed: p.speed ?? 3.2, angle: L.angle, h0: L.release.y, ballR: L.ballR, dist: L.basket.dist, lat: L.basket.lat, rimH: L.basket.rimH, rimR: L.basket.rimR });
+    if (!res.ok) return { metric: 0, metricLabel: 'unresolved', outcomes: res.issues.map((i) => ({ label: 'issue', value: i, kind: 'estimate' as const })), status: 'failed', warnings: res.warnings, solver: res.solver, modelVersion: res.modelVersion, configSnapshot: { ...p } };
+    const m = res.metrics;
+    const outcomes: SimOutcome[] = [
+      { label: 'outcome', value: m.outcome === 'scored' ? `scored in ${num(m.flightT as number, 2)} s — ${num(m.offCenter as number, 2)} m off-center` : m.outcome === 'rimmed out' ? 'hit the ring and dropped' : `missed by ${num(m.missBy as number, 2)} m`, kind: 'derived' },
+      { label: 'apex', value: `${num(m.apexH as number, 2)} m at ${num(m.apexT as number, 2)} s`, kind: 'derived' },
+      { label: 'release', value: `${num(m.releaseSpeed as number, 1)} m/s · ${num(m.releaseAngle as number, 0)}°`, kind: 'derived' },
+      { label: 'target', value: `${num(L.basket.dist, 2)} m out · ring ${num(L.basket.rimH, 2)} m up · opening ${num(L.basket.rimR * 2, 2)} m`, kind: 'derived' },
+    ];
+    return {
+      metric: m.progress as number, metricLabel: 'shot progress', metricUnit: '',
+      actuals: { scored: m.scored ? 1 : 0 },
+      outcomes,
+      trajectory: res.points,
+      metrics: m,
+      solver: res.solver,
+      modelVersion: res.modelVersion,
+      status: 'completed',
+      events: res.events,
+      warnings: res.warnings,
+      configSnapshot: { ...p },
+    };
+  },
+  nextTest: () => 'Change the shot — speed or elevation — or drag the basket, and run again; the answer is scored or missed, and by how much.',
+};
+
+const MODELS: FeasModel[] = [rocketModel, chairTipModel, marbleModel, towerModel, launcherModel, droneModel, vesselModel, hotelModel, restaurantModel, beverageModel];
 
 // the canonical entities each model's geometry depends on — a run's
 // dependency signature covers these entities' transform fields
@@ -554,6 +654,9 @@ const MODEL_PARTS: Record<string, RegExp> = {
   // every formed object can land on the table — the run consumes all
   // transforms, not just the assembly's own parts
   marble: /.*/,
+  tower: /^block-\d+$|^plinth$/,
+  // the shot consumes the tube's aim + the basket's placement
+  launcher: /^launcher$|^ball$|^basket$|^stand$|^base$/,
 };
 
 /** the transform fields a model actually consumes on its own entities —
@@ -596,7 +699,7 @@ export function activeModelId(w: WorldState): string | null { return pickModel(w
     whose stated-param edits auto-rerun through the batch pipeline */
 export function isMotionModel(w: WorldState): boolean {
   const id = activeModelId(w);
-  return id === 'rocket' || id === 'chair' || id === 'marble';
+  return id === 'rocket' || id === 'chair' || id === 'marble' || id === 'tower' || id === 'launcher';
 }
 
 // ── persistent stated parameters — the experiment model ──────
@@ -680,7 +783,11 @@ const PARAM_ALIAS: [RegExp, string[]][] = [
   // marble table — resolves only when the marble model is live
   [/rolling resistance|friction|rough surface|slick surface/, ['mu']],
   [/bounc\w*|restitution|elasticity|springy/, ['restitution']],
-  [/flick|launch speed|initial speed|give it a push/, ['push']],
+  [/flick|launch speed|initial speed|give it a push/, ['push', 'speed']],
+  // launcher — the shot's knobs; tower — the stack's count
+  [/launch angle|elevation|arc\b|aim higher|aim lower/, ['angle']],
+  [/how (?:hard|fast)|heave|throw harder/, ['speed']],
+  [/blocks?|slabs?|stack height/, ['blocks']],
   [/seats?|covers?/, ['seats']],
   [/rooms?/, ['rooms']],
   [/occupancy/, ['occupancy']],
@@ -808,6 +915,10 @@ export function parseAssumption(t: string): AssumptionSpec | null {
   if (x) { const n = +x[1]; return spec(['seats'], `${n} more seats`, 'add', n); }
   x = m(/(\d+)\s*(?:more\s+|extra\s+|additional\s+)?rooms?\b/) ?? m(/add\s+(\d+)\s+rooms?/);
   if (x) { const n = +x[1]; return spec(['rooms'], `${n} more rooms`, 'add', n); }
+  // the tower's count — "stack 9 blocks", "use 5 slabs", "make it
+  // 4 blocks" — binds only where 'blocks' is a live param
+  x = m(/(\d+)\s*(?:blocks?|slabs?)\b/) ?? m(/\b(?:use|stack|make it)\s*(\d+)\s*(?:blocks?|slabs?)\b/);
+  if (x) { const n = +x[1]; return spec(['blocks'], `${n} blocks`, 'set', n); }
   // "until it falls" — ask the solver for just past the threshold,
   // not a guessed impulse. push < 0 = auto-resolve (see chairTip).
   x = m(/\b(?:tip|tilt|knock|push|shove|topple|lean)\b[\w ]{0,26}\buntil it (?:falls|tips|goes)(?:\s+over)?\b|\bfar enough to fall\b|\b(?:tip|knock|topple|push)\s+(?:it|this|that|the\s+\w+)\s+all the way over\b|\bmake\s+(?:it|the\s+\w+|this)\s+fall\b/);
@@ -973,7 +1084,7 @@ export function runScenario(w: WorldState, stated: AssumptionSpec[] = [], name?:
   // marble layout lives in transforms, not params — the run records
   // them so "keep that version" restores the actual arrangement,
   // not just the physics knobs
-  if (model.id === 'marble') {
+  if (model.id === 'marble' || model.id === 'tower' || model.id === 'launcher') {
     sim.entitySnapshot = {};
     for (const o of w.objects) {
       if (!o.form || !o.name) continue;

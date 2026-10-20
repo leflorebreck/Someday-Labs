@@ -15,11 +15,13 @@ import * as I from './icons';
 const BADGE: Record<string, string> = {
   marble: 'Physics · planar rigid body',
   chair: 'Physics · rigid body',
+  tower: 'Physics · rigid column',
+  launcher: 'Physics · point projectile',
   rocket: 'Analytical · staged flight',
 };
 
 const TRIGGER: Record<string, string> = {
-  marble: 'Release', chair: 'Tip it', rocket: 'Launch',
+  marble: 'Release', chair: 'Tip it', tower: 'Topple', launcher: 'Fire', rocket: 'Launch',
 };
 
 const SPEED = [0.5, 1, 2, 4];
@@ -28,7 +30,7 @@ export function Dock({ engine, snap, world }: { engine: ImagineEngine; snap: Sna
   const [showData, setShowData] = useState(false);
   const [showRuns, setShowRuns] = useState(false);
   const modelId = activeModelId(world);
-  const motion = modelId === 'rocket' || modelId === 'chair' || modelId === 'marble';
+  const motion = modelId === 'rocket' || modelId === 'chair' || modelId === 'marble' || modelId === 'tower' || modelId === 'launcher';
   const runs = useMemo(() => (world.simulations ?? []).filter((s) => (s.trajectory?.length ?? 0) > 0), [world.simulations]);
   const sim: Simulation | null = snap.simulation ?? runs.at(-1) ?? null;
   const pb = snap.playback;

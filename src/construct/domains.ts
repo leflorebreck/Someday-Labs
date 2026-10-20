@@ -193,7 +193,111 @@ const marbleDomain: DomainCapability = {
   },
 };
 
-const DOMAINS: DomainCapability[] = [rocketDomain, chairDomain, marbleDomain];
+// ── tower domain — a stack you can knock down ─────────────────
+// Same rigid-body topple as the chair; the stack's count is the
+// tower's height — the one structural param a user names.
+const towerDomain: DomainCapability = {
+  id: 'tower',
+  canHandle: (t) => /\btowers?\b|stack(?:ed)?\s+of\s+blocks|block\s+(?:tower|stack)|jenga/i.test(t),
+  analyses: ['topple'],
+  templates: {
+    'block-tower': (objective) => ({
+      version: 1, task: 'create', domain: 'tower', objective,
+      entities: [
+        { ref: 'tower', kind: 'assembly', name: 'block tower', params: [
+          param('blocks', 'blocks', 7, 'count', 'count', 7, 'estimated'),
+          param('mass', 'mass a block', 0.4, 'kg', 'mass', 0.4, 'estimated'),
+        ] },
+        ...(['plinth', 'block-1', 'block-2', 'block-3', 'block-4', 'block-5', 'block-6', 'block-7'] as const).map((ref) => ({
+          ref, kind: 'component' as const, name: ref, parent: 'tower', params: [] as PlanParam[],
+        })),
+      ],
+      constraints: [],
+      references: [],
+      assumptions: [
+        'the stack tips as one rigid column — blocks do not shear or scatter',
+        'fixed pivot, terminal contact — no sliding, rebound, or rocking',
+      ],
+      unresolved: [],
+      ops: [
+        { op: 'add-entity', target: 'tower' },
+        { op: 'add-entity', target: 'plinth' },
+        { op: 'add-entity', target: 'block-1' },
+        { op: 'add-entity', target: 'block-2' },
+        { op: 'add-entity', target: 'block-3' },
+      ],
+      requiredAnalysis: 'topple',
+      errors: [],
+    }),
+  },
+  validate: (plan) => {
+    const issues: string[] = [];
+    if (plan.domain !== 'tower') return issues;
+    const get = (k: string) => {
+      for (const e of plan.entities) for (const p of e.params) if (p.key === k) return p.siValue ?? p.value;
+      return plan.constraints.find((p) => p.key === k)?.siValue;
+    };
+    const b = get('blocks'); if (b != null && (b < 2 || b > 14)) issues.push('a tower needs 2–14 blocks');
+    const m = get('mass'); if (m != null && m <= 0) issues.push('block mass must be positive');
+    for (const e of plan.entities.filter((x) => x.kind === 'component' && x.parent === undefined && plan.entities.some((y) => y.kind === 'assembly')))
+      issues.push(`${e.ref}: tower component has no parent assembly`);
+    return issues;
+  },
+};
+
+// ── launcher domain — a ball into a basket ────────────────────
+// Params own the shot (speed, elevation); the basket's transform
+// owns the target — the solver reads the same layout the scene does.
+const launcherDomain: DomainCapability = {
+  id: 'launcher',
+  canHandle: (t) => /launch(?:es|er|ing)?[^.]*\bball|ball[^.]*\b(?:basket|hoop)|catapult|basketball|\bhoop\b|free[\s-]?throw/i.test(t),
+  analyses: ['projectile'],
+  templates: {
+    'ball-launcher': (objective) => ({
+      version: 1, task: 'create', domain: 'launcher', objective,
+      entities: [
+        { ref: 'launcher-asm', kind: 'assembly', name: 'ball launcher', params: [
+          param('speed', 'launch speed', 3.2, 'm/s', 'velocity', 3.2, 'estimated'),
+          param('angle', 'launch angle', 55, 'deg', 'angle', 55 * Math.PI / 180, 'estimated'),
+        ] },
+        ...(['base', 'launcher', 'ball', 'stand', 'basket'] as const).map((ref) => ({
+          ref, kind: 'component' as const, name: ref, parent: 'launcher-asm', params: [] as PlanParam[],
+        })),
+      ],
+      constraints: [],
+      references: [],
+      assumptions: [
+        'vacuum ballistics — no air resistance, spin, or backboard',
+        'a rim graze drops the ball — no rim-and-out bounces',
+      ],
+      unresolved: [],
+      ops: [
+        { op: 'add-entity', target: 'launcher-asm' },
+        { op: 'add-entity', target: 'base' },
+        { op: 'add-entity', target: 'launcher' },
+        { op: 'add-entity', target: 'ball' },
+        { op: 'add-entity', target: 'basket' },
+      ],
+      requiredAnalysis: 'projectile',
+      errors: [],
+    }),
+  },
+  validate: (plan) => {
+    const issues: string[] = [];
+    if (plan.domain !== 'launcher') return issues;
+    const get = (k: string) => {
+      for (const e of plan.entities) for (const p of e.params) if (p.key === k) return p.siValue ?? p.value;
+      return plan.constraints.find((p) => p.key === k)?.siValue;
+    };
+    const s = get('speed'); if (s != null && (s <= 0 || s > 30)) issues.push('launch speed must be within (0, 30] m/s');
+    const a = get('angle'); if (a != null && (a <= 0 || a > Math.PI / 2 + 1e-9)) issues.push('launch angle must be within (0, 90°]');
+    for (const e of plan.entities.filter((x) => x.kind === 'component' && x.parent === undefined && plan.entities.some((y) => y.kind === 'assembly')))
+      issues.push(`${e.ref}: launcher component has no parent assembly`);
+    return issues;
+  },
+};
+
+const DOMAINS: DomainCapability[] = [rocketDomain, chairDomain, marbleDomain, towerDomain, launcherDomain];
 
 export function domainFor(text: string): DomainCapability | undefined {
   return DOMAINS.find((d) => d.canHandle(text));

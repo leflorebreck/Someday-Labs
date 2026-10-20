@@ -497,12 +497,18 @@ export class ImagineEngine {
       reducer, undo stack, commit coalescing and render path a
       spoken change takes. One drag → one commit. */
   gesture(intents: Intent[], label: string) {
-    const next = applyIntents(this.working, intents);
-    if (next.stateVersion === this.working.stateVersion) return;
-    this.undoStack.push(this.working);
+    const prev = this.working;
+    const next = applyIntents(prev, intents);
+    // stateVersion only tracks canonical JSON — sim ops record runs
+    // and narrative events, which are real changes the version omits
+    if (WORLD(next) === WORLD(prev)) return;
+    this.undoStack.push(prev);
     if (this.undoStack.length > 50) this.undoStack.shift();
     this.redoStack = [];
     this.working = next;
+    // same surfacing the utterance path gives a recorded run
+    const simGrew = (next.simulations?.length ?? 0) > (prev.simulations?.length ?? 0);
+    if (simGrew) { this.simOpen = true; this.simViewId = next.simulations!.at(-1)!.id; }
     this.caption = label;
     this.pendingLabel = label;
     this.trace('gesture', label);

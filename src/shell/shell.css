@@ -195,11 +195,38 @@
 .command-hint { font: var(--t-12)/1 var(--font-mono); color: var(--fg-2); padding-right: var(--s-3); white-space: nowrap; }
 .command-result { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); animation: toastIn var(--dur-2) var(--spring); }
 
-.dock { position: absolute; bottom: var(--s-4); right: var(--s-3); z-index: 24; display: flex; align-items: center; gap: var(--s-3); padding: 6px var(--s-3) 6px 6px; border-radius: var(--r-pill); }
-.dock.with-cmd { right: 50%; transform: translateX(calc(50% + 300px)); }
-.dock .mode-badge { font: 500 var(--t-12)/1 var(--font-mono); color: var(--fg-2); padding: 0 var(--s-2); white-space: nowrap; }
-.dock .metric { font: var(--t-12)/1 var(--font-mono); color: var(--fg-1); font-variant-numeric: tabular-nums; }
+/* physics dock — bottom-left panel, clear of the centered command bar */
+.dockwrap { position: absolute; left: var(--s-3); bottom: var(--s-4); z-index: 24; display: flex; flex-direction: column; gap: var(--s-2); align-items: flex-start; max-width: min(340px, 46vw); }
+.dock { display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3); border-radius: var(--r-12); width: 100%; }
+.dock-head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-2); }
+.dock .mode-badge { font: 500 var(--t-12)/1 var(--font-mono); color: var(--fg-2); white-space: nowrap; }
+.dock-runid { font: var(--t-12)/1 var(--font-mono); color: var(--fg-2); }
+.dock-transport { display: flex; align-items: center; gap: var(--s-1); }
+.dock-actions { display: flex; align-items: center; gap: var(--s-1); }
+.dock .metric { font: var(--t-12)/1 var(--font-mono); color: var(--fg-1); font-variant-numeric: tabular-nums; margin-left: auto; }
 .dock .metric b { color: var(--amber); font-weight: 500; }
+.dock .btn.primary { width: 100%; }
+.dock-scrub { position: relative; padding: 2px 0; }
+.dock-scrub input[type='range'] { width: 100%; accent-color: var(--spark-b); }
+.dock-events { position: absolute; inset: 0; pointer-events: none; }
+.dock-ev { position: absolute; top: 50%; width: 4px; height: 4px; border-radius: 50%; background: var(--amber); transform: translate(-50%, -50%); }
+.dock-evchips { display: flex; flex-wrap: wrap; gap: 4px; }
+.seg.dock-speed { display: inline-flex; gap: 2px; background: var(--surface-2); border-radius: var(--r-pill); padding: 2px; margin-left: auto; }
+.seg.dock-speed button { font: 500 var(--t-12)/1 var(--font-mono); color: var(--fg-2); padding: 4px 7px; border-radius: var(--r-pill); }
+.seg.dock-speed button.on { color: var(--fg-0); background: var(--spark-soft); }
+.dock-panel { padding: var(--s-3); border-radius: var(--r-12); width: 100%; max-height: 320px; overflow-y: auto; }
+.dock-panel-head { display: flex; justify-content: space-between; font: 500 var(--t-12)/1 var(--font-mono); letter-spacing: .08em; color: var(--fg-2); border-bottom: 1px solid var(--hairline); padding-bottom: var(--s-2); margin-bottom: var(--s-2); }
+.mrow { display: flex; justify-content: space-between; gap: var(--s-3); padding: 4px 0; font-size: var(--t-12); }
+.mrow .mk { color: var(--fg-2); flex-shrink: 0; }
+.mrow .mv { color: var(--fg-0); text-align: right; }
+.mrow .mv em { color: var(--fg-2); font-style: normal; }
+.mrow .mv.mono { font-family: var(--font-mono); font-size: var(--t-12); }
+.mrow.warn .mv { color: var(--warn); }
+.run-row { display: flex; align-items: center; gap: var(--s-2); padding: 2px 0; }
+.run-row-main { flex: 1; display: flex; align-items: baseline; gap: var(--s-2); text-align: left; padding: 4px 6px; border-radius: var(--r-8); color: var(--fg-1); font-size: var(--t-13); }
+.run-row-main small { color: var(--fg-2); font-size: var(--t-12); }
+.run-row.sel .run-row-main { background: var(--spark-soft); color: var(--fg-0); }
+.dock-compare { margin-top: 2px; }
 
 .obj-toolbar { position: absolute; z-index: 26; display: flex; gap: 2px; padding: 4px; transform: translate(-50%, -110%); transition: left var(--dur-2) var(--spring), top var(--dur-2) var(--spring); }
 
@@ -212,11 +239,11 @@
 
 /* responsive */
 @media (max-width: 860px) {
-  .inspector { top: auto; bottom: 76px; left: var(--s-3); right: var(--s-3); width: auto; max-height: 42%; }
+  .inspector { top: 68px; bottom: auto; left: var(--s-3); right: var(--s-3); width: auto; max-height: 38%; overflow-y: auto; }
   .outline { display: none; }
   .tool-rail { top: auto; bottom: 72px; left: 50%; transform: translateX(-50%); flex-direction: row; }
   .tool-rail .sep { width: 1px; height: auto; margin: 6px 4px; }
-  .dock { left: var(--s-3); right: var(--s-3); justify-content: center; }
+  .dockwrap { left: var(--s-3); right: var(--s-3); bottom: 132px; max-width: none; }
   .command { bottom: 128px; width: calc(100% - 24px); }
   .home-h { font-size: var(--t-44); }
 }

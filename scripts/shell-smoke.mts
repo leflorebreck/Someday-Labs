@@ -96,13 +96,59 @@ await page.keyboard.press('0');   // reset view
 await page.waitForTimeout(400);
 ok('focus + reset-view ran without errors', errs.length === 0);
 
-// command bar is the same canonical path
+console.log('\n═══ PHYSICS DOCK ═══');
+// the marble run is a motion model — the dock should offer Release
+ok('physics dock mounts', await page.locator('.dockwrap').isVisible());
+await page.locator('.dock').getByRole('button', { name: /Release/ }).click();
+await page.waitForTimeout(2600); // solver + gesture commit + autoplay
+const wS = await world();
+const run = (wS.simulations ?? []).filter((s: any) => (s.trajectory?.length ?? 0) > 0).at(-1);
+ok('release recorded a trajectory run', !!run, `${wS.simulations?.length ?? 0} sims`);
+ok('autoplay began', await page.locator('.dock').getByRole('button', { name: 'Pause' }).isVisible());
+await page.locator('.dock').getByRole('button', { name: 'Pause' }).click();
+await page.waitForTimeout(300);
+// scrub the record — presentation only, canonical state untouched
+const scrub = page.locator('.dock-scrub input[type=range]');
+await scrub.fill((Math.round((run?.trajectory?.at(-1)?.t ?? 1) * 50) / 100).toFixed(2));
+await page.waitForTimeout(500);
+const wS2 = await world();
+ok('scrubbing left canonical state untouched', JSON.stringify(wS2) === JSON.stringify(wS));
+ok('dock reports a run id', (await page.locator('.dock-runid').textContent())?.includes('run 1') ?? false);
+// event chips seek within the record
+const evChips = await page.locator('.dock-evchips .chip').count();
+ok('event chips rendered', evChips > 0, `${evChips} chips`);
+if (evChips > 0) await page.locator('.dock-evchips .chip').first().click();
+await page.waitForTimeout(400);
+// measurements + run history panels open over the same record
+await page.locator('.dock').getByRole('button', { name: 'Measurements' }).click();
+await page.waitForTimeout(300);
+ok('measurements panel lists outcomes', (await page.locator('.dock-panel .mrow').count()) > 0);
+await page.locator('.dock').getByRole('button', { name: /Run history/ }).click();
+await page.waitForTimeout(300);
+ok('run history lists the record', (await page.locator('.run-row').count()) >= 1);
+await page.locator('.dock').getByRole('button', { name: /Run history/ }).click();
+// replay from t=0 and return to design
+await page.locator('.dock').getByRole('button', { name: 'Replay' }).click();
+await page.waitForTimeout(600);
+await page.locator('.dock').getByRole('button', { name: 'Reset' }).click();
+await page.waitForTimeout(400);
+ok('playback controls ran without errors', errs.length === 0, errs[0] ?? '');
+
+// command bar is the same canonical path — and a param change must
+// mark the recorded run stale (dependency signature, not guesses)
 const wA = await world();
 await page.locator('.command input').fill('tilt it back 18 degrees');
 await page.locator('.command input').press('Enter');
 await page.waitForTimeout(1600);
 const wB = await world();
 ok('command bar edits canonical state', JSON.stringify(wA.simParams) !== JSON.stringify(wB.simParams) || JSON.stringify(wA) !== JSON.stringify(wB));
+// a dep-signature change must surface honestly — open run history and
+// look for a stale marker on the superseded record
+await page.locator('.dock').getByRole('button', { name: /Run history/ }).click();
+await page.waitForTimeout(400);
+const staleCount = await page.locator('.run-row .chip', { hasText: 'stale' }).count()
+  + (await page.locator('.dock-runid').textContent())?.includes('stale');
+ok('the design change marked a run stale', staleCount > 0, `stale markers: ${staleCount}`);
 
 console.log('\n═══ LIBRARY + LEGACY ═══');
 await page.goto('http://localhost:5199/library');

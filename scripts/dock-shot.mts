@@ -1,0 +1,23 @@
+import { chromium } from '@playwright/test';
+import { existsSync } from 'node:fs';
+const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'], ...(existsSync(chrome) ? { executablePath: chrome } : {}) });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+await page.addInitScript(() => { (globalThis as any).__IMAGINE_CONSTRUCT = true; });
+await page.route(/\/api\/imagine\/|pollinations\.ai|googleapis\.com/, (r) => r.fulfill({ status: 503, body: '{}' }));
+await page.goto('http://localhost:5199/play?idea=' + encodeURIComponent('a marble run'));
+await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 15000 });
+await page.waitForSelector('.outline-row', { timeout: 15000 });
+await page.waitForTimeout(3000);
+await page.screenshot({ path: 'docs/screens/after/dock-idle-1440.png' });
+await page.locator('.dock').getByRole('button', { name: /Release/ }).click();
+await page.waitForTimeout(2200);
+await page.screenshot({ path: 'docs/screens/after/dock-playing-1440.png' });
+await page.locator('.dock').getByRole('button', { name: 'Measurements' }).click();
+await page.waitForTimeout(400);
+await page.screenshot({ path: 'docs/screens/after/dock-data-1440.png' });
+// mobile collision check
+await page.setViewportSize({ width: 390, height: 844 });
+await page.waitForTimeout(600);
+await page.screenshot({ path: 'docs/screens/after/dock-mobile.png' });
+await browser.close();

@@ -15,6 +15,7 @@ import { Link } from './router';
 import { useRoute } from './route';
 import { toast } from './toast';
 import { Btn, Chip, Drawer, Slider, Scrubber } from './kit';
+import { Dock } from './Dock';
 import * as I from './icons';
 
 const frac = (e: { clientX: number; clientY: number }, el: HTMLElement) => {
@@ -33,11 +34,7 @@ const MATS = [
   { id: 'concrete', label: 'Concrete', css: '#8f8f8b' },
 ];
 
-const MODE_BADGE: Record<string, string> = {
-  marble: 'Physics · planar rigid body',
-  chair: 'Physics · rigid body',
-  rocket: 'Analytical · rocket',
-};
+
 
 export function Workspace({ projectId, readOnly }: { projectId?: string; readOnly?: boolean }) {
   const { navigate } = useRoute();
@@ -129,7 +126,6 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     ?? (world && snap?.selectedId && snap.selectedId === world.subjectId
       ? { id: world.subjectId!, name: world.subject, kind: 'subject', descriptors: [] } as WorldObject
       : null);
-  const sim = snap?.simulation ?? null;
   const pb = snap?.playback ?? null;
 
   const onPointerDown = (e: React.PointerEvent) => {
@@ -338,17 +334,8 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
           </div>
         </div>
 
-        {/* playback dock */}
-        {sim && <div className="glass dock" role="group" aria-label="Playback">
-          <span className="mode-badge">{MODE_BADGE[sim.model ?? ''] ?? 'Recording'}</span>
-          <Btn variant="icon" tip={pb?.playing ? 'Pause' : 'Play'} kbd="Space"
-            onClick={() => pb?.playing ? engine.pauseSim() : engine.playSim(sim.id)}
-            aria={pb?.playing ? 'Pause' : 'Play'}>{pb?.playing ? <I.IPause /> : <I.IPlay />}</Btn>
-          <Btn variant="icon" tip="Return to design" onClick={() => { engine.stopSim(); }} aria="Reset"><I.IReset /></Btn>
-          {pb && <span className="metric">t+<b>{pb.t.toFixed(2)}</b>s</span>}
-          {typeof sim.metrics?.maxSpeed === 'number' && <span className="metric">peak <b>{(sim.metrics.maxSpeed as number).toFixed(2)}</b> m/s</span>}
-          {typeof sim.metrics?.flightT === 'number' && <span className="metric">run <b>{(sim.metrics.flightT as number).toFixed(1)}</b>s</span>}
-        </div>}
+        {/* playback dock — the physics runtime chrome */}
+        {world && snap && <Dock engine={engine} snap={snap} world={world} />}
 
         {/* details drawer */}
         <Drawer open={details} title="Details" onClose={() => setDetails(false)}>

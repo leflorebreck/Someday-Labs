@@ -1,0 +1,45 @@
+// A11Y — axe audit on the shell's primary surfaces.
+// Serious + critical findings fail the gate; minor ones are reported.
+// Run against `npx vite --port 5199` (dev server).
+
+import { chromium } from '@playwright/test';
+import { injectAxe, getViolations } from 'axe-playwright';
+import { existsSync } from 'node:fs';
+
+const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'], ...(existsSync(chrome) ? { executablePath: chrome } : {}) });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+await page.addInitScript(() => { (globalThis as any).__IMAGINE_CONSTRUCT = true; });
+await page.route(/\/api\/imagine\/|pollinations\.ai|googleapis\.com/, (r) => r.fulfill({ status: 503, contentType: 'application/json', body: '{"configured":false}' }));
+
+let bad = 0;
+const audit = async (name: string) => {
+  await injectAxe(page);
+  const violations = await getViolations(page);
+  const serious = violations.filter((v) => v.impact === 'serious' || v.impact === 'critical');
+  const minor = violations.filter((v) => v.impact !== 'serious' && v.impact !== 'critical');
+  console.log(`── ${name}: ${serious.length} serious/critical, ${minor.length} minor`);
+  for (const v of serious) {
+    bad++;
+    console.log(`  ✗ [${v.impact}] ${v.id} — ${v.help}`);
+    for (const n of v.nodes.slice(0, 3)) console.log(`      ${n.target.join(' ')}`);
+  }
+  for (const v of minor) console.log(`  · [${v.impact ?? 'minor'}] ${v.id} (${v.nodes.length} nodes)`);
+};
+
+await page.goto('http://localhost:5199/');
+await page.waitForTimeout(1600);
+await audit('home');
+
+await page.goto('http://localhost:5199/play?idea=' + encodeURIComponent('a marble run'));
+await page.waitForSelector('.outline-row', { timeout: 20000 });
+await page.waitForTimeout(2200);
+await audit('workspace');
+
+await page.goto('http://localhost:5199/library');
+await page.waitForTimeout(800);
+await audit('library');
+
+await browser.close();
+if (bad) { console.log(`\n${bad} serious/critical violations`); process.exit(1); }
+console.log('\na11y: no serious or critical violations');

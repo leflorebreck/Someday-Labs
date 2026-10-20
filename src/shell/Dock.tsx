@@ -103,7 +103,7 @@ export function Dock({ engine, snap, world }: { engine: ImagineEngine; snap: Sna
           {sim && <span className="dock-runid">run {runs.indexOf(sim) + 1} of {runs.length}{staleIds.has(sim.id) ? ' · stale' : ''}</span>}
         </div>
         {!sim ? (
-          <Btn variant="primary" onClick={release} aria={`${TRIGGER[modelId!] ?? 'Run'} the simulation`}>{TRIGGER[modelId!] ?? 'Run'} it</Btn>
+          <Btn variant="primary" onClick={release} aria={`${TRIGGER[modelId!] ?? 'Run'} it — run the simulation`}>{TRIGGER[modelId!] ?? 'Run'} it</Btn>
         ) : (
           <>
             <div className="dock-transport">

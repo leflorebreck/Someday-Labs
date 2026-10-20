@@ -21,14 +21,18 @@ const input = page.getByRole('textbox', { name: 'Your thought' });
 const say = async (text: string) => {
   await input.fill(text);
   await input.press('Enter');
-  await page.waitForTimeout(1150);
+  // interpretation + the 900ms commit coalesce — read too early and
+  // localStorage still holds the previous head
+  await page.waitForTimeout(1400);
 };
 const world = () => page.evaluate(() => {
   const h = JSON.parse(localStorage.getItem('imagine.history.v1') ?? '{}');
   return h.nodes?.find((n: { id: string }) => n.id === h.headId)?.world as ImaginationState | undefined;
 });
 try {
-  await page.goto(process.env.IMAGINE_URL ?? 'http://localhost:4173');
+  // the legacy app this suite drives now lives at /legacy — the
+  // Obsidian shell is covered by scripts/shell-smoke.mts
+  await page.goto((process.env.IMAGINE_URL ?? 'http://localhost:4173') + '/legacy');
   await expect(input).toBeVisible();
   await page.screenshot({ path: '/tmp/imagine-welcome.png' });
   await say('I want a premium sparkling water brand');

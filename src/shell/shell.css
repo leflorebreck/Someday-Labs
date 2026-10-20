@@ -277,6 +277,8 @@
 
 /* responsive */
 @media (max-width: 860px) {
+  .title-chip input { width: 24vw; min-width: 56px; }
+  .title-chip .save-status { display: none; }
   .inspector { top: 68px; bottom: auto; left: var(--s-3); right: var(--s-3); width: auto; max-height: 38%; overflow-y: auto; }
   .outline { display: none; }
   .tool-rail { top: auto; bottom: 72px; left: 50%; transform: translateX(-50%); flex-direction: row; }

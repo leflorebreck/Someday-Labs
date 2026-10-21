@@ -21,6 +21,8 @@ export type Op =
   | { kind: 'place-on'; id: string; targetId: string }
   | { kind: 'attach'; id: string; targetId: string; offset?: [number, number, number] }
   | { kind: 'detach'; id: string }
+  | { kind: 'place-object'; id?: string; match?: string; at: [number, number]; yaw?: number }
+  | { kind: 'unplace-object'; id?: string; match?: string }
   | { kind: 'reset-position'; id: string }
   | { kind: 'batch'; ops: Op[]; label?: string }
   // ── world-engine ops — same canonical path, world sections ──
@@ -101,6 +103,10 @@ export function opIntents(op: Op, world: WorldState): Intent[] {
       return [{ type: 'attach-entity', id: op.id, targetId: op.targetId, offset: op.offset }];
     case 'detach':
       return [{ type: 'detach-entity', id: op.id }];
+    case 'place-object':
+      return [{ type: 'place-object', id: op.id, match: op.match, at: op.at, yaw: op.yaw }];
+    case 'unplace-object':
+      return [{ type: 'unplace-object', id: op.id, match: op.match }];
     case 'reset-position': {
       // `offset` is the only field that's a pure user delta over the
       // authored layout — rotateY/sizeScale are absolute authored
@@ -186,7 +192,7 @@ export function diffWorlds(a: WorldState, b: WorldState): DiffEntry[] {
     out.push({ field: 'world.weather', before: a.weather, after: b.weather });
   // avatar/spawn/reality are canonical state too — the bus drops ops
   // whose diff is empty, so these must be visible
-  for (const f of ['avatar', 'spawn', 'reality'] as const) {
+  for (const f of ['avatar', 'spawn', 'reality', 'placements'] as const) {
     if (JSON.stringify(a[f] ?? null) !== JSON.stringify(b[f] ?? null))
       out.push({ field: `world.${f}`, before: a[f] ? 'set' : null, after: b[f] ? 'set' : null });
   }
@@ -247,6 +253,8 @@ export function invertOp(world: WorldState, op: Op): Op[] {
       const o = obj(op.id);
       return o?.parent ? [{ kind: 'attach', id: op.id, targetId: o.parent, offset: o.attachOffset }] : [];
     }
+    case 'place-object': case 'unplace-object':
+      return []; // placement lives on the world — undo via history
     case 'reset-position': {
       const o = obj(op.id);
       if (!o || !o.offset) return [];

@@ -34,6 +34,14 @@ const DELTA_CAPS = { terrain: 400, surface: 400, scatters: 400, splines: 200, wa
 // Volatile (excluded from stateHash) so versions never churn the hash.
 function bump(e: Entity | undefined) { if (e) e.v = (e.v ?? 0) + 1; }
 
+/** the outermost member of a parent chain — placement roots there
+    so the whole assembly travels, not one component */
+function topAncestor(w: WorldState, id: string, depth = 0): string {
+  if (depth > 24) return id;                    // cycle guard
+  const o = w.objects.find((x) => x.id === id);
+  return o?.parent ? topAncestor(w, o.parent, depth + 1) : id;
+}
+
 export function emptyWorld(seed = Math.floor(Math.random() * 1e6)): WorldState {
   return {
     schemaVersion: SCHEMA_VERSION,
@@ -520,6 +528,32 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         else delete o.attachOffset;     // voice attach → scene derives face-flush
         bump(o);
         w.narrative.events.push(`attached ${o.name} to ${t.name}`);
+        break;
+      }
+      case 'place-object': {
+        // plant an assembly into a generated world — placement keys on
+        // the ROOT id, which may be the subject itself (subjects have
+        // no object row; their parts hang off subjectId)
+        const o = (i.id ? w.objects.find((x) => x.id === i.id) : null)
+          ?? (i.match ? w.objects.find((x) => x.name === i.match || x.name.includes(i.match!) || i.match!.includes(x.name)) : null)
+          ?? (w.subjectId ? { id: w.subjectId } as WorldObject : null);
+        if (!o) { w.narrative.events.push('place — nothing to place'); break; }
+        const rootId = o.id === w.subjectId ? w.subjectId : topAncestor(w, o.id);
+        w.placements ??= {};
+        w.placements[rootId] = { x: i.at[0], z: i.at[1], yaw: i.yaw ?? 0 };
+        bump(w.objects.find((x) => x.id === rootId));
+        w.narrative.events.push(`placed ${o.name} in the world`);
+        break;
+      }
+      case 'unplace-object': {
+        const o = (i.id ? w.objects.find((x) => x.id === i.id) : null)
+          ?? (i.match ? w.objects.find((x) => x.name === i.match || x.name.includes(i.match!) || i.match!.includes(x.name)) : null)
+          ?? (w.subjectId ? { id: w.subjectId } as WorldObject : null);
+        const rootId = o ? (o.id === w.subjectId ? w.subjectId : topAncestor(w, o.id)) : null;
+        if (rootId && w.placements?.[rootId]) {
+          delete w.placements[rootId];
+          w.narrative.events.push(`${o!.name} is back in the scene`);
+        }
         break;
       }
       case 'detach-entity': {

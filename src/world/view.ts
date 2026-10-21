@@ -14,9 +14,11 @@ import { heightAt, naturalHeight } from './terrain';
 import { specBiomes } from './climate';
 import { treeSpots } from './vegetation';
 import { settlementsFor } from './settlements';
+import { three, nodeGroup } from '../space/render';
+import { buildScene } from '../space/scene';
 import { hashf3 } from '../core/prng';
 import type { AvatarState } from '../core/worldmodel';
-import { bodyFrom, stepAvatar, toState, EYE_HEIGHT, type AvatarBody } from '../avatar/controller';
+import { bodyFrom, stepAvatar, toState, EYE_HEIGHT, type AvatarBody, type ColliderSeg } from '../avatar/controller';
 
 /** merge two indexed BufferGeometries (position/normal only) —
     enough for the two-primitive tree; no three/examples dep. */
@@ -67,7 +69,10 @@ export class WorldView {
   private trees = new Map<string, THREE.InstancedMesh>();
   private treeGeo: THREE.BufferGeometry | null = null;
   private structures = new THREE.Group();
-  private beWalls: { x0: number; z0: number; x1: number; z1: number; y: number; h: number }[] = [];
+  private placedRoot = new THREE.Group();       // M8: built objects planted in the world
+  private placedSeq = 0;
+  private beWalls: ColliderSeg[] = [];
+  private objectWalls: ColliderSeg[] = [];
   private waterClock = 0;
   private clockOffset = 0;      // seconds of live time drift (speed ≠ 0)
   private lastDateTime: string | undefined;
@@ -119,7 +124,9 @@ export class WorldView {
     this.streamer = new TileStreamer();
     this.streamer.onTile((r) => this.addTile(r));
     this.scene.add(this.structures);
+    this.scene.add(this.placedRoot);
     this.buildStructures();
+    void this.buildPlaced();
     this.applyAtmosphere();
     this.bind();
     this.tick();
@@ -132,8 +139,11 @@ export class WorldView {
     const changedAtmo = JSON.stringify(this.world.weather) !== JSON.stringify(w.weather)
       || JSON.stringify(this.world.time) !== JSON.stringify(w.time)
       || this.world.laws?.seaLevel !== w.laws?.seaLevel;
+    const changedObjects = JSON.stringify(this.world.objects) !== JSON.stringify(w.objects)
+      || JSON.stringify(this.world.placements ?? null) !== JSON.stringify(w.placements ?? null);
     const prevTerrain = this.world.generation?.spec?.terrain;
     this.world = w;
+    if (changedSpec || changedObjects) void this.buildPlaced();
     if (changedSpec) {
       for (const m of this.meshes.values()) { this.scene.remove(m); m.geometry.dispose(); }
       this.meshes.clear();
@@ -579,6 +589,60 @@ export class WorldView {
     }
   }
 
+  // ── M8 placed objects — assemblies planted in the world ──────
+  /** `world.placements` keys a root id (entity or the subject itself —
+      subjects have no object row) to a terrain spot. Rendered with the
+      same node→mesh path as the object scene. Async (three.js +
+      optional GLB); a stale build self-cancels via placedSeq. */
+  private async buildPlaced() {
+    const seq = ++this.placedSeq;
+    const placements = this.world.placements ?? {};
+    const T = await three();
+    if (seq !== this.placedSeq || this.disposed) return;
+    for (const c of [...this.placedRoot.children]) {
+      this.placedRoot.remove(c);
+      c.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose?.(); });
+    }
+    this.objectWalls = [];                                     // object colliders rebuild wholesale
+    if (!Object.keys(placements).length || !this.world.generation) return;
+    const spec = buildScene(this.world);
+    const nodeById = new Map(spec.nodes.map((n) => [n.id, n]));
+    const objs = new Map(this.world.objects.map((o) => [o.id, o]));
+    const subtree = (rootId: string) => new Set(this.world.objects
+      .filter((o) => { let cur = o.id, d = 0; while (d++ < 24) { if (cur === rootId) return true; const p = objs.get(cur)?.parent; if (!p) break; cur = p; } return false; })
+      .map((o) => o.id));
+    for (const [rootId, spot] of Object.entries(placements)) {
+      const group = new THREE.Group();
+      for (const id of subtree(rootId)) {
+        const n = nodeById.get(id);
+        if (!n) continue;
+        const ng = await nodeGroup(T, n, spec);
+        group.add(ng);
+      }
+      if (!group.children.length) continue;
+      // yaw first, then seat the rotated footprint center on the spot —
+      // assemblies whose scene origin isn't their ground plane still land
+      // honestly (the box min touches the terrain)
+      group.rotation.y = spot.yaw ?? 0;
+      group.updateMatrixWorld(true);
+      const seat = new THREE.Box3().setFromObject(group);
+      const scx = (seat.min.x + seat.max.x) / 2, scz = (seat.min.z + seat.max.z) / 2;
+      group.position.set(spot.x - scx, this.groundAt(spot.x, spot.z) - seat.min.y, spot.z - scz);
+      this.placedRoot.add(group);
+      // a placed thing is solid — its bounding footprint becomes walls
+      // so you can't walk through the rocket (door-less box is honest)
+      const box = new THREE.Box3().setFromObject(group);
+      const cx = (box.min.x + box.max.x) / 2, cz = (box.min.z + box.max.z) / 2;
+      const hx = Math.max(0.3, (box.max.x - box.min.x) / 2), hz = Math.max(0.3, (box.max.z - box.min.z) / 2);
+      const yb = box.min.y, ht = Math.max(0.5, box.max.y - box.min.y);
+      this.objectWalls.push(
+        { x0: cx - hx, z0: cz + hz, x1: cx + hx, z1: cz + hz, y: yb, h: ht },
+        { x0: cx + hx, z0: cz + hz, x1: cx + hx, z1: cz - hz, y: yb, h: ht },
+        { x0: cx + hx, z0: cz - hz, x1: cx - hx, z1: cz - hz, y: yb, h: ht },
+        { x0: cx - hx, z0: cz - hz, x1: cx - hx, z1: cz + hz, y: yb, h: ht });
+    }
+  }
+
   /** time + weather → sun position, sky tint, fog, water level. */
   private applyAtmosphere() {
     const w = this.world;
@@ -690,7 +754,7 @@ export class WorldView {
         up: this.body.mode === 'walk' ? (jump ? 1 : 0) : axis(['e', 'c'], ['q', ' ']),
         sprint: k.has('shift'), yaw: this.look.yaw, toggleFly,
       }, frameDt, this.groundAt, this.world.laws ?? EARTH_LAWS, this.world.laws?.seaLevel ?? -Infinity,
-        this.beWalls);
+        this.beWalls.length + this.objectWalls.length ? [...this.beWalls, ...this.objectWalls] : []);
       const eye = this.body.mode === 'swim' ? 0.4 : EYE_HEIGHT;
       this.camera.position.set(this.body.position[0], this.body.position[1] + eye, this.body.position[2]);
     } else {

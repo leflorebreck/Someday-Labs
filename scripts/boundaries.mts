@@ -29,7 +29,7 @@ const LAYERS: Record<string, string[]> = {
   state: ['core', 'develop', 'sim', 'construct', 'generation', 'motion', 'space', 'speech', 'collab', 'validation', 'optimize'],
   shell: ['core', 'state', 'sim', 'space', 'speech', 'collab', 'generation', 'world'],
   // world-engine layers (M3+): generators are pure over core
-  world: ['core', 'avatar'],   // the renderer drives the pure avatar controller
+  world: ['core', 'avatar', 'space'],   // the renderer drives the pure avatar controller + reuses the entity→mesh factory for placed objects
   avatar: ['core'],
   reality: ['core', 'world', 'generation', 'space'],
   packs: ['core', 'world'],

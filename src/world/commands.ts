@@ -18,6 +18,13 @@ export interface WorldCommand {
   needsPoint?: boolean;
 }
 
+/** walk an entity's parent chain to its assembly root id */
+function rootOf(objects: WorldState['objects'], id: string, depth = 0): string {
+  if (depth > 32) return id;
+  const o = objects.find((x) => x.id === id);
+  return o?.parent ? rootOf(objects, o.parent, depth + 1) : id;
+}
+
 const TERRAIN_WORDS: [RegExp, TerrainCharacter][] = [
   [/\bfloating|sky islands?\b/, 'floating-islands'],
   [/\bislands?|archipelago\b/, 'islands'],
@@ -155,6 +162,25 @@ export function interpretWorldCommand(text: string, world: WorldState, at?: [num
     const region = world.deltas?.regions.find((r) => r.name.toLowerCase() === regenMatch[1]);
     if (region) return { ops: [{ kind: 'regen-region', regionId: region.id }], caption: `regenerated ${region.name}` };
     return { ops: [], caption: `no region named “${regenMatch[1]}”` };
+  }
+
+  // place a built thing — "put the rocket here" / "set the chair
+  // down here". The assembly roots on the terrain at the look point.
+  const placeMatch = /\b(?:put|place|set|plant|drop)\s+(?:the\s+|my\s+|a\s+)?(\w[\w -]{0,28}?)\s+(?:here|there|down|at this spot|in the world)\b/.exec(t);
+  if (placeMatch && world.objects.length) {
+    // resolve by name; vague referents ("it") land on the subject —
+    // subjects have no object row, so pass subjectId as the root id
+    const named = world.objects.find((o) => o.name === placeMatch[1] || o.name.includes(placeMatch[1]) || placeMatch[1].includes(o.name));
+    const rootId = named ? rootOf(world.objects, named.id) : world.subjectId;
+    if (rootId) {
+      const caption = named?.name ?? world.objects.find((o) => o.id === rootId)?.name ?? 'subject';
+      return { ops: [{ kind: 'place-object', id: rootId, at: pos }], caption: `${caption} placed`, needsPoint: !at };
+    }
+    return { ops: [], caption: `nothing called “${placeMatch[1]}” to place` };
+  }
+  const takeOut = /\b(?:take|pull|remove)\s+(?:the\s+|my\s+)?(\w[\w -]{0,28}?)\s+(?:out of the world|back out)\b/.exec(t);
+  if (takeOut) {
+    return { ops: [{ kind: 'unplace-object', match: takeOut[1] }], caption: `out of the world` };
   }
 
   // settlements — "add a village" / "a town" — appends to the spec's

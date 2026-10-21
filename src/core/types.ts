@@ -352,6 +352,9 @@ export interface ImaginationState {
   spawn?: { points: import('./worldmodel').SpawnPoint[]; default?: string };
   avatar?: import('./worldmodel').AvatarState;
   reality?: import('./worldmodel').RealitySettings;
+  /** built objects planted in the world — rootId (entity or subjectId)
+      → spot on the terrain. Canonical, world-space meters. */
+  placements?: Record<string, { x: number; z: number; yaw?: number }>;
 }
 
 /** @deprecated canonical name is ImaginationState */
@@ -401,6 +404,8 @@ export type Intent =
   | { type: 'place-on'; id?: string; match?: string; targetId?: string; targetMatch?: string }  // drop-on-target / "put the vase on the table" — the object rests on the entity's top surface
   | { type: 'attach-entity'; id?: string; match?: string; targetId?: string; targetMatch?: string; offset?: [number, number, number] }  // side-drop / "attach the cushion to the seat" — structural join: parent membership + local offset
   | { type: 'detach-entity'; id?: string; match?: string }   // "detach the cushion" — leaves the assembly, resumes layout/offset semantics
+  | { type: 'place-object'; id?: string; match?: string; at: [number, number]; yaw?: number }  // "put the rocket here" — plants the assembly on the terrain at a world point
+  | { type: 'unplace-object'; id?: string; match?: string }  // "take the rocket out of the world" — back to scene-space
   | { type: 'set-label'; id?: string; match?: string; content?: string; color?: string; size?: number; sizeScale?: number; font?: string; weight?: string; spacing?: number; align?: 'left' | 'center' | 'right'; italic?: boolean }  // "the label should say FIZZ" — edits the object's canonical text decal; sizeScale multiplies the current height
   | { type: 'focus'; match: string }                      // "look at the counter" / reframe on entity
   | { type: 'undo' }                                      // revert latest world mutation

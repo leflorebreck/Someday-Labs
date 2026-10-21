@@ -3892,6 +3892,35 @@ console.log('\n═══ BE MODE — M6 avatar controller ═══');
     Math.abs(heightAt(hillSpec, 42, [], hb.x + 3, hb.z) - heightAt(hillSpec, 42, [], hb.x - 3, hb.z)),
     Math.abs(heightAt(hillSpec, 42, [], hb.x, hb.z + 3) - heightAt(hillSpec, 42, [], hb.x, hb.z - 3)));
   ok('a building pad is flat in the heightfield', padFlat < 0.5, `Δ${padFlat.toFixed(2)}m across a ${hb.w.toFixed(0)}m lot`);
+
+  // ── M8: placed objects — an assembly plants in the world ──
+  const { emptyWorld: emptyW } = await import('../src/core/world');
+  const { applyOp } = await import('../src/core/ops');
+  const w8 = emptyW();
+  w8.generation = { seed: 7, generatorVersions: {}, spec, extents: { sizeMeters: 2048, originOffset: [0, 0] } };
+  // a subject + a component — the rocket's shape, minimized
+  w8.subjectId = 'subj-1'; w8.subject = 'a rocket';
+  w8.objects = [
+    { id: 'subj-1', kind: 'object', name: 'rocket', descriptors: [] },
+    { id: 'cmp-1', kind: 'component', name: 'fin', descriptors: [], parent: 'subj-1' },
+  ];
+  // placing the component roots the whole assembly on the subject —
+  // placements live on the world keyed by root id
+  const placed = applyOp(w8, { kind: 'place-object', id: 'cmp-1', at: [12, -8], yaw: 0.4 });
+  ok('placing a component plants the assembly root',
+    placed.world.placements?.['subj-1']?.x === 12 && placed.world.placements['subj-1'].z === -8 && placed.changed);
+  ok('the component itself stays scene-relative', !placed.world.placements?.['cmp-1']);
+  // "put it here" — the command resolves the subject when the noun doesn't
+  const pc = interpretWorldCommand('put it here', w8, [30, 40]);
+  ok('"put it here" places the subject', pc?.ops[0]?.kind === 'place-object' && (pc.ops[0] as { id?: string }).id === 'subj-1');
+  const pc2 = interpretWorldCommand('put the rocket here', w8, [30, 40]);
+  ok('"put the rocket here" is a place-object op', pc2?.ops[0]?.kind === 'place-object');
+  const po = applyOp(w8, pc2!.ops[0]);
+  ok('the command plants the rocket at the look point', po.world.placements?.['subj-1']?.x === 30);
+  const up = applyOp(po.world, { kind: 'unplace-object', id: 'subj-1' });
+  ok('unplace lifts the assembly back out', !up.world.placements?.['subj-1'] && up.changed);
+  // and undo-wise: place-object reports a world diff
+  ok('place-object shows up in the diff', placed.diff.some((d) => d.field === 'world.placements'));
 }
 
 process.exit(failures ? 1 : 0);

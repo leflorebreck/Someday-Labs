@@ -337,7 +337,12 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       // Be/Build are view transitions, not state — handled here, honestly
       if (/^(enter|walk into|step into|go inside|be in|let me in)\b/i.test(text.trim())) { enterWorld(); setCmdResult('inside the world'); setTimeout(() => setCmdResult(null), 3000); return; }
       if (/^(leave|exit|back to build|fly out|step out)\b/i.test(text.trim())) { leaveWorld(); setCmdResult('back to build'); setTimeout(() => setCmdResult(null), 3000); return; }
-      const wc = interpretWorldCommand(text, before, lastHit.current ?? undefined);
+      // "here" = the terrain under the crosshair; in Be mode the
+      // avatar is the pointer — look target first, then underfoot
+      const at = beRef.current
+        ? (worldView()?.lookTarget() ?? (() => { const a = worldView()?.avatar(); return a ? [a.position[0], a.position[2]] as [number, number] : null; })())
+        : lastHit.current;
+      const wc = interpretWorldCommand(text, before, at ?? undefined);
       if (wc) {
         if (!wc.ops.length) { toast(wc.caption, { tone: 'warn' }); return; }
         const r = bus.apply(wc.ops, wc.caption);

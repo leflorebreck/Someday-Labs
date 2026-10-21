@@ -532,26 +532,34 @@ async function loadGlb(_T: THREE, uri: string, offset?: [number, number, number]
 async function buildNodes(T: THREE, spec: SceneSpec, scene: InstanceType<THREE['Scene']>) {
   const groups = new Map<string, InstanceType<THREE['Group']>>();
   for (const n of spec.nodes) {
-    const group = new T.Group();
-    group.name = n.id;               // entity id lives on the node
-    for (const p of n.parts) {
-      if (p.shape === 'glb' && p.uri) {
-        try { group.add(await loadGlb(T, p.uri, p.offset)); } catch { /* asset failed — node stays honest */ }
-      } else group.add(makeMesh(T, p));
-    }
-    const mounted = /pendant|window|sign|sconce|chandelier/.test(n.name);
-    if (spec.nodes.length === 1 && !mounted && spec.ground !== 'room' && spec.ground !== 'void') group.add(contactShadow(T, 1.1));
-    if (/pendant|lamp|sconce|chandelier/.test(n.name)) {
-      const pl = new T.PointLight(new T.Color('#ffbe78'), 5, 5.5, 1.8);
-      pl.position.set(0, 0.05, 0); group.add(pl);
-    }
-    group.position.set(...n.position);
-    group.rotation.y = n.rotationY;
-    group.scale.set(n.scale * n.widthScale, n.scale * n.heightScale, n.scale * (n.depthScale ?? 1));
+    const group = await nodeGroup(T, n, spec);
     scene.add(group);
     groups.set(n.id, group);
   }
   return groups;
+}
+
+/** one scene node → one Group. Exported so the world renderer can
+    plant built objects (rocket, chair…) inside a generated world at
+    a placed spot — same geometry, same materials, same identity. */
+export async function nodeGroup(T: THREE, n: SceneSpec['nodes'][number], spec: SceneSpec): Promise<InstanceType<THREE['Group']>> {
+  const group = new T.Group();
+  group.name = n.id;               // entity id lives on the node
+  for (const p of n.parts) {
+    if (p.shape === 'glb' && p.uri) {
+      try { group.add(await loadGlb(T, p.uri, p.offset)); } catch { /* asset failed — node stays honest */ }
+    } else group.add(makeMesh(T, p));
+  }
+  const mounted = /pendant|window|sign|sconce|chandelier/.test(n.name);
+  if (spec.nodes.length === 1 && !mounted && spec.ground !== 'room' && spec.ground !== 'void') group.add(contactShadow(T, 1.1));
+  if (/pendant|lamp|sconce|chandelier/.test(n.name)) {
+    const pl = new T.PointLight(new T.Color('#ffbe78'), 5, 5.5, 1.8);
+    pl.position.set(0, 0.05, 0); group.add(pl);
+  }
+  group.position.set(...n.position);
+  group.rotation.y = n.rotationY;
+  group.scale.set(n.scale * n.widthScale, n.scale * n.heightScale, n.scale * (n.depthScale ?? 1));
+  return group;
 }
 
 function applyAtmosphere(T: THREE, spec: SceneSpec, scene: InstanceType<THREE['Scene']>) {

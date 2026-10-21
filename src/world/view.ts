@@ -71,7 +71,10 @@ export class WorldView {
   private treeGeo: THREE.BufferGeometry | null = null;
   private structures = new THREE.Group();
   private placedRoot = new THREE.Group();       // M8: built objects planted in the world
+  private placedGroups = new Map<string, THREE.Group>();  // placement rootId → its group
   private placedSeq = 0;
+  private placedBuilding: Promise<void> | null = null;
+  private phys: import('./physics').WorldPhysics | null = null;   // M10: live Rapier session
   private beWalls: ColliderSeg[] = [];
   private objectWalls: ColliderSeg[] = [];
   private waterClock = 0;
@@ -221,9 +224,89 @@ export class WorldView {
   endDrag(): null { return null; }
   cancelDrag(): void {}
   setSelected(): void {}
-  setPose(): void {}
+  /** playback pose → placed assemblies. A rocket pose carries h in
+      REAL meters — the planted group flies its recorded altitude;
+      separated stages hide, burning engines glow. Presentation only:
+      playback never writes canonical state. */
+  setPose(p: import('../space/render').Pose | null): void {
+    const rp = p && 'climb' in p ? p : null;   // RocketPose shape
+    for (const group of this.placedGroups.values()) {
+      if (!rp) {
+        group.traverse((o) => { o.visible = true; });
+        if (group.userData.seatY !== undefined && !group.userData.physBody)
+          group.position.y = group.userData.seatY;
+        continue;
+      }
+      group.traverse((o) => {
+        const eid = o.userData.entityId as string | undefined;
+        if (eid) o.visible = !rp.hide.includes(eid);
+      });
+      if (!group.userData.physBody)
+        group.position.y = group.userData.seatY + Math.max(0, rp.h);
+      // burning engine — honest emissive on the recorded thrust stage
+      for (const child of group.children) {
+        const eid = child.userData.entityId as string | undefined;
+        const burning = eid ? rp.burn.includes(eid) : false;
+        child.traverse((o) => {
+          const m = o as THREE.Mesh;
+          const mat = m.material as THREE.MeshStandardMaterial | undefined;
+          if (mat && 'emissive' in mat) mat.emissive?.set(burning ? '#ff7a30' : '#000000');
+        });
+      }
+    }
+  }
   setGhost(): void {}
   frameEntity(): void {}
+
+  // ── M10 physics — Rapier rigid bodies on real terrain ────────
+  /** Drop test: release the placed assembly above its seat and let
+      Rapier settle it on a real heightfield patch of this terrain.
+      Presentation-level like a playback pose — canonical placement
+      never moves; the next placement write or `resetPhysics()`
+      restores it. Returns false when Rapier can't load (honest). */
+  async dropPlaced(rootId?: string): Promise<boolean> {
+    // bodies bind to settled groups — a rebuild landing during wasm
+    // init disposes the session it raced, so wait it out and retry once
+    for (let attempt = 0; attempt < 2; attempt++) {
+      await this.placedBuilding;
+      if (!this.placedGroups.size) return false;
+      if (!this.phys) this.phys = await (await import('./physics')).WorldPhysics.create(this.world.laws?.gravity ?? 9.81);
+      if (!this.phys) return false;
+      if (!this.placedBuilding) break;
+      this.resetPhysics();
+    }
+    const phys = this.phys!;
+    const ids = rootId ? [rootId] : [...this.placedGroups.keys()];
+    const targets = ids.map((id) => this.placedGroups.get(id)).filter((g): g is THREE.Group => !!g && !g.userData.physBody);
+    if (!targets.length || !this.world.generation) return targets.length > 0;
+    for (const group of targets) {
+      const box = new THREE.Box3().setFromObject(group);
+      const cx = (box.min.x + box.max.x) / 2, cy = (box.min.y + box.max.y) / 2, cz = (box.min.z + box.max.z) / 2;
+      phys.addGround(cx, cz, Math.max(96, (box.max.x - box.min.x) * 8), 48, this.groundAt);
+      const centerLocal = new THREE.Vector3(cx, cy, cz).sub(group.position)
+        .applyQuaternion(group.quaternion.clone().invert());
+      phys.dropBody(group.userData.rootId, [cx, cy, cz],
+        [(box.max.x - box.min.x) / 2, (box.max.y - box.min.y) / 2, (box.max.z - box.min.z) / 2],
+        [group.quaternion.x, group.quaternion.y, group.quaternion.z, group.quaternion.w]);
+      group.userData.physBody = true;
+      group.userData.centerLocal = centerLocal;
+      group.userData.restPos = group.position.clone();
+      group.userData.restQuat = group.quaternion.clone();
+    }
+    return true;
+  }
+
+  /** physics session ends — groups return to their placed seats */
+  resetPhysics() {
+    this.phys?.dispose(); this.phys = null;
+    for (const group of this.placedGroups.values()) {
+      if (group.userData.restPos) group.position.copy(group.userData.restPos);
+      if (group.userData.restQuat) group.quaternion.copy(group.userData.restQuat);
+      group.userData.physBody = false;
+    }
+  }
+
+  physicsActive() { return !!this.phys; }
   resetView() {
     this.camera.position.set(this.bounds * 0.5, Math.max(500, this.bounds * 0.38), this.bounds * 0.5 + this.bounds * 0.34);
     this.look = { yaw: 0, pitch: -0.5 };
@@ -643,8 +726,15 @@ export class WorldView {
   /** `world.placements` keys a root id (entity or the subject itself —
       subjects have no object row) to a terrain spot. Rendered with the
       same node→mesh path as the object scene. Async (three.js +
-      optional GLB); a stale build self-cancels via placedSeq. */
-  private async buildPlaced() {
+      optional GLB); a stale build self-cancels via placedSeq. The
+      in-flight build is tracked so physics/poses never bind to a
+      group that's about to be replaced. */
+  private buildPlaced() {
+    const run = this.doBuildPlaced();
+    this.placedBuilding = run;
+    void run.finally(() => { if (this.placedBuilding === run) this.placedBuilding = null; });
+  }
+  private async doBuildPlaced() {
     const seq = ++this.placedSeq;
     const placements = this.world.placements ?? {};
     const T = await three();
@@ -654,6 +744,8 @@ export class WorldView {
       c.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose?.(); });
     }
     this.objectWalls = [];                                     // object colliders rebuild wholesale
+    this.placedGroups.clear();
+    this.phys?.dispose(); this.phys = null;                    // placement rebuild ends a drop session
     if (!Object.keys(placements).length || !this.world.generation) return;
     const spec = buildScene(this.world);
     const nodeById = new Map(spec.nodes.map((n) => [n.id, n]));
@@ -667,9 +759,12 @@ export class WorldView {
         const n = nodeById.get(id);
         if (!n) continue;
         const ng = await nodeGroup(T, n, spec);
+        ng.userData.entityId = id;           // pose playback names entities
         group.add(ng);
       }
       if (!group.children.length) continue;
+      group.userData.rootId = rootId;
+      this.placedGroups.set(rootId, group);
       // yaw first, then seat the rotated footprint center on the spot —
       // assemblies whose scene origin isn't their ground plane still land
       // honestly (the box min touches the terrain)
@@ -678,6 +773,7 @@ export class WorldView {
       const seat = new THREE.Box3().setFromObject(group);
       const scx = (seat.min.x + seat.max.x) / 2, scz = (seat.min.z + seat.max.z) / 2;
       group.position.set(spot.x - scx, this.groundAt(spot.x, spot.z) - seat.min.y, spot.z - scz);
+      group.userData.seatY = group.position.y;
       this.placedRoot.add(group);
       // a placed thing is solid — its bounding footprint becomes walls
       // so you can't walk through the rocket (door-less box is honest)
@@ -873,6 +969,19 @@ export class WorldView {
       const tex = (this.cloudLayer.material as THREE.MeshBasicMaterial).map;
       if (tex) { tex.offset.x += dt * 0.003 * (1 + (this.world.laws?.windBase ?? 0) / 8); }
     }
+    // M10 — live Rapier session: dropped assemblies settle onto the
+    // terrain heightfield; body pose maps back through the seat offset
+    if (this.phys) {
+      this.phys.step(frameDt);
+      for (const group of this.placedGroups.values()) {
+        if (!group.userData.physBody) continue;
+        const p = this.phys.pose(group.userData.rootId as string);
+        if (!p) continue;
+        group.quaternion.set(p.rot[0], p.rot[1], p.rot[2], p.rot[3]);
+        const off = (group.userData.centerLocal as THREE.Vector3).clone().applyQuaternion(group.quaternion);
+        group.position.set(p.pos[0] - off.x, p.pos[1] - off.y, p.pos[2] - off.z);
+      }
+    }
     this.resize();
     if (this.tracer?.active) {
       // R1 — progressive path tracing; camera motion resets
@@ -929,6 +1038,7 @@ export class WorldView {
     this.trees.clear();
     this.treeGeo?.dispose();
     this.tracer?.disengage(this.scene);
+    this.phys?.dispose(); this.phys = null;
     this.renderer.dispose();
   }
 }

@@ -193,4 +193,9 @@ function imagineProxy(env: Record<string, string>): Plugin {
 // https://vite.dev/config/
 export default defineConfig(({ mode }) => ({
   plugins: [react(), imagineProxy(loadEnv(mode, process.cwd(), ''))],
+  optimizeDeps: {
+    // pre-bundle rapier — it's discovered only by the lazy physics
+    // import, and a late discovery would force a dev-server reload
+    include: ['@dimforge/rapier3d-compat'],
+  },
 }))

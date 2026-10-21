@@ -57,7 +57,8 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const [details, setDetails] = useState(false);
   const [outline, setOutline] = useState(true);
   const [chrome, setChrome] = useState(true);
-  const [cmdResult, setCmdResult] = useState<string | null>(null);
+  const [cmdResult, setCmdResult] = useState<{ text: string; undoable: boolean } | null>(null);
+  const sayResult = (text: string, undoable = false, ms = 4200) => { setCmdResult({ text, undoable }); setTimeout(() => setCmdResult(null), ms); };
   const [viewErr, setViewErr] = useState(false);
   const [shareLink, setShareLink] = useState<string | null>(null);
   const [be, setBe] = useState(false);               // M6 — inside the world at human scale
@@ -339,8 +340,35 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     // object interpreter stays as the fallback for everything else
     if (before?.generation) {
       // Be/Build are view transitions, not state — handled here, honestly
-      if (/^(enter|walk into|step into|go inside|be in|let me in)\b/i.test(text.trim())) { enterWorld(); setCmdResult('inside the world'); setTimeout(() => setCmdResult(null), 3000); return; }
-      if (/^(leave|exit|back to build|fly out|step out)\b/i.test(text.trim())) { leaveWorld(); setCmdResult('back to build'); setTimeout(() => setCmdResult(null), 3000); return; }
+      if (/^(enter|walk into|step into|go inside|be in|let me in)\b/i.test(text.trim())) { enterWorld(); sayResult('inside the world', false, 3000); return; }
+      if (/^(leave|exit|back to build|fly out|step out)\b/i.test(text.trim())) { leaveWorld(); sayResult('back to build', false, 3000); return; }
+      // M10 — "launch it" runs the recorded solver on the placed
+      // assembly and plays the run back in-world (the pose lifts the
+      // group by real meters); same path Dock's Launch uses
+      if (/^(?:launch|lift ?off|blast ?off|launch the|fire it|fire the)\b/i.test(text.trim())) {
+        engine.gesture([{ type: 'sim-run' }], 'launched it');
+        setTimeout(() => {
+          let done = false;
+          const off = engine.subscribe((s) => {
+            if (done) return; done = true;
+            const latest = (s.world.simulations ?? []).filter((r) => (r.trajectory?.length ?? 0) > 0).at(-1);
+            if (latest) { engine.viewSim(latest.id); engine.playSim(latest.id); }
+          });
+          off();
+        }, 400);
+        sayResult('launch', false, 3000);
+        return;
+      }
+      // M10 — "drop it" releases the placed assembly above its seat;
+      // Rapier settles it on the real terrain heightfield (labeled
+      // rigid-body physics, not a recorded solver run)
+      if (/^(?:drop|let it fall|drop the)\b/i.test(text.trim())) {
+        const wv = worldView();
+        void wv?.dropPlaced().then((ok) => {
+          sayResult(ok ? 'dropped — Rapier rigid body' : 'nothing to drop', false, 3200);
+        });
+        return;
+      }
       // "here" = the terrain under the crosshair; in Be mode the
       // avatar is the pointer — look target first, then underfoot
       const at = beRef.current
@@ -355,8 +383,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       if (wc) {
         if (!wc.ops.length) { toast(wc.caption, { tone: 'warn' }); return; }
         const r = bus.apply(wc.ops, wc.caption);
-        setCmdResult(r.caption);
-        setTimeout(() => setCmdResult(null), 5200);
+        sayResult(r.caption, true, 5200);
         return;
       }
     }
@@ -370,8 +397,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       done = true;
       clearTimeout(timer);
       off();
-      setCmdResult(diffCaption(diffWorlds(before, s.world)));
-      setTimeout(() => setCmdResult(null), 5200);
+      sayResult(diffCaption(diffWorlds(before, s.world)), true, 5200);
     });
   };
 
@@ -416,8 +442,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     const repId = engine.recordWorldPhoto(shot.tier === 'R1' ? 'world-pathtracer' : 'world-raster', shot.samples);
     bus.apply({ kind: 'set-reality', settings: { pinnedFrames: [...(world?.reality?.pinnedFrames ?? []).slice(-7), repId] } }, 'photo pinned');
     download(shot.url, `${title || 'imagine'}-${shot.tier.toLowerCase()}.png`);
-    setCmdResult(shot.tier === 'R1' ? `studio photo · ${shot.samples} traced samples` : 'photo saved · draft light');
-    setTimeout(() => setCmdResult(null), 4000);
+    sayResult(shot.tier === 'R1' ? `studio photo · ${shot.samples} traced samples` : 'photo saved · draft light');
   };
 
   const exportJson = () => {
@@ -659,7 +684,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
 
         {/* command bar */}
         <div className="command">
-          {cmdResult && <div className="command-result"><Chip tone="spark">{cmdResult} <button onClick={() => engine.undo()} style={{ color: 'var(--spark-b)', fontWeight: 600 }}>Undo</button></Chip></div>}
+          {cmdResult && <div className="command-result"><Chip tone="spark">{cmdResult.text} {cmdResult.undoable && <button onClick={() => engine.undo()} style={{ color: 'var(--spark-b)', fontWeight: 600 }}>Undo</button>}</Chip></div>}
           <div className="glass command-inner">
             <I.ICommand />
             <input ref={cmdRef} placeholder="Tell Imagine what to change…" aria-label="Command"

@@ -3948,6 +3948,38 @@ console.log('\n═══ BE MODE — M6 avatar controller ═══');
   const dq = interpretWorldCommand('draft mode', w8);
   ok('"draft mode" → R0', dq?.ops[0]?.kind === 'set-reality' && (dq.ops[0] as { settings?: { tier?: string } }).settings?.tier === 'R0');
   ok('path tracing words → R1', interpretWorldCommand('path traced', w8)?.ops[0]?.kind === 'set-reality');
+
+  // ── M10: Rapier drop physics — real rigid bodies on a real
+  //     heightfield; honest contact, per-build determinism ──
+  const { WorldPhysics } = await import('../src/world/physics');
+  const flat = () => 10;                                  // plateau at y=10
+  const phys = await WorldPhysics.create(9.81);
+  ok('rapier runtime initializes headless', !!phys);
+  if (phys) {
+    phys.addGround(0, 0, 64, 32, flat);
+    phys.dropBody('crate', [0, 15, 0], [0.5, 0.5, 0.5]);
+    for (let i = 0; i < 900 && !phys.pose('crate')?.sleeping; i++) phys.step(1 / 60);
+    const p = phys.pose('crate')!;
+    ok('the crate falls under gravity', p.pos[1] < 15 && p.sleeping);
+    ok('it settles on the heightfield surface', Math.abs(p.pos[1] - 10.5) < 0.2);
+    phys.dispose();
+    const phys2 = await WorldPhysics.create(9.81);
+    phys2!.addGround(0, 0, 64, 32, flat);
+    phys2!.dropBody('crate', [3, 25, 2], [0.5, 0.5, 0.5]);
+    for (let i = 0; i < 1200 && !phys2!.pose('crate')?.sleeping; i++) phys2!.step(1 / 60);
+    const p2 = phys2!.pose('crate')!;
+    ok('a repeat drop lands the same height', Math.abs(p2.pos[1] - p.pos[1]) < 0.01);
+    phys2!.dispose();
+    // a slope turns the box to sit flush — real contact, not a snap
+    const phys3 = await WorldPhysics.create(9.81);
+    phys3!.addGround(0, 0, 64, 32, (_x, z) => 10 + z * 0.3);
+    phys3!.dropBody('box', [0, 14, 0], [0.4, 0.4, 0.4]);
+    for (let i = 0; i < 1200 && !phys3!.pose('box')?.sleeping; i++) phys3!.step(1 / 60);
+    const p3 = phys3!.pose('box')!;
+    ok('a body on a slope tips to meet it honestly',
+      p3.sleeping && (Math.abs(p3.rot[0]) > 0.05 || Math.abs(p3.rot[2]) > 0.05 || Math.abs(p3.pos[2]) > 0.5));
+    phys3!.dispose();
+  }
 }
 
 process.exit(failures ? 1 : 0);

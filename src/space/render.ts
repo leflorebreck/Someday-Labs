@@ -13,6 +13,7 @@
 
 import type { WorldState } from '../core/types';
 import type { Pose } from '../motion/pose';
+export type { Pose };
 import { POSE_LIFT } from '../motion/rocketPose';
 import { canMove } from '../core/manipulate';
 import { isRocketAssembly } from './strategy';

@@ -22,7 +22,25 @@ export type Op =
   | { kind: 'attach'; id: string; targetId: string; offset?: [number, number, number] }
   | { kind: 'detach'; id: string }
   | { kind: 'reset-position'; id: string }
-  | { kind: 'batch'; ops: Op[]; label?: string };
+  | { kind: 'batch'; ops: Op[]; label?: string }
+  // ── world-engine ops — same canonical path, world sections ──
+  | { kind: 'world-generate'; spec: import('./worldmodel').WorldSpec; seed?: number }
+  | { kind: 'spec-update'; patch: Partial<import('./worldmodel').WorldSpec> }
+  | { kind: 'set-laws'; laws: Partial<import('./worldmodel').WorldLaws> }
+  | { kind: 'world-time'; time: Partial<import('./worldmodel').WorldTime> }
+  | { kind: 'world-weather'; weather: Partial<import('./worldmodel').WorldWeather> }
+  | { kind: 'sculpt-terrain'; stroke: import('./worldmodel').SculptStroke }
+  | { kind: 'paint-biome'; stroke: import('./worldmodel').PaintStroke }
+  | { kind: 'scatter-brush'; stroke: import('./worldmodel').ScatterStroke }
+  | { kind: 'add-spline'; spline: import('./worldmodel').SplineDelta }
+  | { kind: 'water-edit'; edit: import('./worldmodel').WaterEdit }
+  | { kind: 'name-region'; region: import('./worldmodel').Region }
+  | { kind: 'regen-region'; regionId: string; subSpec?: Partial<import('./worldmodel').WorldSpec> }
+  | { kind: 'remove-delta'; section: keyof import('./worldmodel').WorldDeltas; id: string }
+  | { kind: 'set-spawn'; point: import('./worldmodel').SpawnPoint }
+  | { kind: 'set-avatar'; avatar: Partial<import('./worldmodel').AvatarState> }
+  | { kind: 'set-reality'; settings: Partial<import('./worldmodel').RealitySettings> }
+  | { kind: 'world-restore'; sections: Partial<Pick<WorldState, 'generation' | 'deltas' | 'laws' | 'time' | 'weather' | 'spawn' | 'avatar' | 'reality'>> };
 
 export interface DiffEntry {
   entity?: string;
@@ -93,6 +111,25 @@ export function opIntents(op: Op, world: WorldState): Intent[] {
     }
     case 'batch':
       return op.ops.flatMap((o) => opIntents(o, world));
+    // ── world ops lower 1:1 — the intent carries the full payload ──
+    case 'world-generate':
+      return [{ type: 'world-generate', spec: op.spec, seed: op.seed ?? world.generation?.seed ?? world.seed }];
+    case 'spec-update': return [{ type: 'spec-update', patch: op.patch }];
+    case 'set-laws': return [{ type: 'set-laws', laws: op.laws }];
+    case 'world-time': return [{ type: 'world-time', time: op.time }];
+    case 'world-weather': return [{ type: 'world-weather', weather: op.weather }];
+    case 'sculpt-terrain': return [{ type: 'sculpt-terrain', stroke: op.stroke }];
+    case 'paint-biome': return [{ type: 'paint-biome', stroke: op.stroke }];
+    case 'scatter-brush': return [{ type: 'scatter-brush', stroke: op.stroke }];
+    case 'add-spline': return [{ type: 'add-spline', spline: op.spline }];
+    case 'water-edit': return [{ type: 'water-edit', edit: op.edit }];
+    case 'name-region': return [{ type: 'name-region', region: op.region }];
+    case 'regen-region': return [{ type: 'regen-region', regionId: op.regionId, subSpec: op.subSpec }];
+    case 'remove-delta': return [{ type: 'remove-delta', section: op.section, id: op.id }];
+    case 'set-spawn': return [{ type: 'set-spawn', point: op.point }];
+    case 'set-avatar': return [{ type: 'set-avatar', avatar: op.avatar }];
+    case 'set-reality': return [{ type: 'set-reality', settings: op.settings }];
+    case 'world-restore': return [{ type: 'world-restore', sections: op.sections }];
   }
 }
 
@@ -129,6 +166,22 @@ export function diffWorlds(a: WorldState, b: WorldState): DiffEntry[] {
     out.push({ field: 'lighting', before: a.lighting, after: b.lighting });
   if ((a.simulations?.length ?? 0) !== (b.simulations?.length ?? 0))
     out.push({ field: 'simulations', before: a.simulations?.length ?? 0, after: b.simulations?.length ?? 0 });
+  // ── world sections — deltas are logs (count + last id); laws,
+  //    time, weather, spec compare whole. ──
+  for (const sec of ['terrain', 'surface', 'water', 'splines', 'regions', 'scatters'] as const) {
+    const x = a.deltas?.[sec]?.length ?? 0, y = b.deltas?.[sec]?.length ?? 0;
+    const xLast = a.deltas?.[sec]?.[x - 1]?.id, yLast = b.deltas?.[sec]?.[y - 1]?.id;
+    if (x !== y || xLast !== yLast)
+      out.push({ field: `deltas.${sec}`, before: `${x}${xLast ? ` …${xLast}` : ''}`, after: `${y}${yLast ? ` …${yLast}` : ''}` });
+  }
+  if (JSON.stringify(a.generation?.spec ?? null) !== JSON.stringify(b.generation?.spec ?? null))
+    out.push({ field: 'world.spec', before: a.generation?.spec ? 'set' : null, after: b.generation?.spec ? 'set' : null });
+  if (JSON.stringify(a.laws ?? null) !== JSON.stringify(b.laws ?? null))
+    out.push({ field: 'world.laws', before: a.laws, after: b.laws });
+  if (JSON.stringify(a.time ?? null) !== JSON.stringify(b.time ?? null))
+    out.push({ field: 'world.time', before: a.time, after: b.time });
+  if (JSON.stringify(a.weather ?? null) !== JSON.stringify(b.weather ?? null))
+    out.push({ field: 'world.weather', before: a.weather, after: b.weather });
   return out;
 }
 
@@ -193,6 +246,39 @@ export function invertOp(world: WorldState, op: Op): Op[] {
     }
     case 'batch':
       return [...op.ops].reverse().flatMap((o) => invertOp(world, o));
+    // ── world op inverses — brushes/deltas invert by removing the
+    //    delta they wrote; a whole generate inverts by restoring the
+    //    sections it replaced. ──
+    case 'sculpt-terrain': return [{ kind: 'remove-delta', section: 'terrain', id: op.stroke.id }];
+    case 'paint-biome': return [{ kind: 'remove-delta', section: 'surface', id: op.stroke.id }];
+    case 'scatter-brush': return [{ kind: 'remove-delta', section: 'scatters', id: op.stroke.id }];
+    case 'add-spline': return [{ kind: 'remove-delta', section: 'splines', id: op.spline.id }];
+    case 'water-edit': return [{ kind: 'remove-delta', section: 'water', id: op.edit.id }];
+    case 'name-region': return [{ kind: 'remove-delta', section: 'regions', id: op.region.id }];
+    case 'world-generate':
+      return [{ kind: 'world-restore', sections: {
+        generation: world.generation, deltas: world.deltas, laws: world.laws,
+        time: world.time, weather: world.weather, spawn: world.spawn,
+        avatar: world.avatar, reality: world.reality,
+      } }];
+    case 'set-laws': {
+      if (!world.laws) return [];
+      const prev: Record<string, number> = {};
+      for (const k of Object.keys(op.laws)) prev[k] = world.laws[k as keyof typeof world.laws];
+      return [{ kind: 'set-laws', laws: prev }];
+    }
+    case 'world-time':
+      return world.time ? [{ kind: 'world-time', time: {
+        dateTime: world.time.dateTime, speed: world.time.speed, season: world.time.season } }] : [];
+    case 'world-weather':
+      return world.weather ? [{ kind: 'world-weather', weather: { state: world.weather.state, intensity: world.weather.intensity } }] : [];
+    case 'set-spawn': {
+      const prev = world.spawn?.points.find((p) => p.id === op.point.id);
+      return prev ? [{ kind: 'set-spawn', point: prev }] : [];
+    }
+    case 'remove-delta': case 'regen-region': case 'set-avatar': case 'set-reality':
+    case 'spec-update': case 'world-restore':
+      return []; // undo via history — these don't have cheap inverses
   }
 }
 

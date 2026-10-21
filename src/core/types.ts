@@ -339,6 +339,19 @@ export interface ImaginationState {
   development?: DevelopmentState; // "make it real" analysis — derived, persisted, branch-scoped
   seed: number;                 // per-version variation seed for generation
   stateVersion?: number;        // monotonic — bumped on every world mutation
+
+  // ── world-engine sections (§3.2) — present on generated worlds;
+  //    absent on object-scale ideas. Plain JSON throughout. ──
+  schemaVersion?: number;
+  meta?: import('./worldmodel').WorldMeta;
+  generation?: import('./worldmodel').GenerationMeta;
+  laws?: import('./worldmodel').WorldLaws;
+  time?: import('./worldmodel').WorldTime;
+  weather?: import('./worldmodel').WorldWeather;
+  deltas?: import('./worldmodel').WorldDeltas;
+  spawn?: { points: import('./worldmodel').SpawnPoint[]; default?: string };
+  avatar?: import('./worldmodel').AvatarState;
+  reality?: import('./worldmodel').RealitySettings;
 }
 
 /** @deprecated canonical name is ImaginationState */
@@ -420,6 +433,26 @@ export type Intent =
   | { type: 'sim-restore'; index: number | 'best' }                            // "go back to run 2's configuration" — 0-based run index, -1 = last, 'best' = latest opt session's winner
   | { type: 'explain'; about?: string }                   // "what is this" / "explain the assumptions"
   | { type: 'clarify'; question: string }                 // interpreter needs a choice
+  // ── world-engine ops (§3.4) — validated operations writing the
+  //    world's generation/delta/law sections. Geometry derives from
+  //    these; they are the delta log. ──
+  | { type: 'world-generate'; spec: import('./worldmodel').WorldSpec; seed: number }
+  | { type: 'spec-update'; patch: Partial<import('./worldmodel').WorldSpec> }
+  | { type: 'set-laws'; laws: Partial<import('./worldmodel').WorldLaws> }
+  | { type: 'world-time'; time: Partial<import('./worldmodel').WorldTime> }
+  | { type: 'world-weather'; weather: Partial<import('./worldmodel').WorldWeather> }
+  | { type: 'sculpt-terrain'; stroke: import('./worldmodel').SculptStroke }
+  | { type: 'paint-biome'; stroke: import('./worldmodel').PaintStroke }
+  | { type: 'scatter-brush'; stroke: import('./worldmodel').ScatterStroke }
+  | { type: 'add-spline'; spline: import('./worldmodel').SplineDelta }
+  | { type: 'water-edit'; edit: import('./worldmodel').WaterEdit }
+  | { type: 'name-region'; region: import('./worldmodel').Region }
+  | { type: 'regen-region'; regionId: string; subSpec?: Partial<import('./worldmodel').WorldSpec> }
+  | { type: 'remove-delta'; section: 'terrain' | 'surface' | 'water' | 'splines' | 'regions' | 'scatters'; id: string }
+  | { type: 'set-spawn'; point: import('./worldmodel').SpawnPoint }
+  | { type: 'set-avatar'; avatar: Partial<import('./worldmodel').AvatarState> }
+  | { type: 'set-reality'; settings: Partial<import('./worldmodel').RealitySettings> }
+  | { type: 'world-restore'; sections: Partial<Pick<ImaginationState, 'generation' | 'deltas' | 'laws' | 'time' | 'weather' | 'spawn' | 'avatar' | 'reality'>> }
   | { type: 'save'; name?: string }
   | { type: 'load'; name?: string }
   | { type: 'clear' };

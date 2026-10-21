@@ -8,6 +8,7 @@
 import type { WorldState } from '../core/types';
 import type { VersionNode, History } from '../core/history';
 import * as H from '../core/history';
+import { migrateWorld } from '../core/migrate';
 
 export interface SavedProject {
   id: string;
@@ -36,7 +37,7 @@ function readAll(): SavedProject[] {
   try {
     const raw = localStorage.getItem(KEY);
     const arr = raw ? JSON.parse(raw) : [];
-    return Array.isArray(arr) ? arr.filter(validateProject) : [];
+    return Array.isArray(arr) ? arr.filter(validateProject).map((p) => ({ ...p, world: migrateWorld(p.world) })) : [];
   } catch { return []; }
 }
 

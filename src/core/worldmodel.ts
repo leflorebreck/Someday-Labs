@@ -1,0 +1,234 @@
+// ─────────────────────────────────────────────────────────────
+// WORLD MODEL — the canonical sections a generated world carries
+// on ImaginationState. A world is stored as
+//   seed + generator versions + WorldSpec + a delta/operation log
+// never as baked geometry. Everything here is plain JSON — it
+// serializes through history, projects, and share links untouched.
+// ─────────────────────────────────────────────────────────────
+
+export const SCHEMA_VERSION = 1;
+
+export interface WorldMeta {
+  id: string;
+  title: string;
+  originalIntent: string;
+  createdAt: number;
+  updatedAt: number;
+  packs: string[];
+  parentWorldId?: string;
+}
+
+// ── WorldSpec — intent made explicit (§4.2). Human-readable,
+// editable, validated, sanitized. ──
+export interface WorldSpec {
+  version: 1;
+  scale: WorldScale;
+  setting: string;                       // "coastal mountain valley"
+  mood?: string;
+  terrain: TerrainCharacter;
+  biomes: string[];                      // pack-registered biome ids
+  climate: { latitude: number; season: Season; moisture?: number };
+  water: { ocean: boolean; rivers: number; lakes: number; seaLevel: number };
+  landmarks: { kind: string; name?: string; near?: string }[];
+  settlements: { count: number; size: SettlementSize; style: string }[];
+  laws: string;                          // preset id or 'custom'
+  time?: string;
+  weather?: string;
+  constraints?: string[];
+}
+
+export type WorldScale = 'vignette' | 'local' | 'regional' | 'grand';
+export type TerrainCharacter =
+  | 'plains' | 'hills' | 'mountains' | 'alpine' | 'canyon' | 'mesa'
+  | 'islands' | 'floating-islands' | 'mixed';
+export type Season = 'spring' | 'summer' | 'autumn' | 'winter';
+export type SettlementSize = 'hamlet' | 'village' | 'town' | 'city';
+
+export const WORLD_SCALES: WorldScale[] = ['vignette', 'local', 'regional', 'grand'];
+export const TERRAIN_CHARS: TerrainCharacter[] =
+  ['plains', 'hills', 'mountains', 'alpine', 'canyon', 'mesa', 'islands', 'floating-islands', 'mixed'];
+export const SEASONS: Season[] = ['spring', 'summer', 'autumn', 'winter'];
+export const SETTLEMENT_SIZES: SettlementSize[] = ['hamlet', 'village', 'town', 'city'];
+
+export const SCALE_METERS: Record<WorldScale, number> = {
+  vignette: 200, local: 2048, regional: 8192, grand: 16384,
+};
+
+/** pinned generator versions — bump when a generator's output
+    changes so the same seed means the same world per version */
+export const GEN_VERSIONS = {
+  terrain: 1, hydrology: 1, climate: 1, vegetation: 1,
+  settlements: 1, sky: 1, water: 1,
+} as const;
+
+export interface GenerationMeta {
+  seed: number;
+  generatorVersions: Record<string, number>; // terrain, hydrology, climate, vegetation, settlements…
+  spec: WorldSpec | null;
+  extents: { sizeMeters: number; originOffset: [number, number] };
+}
+
+// ── world laws — each flagged simulated | visual-only (§4.9) ──
+export interface WorldLaws {
+  gravity: number;            // m/s²            — SIMULATED
+  atmosphereDensity: number;  // kg/m³           — SIMULATED (models that use it)
+  dayLengthHours: number;     //                 — visual-only
+  axialTilt: number;          // degrees         — visual-only
+  latitude: number;           // degrees         — visual-only (drives sky/climate)
+  seaLevel: number;           // meters          — SIMULATED (terrain/water)
+  baseTemperature: number;    // °C              — visual-only
+  windBase: number;           // m/s             — visual-only
+}
+
+export type LawKey = keyof WorldLaws;
+export const LAW_SIMULATED: Record<LawKey, boolean> = {
+  gravity: true, atmosphereDensity: true, seaLevel: true,
+  dayLengthHours: false, axialTilt: false, latitude: false,
+  baseTemperature: false, windBase: false,
+};
+
+export const EARTH_LAWS: WorldLaws = {
+  gravity: 9.80665, atmosphereDensity: 1.225, dayLengthHours: 24,
+  axialTilt: 23.44, latitude: 45, seaLevel: 0, baseTemperature: 15, windBase: 4,
+};
+export const LAW_PRESETS: Record<string, WorldLaws> = {
+  earth: EARTH_LAWS,
+  moon: { ...EARTH_LAWS, gravity: 1.62, atmosphereDensity: 0, dayLengthHours: 708.7, baseTemperature: -20 },
+  mars: { ...EARTH_LAWS, gravity: 3.71, atmosphereDensity: 0.02, dayLengthHours: 24.66, axialTilt: 25.19, baseTemperature: -63, windBase: 8 },
+};
+
+// ── time + weather (ambient, labeled — not simulated ecology) ──
+export interface WorldTime { dateTime: string; speed: number; season: Season }
+export type WeatherState = 'clear' | 'clouds' | 'rain' | 'snow' | 'storm' | 'fog' | 'dust';
+export const WEATHER_STATES: WeatherState[] = ['clear', 'clouds', 'rain', 'snow', 'storm', 'fog', 'dust'];
+export interface WorldWeather {
+  state: WeatherState;
+  intensity: number;          // 0..1
+  transitioning?: { to: WeatherState; t0: number; t1: number };
+}
+
+// ── deltas — sparse overlays on the generated base (§3.3) ──
+export interface SculptStroke {
+  id: string;
+  tool: 'raise' | 'lower' | 'smooth' | 'flatten' | 'terrace' | 'roughen' | 'slope-limit';
+  center: [number, number];   // world x,z
+  radius: number;             // meters
+  strength: number;           // meters or unitless per tool
+  falloff: 'smooth' | 'linear' | 'sharp';
+  height?: number;            // flatten target
+}
+export interface PaintStroke {
+  id: string; biome: string; center: [number, number]; radius: number; weight: number; // 0..1
+}
+export interface ScatterStroke {
+  id: string; species: string | null; // null = erase
+  center: [number, number]; radius: number; density: number; exclude?: boolean;
+}
+export interface SplineDelta {
+  id: string; kind: 'road' | 'street' | 'path' | 'river' | 'fence';
+  points: [number, number][]; width: number;
+}
+export interface WaterEdit {
+  id: string; kind: 'lake' | 'drain'; center: [number, number]; radius: number; level?: number;
+}
+export interface Region {
+  id: string; name: string;
+  bounds: { x: number; z: number; w: number; h: number };
+  meta?: Record<string, string>;
+}
+export interface WorldDeltas {
+  terrain: SculptStroke[];
+  surface: PaintStroke[];
+  water: WaterEdit[];
+  splines: SplineDelta[];
+  regions: Region[];
+  scatters: ScatterStroke[];
+}
+
+export const emptyDeltas = (): WorldDeltas =>
+  ({ terrain: [], surface: [], water: [], splines: [], regions: [], scatters: [] });
+
+// ── biomes — declared by packs, referenced by id in WorldSpec ──
+export interface Biome {
+  id: string;                    // "temperate", "alpine", "desert"…
+  name: string;
+  /** climate envelope — temperature °C range, moisture 0..1 range,
+      elevation m range the biome tolerates */
+  temp: [number, number];
+  moisture: [number, number];
+  elevation?: [number, number];
+  palette?: { ground?: string; vegetation?: string; accent?: string };
+}
+
+/** the built-in base biome set — packs extend, never replace */
+export const BASE_BIOMES: Biome[] = [
+  { id: 'temperate', name: 'Temperate', temp: [2, 26], moisture: [0.3, 1], palette: { ground: '#5a6b42', vegetation: '#3d5c2e' } },
+  { id: 'alpine', name: 'Alpine', temp: [-15, 12], moisture: [0.2, 1], elevation: [1600, 9000], palette: { ground: '#6b6b66', vegetation: '#2e4a34' } },
+  { id: 'desert', name: 'Desert', temp: [5, 45], moisture: [0, 0.25], palette: { ground: '#c2a878', vegetation: '#7a7a4a' } },
+  { id: 'tropical', name: 'Tropical', temp: [20, 35], moisture: [0.6, 1], palette: { ground: '#4a6b3a', vegetation: '#1f4d26' } },
+  { id: 'tundra', name: 'Tundra', temp: [-30, 8], moisture: [0, 1], palette: { ground: '#8a8a7a', vegetation: '#5a6b5a' } },
+  { id: 'wetland', name: 'Wetland', temp: [5, 30], moisture: [0.8, 1], elevation: [-2, 400], palette: { ground: '#4a5c4a', vegetation: '#3d5c3d' } },
+];
+
+/** a biome id is resolvable when it's in the base set or a
+    registered pack declares it (pack validation happens there) */
+export const KNOWN_BIOME_IDS = BASE_BIOMES.map((b) => b.id);
+
+// ── spawn / avatar / reality ──
+export interface SpawnPoint { id: string; name?: string; position: [number, number, number]; heading: number }
+export interface AvatarState {
+  position: [number, number, number];
+  heading: number;            // radians
+  mode: 'walk' | 'fly' | 'swim';
+}
+export interface RealitySettings {
+  tier: 'R0' | 'R1' | 'R2' | 'R3';
+  quality: 'auto' | 'high' | 'balanced' | 'performance';
+  lockedReference?: string;   // pinned Reality Frame id
+  pinnedFrames: string[];     // frame ids
+}
+
+// ── validation — a malformed or oversized spec is rejected,
+// never partially applied (§4.2, §14) ──
+export interface SpecIssue { field: string; detail: string }
+
+export function validateSpec(s: unknown): { spec?: WorldSpec; issues: SpecIssue[] } {
+  const issues: SpecIssue[] = [];
+  if (!s || typeof s !== 'object') return { issues: [{ field: 'root', detail: 'spec is not an object' }] };
+  const p = s as Partial<WorldSpec>;
+  if (!WORLD_SCALES.includes(p.scale as WorldScale))
+    issues.push({ field: 'scale', detail: `must be one of ${WORLD_SCALES.join('/')}` });
+  if (typeof p.setting !== 'string' || p.setting.length < 3 || p.setting.length > 400)
+    issues.push({ field: 'setting', detail: 'a short description, 3–400 characters' });
+  if (!TERRAIN_CHARS.includes(p.terrain as TerrainCharacter))
+    issues.push({ field: 'terrain', detail: `must be one of ${TERRAIN_CHARS.join('/')}` });
+  if (!Array.isArray(p.biomes) || p.biomes.length > 8 || p.biomes.some((b) => typeof b !== 'string'))
+    issues.push({ field: 'biomes', detail: 'up to 8 biome ids' });
+  if (typeof p.climate?.latitude !== 'number' || Math.abs(p.climate.latitude) > 90)
+    issues.push({ field: 'climate.latitude', detail: '−90…90' });
+  if (!SEASONS.includes(p.climate?.season as Season))
+    issues.push({ field: 'climate.season', detail: `must be one of ${SEASONS.join('/')}` });
+  if (!p.water || typeof p.water.seaLevel !== 'number' || !Number.isFinite(p.water.seaLevel)
+    || (p.water.rivers ?? 0) < 0 || (p.water.rivers ?? 0) > 12
+    || (p.water.lakes ?? 0) < 0 || (p.water.lakes ?? 0) > 24)
+    issues.push({ field: 'water', detail: 'finite seaLevel; rivers ≤12; lakes ≤24' });
+  if (!Array.isArray(p.landmarks) || p.landmarks.length > 12)
+    issues.push({ field: 'landmarks', detail: 'up to 12' });
+  if (!Array.isArray(p.settlements) || p.settlements.length > 6
+    || p.settlements?.some((t) => typeof t.count !== 'number' || t.count < 0 || t.count > 400
+      || !SETTLEMENT_SIZES.includes(t.size) || typeof t.style !== 'string'))
+    issues.push({ field: 'settlements', detail: 'up to 6 settlement specs; count ≤400; known size' });
+  if (typeof p.laws !== 'string' || (p.laws !== 'custom' && !(p.laws in LAW_PRESETS)))
+    issues.push({ field: 'laws', detail: `preset id (${Object.keys(LAW_PRESETS).join('/')}) or "custom"` });
+  if (issues.length) return { issues };
+  return { spec: p as WorldSpec, issues };
+}
+
+export function defaultSpec(setting: string): WorldSpec {
+  return {
+    version: 1, scale: 'local', setting, terrain: 'mixed', biomes: ['temperate'],
+    climate: { latitude: 45, season: 'summer' },
+    water: { ocean: false, rivers: 1, lakes: 0, seaLevel: 0 },
+    landmarks: [], settlements: [], laws: 'earth',
+  };
+}

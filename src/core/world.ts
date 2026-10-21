@@ -19,6 +19,16 @@ import { constructEnabled } from '../state/flags';
 import { canMove, canAttach } from './manipulate';
 import { compareSims } from '../sim/compare';
 import { canonicalJSON } from './hash';
+import { hashString } from './prng';
+import { migrateWorld } from './migrate';
+import {
+  SCHEMA_VERSION, GEN_VERSIONS, SCALE_METERS, EARTH_LAWS, LAW_PRESETS,
+  WEATHER_STATES, SEASONS, emptyDeltas, validateSpec,
+  type WeatherState,
+} from './worldmodel';
+
+const LAW_KEYS = ['gravity', 'atmosphereDensity', 'dayLengthHours', 'axialTilt', 'latitude', 'seaLevel', 'baseTemperature', 'windBase'] as const;
+const DELTA_CAPS = { terrain: 400, surface: 400, scatters: 400, splines: 200, water: 100, regions: 100 } as const;
 
 // entity-level versioning — every mutation of an entity bumps its v.
 // Volatile (excluded from stateHash) so versions never churn the hash.
@@ -26,6 +36,12 @@ function bump(e: Entity | undefined) { if (e) e.v = (e.v ?? 0) + 1; }
 
 export function emptyWorld(seed = Math.floor(Math.random() * 1e6)): WorldState {
   return {
+    schemaVersion: SCHEMA_VERSION,
+    meta: {
+      id: `w-${Math.floor(Math.random() * 1e9).toString(36)}`,
+      title: 'Untitled World', originalIntent: '',
+      createdAt: Date.now(), updatedAt: Date.now(), packs: [],
+    },
     subject: null,
     subjectKind: null,
     representation: 'scene',
@@ -53,7 +69,7 @@ export function cloneWorld(w: WorldState): WorldState {
   copy.participants ??= [{ id: 'you', name: 'You', role: 'owner' }];
   if (copy.subject) copy.subjectId ??= `subject_${copy.seed}_${encodeURIComponent(copy.subject)}`;
   for (const o of copy.objects) if (o.parent === copy.subject) o.parent = copy.subjectId;
-  return copy;
+  return migrateWorld(copy);
 }
 
 function entityId(w: WorldState, kind: string) {
@@ -843,6 +859,130 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         if (i.facet && !w.subject) {
           w.subject = `my ${i.facet}`; w.subjectKind = 'concept'; w.subjectId = entityId(w, 'subject');
         }
+        break;
+      }
+      // ── world-engine ops — the delta log. Geometry derives from
+      //    these sections; the ops themselves are the canonical edit. ──
+      case 'world-generate': {
+        const v = validateSpec(i.spec);
+        if (!v.spec) { w.narrative.events.push(`world spec rejected — ${v.issues[0]?.detail ?? 'invalid'}`); break; }
+        const spec = v.spec;
+        w.generation = {
+          seed: i.seed | 0,
+          generatorVersions: { ...GEN_VERSIONS },
+          spec,
+          extents: { sizeMeters: SCALE_METERS[spec.scale], originOffset: [0, 0] },
+        };
+        w.laws = { ...(LAW_PRESETS[spec.laws] ?? EARTH_LAWS) };
+        w.laws.seaLevel = spec.water.seaLevel;
+        w.time = { dateTime: spec.time ?? '2025-06-21T17:30:00', speed: 1, season: spec.climate.season };
+        w.weather = { state: (WEATHER_STATES.includes(spec.weather as WeatherState) ? spec.weather : 'clear') as WeatherState, intensity: 0.5 };
+        w.deltas = emptyDeltas();
+        w.spawn = { points: [{ id: 'spawn-default', position: [0, 0, 0], heading: 0 }] , default: 'spawn-default' };
+        w.reality = { tier: 'R0', quality: 'auto', pinnedFrames: [] };
+        if (w.meta) w.meta.originalIntent = spec.setting;
+        w.narrative.events.push(`world generated — ${spec.setting} (seed ${i.seed}, ${SCALE_METERS[spec.scale]}m)`);
+        break;
+      }
+      case 'spec-update': {
+        if (!w.generation?.spec) break;
+        const merged = { ...w.generation.spec, ...i.patch, version: 1 as const };
+        const v = validateSpec(merged);
+        if (v.spec) w.generation.spec = v.spec;
+        else w.narrative.events.push(`spec edit rejected — ${v.issues[0]?.detail ?? 'invalid'}`);
+        break;
+      }
+      case 'set-laws': {
+        if (!w.laws) w.laws = { ...EARTH_LAWS };
+        for (const k of LAW_KEYS) {
+          const v = i.laws[k];
+          if (v !== undefined && Number.isFinite(v)) w.laws[k] = v;
+        }
+        break;
+      }
+      case 'world-time': {
+        if (!w.time) w.time = { dateTime: '2025-06-21T12:00:00', speed: 1, season: 'summer' };
+        const t = i.time;
+        if (t.dateTime !== undefined && !Number.isNaN(Date.parse(t.dateTime))) w.time.dateTime = t.dateTime;
+        if (t.speed !== undefined && Number.isFinite(t.speed) && t.speed >= 0 && t.speed <= 3600) w.time.speed = t.speed;
+        if (t.season !== undefined && SEASONS.includes(t.season)) w.time.season = t.season;
+        break;
+      }
+      case 'world-weather': {
+        if (!w.weather) w.weather = { state: 'clear', intensity: 0.5 };
+        const x = i.weather;
+        if (x.state !== undefined && WEATHER_STATES.includes(x.state)) w.weather.state = x.state;
+        if (x.intensity !== undefined) w.weather.intensity = Math.min(1, Math.max(0, x.intensity));
+        if (x.transitioning !== undefined) w.weather.transitioning = x.transitioning;
+        break;
+      }
+      case 'sculpt-terrain': {
+        if (!w.deltas) w.deltas = emptyDeltas();
+        w.deltas.terrain = [...w.deltas.terrain, i.stroke].slice(-DELTA_CAPS.terrain);
+        break;
+      }
+      case 'paint-biome': {
+        if (!w.deltas) w.deltas = emptyDeltas();
+        w.deltas.surface = [...w.deltas.surface, i.stroke].slice(-DELTA_CAPS.surface);
+        break;
+      }
+      case 'scatter-brush': {
+        if (!w.deltas) w.deltas = emptyDeltas();
+        w.deltas.scatters = [...w.deltas.scatters, i.stroke].slice(-DELTA_CAPS.scatters);
+        break;
+      }
+      case 'add-spline': {
+        if (!w.deltas) w.deltas = emptyDeltas();
+        w.deltas.splines = [...w.deltas.splines, i.spline].slice(-DELTA_CAPS.splines);
+        break;
+      }
+      case 'water-edit': {
+        if (!w.deltas) w.deltas = emptyDeltas();
+        w.deltas.water = [...w.deltas.water, i.edit].slice(-DELTA_CAPS.water);
+        break;
+      }
+      case 'name-region': {
+        if (!w.deltas) w.deltas = emptyDeltas();
+        const rest = w.deltas.regions.filter((r) => r.id !== i.region.id && r.name !== i.region.name);
+        w.deltas.regions = [...rest, i.region].slice(-DELTA_CAPS.regions);
+        break;
+      }
+      case 'regen-region': {
+        const region = w.deltas?.regions.find((r) => r.id === i.regionId);
+        if (!region) break;
+        region.meta = {
+          ...region.meta,
+          regenSeed: String(hashString(`${w.generation?.seed ?? w.seed}:${region.id}:${region.meta?.regenSeed ?? '0'}`) >>> 0),
+        };
+        if (i.subSpec && w.generation?.spec) {
+          const v = validateSpec({ ...w.generation.spec, ...i.subSpec });
+          if (v.spec) w.generation.spec = v.spec;
+        }
+        break;
+      }
+      case 'remove-delta': {
+        const list = w.deltas?.[i.section];
+        if (list) (w.deltas as unknown as Record<string, { id: string }[]>)[i.section] = list.filter((d) => d.id !== i.id);
+        break;
+      }
+      case 'set-spawn': {
+        if (!w.spawn) w.spawn = { points: [] };
+        w.spawn.points = [...w.spawn.points.filter((p) => p.id !== i.point.id), i.point].slice(0, 16);
+        w.spawn.default ??= i.point.id;
+        break;
+      }
+      case 'set-avatar': {
+        w.avatar = { position: [0, 0, 0], heading: 0, mode: 'walk', ...w.avatar, ...i.avatar };
+        break;
+      }
+      case 'set-reality': {
+        w.reality = { tier: 'R0', quality: 'auto', pinnedFrames: [], ...w.reality, ...i.settings };
+        break;
+      }
+      case 'world-restore': {
+        // inverse path for whole-section ops (generate/regen/variant)
+        const rw = w as unknown as Record<string, unknown>;
+        for (const [k, v] of Object.entries(i.sections)) rw[k] = v;
         break;
       }
       // interaction intents are handled by the engine (history, save, explain…)

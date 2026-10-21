@@ -1,0 +1,28 @@
+# ADR 0004 — module boundaries enforced by a lint script, not dependency-cruiser
+
+Status: accepted
+
+## Context
+
+§3.1 requires enforced layer boundaries (core → world → construct →
+reality → sim → avatar → packs → sdk → collab → studio → server).
+Violations must fail the gate.
+
+## Decision
+
+`scripts/boundaries.mts` — a ~150-line check that scans `src/**` imports
+and rejects any edge that crosses a layer upward (e.g. `world` importing
+`studio`, `core` importing anything outside `core`). Runs standalone
+(`npm run boundaries`) and in `npm test` so it gates like lint.
+
+## Rejected
+
+- dependency-cruiser — correct tool, but ~40+ transitive deps for a rule
+  we can express in 150 lines; supply-chain surface for zero gain.
+- oxlint import plugins — doesn't implement arbitrary layer rules.
+
+## Consequences
+
++ Boundary violations fail `npm test` alongside everything else.
++ Zero deps.
+− We maintain the rule table ourselves — it's a small literal map.

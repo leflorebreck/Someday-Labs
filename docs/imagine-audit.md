@@ -58,4 +58,51 @@ Baseline (commit `8e2986c`, 2026-06-24): `npm run build` exit 0 (tsc -b + vite; 
 
 - `App.tsx` is one large component (~1000+ lines): new shell gets new components; `App.tsx` mounts unchanged at `/legacy`.
 - Commit coalescing (~900 ms) means tests wait ≥1.5 s after gestures — journey scripts encode this.
+
+---
+
+## World-engine program — audit delta (Phase 0, 2026-07)
+
+Baseline at `a7d505e`: build 0 errors, lint 0/0, `npm test` = smoke + **1071 acceptance checks, 0 failures**, shell smoke 47/47, `test:browser` green, axe 0 serious/critical. The M0–M7 Obsidian-shell program shipped (tokens, kit, routes `/` `/play/:id` `/library` `/s/:p` `/legacy`, ops bus, storage adapter, dock, Home/Library/ShareView, versions/alternates/share-export).
+
+### Capability probe (`scripts/capability-probe.mts`, headless Chrome @ Apple M1)
+
+| Feature | Result |
+|---|---|
+| WebGL2 | ✓ (ANGLE Metal / Apple M1) — 16384 tex, 4× MSAA, 16× aniso |
+| Float RTs | ✓ `EXT_color_buffer_float` + `OES_texture_float_linear` → R1 feasible via WebGL2 |
+| WebGPU | adapter present (not required — R1 targets the WebGL2 path, ADR-0002) |
+| OffscreenCanvas / Workers | ✓ / ✓ |
+| SharedArrayBuffer | ✗ — `crossOriginIsolated` false; workers are message-passing only |
+| WASM SIMD | ✓ — Rapier `rapier3d-compat` viable (ADR-0001) |
+| Cores / memory | 8 / 8 GB (reported) |
+
+### What does NOT exist (all new in this program)
+
+- Terrain generation of any kind: no noise/PRNG, no heightfield, no tiles/streaming/LOD, no hydrology/climate/biome, no vegetation scatter.
+- `WorldSpec`, `laws`, `time`, `weather`, `deltas`, `spawn`, `avatar`, `reality` — none exist on `ImaginationState` (schemaVersion + migrations required, §3.2).
+- Avatar / Be mode: no character controller, no collision vs scene, no enter/exit.
+- Module layers: code is organized by concern (`core` `sim` `space` `construct` …) but no boundary enforcement exists.
+- Pack SDK, R1–R3 realism tiers, workers for heavy work, cloud/accounts, Commons, REST API, embeds.
+- Current spatial renderer draws a single bounded scene (~meters); it does not stream, does not camera-relative-render at km scale, and has no sky/atmosphere/water.
+
+### What maps forward (preserve + promote)
+
+- `ImaginationState` + version graph + ops/intent pipeline → the canonical `WorldState` carries the same entity set plus world sections; one tree, per §3.2.
+- `ops.ts` op/apply/invert + `bus.ts` → operation-bus contract §3.4 (extend with Generate*/Sculpt*/SetLaws ops).
+- `createSpatialView` + `buildScene` → R0 renderer core (morph continuity already solves seamless edits).
+- `Simulation`/run records + dock + pose machinery → §9 runtime contract and §9.4 runs/compare.
+- Assemblies (`marble`/`tower`/`launcher`/`rocket`/`chair`) → Construction Engine templates.
+- Providers (`generation/`) + typed failures + `HybridVisualState` → R2 seam.
+- `session.ts` BroadcastChannel → collab transport seam (ADR-0005).
+- Storage adapter + `projects.ts` → local world persistence (regenerate, don't store tiles).
+
+### Dependency ADRs (`docs/adr/`)
+
+- 0001 Rapier physics + character controller (lazy `rapier3d-compat`; bespoke solvers stay for recorded runs).
+- 0002 `three-gpu-pathtracer` + `three-mesh-bvh` for R1; denoiser deferred; flag-gated.
+- 0003 In-house seeded noise/PRNG (integer-hash, tile-keyed, order-independent).
+- 0004 Boundary lint via `scripts/boundaries.mts` (not dependency-cruiser).
+- 0005 Collab = op-log replication over BroadcastChannel/WS (not Yjs mirror; deferred to M13).
+- Deferred: zip/fflate (M12 exports), server stack (M12), KTX2 (M9 evaluate), OIDN denoiser (M9 evaluate).
 - Gesture commits coalesce; NL utterances route through the same reducer — ops bus wraps `Intent[]`, not a second mutation path.

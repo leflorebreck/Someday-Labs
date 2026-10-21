@@ -3487,4 +3487,106 @@ console.log('\n═══ OPS — the shell command contract ═══');
   ok('reset on an untransformed entity is a no-op', !applyOp(w0, { kind: 'reset-position', id: rail.id }).changed);
 }
 
+console.log('\n═══ WORLD KERNEL — M1 canonical world model ═══');
+{
+  const { applyOp, invertOp } = await import('../src/core/ops');
+  const { validateSpec, defaultSpec, SCALE_METERS, emptyDeltas } = await import('../src/core/worldmodel');
+  const { migrateWorld } = await import('../src/core/migrate');
+  const { hash2, prng, hashString } = await import('../src/core/prng');
+
+  // ── spec validation: malformed specs rejected, never partial ──
+  ok('a valid default spec validates', !!validateSpec(defaultSpec('a valley')).spec);
+  const bad = validateSpec({ ...defaultSpec('x'), scale: 'enormous' });
+  ok('bad scale rejected', !bad.spec && bad.issues.some((i) => i.field === 'scale'));
+  const badSettle = validateSpec({ ...defaultSpec('x'), settlements: [{ count: 9999, size: 'city', style: 'x' }] });
+  ok('oversized settlement rejected', !badSettle.spec);
+  const badLaws = validateSpec({ ...defaultSpec('x'), laws: 'jupiter' });
+  ok('unknown law preset rejected', !badLaws.spec);
+
+  // ── generate: seed + spec → full world sections on canonical state ──
+  let w = emptyWorld(42);
+  const spec = defaultSpec('a coastal mountain valley');
+  spec.biomes = ['temperate', 'alpine'];
+  const gen = applyOp(w, { kind: 'world-generate', spec, seed: 12345 });
+  ok('generate sets generation meta', gen.world.generation?.seed === 12345
+    && gen.world.generation.extents.sizeMeters === SCALE_METERS.local);
+  ok('generate sets laws from the preset', (gen.world.laws?.gravity ?? 0) === 9.80665);
+  ok('generate seeds time + weather', !!gen.world.time && !!gen.world.weather);
+  ok('generate creates empty deltas + spawn + reality', !!gen.world.deltas && !!gen.world.spawn && !!gen.world.reality);
+  ok('generate reports a diff', gen.changed && gen.diff.some((d) => d.field === 'world.spec'));
+
+  // ── same spec + same seed → identical canonical state ──
+  let w2 = emptyWorld(7);
+  const gen2 = applyOp(w2, { kind: 'world-generate', spec, seed: 12345 });
+  ok('same seed + same spec → identical generation',
+    JSON.stringify(gen.world.generation) === JSON.stringify(gen2.world.generation));
+
+  // ── spec-update validates the merged spec ──
+  const upd = applyOp(gen.world, { kind: 'spec-update', patch: { weather: 'storm' } });
+  ok('spec update lands', upd.world.generation?.spec?.weather === 'storm');
+  const badUpd = applyOp(gen.world, { kind: 'spec-update', patch: { scale: 'bogus' as never } });
+  ok('bad spec update is rejected', badUpd.world.generation?.spec?.scale === 'local');
+
+  // ── deltas: sculpt/paint/spline append, remove-delta deletes ──
+  const stroke = { id: 's1', tool: 'raise' as const, center: [10, 10] as [number, number], radius: 30, strength: 8, falloff: 'smooth' as const };
+  const sculpted = applyOp(gen.world, { kind: 'sculpt-terrain', stroke });
+  ok('sculpt stroke appended', sculpted.world.deltas?.terrain.length === 1);
+  const painted = applyOp(sculpted.world, { kind: 'paint-biome', stroke: { id: 'p1', biome: 'alpine', center: [0, 0], radius: 20, weight: 1 } });
+  ok('paint stroke appended to surface', painted.world.deltas?.surface.length === 1);
+  const unstroke = applyOp(sculpted.world, invertOp(gen.world, { kind: 'sculpt-terrain', stroke })[0]!);
+  ok('inverse removes the stroke', unstroke.world.deltas?.terrain.length === 0);
+  const removed = applyOp(painted.world, { kind: 'remove-delta', section: 'surface', id: 'p1' });
+  ok('remove-delta deletes by id', removed.world.deltas?.surface.length === 0);
+
+  // ── regions: name, regen records a deterministic seed bump ──
+  const region = { id: 'r1', name: 'the valley', bounds: { x: 0, z: 0, w: 500, h: 500 } };
+  const named = applyOp(gen.world, { kind: 'name-region', region });
+  ok('region recorded', named.world.deltas?.regions.some((r) => r.id === 'r1'));
+  const regen = applyOp(named.world, { kind: 'regen-region', regionId: 'r1' });
+  const regen2 = applyOp(named.world, { kind: 'regen-region', regionId: 'r1' });
+  ok('regen is deterministic — same input, same regenSeed',
+    regen.world.deltas?.regions[0]?.meta?.regenSeed === regen2.world.deltas?.regions[0]?.meta?.regenSeed
+    && !!regen.world.deltas?.regions[0]?.meta?.regenSeed);
+
+  // ── time/weather/laws validated ──
+  const t2 = applyOp(gen.world, { kind: 'world-time', time: { speed: 999999 } });
+  ok('absurd time speed clamped out', t2.world.time?.speed === 1);
+  const t3 = applyOp(gen.world, { kind: 'world-time', time: { speed: 60, season: 'winter' } });
+  ok('time update lands', t3.world.time?.speed === 60 && t3.world.time?.season === 'winter');
+  const wx = applyOp(gen.world, { kind: 'world-weather', weather: { state: 'storm', intensity: 0.8 } });
+  ok('weather lands', wx.world.weather?.state === 'storm' && wx.world.weather?.intensity === 0.8);
+  const badWx = applyOp(gen.world, { kind: 'world-weather', weather: { state: 'volcano' as never } });
+  ok('invalid weather state rejected', badWx.world.weather?.state !== 'volcano');
+  const lowG = applyOp(gen.world, { kind: 'set-laws', laws: { gravity: 3.71 } });
+  ok('laws merge keeps other fields', lowG.world.laws?.gravity === 3.71 && lowG.world.laws?.seaLevel === 0);
+  const nanG = applyOp(gen.world, { kind: 'set-laws', laws: { gravity: NaN } });
+  ok('NaN law value ignored', nanG.world.laws?.gravity === 9.80665);
+
+  // ── delta caps bound memory ──
+  let big = gen.world;
+  for (let i = 0; i < 410; i++)
+    big = applyOp(big, { kind: 'sculpt-terrain', stroke: { ...stroke, id: `s${i}` } }).world;
+  ok('delta log bounded at the cap', big.deltas?.terrain.length === 400);
+
+  // ── generate inverse restores prior sections ──
+  const ungen = applyOp(gen.world, invertOp(w, { kind: 'world-generate', spec, seed: 12345 })[0]!);
+  ok('generate inverse clears sections', !ungen.world.generation && !ungen.world.deltas);
+
+  // ── migration: a legacy world gains schemaVersion + meta ──
+  const legacy = { ...emptyWorld(1) } as Record<string, unknown>;
+  delete legacy.schemaVersion; delete legacy.meta;
+  const migrated = migrateWorld(legacy as never);
+  ok('legacy world gets schemaVersion + meta', migrated.schemaVersion === 1 && !!migrated.meta?.id);
+  ok('migration is idempotent', migrateWorld(migrated).meta?.id === migrated.meta?.id);
+
+  // ── prng determinism ──
+  ok('hash2 is deterministic', hash2(3, 4, 99) === hash2(3, 4, 99) && hash2(3, 4, 99) !== hash2(3, 4, 100));
+  const r1 = prng(5), r2 = prng(5);
+  ok('prng streams match seed-for-seed', r1() === r2() && r1() === r2());
+  ok('hashString is stable', hashString('imagine') === hashString('imagine'));
+
+  // ── emptyDeltas shape ──
+  ok('emptyDeltas covers all sections', Object.keys(emptyDeltas()).length === 6);
+}
+
 process.exit(failures ? 1 : 0);

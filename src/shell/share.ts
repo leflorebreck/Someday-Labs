@@ -1,6 +1,7 @@
 // Share payload — compressed world in a URL fragment, no backend.
 import { deflate, inflate } from 'pako';
 import type { WorldState } from '../core/types';
+import { migrateWorld } from '../core/migrate';
 
 export interface SharePayload { v: 1; t: string; w: WorldState }
 
@@ -17,6 +18,7 @@ export function encodeShare(title: string, w: WorldState): string {
 export function decodeShare(s: string): SharePayload | null {
   try {
     const p = JSON.parse(new TextDecoder().decode(inflate(b64u.dec(s)))) as SharePayload;
-    return p.v === 1 && p.w && typeof p.w === 'object' ? p : null;
+    if (p.v === 1 && p.w && typeof p.w === 'object') { p.w = migrateWorld(p.w); return p; }
+    return null;
   } catch { return null; }
 }

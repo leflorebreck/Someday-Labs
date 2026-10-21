@@ -13,3 +13,22 @@
 - M5 Tower Topple + Ball-to-Basket + Invention Lab + Rocket Lab + World Creator + challenges — done (`src/construct/towerAssembly.ts` + `launcherAssembly.ts`, `src/sim/launcher.ts` vacuum-ballistics solver, `src/motion/towerPose.ts` spin + `launcherPose.ts` ball over existing pose variants, tower shares the chair topple solver via `simulateTip`; interpreter: launcher `fire/take the shot` gated to live model — topple words keep the stated-push param path every column shares; `blocks` count param grows above the standing top, deletions never resurrect; Home EXPLORE cards map all six M5 experiences; 1035 checks 0 fail, shell smoke 32/32)
 - M6 versions + run history compare + variants/branching + share/export/capture — done (versions + directions drawers, alternates tray, compare delta table, share-link popover, PNG capture + JSON export; version restore clears playback/compare; acceptance +9, shell smoke +14)
 - M7 polish + a11y (axe) + perf + visual QA 4 sizes + e2e + docs — done (`scripts/a11y.mts` axe gate — 0 serious/critical, fixed dock release-button label mismatch; `scripts/visual-qa.mts` four-size captures to `docs/screens/after/`; fixed mobile title-chip overflow past 390px; `browser.ts` repointed to `/legacy` + say() wait 1150→1400ms flake fix; `docs/KNOWN_LIMITATIONS.md`; full gate: build 0 err, lint 0/0, 1071 checks 0 fail, shell smoke 47/47, test:browser green)
+
+## World-engine program (M0–M15)
+
+- W-M0 world audit + capability probe + ADRs — done (`scripts/capability-probe.mts`: WebGL2+float+WebGPU+workers+WASM-SIMD on M1, no SAB; ADRs 0001–0005; audit delta in `docs/imagine-audit.md`)
+- W-M1 kernel: WorldSpec + sections on ImaginationState, world ops→intents→reducer, seeded PRNG, migrateWorld at every load boundary, generator + pack contracts, boundaries gate — done (`src/core/{worldmodel,prng,migrate,generator,pack}.ts`, 17 world op kinds in `core/ops.ts`, `scripts/boundaries.mts` w/ 17 grandfathered edges wired into `npm test`; 32 M1 checks; full gate: build 0 err, lint 0/0, 1076 checks 0 fail)
+- W-M2 world-first shell + tokens + Gallery + Build workspace — pending
+- W-M3 world generation core: terrain, erosion, hydrology, climate/biomes, tiles, streaming/LOD, workers, progressive — pending
+- W-M4 R0 realism: atmosphere, sky, clouds, shading, weather, time, physical camera, adaptive quality — pending
+- W-M5 builder: intent→WorldSpec→world, brushes, NL commands, regions, Surprise me, P0 presets, regen — pending
+- W-M6 Be mode: avatar, colliders, interaction, map/teleport, ambient life, Build↔Be — pending
+- W-M7 settlements, roads, architecture, interiors — pending
+- W-M8 Construction Engine in worlds: structures, props, vehicles, import, critic loop — pending
+- W-M9 Reality R1–R3: bounded path tracing, photo mode, fidelity, materials, provenance — pending
+- W-M10 simulation platform: runtime contract, Rapier, world laws, Rocket Lab in-world — pending
+- W-M11 Gallery, onboarding, Library, presets, branches/evolution, challenges — pending
+- W-M12 persistence, cloud, sharing, export — pending
+- W-M13 Shared Idea + Commons — pending
+- W-M14 developer platform: SDK, REST API, embeddable viewer, docs — pending
+- W-M15 hardening: trust, observability, a11y, perf, visual QA, full e2e, docs — pending

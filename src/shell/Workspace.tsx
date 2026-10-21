@@ -57,6 +57,9 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const [cmdResult, setCmdResult] = useState<string | null>(null);
   const [viewErr, setViewErr] = useState(false);
   const [shareLink, setShareLink] = useState<string | null>(null);
+  const [be, setBe] = useState(false);               // M6 — inside the world at human scale
+  const [places, setPlaces] = useState(false);
+  const [avatarHud, setAvatarHud] = useState<{ x: number; y: number; z: number; mode: string } | null>(null);
   const viewRef = useRef<SpatialView | WorldView | null>(null);
   const viewKind = useRef<'spatial' | 'world' | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -134,6 +137,27 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     viewRef.current?.setGhost(snap.ghostPose);
   }, [snap]);
 
+  const worldView = () => (viewKind.current === 'world' ? viewRef.current as WorldView : null);
+  const beRef = useRef(false);
+
+  // ── M6 Be ↔ Build. Entering reads the canonical avatar (or the
+  //    default spawn); leaving writes where you stood back through
+  //    the bus so a saved world remembers it. ──
+  const enterWorld = () => {
+    const wv = worldView(); const w = worldRef.current;
+    if (!wv || !w?.generation) return;
+    const spawn = w.spawn?.points.find((p) => p.id === w.spawn?.default) ?? w.spawn?.points[0];
+    const at = w.avatar ?? { position: spawn?.position ?? [0, 0, 0], heading: spawn?.heading ?? 0, mode: 'walk' as const };
+    wv.enter(at);
+    beRef.current = true; setBe(true); setTool('select'); setPlaces(false);
+  };
+  const leaveWorld = () => {
+    const wv = worldView();
+    const a = wv?.leave() ?? null;
+    beRef.current = false; setBe(false); setAvatarHud(null);
+    if (a) bus.apply({ kind: 'set-avatar', avatar: a }, 'left the world');
+  };
+
   // keyboard
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -144,6 +168,8 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       if (e.key === 'Tab') { e.preventDefault(); setChrome((c) => !c); }
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === 'z') { e.preventDefault(); engine.undo(); }
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); engine.redo(); }
+      // Be mode owns WASD/space/F — only Esc (leave) and Tab reach the shell
+      if (beRef.current) { if (e.key === 'Escape') leaveWorld(); return; }
       if (e.key === 'Escape') engine.selectEntity(null);
       if (e.key === 'v') setTool('select');
       if (e.key === 'r') setTool('rotate');
@@ -162,6 +188,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     };
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- leaveWorld is a stable render-scope closure; the effect rebinds on snap anyway
   }, [engine, bus, snap]);
 
   const world = snap?.world ?? null;
@@ -190,7 +217,18 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       : null);
   const pb = snap?.playback ?? null;
 
-  const worldView = () => (viewKind.current === 'world' ? viewRef.current as WorldView : null);
+  // the HUD reads the live (derived) avatar — never canonical state
+  useEffect(() => {
+    if (!be) return;
+    const t = setInterval(() => {
+      const a = worldView()?.avatar();
+      if (a) setAvatarHud({ x: a.position[0], y: a.position[1], z: a.position[2], mode: a.mode });
+    }, 200);
+    return () => clearInterval(t);
+  }, [be]);
+  // a renderer swap (world → object scene) ends Be mode
+  useEffect(() => { if (!isWorld && beRef.current) { beRef.current = false; setBe(false); } }, [isWorld]);
+
   const BRUSH_TOOLS = ['raise', 'lower', 'lake', 'region'] as const;
   const BRUSH_RADIUS = 30;
 
@@ -283,6 +321,9 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     // a generated world answers world-shaped commands first — the
     // object interpreter stays as the fallback for everything else
     if (before?.generation) {
+      // Be/Build are view transitions, not state — handled here, honestly
+      if (/^(enter|walk into|step into|go inside|be in|let me in)\b/i.test(text.trim())) { enterWorld(); setCmdResult('inside the world'); setTimeout(() => setCmdResult(null), 3000); return; }
+      if (/^(leave|exit|back to build|fly out|step out)\b/i.test(text.trim())) { leaveWorld(); setCmdResult('back to build'); setTimeout(() => setCmdResult(null), 3000); return; }
       const wc = interpretWorldCommand(text, before, lastHit.current ?? undefined);
       if (wc) {
         if (!wc.ops.length) { toast(wc.caption, { tone: 'warn' }); return; }
@@ -409,8 +450,43 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         {/* world bar — real ops on a generated world */}
         {world?.generation && <WorldBar world={world} bus={bus} />}
 
+        {/* M6 — Build ↔ Be. One world, two ways to stand in it. */}
+        {isWorld && (
+          <div className="glass modeswitch" role="tablist" aria-label="Build or Be">
+            <button role="tab" aria-selected={!be} className={!be ? 'on' : ''} onClick={() => be && leaveWorld()}>Build</button>
+            <button role="tab" aria-selected={be} className={be ? 'on' : ''} onClick={() => !be && enterWorld()}>Be</button>
+          </div>
+        )}
+        {be && (
+          <div className="glass behud" role="status" aria-label="Inside the world">
+            <span className="behud-mode">{avatarHud?.mode ?? 'walk'}</span>
+            <span className="behud-pos mono">{avatarHud ? `${avatarHud.x.toFixed(0)}, ${avatarHud.z.toFixed(0)} · ${avatarHud.y.toFixed(1)} m` : '…'}</span>
+            <span className="behud-keys">WASD move · Space jump · Shift run · F fly · drag to look · Esc leave</span>
+            <div className="behud-actions">
+              <Btn variant="secondary" active={places} onClick={() => setPlaces((p) => !p)} aria="Places">Places</Btn>
+              <Btn variant="secondary" aria="Set spawn here" onClick={() => {
+                const a = worldView()?.avatar(); if (!a) return;
+                bus.apply({ kind: 'set-spawn', point: { id: 'spawn-default', name: 'home', position: a.position, heading: a.heading } }, 'spawn set here');
+                toast('You\'ll start here next time');
+              }}>Set spawn here</Btn>
+              <Btn variant="primary" onClick={leaveWorld} aria="Leave the world">Leave</Btn>
+            </div>
+            {places && (
+              <div className="behud-places" role="list" aria-label="Places">
+                {(world?.spawn?.points ?? []).map((p) => (
+                  <button key={p.id} role="listitem" onClick={() => worldView()?.teleport(p.position[0], p.position[2])}>◉ {p.name ?? p.id}</button>
+                ))}
+                {(world?.deltas?.regions ?? []).map((r) => (
+                  <button key={r.id} role="listitem" onClick={() => worldView()?.teleport(r.bounds.x, r.bounds.z)}>◎ {r.name}</button>
+                ))}
+                {!(world?.spawn?.points?.length || world?.deltas?.regions?.length) && <span className="behud-empty">mark a region in Build to teleport to it</span>}
+              </div>
+            )}
+          </div>
+        )}
+
         {/* tool rail — object tools for scenes, world brushes for generated worlds */}
-        <div className="glass tool-rail" role="toolbar" aria-label="Tools">
+        {!be && <div className="glass tool-rail" role="toolbar" aria-label="Tools">
           <Btn variant="icon" tip="Select / fly" kbd="V" active={tool === 'select'} onClick={() => setTool('select')} aria="Select tool"><I.ISelect /></Btn>
           {!isWorld && <>
             <Btn variant="icon" tip="Rotate (drag the ring)" kbd="R" active={tool === 'rotate'} onClick={() => setTool('rotate')} aria="Rotate tool"><I.IRotate /></Btn>
@@ -425,10 +501,10 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
           <div className="sep" />
           <Btn variant="icon" tip="Reset view" kbd="0" onClick={() => viewRef.current?.resetView()} aria="Reset camera"><I.ITarget /></Btn>
           <Btn variant="icon" tip="Objects" active={outline} onClick={() => setOutline((o) => !o)} aria="Object list"><I.ILibrary /></Btn>
-        </div>
+        </div>}
 
         {/* regions strip — named places + honest regen controls */}
-        {isWorld && (world?.deltas?.regions.length ?? 0) > 0 && (
+        {isWorld && !be && (world?.deltas?.regions.length ?? 0) > 0 && (
           <div className="glass regionbar" role="list" aria-label="Named regions">
             {world!.deltas!.regions.map((r) => (
               <span key={r.id} className="region-chip" role="listitem">
@@ -457,7 +533,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         </div>}
 
         {/* object list */}
-        {outline && <div className="glass outline" role="tree" aria-label="Scene objects">
+        {outline && !be && <div className="glass outline" role="tree" aria-label="Scene objects">
           <div className="outline-head"><span>OBJECTS</span><span>{objects.length}</span></div>
           <div className="outline-list">
             {objects.map((o) => (
@@ -472,7 +548,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         </div>}
 
         {/* inspector */}
-        <div className={`glass inspector ${details ? '' : ''}`} role="complementary" aria-label="Inspector">
+        {!be && <div className="glass inspector" role="complementary" aria-label="Inspector">
           <div className="inspector-head">
             <strong>{selected ? selected.name : 'Scene'}</strong>
             <small>{selected ? (selObj?.material ?? selected.kind) : world?.subject ?? 'nothing selected'}</small>
@@ -526,7 +602,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
               ))}
             </div>
           )}
-        </div>
+        </div>}
 
         {/* command bar */}
         <div className="command">

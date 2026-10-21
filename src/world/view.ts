@@ -14,6 +14,8 @@ import { heightAt } from './terrain';
 import { specBiomes } from './climate';
 import { treeSpots } from './vegetation';
 import { hashf3 } from '../core/prng';
+import type { AvatarState } from '../core/worldmodel';
+import { bodyFrom, stepAvatar, toState, EYE_HEIGHT, type AvatarBody } from '../avatar/controller';
 
 /** merge two indexed BufferGeometries (position/normal only) —
     enough for the two-primitive tree; no three/examples dep. */
@@ -77,6 +79,12 @@ export class WorldView {
   private vel = new THREE.Vector3();
   private look = { yaw: Math.PI * 0.75, pitch: -0.35 };
   private editing = false;   // a brush tool is active — drag edits terrain, not the camera
+  // ── Be mode — the camera rides a kinematic avatar on the terrain ──
+  private mode: 'build' | 'be' = 'build';
+  private body: AvatarBody | null = null;
+  private jumpLatch = false;
+  private flyLatch = false;
+  private buildCam: { position: THREE.Vector3; look: { yaw: number; pitch: number } } | null = null;
   private raycaster = new THREE.Raycaster();
   private brushRing: THREE.Mesh | null = null;
   private disposers: (() => void)[] = [];
@@ -159,10 +167,52 @@ export class WorldView {
     this.camera.position.set(this.bounds * 0.5, Math.max(500, this.bounds * 0.38), this.bounds * 0.5 + this.bounds * 0.34);
     this.look = { yaw: 0, pitch: -0.5 };
   }
-  /** fly the camera to a world position (map/teleport seam, M6) */
+  /** fly the camera to a world position; in Be mode this teleports
+      the avatar onto the ground there instead. */
   flyTo(x: number, z: number, alt = 120) {
+    if (this.mode === 'be' && this.body) { this.teleport(x, z); return; }
     this.camera.position.set(x, alt, z + alt * 1.2);
   }
+
+  // ── M6 Be mode ─────────────────────────────────────────────
+  /** terrain height at a world point — the controller's ground. */
+  groundAt = (x: number, z: number) => {
+    const gen = this.world.generation!;
+    return heightAt(gen.spec!, gen.seed, this.world.deltas?.terrain ?? [], x, z, this.world.deltas?.regions);
+  };
+
+  /** step into the world at `at` (canonical avatar or spawn point).
+      The build camera is remembered so leaving returns you to it. */
+  enter(at: AvatarState) {
+    if (this.mode === 'build') this.buildCam = { position: this.camera.position.clone(), look: { ...this.look } };
+    this.mode = 'be';
+    this.body = bodyFrom(at);
+    // never spawn under the ground
+    const g = this.groundAt(at.position[0], at.position[2]);
+    if (this.body.position[1] < g) this.body.position[1] = g;
+    this.look = { yaw: at.heading, pitch: 0 };
+    this.setEditing(false);
+  }
+
+  /** back to the build camera; returns the avatar's canonical slice
+      so the caller can persist where you were standing. */
+  leave(): AvatarState | null {
+    const out = this.body ? toState(this.body) : null;
+    this.mode = 'build';
+    this.body = null;
+    if (this.buildCam) { this.camera.position.copy(this.buildCam.position); this.look = { ...this.buildCam.look }; }
+    return out;
+  }
+
+  teleport(x: number, z: number) {
+    if (!this.body) return;
+    this.body.position = [x, this.groundAt(x, z), z];
+    this.body.velocity = [0, 0, 0];
+  }
+
+  /** live avatar (derived; canonical only when `leave`/save writes it) */
+  avatar(): AvatarState | null { return this.body ? toState(this.body) : null; }
+  isBe() { return this.mode === 'be'; }
 
   // ── M5 brushes — raycast the terrain, preview the stroke ────
   /** world (x,z) under a viewport fraction, or null off-terrain. */
@@ -518,19 +568,32 @@ export class WorldView {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.tick);
     const t = performance.now();
-    // fly
-    const sp = (this.keys.has('shift') ? 480 : 140) * (1 / 60);
+    const frameDt = Math.min(0.1, (t - this.lastT) / 1000);
     const f = new THREE.Vector3(-Math.sin(this.look.yaw) * Math.cos(this.look.pitch), Math.sin(this.look.pitch), -Math.cos(this.look.yaw) * Math.cos(this.look.pitch));
-    const r = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0, 1, 0)).normalize();
-    if (this.keys.has('w') || this.keys.has('arrowup')) this.vel.addScaledVector(f, sp);
-    if (this.keys.has('s') || this.keys.has('arrowdown')) this.vel.addScaledVector(f, -sp);
-    if (this.keys.has('a') || this.keys.has('arrowleft')) this.vel.addScaledVector(r, -sp);
-    if (this.keys.has('d') || this.keys.has('arrowright')) this.vel.addScaledVector(r, sp);
-    if (this.keys.has('q') || this.keys.has(' ')) this.vel.y += sp;
-    if (this.keys.has('e')) this.vel.y -= sp;
-    this.camera.position.add(this.vel);
-    this.vel.multiplyScalar(0.82);
-    this.camera.position.y = Math.max(this.camera.position.y, -500);
+    const k = this.keys;
+    const axis = (neg: string[], pos: string[]) => (pos.some((x) => k.has(x)) ? 1 : 0) - (neg.some((x) => k.has(x)) ? 1 : 0);
+    if (this.mode === 'be' && this.body) {
+      // Be — the controller owns position; the camera rides the eyes
+      const jump = k.has(' ') && !this.jumpLatch; this.jumpLatch = k.has(' ');
+      const toggleFly = k.has('f') && !this.flyLatch; this.flyLatch = k.has('f');
+      this.body = stepAvatar(this.body, {
+        forward: axis(['s', 'arrowdown'], ['w', 'arrowup']), strafe: axis(['a', 'arrowleft'], ['d', 'arrowright']),
+        up: this.body.mode === 'walk' ? (jump ? 1 : 0) : axis(['e', 'c'], ['q', ' ']),
+        sprint: k.has('shift'), yaw: this.look.yaw, toggleFly,
+      }, frameDt, this.groundAt, this.world.laws ?? EARTH_LAWS, this.world.laws?.seaLevel ?? -Infinity);
+      const eye = this.body.mode === 'swim' ? 0.4 : EYE_HEIGHT;
+      this.camera.position.set(this.body.position[0], this.body.position[1] + eye, this.body.position[2]);
+    } else {
+      // Build — free fly
+      const sp = (k.has('shift') ? 480 : 140) * (1 / 60);
+      const r = new THREE.Vector3().crossVectors(f, new THREE.Vector3(0, 1, 0)).normalize();
+      this.vel.addScaledVector(f, sp * axis(['s', 'arrowdown'], ['w', 'arrowup']));
+      this.vel.addScaledVector(r, sp * axis(['a', 'arrowleft'], ['d', 'arrowright']));
+      this.vel.y += sp * axis(['e'], ['q', ' ']);
+      this.camera.position.add(this.vel);
+      this.vel.multiplyScalar(0.82);
+      this.camera.position.y = Math.max(this.camera.position.y, -500);
+    }
     const lookAt = this.camera.position.clone().add(f);
     this.camera.lookAt(lookAt);
     // stream around the camera

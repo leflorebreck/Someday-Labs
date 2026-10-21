@@ -113,6 +113,28 @@ await page.waitForTimeout(1400);
 ok('"make it snow" lands as world-weather', (await world()).weather?.state === 'snow');
 await page.screenshot({ path: 'docs/screens/after/worldbar-1440.png' });
 
+// ── M6: Be mode — enter at human scale, walk on the terrain, leave ──
+console.log('\n═══ BE MODE — enter, walk, leave ═══');
+await page.locator('.modeswitch [role="tab"]', { hasText: 'Be' }).click();
+await page.waitForTimeout(1500); // fall to the ground + tiles at ground LOD
+ok('the Be HUD shows up', await page.locator('.behud').isVisible());
+ok('build chrome hides inside the world', !(await page.locator('.tool-rail').isVisible()) && !(await page.locator('.inspector').isVisible()));
+const hud0 = await page.locator('.behud-pos').textContent();
+await page.mouse.click(wb.x + wb.width * 0.5, wb.y + wb.height * 0.5); // focus the viewport
+await page.keyboard.down('w');
+await page.waitForTimeout(1200);
+await page.keyboard.up('w');
+await page.waitForTimeout(400);
+const hud1 = await page.locator('.behud-pos').textContent();
+ok('walking moves the avatar', hud0 !== hud1, `${hud0} → ${hud1}`);
+await page.screenshot({ path: 'docs/screens/after/be-1440.png' });
+ok('the canonical state is untouched while walking', !(await world()).avatar);
+await page.locator('.behud').getByRole('button', { name: 'Leave the world' }).click();
+await page.waitForTimeout(1400);
+const av = (await world()).avatar;
+ok('leaving persists the avatar through the bus', !!av && av.mode === 'walk', JSON.stringify(av));
+ok('build chrome returns', await page.locator('.tool-rail').isVisible());
+
 console.log('\n═══ WORKSPACE ═══');
 await page.goto('http://localhost:5199/play?idea=' + encodeURIComponent('a marble run'));
 await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 15000 });

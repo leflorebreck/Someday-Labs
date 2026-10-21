@@ -300,8 +300,25 @@
 .region-chip button { background: none; border: none; color: var(--fg-2); font-size: 12px; padding: 2px 4px; border-radius: 4px; cursor: pointer; }
 .region-chip button:hover { color: var(--fg-0); background: var(--glass-hi); }
 
+/* M6 — Build ↔ Be switch + the Be HUD */
+.modeswitch { position: absolute; top: var(--s-3); left: 50%; transform: translateX(-50%); z-index: 22; display: flex; gap: 2px; padding: 3px; border-radius: var(--r-pill); }
+.modeswitch button { height: 30px; padding: 0 var(--s-4); border-radius: var(--r-pill); font: 500 var(--t-13)/1 var(--font-ui); color: var(--fg-1); transition: all var(--dur-1) var(--ease); }
+.modeswitch button:hover { color: var(--fg-0); }
+.modeswitch button.on { background: var(--spark); color: #0b0d14; font-weight: 620; }
+.behud { position: absolute; left: var(--s-3); bottom: var(--s-4); z-index: 24; display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3) var(--s-4); border-radius: var(--r-12); max-width: min(420px, 60vw); }
+.behud-mode { font: 500 var(--t-12)/1 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--spark-b); }
+.behud-pos { font-size: var(--t-13); color: var(--fg-0); }
+.behud-keys { font-size: var(--t-12); color: var(--fg-2); }
+.behud-actions { display: flex; gap: var(--s-2); flex-wrap: wrap; margin-top: var(--s-1); }
+.behud-places { display: flex; flex-direction: column; gap: 2px; margin-top: var(--s-1); border-top: 1px solid var(--hairline); padding-top: var(--s-2); max-height: 160px; overflow-y: auto; }
+.behud-places button { text-align: left; padding: 6px var(--s-2); border-radius: var(--r-8); font-size: var(--t-13); color: var(--fg-1); }
+.behud-places button:hover { background: var(--glass-hi); color: var(--fg-0); }
+.behud-empty { font-size: var(--t-12); color: var(--fg-2); }
+
 /* responsive */
 @media (max-width: 860px) {
+  .modeswitch { top: 60px; }
+  .behud { left: var(--s-3); right: var(--s-3); max-width: none; bottom: 132px; }
   .title-chip input { width: 24vw; min-width: 56px; }
   .title-chip .save-status { display: none; }
   .inspector { top: 68px; bottom: auto; left: var(--s-3); right: var(--s-3); width: auto; max-height: 38%; overflow-y: auto; }

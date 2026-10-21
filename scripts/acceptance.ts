@@ -3742,4 +3742,65 @@ console.log('\n═══ WORLD BUILDER — M5 commands + regions ═══');
   ok('defaultSpec validates', validateSpec(defaultSpec('x')).spec !== null);
 }
 
+console.log('\n═══ BE MODE — M6 avatar controller ═══');
+{
+  const { stepAvatar, bodyFrom, idleInput, toState, EYE_HEIGHT, JUMP_SPEED } = await import('../src/avatar/controller');
+  const { EARTH_LAWS } = await import('../src/core/worldmodel');
+  const { applyIntents, emptyWorld } = await import('../src/core/world');
+  const { applyOp } = await import('../src/core/ops');
+  const { WORLD_PRESETS } = await import('../src/world/presets');
+  const { heightAt } = await import('../src/world/terrain');
+  const flat = () => 10;
+  const run = (steps: number, body = bodyFrom({ position: [0, 40, 0], heading: 0, mode: 'walk' }), input = idleInput(), ground = flat, sea = -Infinity) => {
+    let b = body;
+    for (let i = 0; i < steps; i++) b = stepAvatar(b, input, 1 / 60, ground, EARTH_LAWS, sea);
+    return b;
+  };
+  // gravity brings a dropped avatar to the ground and keeps it there
+  const landed = run(240);
+  ok('a dropped avatar lands on the ground', Math.abs(landed.position[1] - 10) < 1e-6 && landed.grounded);
+  ok('eye height is human scale', EYE_HEIGHT > 1.5 && EYE_HEIGHT < 1.9);
+  // walking forward at yaw 0 moves -z at walk speed
+  const walked = run(60, landed, { ...idleInput(0), forward: 1 });
+  ok('walking forward moves -z', walked.position[2] < -3.5 && walked.position[2] > -4.6 && Math.abs(walked.position[0]) < 1e-6);
+  const sprinted = run(60, landed, { ...idleInput(0), forward: 1, sprint: true });
+  ok('sprint is faster than walking', Math.abs(sprinted.position[2]) > Math.abs(walked.position[2]) * 2);
+  // jump leaves the ground then returns — the arc peaks near v²/2g
+  let b = stepAvatar(landed, { ...idleInput(), up: 1 }, 1 / 60, flat, EARTH_LAWS);
+  let peak = b.position[1];
+  for (let i = 0; i < 120; i++) { b = stepAvatar(b, idleInput(), 1 / 60, flat, EARTH_LAWS); peak = Math.max(peak, b.position[1]); }
+  const expectPeak = 10 + (JUMP_SPEED * JUMP_SPEED) / (2 * EARTH_LAWS.gravity);
+  ok('jump arc peaks near v²/2g and lands again', peak - 10 > 1.0 && Math.abs(peak - expectPeak) < 0.25 && b.grounded);
+  // fly ignores gravity; toggling back to walk falls
+  const flyer = run(60, { ...landed, mode: 'fly' }, { ...idleInput(), up: 1 });
+  ok('fly climbs against gravity', flyer.position[1] > 10 + 5);
+  const toggled = stepAvatar(flyer, { ...idleInput(), toggleFly: true }, 1 / 60, flat, EARTH_LAWS);
+  ok('toggleFly returns to walk', toggled.mode === 'walk');
+  // water: ground below sea level → swim, capped at the surface
+  const swimmer = run(180, bodyFrom({ position: [0, 5, 0], heading: 0, mode: 'walk' }), idleInput(), () => -20, 0);
+  ok('below sea level the avatar swims at the surface', swimmer.mode === 'swim' && Math.abs(swimmer.position[1]) < 0.01);
+  // never below the real terrain
+  const spec = WORLD_PRESETS[1].spec, seed = 11;
+  const g = (x: number, z: number) => heightAt(spec, seed, [], x, z);
+  const hiker = run(600, bodyFrom({ position: [200, 2000, 200], heading: 1.2, mode: 'walk' }), { ...idleInput(1.2), forward: 1 }, g);
+  ok('walking real terrain never sinks under it', hiker.position[1] >= g(hiker.position[0], hiker.position[2]) - 1e-6);
+  // deterministic
+  const a1 = run(90, undefined, { ...idleInput(0.3), forward: 1, strafe: -1 }, g);
+  const a2 = run(90, undefined, { ...idleInput(0.3), forward: 1, strafe: -1 }, g);
+  ok('controller is deterministic', JSON.stringify(a1) === JSON.stringify(a2));
+  // canonical ops: set-avatar / set-spawn land and survive generate
+  let w = applyIntents(emptyWorld(), [{ type: 'world-generate', spec, seed }]);
+  w = applyIntents(w, [{ type: 'set-avatar', avatar: toState(hiker) }]);
+  ok('set-avatar lands canonical position + mode', w.avatar?.mode === 'walk' && Math.abs((w.avatar?.position[0] ?? 0) - +hiker.position[0].toFixed(2)) < 1e-6);
+  w = applyIntents(w, [{ type: 'set-spawn', point: { id: 'spawn-default', name: 'home', position: [1, 2, 3], heading: 0.5 } }]);
+  ok('set-spawn replaces the default spawn in place', w.spawn?.points.length === 1 && w.spawn.points[0].name === 'home');
+  ok('toState rounds to centimeters', toState(hiker).position.every((v) => Math.abs(v * 100 - Math.round(v * 100)) < 1e-6));
+  // the bus-visible diff covers avatar/spawn ops — same hole that
+  // dropped regen-region would have dropped "leave the world"
+  const av = applyOp(w, { kind: 'set-avatar', avatar: { position: [7, 8, 9], heading: 1, mode: 'walk' } });
+  ok('set-avatar reports a diff through applyOp', av.changed && av.diff.some((d) => d.field === 'world.avatar'));
+  const sp = applyOp(w, { kind: 'set-spawn', point: { id: 'spawn-2', position: [4, 5, 6], heading: 0 } });
+  ok('set-spawn reports a diff through applyOp', sp.changed && sp.diff.some((d) => d.field === 'world.spawn'));
+}
+
 process.exit(failures ? 1 : 0);

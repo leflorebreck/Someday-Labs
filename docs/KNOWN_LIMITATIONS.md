@@ -25,6 +25,14 @@ Stated plainly, so nothing in the product implies more than it does.
 
 - Shared spaces sync over `BroadcastChannel` — **same device, same origin only**. Two windows on one machine are real peers; remote transport is future work and the UI says so.
 
+## World engine
+
+- **The avatar is a kinematic capsule**, not rigid-body physics: gravity/contact on the heightfield, wall push-out on building shells, swim at sea level. It does not model momentum, step climbing, or object interaction.
+- **Buildings are enterable shells** — walls with a real door gap, a floor slab, a roof. Interiors have no furnishings or windows yet.
+- **Roads are surface ribbons**, not a navmesh — they follow the terrain and are for reading a town's structure, not for driving simulation.
+- **Settlement placement is best-fit seeded search** — on mountains the "flattest" spot may still be a bench; lots flatten into pads so buildings sit true, but street slope is unconstrained.
+- **Regions regen re-rolls the patch's terrain** blended at the bounds; it does not re-roll vegetation/structures inside it.
+
 ## Shell coverage
 
 - The legacy app remains at `/legacy` and is covered by `scripts/browser.ts`.

@@ -5,6 +5,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import { fbm, ridged, warp } from './noise';
+import { settlementsFor } from './settlements';
 import type { WorldSpec, SculptStroke, Region } from '../core/worldmodel';
 import { SCALE_METERS } from '../core/worldmodel';
 import { hashString } from '../core/prng';
@@ -88,10 +89,10 @@ export function applyStrokes(strokes: SculptStroke[], x: number, z: number, base
   return h;
 }
 
-/** the sample a renderer or solver should use. Regions carrying a
-    `meta.regenSeed` re-roll their patch: inside the bounds the field
-    is resampled with the regen seed, blended out over the margin. */
-export function heightAt(spec: WorldSpec, seed: number, strokes: SculptStroke[], x: number, z: number, regions?: Region[]): number {
+/** the heightfield before settlement pads — base + regen + strokes.
+    Settlement layout samples THIS (never the padded field) so the
+    town plan and the pads always agree. */
+export function naturalHeight(spec: WorldSpec, seed: number, strokes: SculptStroke[], x: number, z: number, regions?: Region[]): number {
   let h = baseHeight(spec, seed, x, z);
   if (regions) {
     for (const r of regions) {
@@ -110,4 +111,50 @@ export function heightAt(spec: WorldSpec, seed: number, strokes: SculptStroke[],
     }
   }
   return applyStrokes(strokes, x, z, h);
+}
+
+// building pads — every lot flattens to its natural center height,
+// feathered over 4 m, so towns sit on real benches instead of
+// hovering over slopes. Derived from (spec, seed, regions) — a
+// deterministic function of canonical state, memoized per spec.
+interface Pad { x: number; z: number; hw: number; hd: number; yaw: number; y: number }
+const padCache = new Map<string, Pad[]>();
+function padsFor(spec: WorldSpec, seed: number, regions?: Region[]): Pad[] {
+  const key = `${seed}|${JSON.stringify(spec.settlements)}|${JSON.stringify(regions ?? [])}|${spec.scale}|${spec.terrain}|${spec.water.seaLevel}`;
+  let pads = padCache.get(key);
+  if (pads) return pads;
+  if (padCache.size > 6) padCache.clear();
+  const ground = (x: number, z: number) => naturalHeight(spec, seed, [], x, z, regions);
+  pads = [];
+  for (const st of settlementsFor(spec, seed, ground, spec.water.seaLevel)) {
+    for (const b of st.buildings) {
+      pads.push({ x: b.x, z: b.z, hw: b.w / 2 + 1.5, hd: b.d / 2 + 1.5, yaw: b.yaw, y: ground(b.x, b.z) });
+    }
+  }
+  padCache.set(key, pads);
+  return pads;
+}
+
+function applyPads(pads: Pad[], x: number, z: number, h: number): number {
+  for (const p of pads) {
+    const dx = x - p.x, dz = z - p.z;
+    if (Math.abs(dx) > p.hw + p.hd + 8 || Math.abs(dz) > p.hw + p.hd + 8) continue; // broad reject
+    const c = Math.cos(p.yaw), s = Math.sin(p.yaw);
+    const lx = dx * c + dz * s, lz = -dx * s + dz * c;   // world → pad frame
+    const ex = Math.max(Math.abs(lx) - p.hw, Math.abs(lz) - p.hd, 0);
+    if (ex >= 4) continue;
+    const t = ex / 4, w = 1 - t * t * (3 - 2 * t);       // smoothstep feather
+    h += (p.y - h) * w;
+  }
+  return h;
+}
+
+/** the sample a renderer or solver should use. Regions carrying a
+    `meta.regenSeed` re-roll their patch: inside the bounds the field
+    is resampled with the regen seed, blended out over the margin.
+    Settlement lots flatten last so buildings always sit on a bench. */
+export function heightAt(spec: WorldSpec, seed: number, strokes: SculptStroke[], x: number, z: number, regions?: Region[]): number {
+  const h = naturalHeight(spec, seed, strokes, x, z, regions);
+  if (!spec.settlements.length) return h;
+  return applyPads(padsFor(spec, seed, regions), x, z, h);
 }

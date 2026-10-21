@@ -6,10 +6,15 @@
 //
 // Honest scope: a kinematic capsule on a heightfield. Gravity
 // comes from world laws; water (below sea level) switches to
-// swim; walls/props are not colliders yet (M7+ adds them).
+// swim; wall segments push the capsule out horizontally so
+// buildings are solid except through their openings.
 // ─────────────────────────────────────────────────────────────
 
 import type { AvatarState, WorldLaws } from '../core/worldmodel';
+
+/** a collidable wall piece — the world layer supplies these from
+    settlements.ts; defined here so avatar stays core-only */
+export interface ColliderSeg { x0: number; z0: number; x1: number; z1: number; y: number; h: number }
 
 export interface AvatarInput {
   forward: number;   // -1…1 (W/S)
@@ -32,7 +37,35 @@ export const FLY_SPEED = 28;      // m/s
 export const SWIM_SPEED = 2.2;
 export const JUMP_SPEED = 5.2;    // m/s — ~1.4 m on Earth
 
+export const AVATAR_RADIUS = 0.4;   // capsule radius, meters
+
 export const idleInput = (yaw = 0): AvatarInput => ({ forward: 0, strafe: 0, up: 0, sprint: false, yaw });
+
+/** push a point out of wall segments (2D circle vs segments,
+    only where the avatar's vertical span overlaps the wall's).
+    Doors are simply missing segments — gaps stay walkable. */
+export function collideWalls(px: number, py: number, pz: number, walls: ColliderSeg[], r = AVATAR_RADIUS): [number, number] {
+  let x = px, z = pz;
+  for (let iter = 0; iter < 3; iter++) {
+    let moved = false;
+    for (const w of walls) {
+      if (py > w.y + w.h || py + 1.8 < w.y) continue;   // avatar not at this height
+      const dx = w.x1 - w.x0, dz = w.z1 - w.z0;
+      const len2 = dx * dx + dz * dz || 1;
+      let t = ((x - w.x0) * dx + (z - w.z0) * dz) / len2;
+      t = Math.max(0, Math.min(1, t));
+      const cx = w.x0 + dx * t, cz = w.z0 + dz * t;
+      let ox = x - cx, oz = z - cz;
+      const d = Math.hypot(ox, oz);
+      if (d >= r) continue;
+      if (d < 1e-6) { ox = -dz / Math.sqrt(len2); oz = dx / Math.sqrt(len2); } else { ox /= d; oz /= d; }
+      x = cx + ox * r; z = cz + oz * r;
+      moved = true;
+    }
+    if (!moved) break;
+  }
+  return [x, z];
+}
 
 export function bodyFrom(a: AvatarState): AvatarBody {
   return { ...a, position: [...a.position], velocity: [0, 0, 0], grounded: false };
@@ -43,6 +76,7 @@ export function bodyFrom(a: AvatarState): AvatarBody {
 export function stepAvatar(
   body: AvatarBody, input: AvatarInput, dt: number,
   ground: (x: number, z: number) => number, laws: Pick<WorldLaws, 'gravity'>, seaLevel = -Infinity,
+  walls: ColliderSeg[] = [],
 ): AvatarBody {
   const next: AvatarBody = { ...body, position: [...body.position], velocity: [...body.velocity] };
   next.heading = input.yaw;
@@ -86,6 +120,12 @@ export function stepAvatar(
   next.position[0] += next.velocity[0] * dt;
   next.position[1] += next.velocity[1] * dt;
   next.position[2] += next.velocity[2] * dt;
+
+  // walls — solid except through their openings
+  if (walls.length) {
+    const [cx, cz] = collideWalls(next.position[0], next.position[1], next.position[2], walls);
+    next.position[0] = cx; next.position[2] = cz;
+  }
 
   // terrain contact — never below the ground
   const gNext = ground(next.position[0], next.position[2]);

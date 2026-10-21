@@ -22,6 +22,9 @@ import { WorldBar } from './WorldBar';
 import { presetById } from '../world/presets';
 import { defaultSpec } from '../core/worldmodel';
 import { interpretWorldCommand } from '../world/commands';
+import { settlementSites } from '../world/settlements';
+import { naturalHeight } from '../world/terrain';
+import { EARTH_LAWS } from '../core/worldmodel';
 import * as I from './icons';
 
 const frac = (e: { clientX: number; clientY: number }, el: HTMLElement) => {
@@ -83,7 +86,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       if (s.hint && s.hint !== seenHint.current) { seenHint.current = s.hint; toast(s.hint); }
       if (s.failure && s.failure !== seenFail.current) { seenFail.current = s.failure; toast(s.failure.detail, { tone: 'warn' }); }
     });
-    (window as unknown as { __imagine?: unknown }).__imagine = { engine, bus }; // test seam
+    (window as unknown as { __imagine?: unknown }).__imagine = { engine, bus, view: () => viewRef.current }; // test seam
     if (projectId) engine.resumeProject(projectId);
     else {
       const params = new URLSearchParams(window.location.search);
@@ -211,6 +214,16 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     return () => clearInterval(t);
   }, [isWorld]);
   const objects = world?.objects ?? [];
+  // settlement centers — teleport targets in Be mode, same deterministic
+  // layout the renderer uses (shell reads the layout, never rebuilds it)
+  const sites = useMemo(() => {
+    const g = world?.generation;
+    if (!g?.spec?.settlements.length) return [];
+    return settlementSites(g.spec, g.seed,
+      (x, z) => naturalHeight(g.spec!, g.seed, world!.deltas?.terrain ?? [], x, z, world!.deltas?.regions),
+      world?.laws?.seaLevel ?? EARTH_LAWS.seaLevel);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- sites depend on the whole world snapshot
+  }, [world]);
   const selected = objects.find((o) => o.id === snap?.selectedId)
     ?? (world && snap?.selectedId && snap.selectedId === world.subjectId
       ? { id: world.subjectId!, name: world.subject, kind: 'subject', descriptors: [] } as WorldObject
@@ -479,7 +492,10 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
                 {(world?.deltas?.regions ?? []).map((r) => (
                   <button key={r.id} role="listitem" onClick={() => worldView()?.teleport(r.bounds.x, r.bounds.z)}>◎ {r.name}</button>
                 ))}
-                {!(world?.spawn?.points?.length || world?.deltas?.regions?.length) && <span className="behud-empty">mark a region in Build to teleport to it</span>}
+                {sites.map((s) => (
+                  <button key={s.id} role="listitem" onClick={() => worldView()?.teleport(s.x, s.z)}>⌂ {s.size}</button>
+                ))}
+                {!(world?.spawn?.points?.length || world?.deltas?.regions?.length || sites.length) && <span className="behud-empty">mark a region in Build to teleport to it</span>}
               </div>
             )}
           </div>

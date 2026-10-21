@@ -10,9 +10,10 @@ import type { WorldState } from '../core/types';
 import { EARTH_LAWS } from '../core/worldmodel';
 import { TileStreamer } from './stream';
 import { TILE_VERTS, tileId, tileOrigin, tileStep } from './tiles';
-import { heightAt } from './terrain';
+import { heightAt, naturalHeight } from './terrain';
 import { specBiomes } from './climate';
 import { treeSpots } from './vegetation';
+import { settlementsFor } from './settlements';
 import { hashf3 } from '../core/prng';
 import type { AvatarState } from '../core/worldmodel';
 import { bodyFrom, stepAvatar, toState, EYE_HEIGHT, type AvatarBody } from '../avatar/controller';
@@ -65,6 +66,8 @@ export class WorldView {
   private precip: THREE.Points | null = null;
   private trees = new Map<string, THREE.InstancedMesh>();
   private treeGeo: THREE.BufferGeometry | null = null;
+  private structures = new THREE.Group();
+  private beWalls: { x0: number; z0: number; x1: number; z1: number; y: number; h: number }[] = [];
   private waterClock = 0;
   private clockOffset = 0;      // seconds of live time drift (speed ≠ 0)
   private lastDateTime: string | undefined;
@@ -115,6 +118,8 @@ export class WorldView {
     this.scene.fog = new THREE.Fog(SKY_HORIZON.getHex(), this.bounds * 0.8, this.bounds * 2.8);
     this.streamer = new TileStreamer();
     this.streamer.onTile((r) => this.addTile(r));
+    this.scene.add(this.structures);
+    this.buildStructures();
     this.applyAtmosphere();
     this.bind();
     this.tick();
@@ -135,6 +140,7 @@ export class WorldView {
       for (const tr of this.trees.values()) { this.scene.remove(tr); tr.dispose(); }
       this.trees.clear();
       this.streamer.invalidate();
+      this.buildStructures();   // settlements derive from spec+seed+deltas
       if (prevTerrain !== w.generation?.spec?.terrain) {
         if (this.cloudDeck) { this.scene.remove(this.cloudDeck); this.cloudDeck.geometry.dispose(); this.cloudDeck = null; }
         this.buildCloudDeck();
@@ -470,6 +476,109 @@ export class WorldView {
     this.scene.add(m);
   }
 
+  // ── M7 settlements — instanced architecture, enterable shells ──
+  private static STYLE_WALL: Record<string, string> = {
+    coastal: '#e5d9c2', adobe: '#c9a878', alpine: '#8a6b48', treehouse: '#7a5c3e' };
+  private static STYLE_ROOF: Record<string, string> = {
+    coastal: '#b8573c', adobe: '#b0926a', alpine: '#5c4a38', treehouse: '#4a6a3a' };
+
+  /** rebuild settlements from spec+seed — pure data, deterministic. */
+  private buildStructures() {
+    for (const c of [...this.structures.children]) {
+      this.structures.remove(c);
+      c.traverse((o) => {
+        const m = o as THREE.Mesh;
+        if (m.geometry) m.geometry.dispose();
+        const mat = m.material as THREE.Material | undefined; if (mat) mat.dispose();
+      });
+    }
+    this.beWalls = [];
+    const gen = this.world.generation;
+    if (!gen?.spec?.settlements.length) return;
+    const sea = this.world.laws?.seaLevel ?? 0;
+    // layout samples the NATURAL field — the pads flatten heightAt,
+    // so planning on the padded field would disagree with the pads
+    const natural = (x: number, z: number) =>
+      naturalHeight(gen.spec!, gen.seed, this.world.deltas?.terrain ?? [], x, z, this.world.deltas?.regions);
+    const sets = settlementsFor(gen.spec, gen.seed, natural, sea);
+
+    // gather every wall segment + roof + floor across settlements
+    const segs: { s: { x0: number; z0: number; x1: number; z1: number; y: number; h: number }; col: string }[] = [];
+    interface Piece { x: number; y: number; z: number; w: number; d: number; h: number; yaw: number; col: string }
+    const floors: Piece[] = [], hips: Piece[] = [], flats: Piece[] = [];
+    const roadVerts: number[] = [], roadIdx: number[] = [];
+    for (const st of sets) {
+      const wallCol = WorldView.STYLE_WALL[st.style] ?? '#9a8f80';
+      const roofCol = WorldView.STYLE_ROOF[st.style] ?? '#6a5a48';
+      for (const s of st.walls) segs.push({ s, col: wallCol });
+      this.beWalls.push(...st.walls);
+      for (const b of st.buildings) {
+        const y = this.groundAt(b.x, b.z);
+        floors.push({ x: b.x, y: y - 0.7, z: b.z, w: b.w + 0.6, d: b.d + 0.6, h: 0.7, yaw: b.yaw, col: '#7a7066' });
+        const roofH = st.style === 'alpine' ? 4.2 : 2.6;
+        const flat = st.style === 'adobe' || st.style === 'treehouse' || b.floors > 3;
+        (flat ? flats : hips).push({ x: b.x, y: y + b.h - 0.5, z: b.z, w: b.w + 1.4, d: b.d + 1.4, h: flat ? 0.5 : roofH, yaw: b.yaw, col: roofCol });
+      }
+      for (const r of st.roads) {
+        const base = roadVerts.length / 3;
+        for (let i = 0; i < r.points.length; i++) {
+          const [ax, az] = r.points[Math.max(0, i - 1)];
+          const [bx, bz] = r.points[Math.min(r.points.length - 1, i + 1)];
+          const dx = bx - ax, dz = bz - az, dl = Math.hypot(dx, dz) || 1;
+          const nx = -dz / dl * r.width / 2, nz = dx / dl * r.width / 2;
+          const [px, pz] = r.points[i];
+          const gy = this.groundAt(px, pz) + 0.18;
+          roadVerts.push(px - nx, gy, pz - nz, px + nx, gy, pz + nz);
+          if (i) { const o = base + i * 2; roadIdx.push(o - 2, o, o - 1, o - 1, o, o + 1); }
+        }
+      }
+    }
+    const col = new THREE.Color(), m4 = new THREE.Matrix4(), q = new THREE.Quaternion(), v = new THREE.Vector3(), sc = new THREE.Vector3();
+    const box = new THREE.BoxGeometry(1, 1, 1); box.translate(0, 0.5, 0);
+    // walls — one instanced box, scaled to each segment
+    if (segs.length) {
+      const wMesh = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 }), segs.length);
+      segs.forEach(({ s, col: c }, i) => {
+        const len = Math.hypot(s.x1 - s.x0, s.z1 - s.z0) || 0.01;
+        const yaw = -Math.atan2(s.z1 - s.z0, s.x1 - s.x0);
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), yaw);
+        m4.compose(v.set((s.x0 + s.x1) / 2, s.y - 1.2, (s.z0 + s.z1) / 2), q, sc.set(len, s.h + 1.2, 0.35));
+        wMesh.setMatrixAt(i, m4); wMesh.setColorAt(i, col.set(c));
+      });
+      wMesh.castShadow = true; this.structures.add(wMesh);
+    }
+    // floors + flat roofs share the box
+    const slabs = [...floors, ...flats];
+    if (slabs.length) {
+      const fMesh = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 }), slabs.length);
+      slabs.forEach((f, i) => {
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -f.yaw);
+        m4.compose(v.set(f.x, f.y, f.z), q, sc.set(f.w, f.h, f.d));
+        fMesh.setMatrixAt(i, m4); fMesh.setColorAt(i, col.set(f.col));
+      });
+      fMesh.castShadow = true; this.structures.add(fMesh);
+    }
+    // hip roofs — square pyramids aligned to the footprint
+    if (hips.length) {
+      const pyra = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4);
+      pyra.rotateY(Math.PI / 4); pyra.translate(0, 0.5, 0);
+      const rMesh = new THREE.InstancedMesh(pyra, new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 }), hips.length);
+      hips.forEach((f, i) => {
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -f.yaw);
+        m4.compose(v.set(f.x, f.y, f.z), q, sc.set(f.w, f.h, f.d));
+        rMesh.setMatrixAt(i, m4); rMesh.setColorAt(i, col.set(f.col));
+      });
+      rMesh.castShadow = true; this.structures.add(rMesh);
+    }
+    // roads — ribbons hugging the terrain
+    if (roadVerts.length) {
+      const g = new THREE.BufferGeometry();
+      g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(roadVerts), 3));
+      g.setIndex(roadIdx); g.computeVertexNormals();
+      this.structures.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#6b6055', roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2 })));
+    }
+  }
+
   /** time + weather → sun position, sky tint, fog, water level. */
   private applyAtmosphere() {
     const w = this.world;
@@ -580,7 +689,8 @@ export class WorldView {
         forward: axis(['s', 'arrowdown'], ['w', 'arrowup']), strafe: axis(['a', 'arrowleft'], ['d', 'arrowright']),
         up: this.body.mode === 'walk' ? (jump ? 1 : 0) : axis(['e', 'c'], ['q', ' ']),
         sprint: k.has('shift'), yaw: this.look.yaw, toggleFly,
-      }, frameDt, this.groundAt, this.world.laws ?? EARTH_LAWS, this.world.laws?.seaLevel ?? -Infinity);
+      }, frameDt, this.groundAt, this.world.laws ?? EARTH_LAWS, this.world.laws?.seaLevel ?? -Infinity,
+        this.beWalls);
       const eye = this.body.mode === 'swim' ? 0.4 : EYE_HEIGHT;
       this.camera.position.set(this.body.position[0], this.body.position[1] + eye, this.body.position[2]);
     } else {

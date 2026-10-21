@@ -3803,4 +3803,95 @@ console.log('\n═══ BE MODE — M6 avatar controller ═══');
   ok('set-spawn reports a diff through applyOp', sp.changed && sp.diff.some((d) => d.field === 'world.spawn'));
 }
 
+// ════════════════════════════════════════════════════════════
+// SETTLEMENTS — M7 towns, roads, enterable architecture
+// ════════════════════════════════════════════════════════════
+{
+  console.log('\n═══ SETTLEMENTS — M7 towns + buildings ═══');
+  const { settlementSites, layoutSettlement, wallSegments, settlementsFor } = await import('../src/world/settlements');
+  const { collideWalls, bodyFrom, stepAvatar, idleInput } = await import('../src/avatar/controller');
+  const { defaultSpec } = await import('../src/core/worldmodel');
+  const { interpretWorldCommand } = await import('../src/world/commands');
+
+  const flatGround = () => 20;
+  const sea = 0;
+  const spec = defaultSpec('test');
+  spec.settlements = [{ count: 14, size: 'village', style: 'coastal' }];
+
+  // sites land on buildable ground, deterministic, separated
+  const s1 = settlementSites(spec, 42, flatGround, sea);
+  const s2 = settlementSites(spec, 42, flatGround, sea);
+  ok('a settlement spec produces a site', s1.length === 1);
+  ok('sites are deterministic', JSON.stringify(s1) === JSON.stringify(s2));
+  const s3 = settlementSites({ ...spec, settlements: [...spec.settlements, { count: 8, size: 'hamlet', style: 'stone' }] }, 42, flatGround, sea);
+  ok('two settlements stay apart', s3.length === 2 && Math.hypot(s3[0].x - s3[1].x, s3[0].z - s3[1].z) > 100);
+  const seaGround = () => -5;
+  ok('no sites underwater', settlementSites(spec, 42, seaGround, sea).length === 0);
+
+  // layout: buildings on both sides of the street, roads hug terrain
+  const st = layoutSettlement(s1[0], spec, 42, flatGround, sea);
+  ok('a village lays out buildings', st.buildings.length >= 10 && st.buildings.length <= 20, `${st.buildings.length}`);
+  ok('a village has a main street', st.roads.length >= 1 && st.roads[0].points.length > 4);
+  ok('buildings cluster near the site', st.buildings.every((b) => Math.hypot(b.x - st.x, b.z - st.z) < st.radius * 1.2));
+  ok('layout is deterministic', JSON.stringify(layoutSettlement(s1[0], spec, 42, flatGround, sea).buildings) === JSON.stringify(st.buildings));
+
+  // shells: four walls, a door gap on the street side, a lintel above it
+  const b = st.buildings[0];
+  const segs = wallSegments(b, 20);
+  ok('a building shell has walls + lintel', segs.length === 6, `${segs.length}`);
+  const lintel = segs.find((s) => s.y > 20);
+  ok('the door gap has a lintel above it', !!lintel && Math.abs(lintel.y - 22.2) < 0.01);
+
+  // collision: blocked through a wall, free through the door
+  const cs = Math.cos(b.yaw), sn = Math.sin(b.yaw);
+  const front = (lx: number, lz: number): [number, number] => [b.x + lx * cs - lz * sn, b.z + lx * sn + lz * cs];
+  const hd = b.d / 2;
+  const atWall = front(b.w / 2 - 0.2, hd - 0.1);          // inside, pressed on the right of the door
+  const pushed = collideWalls(atWall[0], 20, atWall[1], segs);
+  ok('a wall pushes the capsule out', Math.hypot(pushed[0] - atWall[0], pushed[1] - atWall[1]) > 0.05);
+  const atDoor = front(0, hd);                             // dead center of the opening
+  const doorPos = collideWalls(atDoor[0], 20, atDoor[1], segs);
+  ok('the door gap stays walkable', Math.hypot(doorPos[0] - atDoor[0], doorPos[1] - atDoor[1]) < 0.01);
+
+  // walking into the building through the door vs through the wall
+  const inX = front(0, hd - 1), outX = front(0, hd + 1);
+  // yaw → forward is (-sin, -cos): face the door means -yaw-basis ∝ (in-out)
+  const toward = Math.atan2(-(inX[0] - outX[0]), -(inX[1] - outX[1]));
+  // real-frame steps (~16 ms) — a single 0.5 s leap would tunnel the capsule
+  const run = (from: [number, number], yaw: number, secs: number) => {
+    let bdy = bodyFrom({ position: [from[0], 20, from[1]], heading: yaw, mode: 'walk' });
+    for (let t = 0; t < secs; t += 0.016) bdy = stepAvatar(bdy, { ...idleInput(yaw), forward: 1 }, 0.016, flatGround, { gravity: 9.8 }, -Infinity, segs);
+    return bdy;
+  };
+  const walkIn = run(outX, toward, 0.6);
+  ok('the avatar can walk through the doorway', Math.hypot(walkIn.position[0] - inX[0], walkIn.position[2] - inX[1]) < 1.2);
+  const side = front(b.w / 2 + 1, 0);
+  const sideToward = Math.atan2(-(b.x - side[0]), -(b.z - side[1]));
+  const blocked = run(side, sideToward, 0.7);
+  const dInside = Math.abs(blocked.position[0] - b.x) / (b.w / 2) + Math.abs(blocked.position[2] - b.z) / (b.d / 2);
+  ok('the side wall blocks the avatar', dInside > 1.05, `${dInside.toFixed(2)}`);
+
+  // the command: "add a village" grows the spec's settlement list
+  const w = (await import('../src/core/world')).emptyWorld();
+  w.generation = { seed: 7, generatorVersions: {}, spec, extents: { sizeMeters: 2048, originOffset: [0, 0] } };
+  const cmd = interpretWorldCommand('add a village', w);
+  const su = cmd?.ops.find((o) => o.kind === 'spec-update');
+  ok('"add a village" appends to the spec', !!su && (su as { patch?: { settlements?: unknown[] } }).patch?.settlements?.length === 2);
+  const world2 = layoutSettlement(settlementSites(spec, 42, flatGround, sea)[0], spec, 42, flatGround, sea);
+  ok('whole-settlement pipeline stays deterministic', JSON.stringify(settlementsFor(spec, 42, flatGround, sea)) === JSON.stringify(settlementsFor(spec, 42, flatGround, sea)) && world2.id === st.id);
+
+  // building pads flatten the actual heightfield — a sloped world
+  // gives every lot a bench so nothing floats
+  const { heightAt, naturalHeight } = await import('../src/world/terrain');
+  const hillSpec = { ...spec, terrain: 'mountains' as const };
+  const hillGround = (x: number, z: number) => naturalHeight(hillSpec, 42, [], x, z); // layout = natural field
+  const hillSite = settlementSites(hillSpec, 42, hillGround, sea)[0];
+  const hillTown = layoutSettlement(hillSite, hillSpec, 42, hillGround, sea);
+  const hb = hillTown.buildings[0];
+  const padFlat = Math.max(
+    Math.abs(heightAt(hillSpec, 42, [], hb.x + 3, hb.z) - heightAt(hillSpec, 42, [], hb.x - 3, hb.z)),
+    Math.abs(heightAt(hillSpec, 42, [], hb.x, hb.z + 3) - heightAt(hillSpec, 42, [], hb.x, hb.z - 3)));
+  ok('a building pad is flat in the heightfield', padFlat < 0.5, `Δ${padFlat.toFixed(2)}m across a ${hb.w.toFixed(0)}m lot`);
+}
+
 process.exit(failures ? 1 : 0);

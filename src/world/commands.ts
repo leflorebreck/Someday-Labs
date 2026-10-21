@@ -157,6 +157,19 @@ export function interpretWorldCommand(text: string, world: WorldState, at?: [num
     return { ops: [], caption: `no region named “${regenMatch[1]}”` };
   }
 
+  // settlements — "add a village" / "a town" — appends to the spec's
+  // settlement list; the layout itself is deterministic from the spec
+  const sizeMatch = /\b(hamlet|village|town|city|settlement)\b/.exec(t);
+  if (sizeMatch && /add|build|place|a |another|make/.test(t)) {
+    const size = sizeMatch[1] === 'settlement' ? 'village' : sizeMatch[1] as 'hamlet' | 'village' | 'town' | 'city';
+    const spec = world.generation?.spec;
+    if (spec) {
+      const style = spec.setting.toLowerCase().includes('coast') ? 'coastal' : spec.setting.toLowerCase().includes('desert') ? 'adobe' : 'stone';
+      const count = { hamlet: 6, village: 14, town: 30, city: 60 }[size];
+      return { ops: [{ kind: 'spec-update', patch: { settlements: [...spec.settlements, { count, size, style }] } }], caption: `a ${size}` };
+    }
+  }
+
   // generic spec patch — "a desert world", "add rivers"
   const patch = specPatchFromText(t);
   if (Object.keys(patch).length) {

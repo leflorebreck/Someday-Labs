@@ -25,12 +25,14 @@ export function Btn({ children, variant = 'ghost', tip, kbd, onClick, disabled, 
 
 // ── Segmented ────────────────────────────────────────────────
 export function Segmented<T extends string>({ options, value, onChange, aria }: {
-  options: { value: T; label: ReactNode }[]; value: T; onChange: (v: T) => void; aria?: string;
+  options: { value: T; label: ReactNode; disabled?: boolean; title?: string }[];
+  value: T; onChange: (v: T) => void; aria?: string;
 }) {
   return (
     <div className="seg" role="tablist" aria-label={aria}>
       {options.map((o) => (
-        <button key={o.value} role="tab" aria-selected={value === o.value}
+        <button key={o.value} role="tab" aria-selected={value === o.value} disabled={o.disabled}
+          title={o.title} aria-disabled={o.disabled || undefined}
           className={value === o.value ? 'on' : ''} onClick={() => onChange(o.value)}>{o.label}</button>
       ))}
     </div>

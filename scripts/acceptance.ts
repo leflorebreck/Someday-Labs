@@ -3921,6 +3921,33 @@ console.log('\n═══ BE MODE — M6 avatar controller ═══');
   ok('unplace lifts the assembly back out', !up.world.placements?.['subj-1'] && up.changed);
   // and undo-wise: place-object reports a world diff
   ok('place-object shows up in the diff', placed.diff.some((d) => d.field === 'world.placements'));
+
+  // ── M9: reality tiers — set-reality, capability honesty ──
+  const { r1Capable, WorldTracer } = await import('../src/world/reality');
+  // a non-WebGL2 stub honestly reports no capability
+  (globalThis as any).WebGL2RenderingContext = class FakeGL2 {};
+  const gl2 = new (globalThis as any).WebGL2RenderingContext();
+  gl2.getExtension = (n: string) => (n === 'EXT_color_buffer_float' ? {} : null);
+  ok('R1 probe passes on WebGL2 + float targets', r1Capable({ getContext: () => gl2 } as never) === 'ok');
+  gl2.getExtension = () => null;
+  ok('R1 probe fails without float targets', r1Capable({ getContext: () => gl2 } as never) === 'no-float');
+  ok('R1 probe fails off WebGL2', r1Capable({ getContext: () => ({}) } as never) === 'no-webgl2');
+  // the tracer declines honestly instead of pretending to trace
+  const tr = new WorldTracer({ getContext: () => ({}) } as never);
+  ok('tracer refuses without capability', await tr.engage({} as never, {} as never) === false && tr.state === 'unavailable');
+  // set-reality is a canonical op — merges, diffs, validates honestly
+  const r1 = applyOp(w8, { kind: 'set-reality', settings: { tier: 'R1' } });
+  ok('set-reality lands the tier', r1.world.reality?.tier === 'R1' && r1.changed);
+  const r1b = applyOp(r1.world, { kind: 'set-reality', settings: { pinnedFrames: ['rep_a'] } });
+  ok('reality merges — tier kept, frame pinned',
+    r1b.world.reality?.tier === 'R1' && r1b.world.reality.pinnedFrames?.[0] === 'rep_a');
+  ok('set-reality reports a diff', r1.diff.some((d) => d.field === 'world.reality'));
+  // commands route to the tier
+  const sq = interpretWorldCommand('studio quality', w8);
+  ok('"studio quality" → R1', sq?.ops[0]?.kind === 'set-reality' && (sq.ops[0] as { settings?: { tier?: string } }).settings?.tier === 'R1');
+  const dq = interpretWorldCommand('draft mode', w8);
+  ok('"draft mode" → R0', dq?.ops[0]?.kind === 'set-reality' && (dq.ops[0] as { settings?: { tier?: string } }).settings?.tier === 'R0');
+  ok('path tracing words → R1', interpretWorldCommand('path traced', w8)?.ops[0]?.kind === 'set-reality');
 }
 
 process.exit(failures ? 1 : 0);

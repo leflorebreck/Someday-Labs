@@ -203,13 +203,17 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       isWorld && ['raise', 'lower', 'lake', 'region'].includes(tool));
   }, [tool, isWorld, snap]);
   const [worldStats, setWorldStats] = useState<{ tiles: number; fps: number; cached: number } | null>(null);
-  // real streaming stats — the M4 adaptive-quality seam reads these
+  const [realityStatus, setRealityStatus] = useState<{ tier: string; tracing: boolean; samples: number; note?: string } | null>(null);
+  // real streaming + fidelity stats — the M4 adaptive-quality seam
+  // reads these; the reality chip reports requested-vs-actual honestly
   useEffect(() => {
-    if (!isWorld) { queueMicrotask(() => setWorldStats(null)); return; }
+    if (!isWorld) { queueMicrotask(() => { setWorldStats(null); setRealityStatus(null); }); return; }
     const t = setInterval(() => {
       const v = viewRef.current as WorldView | null;
       const s = v?.stats?.();
       if (s) setWorldStats({ tiles: s.tiles, fps: s.fps, cached: s.cached });
+      const rs = v?.realityStatus?.();
+      if (rs) setRealityStatus(rs);
     }, 1000);
     return () => clearInterval(t);
   }, [isWorld]);
@@ -342,6 +346,11 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       const at = beRef.current
         ? (worldView()?.lookTarget() ?? (() => { const a = worldView()?.avatar(); return a ? [a.position[0], a.position[2]] as [number, number] : null; })())
         : lastHit.current;
+      // photo mode — a converged (R1) or straight (R0) capture of
+      // the live view, pinned as a Reality Frame in canonical state
+      if (/\b(?:take|shoot|snap|capture)\b[^]*\b(?:photo|picture|shot|frame)\b|^\s*(?:photo|screenshot)\s*$/i.test(text.trim())) {
+        void takePhoto(); return;
+      }
       const wc = interpretWorldCommand(text, before, at ?? undefined);
       if (wc) {
         if (!wc.ops.length) { toast(wc.caption, { tone: 'warn' }); return; }
@@ -395,6 +404,22 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     toast('Saved a PNG of this view');
   };
 
+  // M9 photo mode — a provenance-logged capture: R1 converges real
+  // traced samples, R0 shoots the raster. The frame id pins into
+  // reality.pinnedFrames so the shot is part of the world, not a stray.
+  const takePhoto = async () => {
+    const v = viewRef.current as WorldView | null;
+    const shot = v?.capturePhoto
+      ? await v.capturePhoto()
+      : (canvasRef.current ? { url: canvasRef.current.toDataURL('image/png'), tier: 'R0', samples: 1 } : null);
+    if (!shot) { toast('Nothing to photograph yet', { tone: 'warn' }); return; }
+    const repId = engine.recordWorldPhoto(shot.tier === 'R1' ? 'world-pathtracer' : 'world-raster', shot.samples);
+    bus.apply({ kind: 'set-reality', settings: { pinnedFrames: [...(world?.reality?.pinnedFrames ?? []).slice(-7), repId] } }, 'photo pinned');
+    download(shot.url, `${title || 'imagine'}-${shot.tier.toLowerCase()}.png`);
+    setCmdResult(shot.tier === 'R1' ? `studio photo · ${shot.samples} traced samples` : 'photo saved · draft light');
+    setTimeout(() => setCmdResult(null), 4000);
+  };
+
   const exportJson = () => {
     if (!world) { toast('Nothing to export yet', { tone: 'warn' }); return; }
     download(`data:application/json,${encodeURIComponent(JSON.stringify({ v: 1, name: title || 'untitled', world }, null, 2))}`, `${title || 'imagine'}.json`);
@@ -419,6 +444,13 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         {worldStats && <div className="world-stats" aria-label="Streaming stats">
           {worldStats.tiles} tiles · {worldStats.fps} fps · {worldStats.cached} cached
         </div>}
+        {realityStatus && realityStatus.tier !== 'R0' && (
+          <div className="world-stats fidelity" aria-label="Fidelity">
+            {realityStatus.tracing
+              ? `studio · ${Math.round(realityStatus.samples)} spp`
+              : realityStatus.note ?? 'draft light'}
+          </div>
+        )}
         {snap && !snap.hasWorld && !snap.materializing && (
           <button className="empty-invite" onClick={() => cmdRef.current?.focus()}>
             <em>Nothing here yet.</em>
@@ -466,7 +498,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         </div>
 
         {/* world bar — real ops on a generated world */}
-        {world?.generation && <WorldBar world={world} bus={bus} />}
+        {world?.generation && <WorldBar world={world} bus={bus} onPhoto={() => void takePhoto()} />}
 
         {/* M6 — Build ↔ Be. One world, two ways to stand in it. */}
         {isWorld && (

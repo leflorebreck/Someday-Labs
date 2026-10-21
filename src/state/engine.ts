@@ -1402,6 +1402,19 @@ export class ImagineEngine {
   }
 
   // ── interaction surface for UI ───────────────────────────
+  /** photo-mode capture — a frame of the live world view enters the
+      provenance log under its real renderer id; returns the rep id
+      so the caller can pin it as a Reality Frame. */
+  recordWorldPhoto(providerId: 'world-raster' | 'world-pathtracer', samples: number): string {
+    const r = this.recordRep(this.working, {
+      entityIds: this.working.subjectId ? [this.working.subjectId] : [],
+      providerId, operation: 'experience', status: 'final',
+      nodeId: this.history.headId ?? undefined,
+    });
+    this.trace('photo', `${providerId} · ${samples} sample${samples === 1 ? '' : 's'}`);
+    return r.id;
+  }
+
   toggleMic() { this.speech.toggle(); }
 
   type(text: string) { this.onUtterance(text, false); }

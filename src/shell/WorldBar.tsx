@@ -11,8 +11,9 @@ import { Segmented } from './kit';
 import { SEASONS, WEATHER_STATES, LAW_PRESETS, type Season, type WeatherState } from '../core/worldmodel';
 
 const SEASON_ICON: Record<Season, string> = { spring: '❀', summer: '☀', autumn: '🍂', winter: '❆' };
+const TIER_LABEL: Record<string, string> = { R0: 'draft', R1: 'studio' };
 
-export function WorldBar({ world, bus }: { world: WorldState; bus: CommandBus }) {
+export function WorldBar({ world, bus, onPhoto }: { world: WorldState; bus: CommandBus; onPhoto?: () => void }) {
   const gen = world.generation!;
   const weather = world.weather ?? { state: 'clear' as WeatherState, intensity: 0.5 };
   const time = world.time ?? { dateTime: '2025-06-21T12:00:00', speed: 1, season: 'summer' as Season };
@@ -48,6 +49,19 @@ export function WorldBar({ world, bus }: { world: WorldState; bus: CommandBus })
       <Segmented aria="Weather" value={weather.state}
         options={WEATHER_STATES.map((w) => ({ value: w, label: w }))}
         onChange={(v) => bus.apply({ kind: 'world-weather', weather: { state: v } }, `${v}`)} />
+      <div className="sep" />
+      <Segmented aria="Fidelity" value={world.reality?.tier ?? 'R0'}
+        options={[
+          { value: 'R0', label: 'draft' },
+          { value: 'R1', label: 'studio', title: 'path-traced near field — soft shadows + bounce light' },
+          { value: 'R2', label: 'R2', disabled: true, title: 'hybrid — not wired yet' },
+          { value: 'R3', label: 'R3', disabled: true, title: 'not wired yet' },
+        ] as { value: 'R0' | 'R1' | 'R2' | 'R3'; label: string; disabled?: boolean; title?: string }[]}
+        onChange={(v) => {
+          if (v === 'R2' || v === 'R3') return; // declared, not wired — no fake tiers
+          bus.apply({ kind: 'set-reality', settings: { tier: v } }, TIER_LABEL[v] ?? v);
+        }} />
+      {onPhoto && <button className="iconbtn" title="Photo — a converged frame of this view" aria-label="Take a photo" onClick={onPhoto}>📷</button>}
       <div className="sep" />
       <Segmented aria="World laws" value={lawsId}
         options={[...Object.keys(LAW_PRESETS), 'custom'].map((l) => ({ value: l, label: l }))}

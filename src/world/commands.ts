@@ -114,6 +114,12 @@ export function interpretWorldCommand(text: string, world: WorldState, at?: [num
     return null;
   }
 
+  // reality tier — "studio quality" / "path traced" / back to draft
+  if (/\bstudio quality|path ?trac|ray ?trac|higher fidelity|more real(?:istic)?|filmic\b/.test(t))
+    return { ops: [{ kind: 'set-reality', settings: { tier: 'R1' } }], caption: 'studio light (path traced)' };
+  if (/\b(?:draft|lite|fast) (?:quality|mode|light)\b|\brealtime\b|\breal-?time\b|\bfaster render\b/.test(t))
+    return { ops: [{ kind: 'set-reality', settings: { tier: 'R0' } }], caption: 'draft light (realtime)' };
+
   // weather
   const weather = pick(WEATHER_WORDS, t);
   if (weather) return { ops: [{ kind: 'world-weather', weather: { state: weather } }], caption: weather };

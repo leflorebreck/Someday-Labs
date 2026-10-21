@@ -17,6 +17,7 @@ import { settlementsFor } from './settlements';
 import { three, nodeGroup } from '../space/render';
 import { buildScene } from '../space/scene';
 import { hashf3 } from '../core/prng';
+import { WorldTracer } from './reality';
 import type { AvatarState } from '../core/worldmodel';
 import { bodyFrom, stepAvatar, toState, EYE_HEIGHT, type AvatarBody, type ColliderSeg } from '../avatar/controller';
 
@@ -95,6 +96,9 @@ export class WorldView {
   private buildCam: { position: THREE.Vector3; look: { yaw: number; pitch: number } } | null = null;
   private raycaster = new THREE.Raycaster();
   private brushRing: THREE.Mesh | null = null;
+  private tracer: WorldTracer | null = null;      // M9: R1 path tracing, engaged via world.reality.tier
+  private lastCamPos = new THREE.Vector3();
+  private lastCamLook = { yaw: 0, pitch: 0 };
   private disposers: (() => void)[] = [];
   private raf = 0;
   private frameMs: number[] = [];
@@ -142,7 +146,12 @@ export class WorldView {
     const changedObjects = JSON.stringify(this.world.objects) !== JSON.stringify(w.objects)
       || JSON.stringify(this.world.placements ?? null) !== JSON.stringify(w.placements ?? null);
     const prevTerrain = this.world.generation?.spec?.terrain;
+    const prevTier = this.world.reality?.tier ?? 'R0';
     this.world = w;
+    const tier = w.reality?.tier ?? 'R0';
+    if (tier !== prevTier) this.applyReality(tier);
+    else if ((changedSpec || changedObjects) && this.tracer?.state === 'on')
+      this.tracer.refresh(this.scene, this.camera);   // geometry moved — rebuild the BVH
     if (changedSpec || changedObjects) void this.buildPlaced();
     if (changedSpec) {
       for (const m of this.meshes.values()) { this.scene.remove(m); m.geometry.dispose(); }
@@ -157,6 +166,42 @@ export class WorldView {
       }
     }
     if (changedAtmo) this.applyAtmosphere();
+  }
+
+  // ── M9 reality tiers ─────────────────────────────────────────
+  /** world.reality.tier drove a change — engage or drop the tracer. */
+  private applyReality(tier: string) {
+    if (tier === 'R1') {
+      this.tracer ??= new WorldTracer(this.renderer);
+      void this.tracer.engage(this.scene, this.camera);
+    } else {
+      this.tracer?.disengage(this.scene);
+      this.tracer = null;
+    }
+  }
+
+  /** honest render status for the chrome — requested vs actual. */
+  realityStatus(): { tier: string; tracing: boolean; samples: number; note?: string } {
+    const tier = this.world.reality?.tier ?? 'R0';
+    if (tier !== 'R1' || !this.tracer) return { tier, tracing: false, samples: 0 };
+    if (this.tracer.state === 'unavailable')
+      return { tier, tracing: false, samples: 0, note: `R1 unavailable — ${this.tracer.lastError || 'no WebGL2 + float targets'} · staying on R0` };
+    if (this.tracer.state === 'building')
+      return { tier, tracing: false, samples: 0, note: 'building the bounded trace scene…' };
+    return { tier, tracing: true, samples: this.tracer.samples };
+  }
+
+  /** photo mode — a converged (R1) or straight (R0) frame of the
+      live view, with the tier + sample count attached honestly. */
+  async capturePhoto(): Promise<{ url: string; tier: string; samples: number } | null> {
+    if (this.tracer?.active) {
+      const samples = await this.tracer.converge(160, 7000);
+      if (this.disposed) return null;
+      const url = this.canvas.toDataURL('image/png');
+      return { url, tier: 'R1', samples };
+    }
+    this.renderer.render(this.scene, this.camera);
+    return { url: this.canvas.toDataURL('image/png'), tier: 'R0', samples: 1 };
   }
 
   /** the req base for every tile — spec, seed, deltas live in state */
@@ -348,6 +393,7 @@ export class WorldView {
       color: '#2e5d7d', transparent: true, opacity: 0.82, roughness: 0.18, metalness: 0.05,
     }));
     this.waterPlane.position.set(this.bounds / 2, this.world.laws?.seaLevel ?? 0, this.bounds / 2);
+    this.waterPlane.userData.noTrace = true;   // one 4×bounds quad — the R1 env capture carries it
     this.scene.add(this.waterPlane);
   }
 
@@ -365,6 +411,7 @@ export class WorldView {
     }));
     // the void floor is −80 (terrain.ts); the deck sits just above it
     this.cloudDeck.position.set(this.bounds / 2, -40, this.bounds / 2);
+    this.cloudDeck.userData.noTrace = true;
     this.scene.add(this.cloudDeck);
   }
 
@@ -396,6 +443,7 @@ export class WorldView {
     });
     this.skyDome = new THREE.Mesh(geo, mat);
     this.skyDome.position.set(this.bounds / 2, 0, this.bounds / 2);
+    this.skyDome.userData.noTrace = true;      // shader dome — traced via the env capture, not the BVH
     this.scene.add(this.skyDome);
   }
 
@@ -430,6 +478,7 @@ export class WorldView {
       new THREE.PlaneGeometry(this.bounds * 3, this.bounds * 3).rotateX(-Math.PI / 2),
       new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, fog: false }));
     this.cloudLayer.position.set(this.bounds / 2, Math.max(600, this.bounds * 0.35), this.bounds / 2);
+    this.cloudLayer.userData.noTrace = true;
     this.scene.add(this.cloudLayer);
   }
 
@@ -448,6 +497,7 @@ export class WorldView {
     this.precip = new THREE.Points(g, new THREE.PointsMaterial({
       color: '#c8d4e0', size: 1.4, transparent: true, opacity: 0, sizeAttenuation: true, depthWrite: false }));
     this.precip.frustumCulled = false;
+    this.precip.userData.noTrace = true;
     this.scene.add(this.precip);
   }
 
@@ -772,8 +822,11 @@ export class WorldView {
     this.camera.lookAt(lookAt);
     // stream around the camera
     this.streamer.update(this.reqBase(), this.camera.position.x, this.camera.position.z, this.bounds);
-    // evict far tiles (and their trees)
-    for (const [key, mesh] of this.meshes) {
+    // evict far tiles (and their trees) — paused while tracing: R1
+    // reparents near-field meshes into its trace scene, and disposing
+    // geometry the BVH owns would corrupt the trace. Re-home rebuilds.
+    const tracing = this.tracer?.active;
+    if (!tracing) for (const [key, mesh] of this.meshes) {
       const t = mesh.userData.tile as string;
       if (!this.streamer.wanted.has(t)) {
         this.scene.remove(mesh); mesh.geometry.dispose(); this.meshes.delete(key);
@@ -821,7 +874,19 @@ export class WorldView {
       if (tex) { tex.offset.x += dt * 0.003 * (1 + (this.world.laws?.windBase ?? 0) / 8); }
     }
     this.resize();
-    this.renderer.render(this.scene, this.camera);
+    if (this.tracer?.active) {
+      // R1 — progressive path tracing; camera motion resets
+      // accumulation, long travel re-homes the near field
+      if (!this.lastCamPos.equals(this.camera.position)
+        || this.lastCamLook.yaw !== this.look.yaw || this.lastCamLook.pitch !== this.look.pitch) {
+        this.lastCamPos.copy(this.camera.position);
+        this.lastCamLook = { ...this.look };
+        this.tracer.onCameraMove(this.camera, this.scene);
+      }
+      this.tracer.render();
+    } else {
+      this.renderer.render(this.scene, this.camera);
+    }
     this.frameMs.push(performance.now() - t);
     if (this.frameMs.length > 90) this.frameMs.shift();
     this.adaptQuality();
@@ -863,6 +928,7 @@ export class WorldView {
     for (const tr of this.trees.values()) { this.scene.remove(tr); tr.dispose(); }
     this.trees.clear();
     this.treeGeo?.dispose();
+    this.tracer?.disengage(this.scene);
     this.renderer.dispose();
   }
 }

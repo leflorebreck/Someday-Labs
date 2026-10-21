@@ -291,9 +291,12 @@
 .worldbar-time { width: 96px; accent-color: var(--spark-b); }
 .worldbar-clock { font: 500 var(--t-12)/1 var(--font-mono); color: var(--fg-1); min-width: 36px; }
 .world-stats { position: absolute; bottom: var(--s-4); right: var(--s-3); z-index: 18; font: 500 var(--t-12)/1 var(--font-mono); color: var(--fg-2); text-shadow: 0 1px 8px rgba(0,0,0,.6); pointer-events: none; }
+.world-stats.fidelity { bottom: calc(var(--s-4) + 18px); color: var(--spark-b); }
+.worldbar .seg button:disabled { opacity: .38; cursor: default; }
+.worldbar .iconbtn { border: 0; background: none; cursor: pointer; font-size: 15px; padding: 4px; }
 
 /* regions strip — named places with regen/fly-to/remove */
-.regionbar { position: absolute; bottom: 196px; left: 50%; transform: translateX(-50%); z-index: 25; display: flex; gap: var(--s-2); padding: 4px var(--s-2); max-width: calc(100vw - 32px); overflow-x: auto; }
+.regionbar { position: absolute; bottom: 232px; left: 50%; transform: translateX(-50%); z-index: 25; display: flex; gap: var(--s-2); padding: 4px var(--s-2); max-width: calc(100vw - 32px); overflow-x: auto; }
 .region-chip { display: inline-flex; align-items: center; gap: 2px; }
 .region-chip input { width: 84px; background: none; border: none; font: 500 var(--t-12)/1 var(--font-mono); color: var(--fg-0); border-bottom: 1px dashed transparent; }
 .region-chip input:focus { outline: none; border-bottom-color: var(--fg-2); }
@@ -328,7 +331,7 @@
   .dockwrap { left: var(--s-3); right: var(--s-3); bottom: 132px; max-width: none; }
   .command { bottom: 128px; width: calc(100% - 24px); }
   .worldbar { bottom: 196px; flex-wrap: wrap; justify-content: center; }
-  .regionbar { bottom: 252px; }
+  .regionbar { bottom: 300px; }
   .home-h { font-size: var(--t-44); }
 }
 @media (prefers-reduced-motion: reduce) {

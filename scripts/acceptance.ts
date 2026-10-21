@@ -3607,7 +3607,7 @@ console.log('\n═══ WORLD GENERATION — M3 tile pipeline ═══');
   const { defaultSpec } = await import('../src/core/worldmodel');
 
   const spec = defaultSpec('test valley');
-  const deltas = { terrain: [], water: [] };
+  const deltas = { terrain: [], water: [], regions: [] };
   const tile = { x: 2, z: 1, level: 1 };
 
   // determinism — the contract that makes sharing/regeneration work
@@ -3681,6 +3681,65 @@ console.log('\n═══ WORLD GENERATION — M3 tile pipeline ═══');
   const desert = defaultSpec('desert');
   const bare = treeSpots({ ...desert, biomes: ['desert'] }, 7, EARTH_LAWS, [], tile, veg.moisture);
   ok('a desert-only world scatters no trees', bare.length === 0);
+}
+
+console.log('\n═══ WORLD BUILDER — M5 commands + regions ═══');
+{
+  const { interpretWorldCommand, specPatchFromText } = await import('../src/world/commands');
+  const { heightAt } = await import('../src/world/terrain');
+  const { applyIntents, emptyWorld } = await import('../src/core/world');
+  const { opIntents, applyOp } = await import('../src/core/ops');
+  const { defaultSpec, validateSpec } = await import('../src/core/worldmodel');
+  const { WORLD_PRESETS } = await import('../src/world/presets');
+
+  // a generated world answers world-shaped commands
+  let w = applyIntents(emptyWorld(), [{ type: 'world-generate', spec: WORLD_PRESETS[0].spec, seed: 42 }]);
+  ok('world exists for commands', !!w.generation);
+
+  const rain = interpretWorldCommand('make it rain', w);
+  ok('"make it rain" → world-weather', rain?.ops[0]?.kind === 'world-weather');
+  const night = interpretWorldCommand('make it night', w);
+  ok('"make it night" → world-time', night?.ops[0]?.kind === 'world-time');
+  const mtn = interpretWorldCommand('make it mountainous', w);
+  ok('"mountainous" → spec-update terrain', mtn?.ops[0]?.kind === 'spec-update');
+  const lake = interpretWorldCommand('add a lake here', w, [100, 200]);
+  ok('"a lake here" → water-edit at the point',
+    lake?.ops[0]?.kind === 'water-edit' && (lake.ops[0] as { edit: { center: number[] } }).edit.center[0] === 100);
+  const desertCmd = interpretWorldCommand('a desert world', w);
+  ok('"a desert world" patches biome', JSON.stringify((desertCmd?.ops[0] as { patch?: { biomes?: string[] } })?.patch?.biomes) === '["desert"]');
+  const gibberish = interpretWorldCommand('the quick brown fox', w);
+  ok('non-world text falls through', gibberish === null);
+  const surprise = interpretWorldCommand('surprise me', w);
+  ok('"surprise me" regenerates the world', surprise?.ops[0]?.kind === 'world-generate');
+
+  // the ops apply through the canonical path
+  const r = interpretWorldCommand('make it rain', w);
+  if (r) w = applyIntents(w, r.ops.flatMap((o) => opIntents(o, w)));
+  ok('weather op landed in state', w.weather?.state === 'rain');
+
+  // regions + regen — naming records the region, regen re-rolls terrain
+  const nr = interpretWorldCommand('call this the vale', w, [300, 300]);
+  ok('"call this the vale" → name-region', nr?.ops[0]?.kind === 'name-region');
+  if (nr) w = applyIntents(w, nr.ops.flatMap((o) => opIntents(o, w)));
+  ok('region recorded', w.deltas?.regions.some((r2) => r2.name === 'the vale'));
+  const region = w.deltas!.regions.find((r2) => r2.name === 'the vale')!;
+  const spec = w.generation!.spec!;
+  const seed = w.generation!.seed;
+  const before = heightAt(spec, seed, [], region.bounds.x, region.bounds.z, w.deltas!.regions);
+  w = applyIntents(w, [{ type: 'regen-region', regionId: region.id }]);
+  const after = heightAt(spec, seed, [], region.bounds.x, region.bounds.z, w.deltas!.regions);
+  ok('regen-region re-rolls the terrain inside its bounds', after !== before);
+  const stamped = w.deltas!.regions.find((r2) => r2.id === region.id)!;
+  ok('regen is deterministic per region', !!stamped.meta?.regenSeed);
+  // the op layer must SEE in-place region edits — the bus drops
+  // ops whose diff is empty, so regen/rename need a visible diff
+  const regen = applyOp(w, { kind: 'regen-region', regionId: region.id });
+  ok('regen-region reports a diff through applyOp', regen.changed && regen.diff.some((d) => d.field === 'deltas.regions'));
+  const renamed = applyOp(w, { kind: 'name-region', region: { ...stamped, name: 'the hollow' } });
+  ok('renaming a region reports a diff', renamed.diff.some((d) => d.field === 'deltas.regions'));
+  // the terrain patch is a declared, validated spec change
+  ok('specPatchFromText declares only recognized fields', JSON.stringify(specPatchFromText('a snowy alpine world')) === JSON.stringify({ terrain: 'alpine', biomes: ['alpine'], scale: 'regional' }));
+  ok('defaultSpec validates', validateSpec(defaultSpec('x')).spec !== null);
 }
 
 process.exit(failures ? 1 : 0);

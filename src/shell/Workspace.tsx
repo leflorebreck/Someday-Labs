@@ -21,6 +21,7 @@ import { Dock } from './Dock';
 import { WorldBar } from './WorldBar';
 import { presetById } from '../world/presets';
 import { defaultSpec } from '../core/worldmodel';
+import { interpretWorldCommand } from '../world/commands';
 import * as I from './icons';
 
 const frac = (e: { clientX: number; clientY: number }, el: HTMLElement) => {
@@ -49,7 +50,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const [title, setTitle] = useState('untitled');
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'err'>('idle');
-  const [tool, setTool] = useState<'select' | 'rotate' | 'duplicate'>('select');
+  const [tool, setTool] = useState<'select' | 'rotate' | 'duplicate' | 'raise' | 'lower' | 'lake' | 'region'>('select');
   const [details, setDetails] = useState(false);
   const [outline, setOutline] = useState(true);
   const [chrome, setChrome] = useState(true);
@@ -66,6 +67,10 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const worldRef = useRef(snap?.world ?? null);
   const seenHint = useRef<string | null>(null);
   const seenFail = useRef<unknown>(null);
+  const lastHit = useRef<[number, number] | null>(null);   // last terrain point under the pointer
+  const lastStroke = useRef<[number, number] | null>(null); // last committed stroke center
+  const brushing = useRef(false);                          // a stroke is being painted
+  const strokeSeq = useRef(0);
 
   // engine → view. hints and typed failures are honest engine
   // feedback — surface them instead of swallowing
@@ -161,6 +166,12 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
 
   const world = snap?.world ?? null;
   const isWorld = !!world?.generation;
+  // brush tools own the primary drag — tell the world view so it
+  // doesn't orbit while you paint
+  useEffect(() => {
+    (viewRef.current as WorldView | null)?.setEditing?.(
+      isWorld && ['raise', 'lower', 'lake', 'region'].includes(tool));
+  }, [tool, isWorld, snap]);
   const [worldStats, setWorldStats] = useState<{ tiles: number; fps: number; cached: number } | null>(null);
   // real streaming stats — the M4 adaptive-quality seam reads these
   useEffect(() => {
@@ -179,21 +190,65 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       : null);
   const pb = snap?.playback ?? null;
 
+  const worldView = () => (viewKind.current === 'world' ? viewRef.current as WorldView : null);
+  const BRUSH_TOOLS = ['raise', 'lower', 'lake', 'region'] as const;
+  const BRUSH_RADIUS = 30;
+
+  /** one stroke per call — applied live so the terrain reshapes
+      under the cursor; the engine's commit coalescing folds the
+      drag into one undoable gesture. */
+  const applyBrush = (p: [number, number]) => {
+    // strokes thin by distance — a fast drag doesn't flood the log
+    const last = lastStroke.current;
+    if (last && Math.hypot(p[0] - last[0], p[1] - last[1]) < BRUSH_RADIUS * 0.45) return;
+    lastStroke.current = p;
+    const id = `st${++strokeSeq.current}`;
+    const t = tool as (typeof BRUSH_TOOLS)[number];
+    if (t === 'raise' || t === 'lower') {
+      bus.apply({ kind: 'sculpt-terrain', stroke: { id, tool: t, center: p, radius: BRUSH_RADIUS, strength: 9, falloff: 'smooth' } }, t === 'raise' ? 'raised the land' : 'lowered the land');
+    } else if (t === 'lake') {
+      bus.apply({ kind: 'water-edit', edit: { id, kind: 'lake', center: p, radius: BRUSH_RADIUS } }, 'a lake');
+    } else if (t === 'region') {
+      const n = (worldRef.current?.deltas?.regions.length ?? 0) + 1;
+      bus.apply({ kind: 'name-region', region: { id, name: `region ${n}`, bounds: { x: p[0], z: p[1], w: 128, h: 128 } } }, `region ${n}`);
+      setTool('select'); // region marking is a click, not a paint
+      brushing.current = false;
+    }
+  };
+
   const onPointerDown = (e: React.PointerEvent) => {
     downAt.current = { x: e.clientX, y: e.clientY };
     dragRef.current = null;
     if (pb && pb.t > 0.001) { toast('That\'s a recorded moment — not the design', { tone: 'warn' }); return; }
     const { fx, fy } = frac(e, e.currentTarget as HTMLElement);
+    // world brush tools paint terrain, not entities
+    const wv = worldView();
+    if (wv && (BRUSH_TOOLS as readonly string[]).includes(tool)) {
+      const p = wv.terrainHit(fx, fy);
+      if (p) { brushing.current = true; lastStroke.current = null; applyBrush(p); }
+      return;
+    }
     const mods = { alt: e.altKey || tool === 'duplicate', shift: e.shiftKey || tool === 'rotate' };
     const g = viewRef.current?.beginDrag(fx, fy, mods) ?? null;
     if (g) { dragRef.current = g; engine.selectEntity(g.id); }
   };
   const onPointerMove = (e: React.PointerEvent) => {
-    if (!downAt.current || !(e.buttons & 1) || !dragRef.current) return;
     const { fx, fy } = frac(e, e.currentTarget as HTMLElement);
+    const wv = worldView();
+    // hover tracks the ground point — the brush cursor and the
+    // command bar's "here" both read it
+    if (wv) {
+      const p = wv.terrainHit(fx, fy);
+      lastHit.current = p;
+      if ((BRUSH_TOOLS as readonly string[]).includes(tool)) wv.setBrushCursor(p, BRUSH_RADIUS);
+      if (brushing.current && (e.buttons & 1) && p && tool !== 'region') applyBrush(p);
+      return;
+    }
+    if (!downAt.current || !(e.buttons & 1) || !dragRef.current) return;
     viewRef.current?.dragTo(fx, fy);
   };
   const onPointerUp = (e: React.PointerEvent) => {
+    brushing.current = false;
     const d = downAt.current; downAt.current = null;
     const g = dragRef.current; dragRef.current = null;
     if (!d) return;
@@ -225,6 +280,18 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const runCommand = (text: string) => {
     if (!text.trim()) return;
     const before = worldRef.current;
+    // a generated world answers world-shaped commands first — the
+    // object interpreter stays as the fallback for everything else
+    if (before?.generation) {
+      const wc = interpretWorldCommand(text, before, lastHit.current ?? undefined);
+      if (wc) {
+        if (!wc.ops.length) { toast(wc.caption, { tone: 'warn' }); return; }
+        const r = bus.apply(wc.ops, wc.caption);
+        setCmdResult(r.caption);
+        setTimeout(() => setCmdResult(null), 5200);
+        return;
+      }
+    }
     engine.type(text);
     // interpretation is queued async — watch for the first snapshot
     // whose world differs, instead of guessing at a fixed delay
@@ -342,15 +409,41 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         {/* world bar — real ops on a generated world */}
         {world?.generation && <WorldBar world={world} bus={bus} />}
 
-        {/* tool rail */}
+        {/* tool rail — object tools for scenes, world brushes for generated worlds */}
         <div className="glass tool-rail" role="toolbar" aria-label="Tools">
-          <Btn variant="icon" tip="Select" kbd="V" active={tool === 'select'} onClick={() => setTool('select')} aria="Select tool"><I.ISelect /></Btn>
-          <Btn variant="icon" tip="Rotate (drag the ring)" kbd="R" active={tool === 'rotate'} onClick={() => setTool('rotate')} aria="Rotate tool"><I.IRotate /></Btn>
-          <Btn variant="icon" tip="Duplicate (⌥-drag)" kbd="D" active={tool === 'duplicate'} onClick={() => setTool('duplicate')} aria="Duplicate tool"><I.IDuplicate /></Btn>
+          <Btn variant="icon" tip="Select / fly" kbd="V" active={tool === 'select'} onClick={() => setTool('select')} aria="Select tool"><I.ISelect /></Btn>
+          {!isWorld && <>
+            <Btn variant="icon" tip="Rotate (drag the ring)" kbd="R" active={tool === 'rotate'} onClick={() => setTool('rotate')} aria="Rotate tool"><I.IRotate /></Btn>
+            <Btn variant="icon" tip="Duplicate (⌥-drag)" kbd="D" active={tool === 'duplicate'} onClick={() => setTool('duplicate')} aria="Duplicate tool"><I.IDuplicate /></Btn>
+          </>}
+          {isWorld && <>
+            <Btn variant="icon" tip="Raise terrain (drag)" active={tool === 'raise'} onClick={() => setTool(tool === 'raise' ? 'select' : 'raise')} aria="Raise terrain brush"><I.IRaise /></Btn>
+            <Btn variant="icon" tip="Lower terrain (drag)" active={tool === 'lower'} onClick={() => setTool(tool === 'lower' ? 'select' : 'lower')} aria="Lower terrain brush"><I.ILower /></Btn>
+            <Btn variant="icon" tip="Lake (paint water)" active={tool === 'lake'} onClick={() => setTool(tool === 'lake' ? 'select' : 'lake')} aria="Lake brush"><I.ILake /></Btn>
+            <Btn variant="icon" tip="Mark a region (click)" active={tool === 'region'} onClick={() => setTool(tool === 'region' ? 'select' : 'region')} aria="Region tool"><I.IRegion /></Btn>
+          </>}
           <div className="sep" />
           <Btn variant="icon" tip="Reset view" kbd="0" onClick={() => viewRef.current?.resetView()} aria="Reset camera"><I.ITarget /></Btn>
           <Btn variant="icon" tip="Objects" active={outline} onClick={() => setOutline((o) => !o)} aria="Object list"><I.ILibrary /></Btn>
         </div>
+
+        {/* regions strip — named places + honest regen controls */}
+        {isWorld && (world?.deltas?.regions.length ?? 0) > 0 && (
+          <div className="glass regionbar" role="list" aria-label="Named regions">
+            {world!.deltas!.regions.map((r) => (
+              <span key={r.id} className="region-chip" role="listitem">
+                <input value={r.name} aria-label={`Rename ${r.name}`}
+                  onChange={(e) => bus.apply({ kind: 'name-region', region: { ...r, name: e.target.value } }, 'renamed region')} />
+                <button title={`Regenerate ${r.name}`} aria-label={`Regenerate ${r.name}`}
+                  onClick={() => bus.apply({ kind: 'regen-region', regionId: r.id }, `regenerated ${r.name}`)}>⟳</button>
+                <button title={`Fly to ${r.name}`} aria-label={`Fly to ${r.name}`}
+                  onClick={() => worldView()?.flyTo(r.bounds.x, r.bounds.z, Math.max(r.bounds.w, r.bounds.h) * 0.8)}>◎</button>
+                <button title={`Remove ${r.name}`} aria-label={`Remove ${r.name}`}
+                  onClick={() => bus.apply({ kind: 'remove-delta', section: 'regions', id: r.id }, `removed ${r.name}`)}>✕</button>
+              </span>
+            ))}
+          </div>
+        )}
 
         {/* contextual bar — actions on the selection */}
         {selObj && <div className="glass selbar" role="toolbar" aria-label={`Actions for ${selObj.name}`}>

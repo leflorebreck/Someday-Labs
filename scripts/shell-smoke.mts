@@ -83,6 +83,34 @@ ok('law preset op lands — gravity is martian', Math.abs((await world()).laws?.
 await page.locator('.chrome-tr [aria-label="Undo"]').click();
 await page.waitForTimeout(1200);
 ok('world ops undo through history', Math.abs((await world()).laws?.gravity - 9.80665) < 1e-9);
+
+// ── M5: brushes paint canonical strokes, regions name+regen ──
+const strokes0 = (await world()).deltas?.terrain?.length ?? 0;
+await page.locator('.tool-rail [aria-label="Raise terrain brush"]').click();
+const wb = await page.locator('canvas.spatial-canvas').boundingBox()!;
+await page.mouse.move(wb.x + wb.width * 0.5, wb.y + wb.height * 0.55);
+await page.mouse.down();
+await page.mouse.move(wb.x + wb.width * 0.56, wb.y + wb.height * 0.55, { steps: 8 });
+await page.mouse.up();
+await page.waitForTimeout(1400);
+const strokes1 = (await world()).deltas?.terrain?.length ?? 0;
+ok('a brush drag writes terrain strokes', strokes1 > strokes0, `${strokes0} → ${strokes1}`);
+
+await page.locator('.tool-rail [aria-label="Region tool"]').click();
+await page.mouse.move(wb.x + wb.width * 0.5, wb.y + wb.height * 0.5);
+await page.mouse.down(); await page.mouse.up();
+await page.waitForTimeout(1200);
+ok('region tool marks a named region', ((await world()).deltas?.regions?.length ?? 0) > 0);
+ok('the regions strip renders', await page.locator('.regionbar').isVisible());
+await page.locator('.regionbar button[aria-label^="Regenerate"]').first().click();
+await page.waitForTimeout(1200);
+ok('region regen stamps a seed', !!(await world()).deltas?.regions?.[0]?.meta?.regenSeed);
+
+// the command bar speaks world — "make it snow" is an op, not a guess
+await page.locator('.command input').fill('make it snow');
+await page.keyboard.press('Enter');
+await page.waitForTimeout(1400);
+ok('"make it snow" lands as world-weather', (await world()).weather?.state === 'snow');
 await page.screenshot({ path: 'docs/screens/after/worldbar-1440.png' });
 
 console.log('\n═══ WORKSPACE ═══');

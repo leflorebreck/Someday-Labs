@@ -171,8 +171,10 @@ export function diffWorlds(a: WorldState, b: WorldState): DiffEntry[] {
   for (const sec of ['terrain', 'surface', 'water', 'splines', 'regions', 'scatters'] as const) {
     const x = a.deltas?.[sec]?.length ?? 0, y = b.deltas?.[sec]?.length ?? 0;
     const xLast = a.deltas?.[sec]?.[x - 1]?.id, yLast = b.deltas?.[sec]?.[y - 1]?.id;
-    if (x !== y || xLast !== yLast)
-      out.push({ field: `deltas.${sec}`, before: `${x}${xLast ? ` …${xLast}` : ''}`, after: `${y}${yLast ? ` …${yLast}` : ''}` });
+    // regions are edited in place (rename, regen seed) — compare content
+    const inPlace = sec === 'regions' && JSON.stringify(a.deltas?.regions ?? []) !== JSON.stringify(b.deltas?.regions ?? []);
+    if (x !== y || xLast !== yLast || inPlace)
+      out.push({ field: `deltas.${sec}`, before: `${x}${xLast ? ` …${xLast}` : ''}`, after: `${y}${yLast ? ` …${yLast}` : ''}${inPlace && x === y ? ' (edited)' : ''}` });
   }
   if (JSON.stringify(a.generation?.spec ?? null) !== JSON.stringify(b.generation?.spec ?? null))
     out.push({ field: 'world.spec', before: a.generation?.spec ? 'set' : null, after: b.generation?.spec ? 'set' : null });

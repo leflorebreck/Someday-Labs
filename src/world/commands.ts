@@ -1,0 +1,178 @@
+// ─────────────────────────────────────────────────────────────
+// WORLD COMMANDS — text → world ops, pure and rule-based (the
+// semantic LLM adapter stays upstream; this is the deterministic
+// world floor). Returns null when nothing world-shaped matched —
+// the caller falls through to the object interpreter.
+// ─────────────────────────────────────────────────────────────
+
+import type { Op } from '../core/ops';
+import type { WorldState } from '../core/types';
+import type { Season, TerrainCharacter, WeatherState, WorldSpec } from '../core/worldmodel';
+import { defaultSpec, validateSpec } from '../core/worldmodel';
+import { prng, hashString } from '../core/prng';
+
+export interface WorldCommand {
+  ops: Op[];
+  caption: string;
+  /** true when the command targets a world position (brush "here") */
+  needsPoint?: boolean;
+}
+
+const TERRAIN_WORDS: [RegExp, TerrainCharacter][] = [
+  [/\bfloating|sky islands?\b/, 'floating-islands'],
+  [/\bislands?|archipelago\b/, 'islands'],
+  [/\balpine|high peaks?\b/, 'alpine'],
+  [/\bmountain/, 'mountains'],
+  [/\bcanyon|gorges?\b/, 'canyon'],
+  [/\bmesa|buttes?|badlands\b/, 'mesa'],
+  [/\bhills?|rolling\b/, 'hills'],
+  [/\bplains?|flat|steppes?\b/, 'plains'],
+];
+
+const BIOME_WORDS: [RegExp, string][] = [
+  [/\bdesert|arid|dunes?\b/, 'desert'],
+  [/\btropic|jungle|rainforest\b/, 'tropical'],
+  [/\balpine|snowy|glacial\b/, 'alpine'],
+  [/\btundra|frozen|arctic\b/, 'tundra'],
+  [/\bwetland|swamp|marsh|bog\b/, 'wetland'],
+  [/\btemperate|meadow|forest\b/, 'temperate'],
+];
+
+const SEASON_WORDS: [RegExp, Season][] = [
+  [/\bspring\b/, 'spring'], [/\bsummer\b/, 'summer'],
+  [/\bautumn|fall\b/, 'autumn'], [/\bwinter\b/, 'winter'],
+];
+
+const WEATHER_WORDS: [RegExp, WeatherState][] = [
+  [/\bstorm|thunder/, 'storm'], [/\brain|drizzle|wet\b/, 'rain'],
+  [/\bsnow|blizzard/, 'snow'], [/\bfog|mist|haze\b/, 'fog'],
+  [/\bdust/, 'dust'], [/\bcloud|overcast|grey sky\b/, 'clouds'],
+  [/\bclear|sunny|fair\b/, 'clear'],
+];
+
+const HOUR_WORDS: [RegExp, number][] = [
+  [/\bdawn|sunrise/, 6], [/\bmorning/, 9], [/\bnoon|midday/, 12],
+  [/\bafternoon/, 15], [/\bgolden hour/, 17.5], [/\bsunset|dusk/, 19],
+  [/\bevening|night/, 21], [/\bmidnight/, 0],
+];
+
+const pick = <T,>(words: [RegExp, T][], text: string): T | null => {
+  for (const [re, v] of words) if (re.test(text)) return v;
+  return null;
+};
+
+/** text → WorldSpec patch. Only declared fields — nothing invented. */
+export function specPatchFromText(text: string): Partial<WorldSpec> {
+  const patch: Partial<WorldSpec> = {};
+  const terrain = pick(TERRAIN_WORDS, text);
+  if (terrain) patch.terrain = terrain;
+  const biome = pick(BIOME_WORDS, text);
+  if (biome) { patch.biomes = [biome]; if (!patch.terrain && (biome === 'desert')) patch.terrain = 'mesa'; }
+  if (/\bocean|sea|coast/.test(text)) patch.water = { ocean: true, rivers: 2, lakes: 1, seaLevel: 0 };
+  if (/\bno water|dry\b/.test(text)) patch.water = { ocean: false, rivers: 0, lakes: 0, seaLevel: -200 };
+  const season = pick(SEASON_WORDS, text);
+  if (season) patch.climate = { latitude: 45, season };
+  const mood = /\bcalm|serene|peaceful/.test(text) ? 'calm'
+    : /\bstormy|violent|wild/.test(text) ? 'wild'
+    : /\beerie|dreamlike|surreal/.test(text) ? 'dreamlike'
+    : /\bvast|epic|grand/.test(text) ? 'vast' : undefined;
+  if (mood) patch.mood = mood;
+  if (/\bworld|world of|planet\b/.test(text)) patch.scale = 'regional';
+  return patch;
+}
+
+/** the full interpreter — returns null when the text isn't world-shaped. */
+export function interpretWorldCommand(text: string, world: WorldState, at?: [number, number]): WorldCommand | null {
+  const t = text.toLowerCase().trim();
+  if (!t) return null;
+
+  // surprise me — a whole new world, seed fresh
+  if (/\bsurprise|random world|something else|new world\b/.test(t)) {
+    const seed = Math.floor(prng(hashString(t) ^ Date.now())() * 1e9);
+    const spec = defaultSpec('a surprise world');
+    const p = prng(seed);
+    const terrains: TerrainCharacter[] = ['plains', 'hills', 'mountains', 'alpine', 'canyon', 'mesa', 'islands', 'floating-islands', 'mixed'];
+    spec.terrain = terrains[Math.floor(p() * terrains.length)];
+    spec.biomes = [['temperate', 'alpine', 'desert', 'tropical', 'tundra'][Math.floor(p() * 5)]];
+    spec.water = { ocean: p() > 0.5, rivers: Math.floor(p() * 4), lakes: Math.floor(p() * 3), seaLevel: 0 };
+    return { ops: [{ kind: 'world-generate', spec: validateSpec(spec).spec!, seed }], caption: 'a new world' };
+  }
+
+  // "a <terrain> world" / "make it <terrain>" — the headline change
+  const terrain = pick(TERRAIN_WORDS, t);
+  if (terrain && (/\bworld|terrain|land|make it|turn it|become|more\b/.test(t) || !world.generation)) {
+    const spec = world.generation?.spec ?? defaultSpec('a world');
+    const next = validateSpec({ ...spec, terrain });
+    if (next.spec) return { ops: [{ kind: 'spec-update', patch: { terrain } }], caption: `terrain → ${terrain}` };
+    return null;
+  }
+
+  // weather
+  const weather = pick(WEATHER_WORDS, t);
+  if (weather) return { ops: [{ kind: 'world-weather', weather: { state: weather } }], caption: weather };
+
+  // time of day
+  const hour = pick(HOUR_WORDS, t);
+  if (hour !== null) {
+    const d = new Date(world.time?.dateTime ?? '2025-06-21T12:00:00');
+    d.setHours(Math.floor(hour), Math.round((hour % 1) * 60), 0, 0);
+    return { ops: [{ kind: 'world-time', time: { dateTime: d.toISOString().slice(0, 19) } }], caption: `${Math.floor(hour)}:00` };
+  }
+  const season = pick(SEASON_WORDS, t);
+  if (season && /season|climate|in \w+$/.test(t)) {
+    return { ops: [{ kind: 'world-time', time: { season } }], caption: season };
+  }
+
+  // laws
+  if (/\bmoon\b/.test(t)) return { ops: [{ kind: 'set-laws', laws: { gravity: 1.62 } }], caption: 'moon gravity' };
+  if (/\bmars\b/.test(t)) return { ops: [{ kind: 'set-laws', laws: { gravity: 3.71, baseTemperature: -63, windBase: 8 } }], caption: 'mars laws' };
+  if (/\bearth/.test(t) && /laws|gravity|normal/.test(t)) {
+    return { ops: [{ kind: 'set-laws', laws: { gravity: 9.80665, baseTemperature: 15, windBase: 4 } }], caption: 'earth laws' };
+  }
+
+  // positioned edits — "a lake here", "raise this"
+  const pos = at ?? [0, 0] as [number, number];
+  if (/\blake|pond\b/.test(t)) {
+    return { ops: [{ kind: 'water-edit', edit: { id: `w${hashString(t) % 1e6}`, kind: 'lake', center: pos, radius: 40 } }], caption: 'a lake', needsPoint: !at };
+  }
+  if (/\braise|lift|hill here|bump\b/.test(t)) {
+    return { ops: [{ kind: 'sculpt-terrain', stroke: { id: `s${hashString(t) % 1e6}`, tool: 'raise', center: pos, radius: 30, strength: 12, falloff: 'smooth' } }], caption: 'raised the land', needsPoint: !at };
+  }
+  if (/\blower|dig|dip\b/.test(t)) {
+    return { ops: [{ kind: 'sculpt-terrain', stroke: { id: `s${hashString(t) % 1e6}`, tool: 'lower', center: pos, radius: 30, strength: 12, falloff: 'smooth' } }], caption: 'lowered the land', needsPoint: !at };
+  }
+  if (/\bflatten|level\b/.test(t) && at) {
+    return { ops: [{ kind: 'sculpt-terrain', stroke: { id: `s${hashString(t) % 1e6}`, tool: 'flatten', center: pos, radius: 40, strength: 1, falloff: 'smooth' } }], caption: 'flattened' };
+  }
+
+  // regions — "call this X" / "name this X" / "regenerate X"
+  const nameMatch = /\b(?:call|name) (?:this|it|the (?:area|region)) (\w[\w '-]{1,30})/.exec(t);
+  if (nameMatch && at) {
+    return { ops: [{ kind: 'name-region', region: { id: `r${hashString(nameMatch[1]) % 1e6}`, name: nameMatch[1], bounds: { x: pos[0], z: pos[1], w: 128, h: 128 } } }], caption: `named “${nameMatch[1]}”` };
+  }
+  const regenMatch = /\bregen(?:erate)? (\w[\w '-]{1,30})/.exec(t);
+  if (regenMatch) {
+    const region = world.deltas?.regions.find((r) => r.name.toLowerCase() === regenMatch[1]);
+    if (region) return { ops: [{ kind: 'regen-region', regionId: region.id }], caption: `regenerated ${region.name}` };
+    return { ops: [], caption: `no region named “${regenMatch[1]}”` };
+  }
+
+  // generic spec patch — "a desert world", "add rivers"
+  const patch = specPatchFromText(t);
+  if (Object.keys(patch).length) {
+    return { ops: [{ kind: 'spec-update', patch }], caption: diffCaption(patch) };
+  }
+
+  return null;
+}
+
+function diffCaption(p: Partial<WorldSpec>): string {
+  const parts: string[] = [];
+  if (p.terrain) parts.push(`terrain → ${p.terrain}`);
+  if (p.biomes) parts.push(`biomes → ${p.biomes.join(', ')}`);
+  if (p.water) parts.push('water');
+  if (p.climate) parts.push(`season → ${p.climate.season}`);
+  if (p.mood) parts.push(`mood → ${p.mood}`);
+  if (p.scale) parts.push(`scale → ${p.scale}`);
+  return parts.join(' · ') || 'updated';
+}

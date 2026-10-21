@@ -76,6 +76,9 @@ export class WorldView {
   private keys = new Set<string>();
   private vel = new THREE.Vector3();
   private look = { yaw: Math.PI * 0.75, pitch: -0.35 };
+  private editing = false;   // a brush tool is active — drag edits terrain, not the camera
+  private raycaster = new THREE.Raycaster();
+  private brushRing: THREE.Mesh | null = null;
   private disposers: (() => void)[] = [];
   private raf = 0;
   private frameMs: number[] = [];
@@ -136,7 +139,7 @@ export class WorldView {
   private reqBase() {
     const g = this.world.generation!;
     return { spec: g.spec!, seed: g.seed, laws: this.world.laws ?? EARTH_LAWS,
-      deltas: { terrain: this.world.deltas?.terrain ?? [], water: this.world.deltas?.water ?? [] } };
+      deltas: { terrain: this.world.deltas?.terrain ?? [], water: this.world.deltas?.water ?? [], regions: this.world.deltas?.regions ?? [] } };
   }
 
   stats() { return { ...this.streamer.stats, tiles: this.meshes.size, fps: this.fps() }; }
@@ -159,6 +162,41 @@ export class WorldView {
   /** fly the camera to a world position (map/teleport seam, M6) */
   flyTo(x: number, z: number, alt = 120) {
     this.camera.position.set(x, alt, z + alt * 1.2);
+  }
+
+  // ── M5 brushes — raycast the terrain, preview the stroke ────
+  /** world (x,z) under a viewport fraction, or null off-terrain. */
+  terrainHit(fx: number, fy: number): [number, number] | null {
+    this.raycaster.setFromCamera(new THREE.Vector2(fx * 2 - 1, -(fy * 2 - 1)), this.camera);
+    const hits = this.raycaster.intersectObjects([...this.meshes.values()], false);
+    return hits.length ? [hits[0].point.x, hits[0].point.z] : null;
+  }
+
+  /** ground point under the camera's forward — "here" for commands. */
+  lookTarget(): [number, number] | null {
+    this.raycaster.setFromCamera(new THREE.Vector2(0, 0), this.camera);
+    const hits = this.raycaster.intersectObjects([...this.meshes.values()], false);
+    return hits.length ? [hits[0].point.x, hits[0].point.z] : null;
+  }
+
+  /** brush mode on/off — while editing, pointer drags are strokes,
+      not camera orbits (right-drag still orbits). */
+  setEditing(on: boolean) { this.editing = on; if (!on) this.setBrushCursor(null); }
+
+  /** the brush ring follows the terrain point under the cursor. */
+  setBrushCursor(pos: [number, number] | null, radius = 30) {
+    if (!pos) { if (this.brushRing) this.brushRing.visible = false; return; }
+    if (!this.brushRing) {
+      this.brushRing = new THREE.Mesh(
+        new THREE.RingGeometry(0.9, 1, 48).rotateX(-Math.PI / 2),
+        new THREE.MeshBasicMaterial({ color: '#e8d9a0', transparent: true, opacity: 0.85, depthWrite: false }));
+      this.scene.add(this.brushRing);
+    }
+    const gen = this.world.generation!;
+    const y = heightAt(gen.spec!, gen.seed, this.world.deltas?.terrain ?? [], pos[0], pos[1], this.world.deltas?.regions);
+    this.brushRing.position.set(pos[0], y + 0.6, pos[1]);
+    this.brushRing.scale.setScalar(radius);
+    this.brushRing.visible = true;
   }
   private fps() {
     const ms = this.frameMs;
@@ -198,7 +236,8 @@ export class WorldView {
     const m = (i: number, j: number) => r.moisture[Math.min(V - 1, Math.max(0, j)) * V + Math.min(V - 1, Math.max(0, i))];
     // world-space height — continuous across tile borders by
     // construction; edge verts use it so normals never diverge
-    const hw = (i: number, j: number) => heightAt(gen.spec!, gen.seed, strokes, ox + i * step, oz + j * step);
+    const regions = this.world.deltas?.regions;
+    const hw = (i: number, j: number) => heightAt(gen.spec!, gen.seed, strokes, ox + i * step, oz + j * step, regions);
 
     for (let j = 0; j < S; j++) {
       for (let i = 0; i < S; i++) {
@@ -451,7 +490,7 @@ export class WorldView {
   private bind() {
     const el = this.canvas.parentElement ?? this.canvas;
     let down: { x: number; y: number } | null = null;
-    const onDown = (e: PointerEvent) => { if (e.button === 0 || e.button === 2) { down = { x: e.clientX, y: e.clientY }; el.setPointerCapture?.(e.pointerId); } };
+    const onDown = (e: PointerEvent) => { if ((e.button === 0 && !this.editing) || e.button === 2) { down = { x: e.clientX, y: e.clientY }; el.setPointerCapture?.(e.pointerId); } };
     const onMove = (e: PointerEvent) => {
       if (!down) return;
       this.look.yaw -= (e.clientX - down.x) * 0.004;

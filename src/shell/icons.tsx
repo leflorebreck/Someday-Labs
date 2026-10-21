@@ -46,3 +46,7 @@ export const IHome = (p: P) => <Icon paths={['M4 11l8-7 8 7', 'M6 10v10h12V10']}
 export const ILibrary = (p: P) => <Icon paths={['M4 4h5v16H4zM10 4h5v16H4zM16 4h4v16h-4z']} {...p} />;
 export const IScrub = (p: P) => <Icon paths="M8 6l-4 6 4 6M16 6l4 6-4 6" {...p} />;
 export const ITarget = (p: P) => <Icon paths={['M12 5a7 7 0 1 0 0 14 7 7 0 0 0 0-14z', 'M12 1v3M12 20v3M1 12h3M20 12h3']} {...p} />;
+export const IRaise = (p: P) => <Icon paths={['M4 18l5-8 4 5 3-4 4 7H4z', 'M12 2v5m-2-2l2-2 2 2']} {...p} />;
+export const ILower = (p: P) => <Icon paths={['M4 18l5-8 4 5 3-4 4 7H4z', 'M12 7V2m-2 3l2 2 2-2']} {...p} />;
+export const ILake = (p: P) => <Icon paths={['M2 14c2-2 4-2 6 0s4 2 6 0 4-2 6 0', 'M2 19c2-2 4-2 6 0s4 2 6 0 4-2 6 0', 'M8 4a4 4 0 0 1 8 0']} {...p} />;
+export const IRegion = (p: P) => <Icon paths={['M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11z', 'M12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z']} {...p} />;

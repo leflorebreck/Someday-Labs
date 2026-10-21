@@ -5,8 +5,9 @@
 // ─────────────────────────────────────────────────────────────
 
 import { fbm, ridged, warp } from './noise';
-import type { WorldSpec, SculptStroke } from '../core/worldmodel';
+import type { WorldSpec, SculptStroke, Region } from '../core/worldmodel';
 import { SCALE_METERS } from '../core/worldmodel';
+import { hashString } from '../core/prng';
 
 export interface TerrainParams {
   base: number;        // meters — continental floor offset
@@ -87,6 +88,26 @@ export function applyStrokes(strokes: SculptStroke[], x: number, z: number, base
   return h;
 }
 
-/** the sample a renderer or solver should use. */
-export const heightAt = (spec: WorldSpec, seed: number, strokes: SculptStroke[], x: number, z: number): number =>
-  applyStrokes(strokes, x, z, baseHeight(spec, seed, x, z));
+/** the sample a renderer or solver should use. Regions carrying a
+    `meta.regenSeed` re-roll their patch: inside the bounds the field
+    is resampled with the regen seed, blended out over the margin. */
+export function heightAt(spec: WorldSpec, seed: number, strokes: SculptStroke[], x: number, z: number, regions?: Region[]): number {
+  let h = baseHeight(spec, seed, x, z);
+  if (regions) {
+    for (const r of regions) {
+      const rs = r.meta?.regenSeed;
+      if (!rs) continue;
+      const { x: rx, z: rz, w: rw, h: rh } = r.bounds;
+      // inside the bounds the regen field fully replaces the base;
+      // beyond them it fades over a margin so the seam isn't a cliff
+      const dx = Math.max(Math.abs(x - rx) - rw / 2, 0);
+      const dz = Math.max(Math.abs(z - rz) - rh / 2, 0);
+      const m = Math.min(rw, rh) * 0.4 + 1;
+      const w = Math.max(0, 1 - Math.hypot(dx, dz) / m);
+      if (w <= 0) continue;
+      const alt = baseHeight(spec, hashString(rs) >>> 0, x, z);
+      h += (alt - h) * w * w * (3 - 2 * w); // smoothstep edge
+    }
+  }
+  return applyStrokes(strokes, x, z, h);
+}

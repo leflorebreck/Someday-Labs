@@ -290,7 +290,15 @@
 .worldbar-id small { font: 500 var(--t-12)/1.3 var(--font-mono); color: var(--fg-2); }
 .worldbar-time { width: 96px; accent-color: var(--spark-b); }
 .worldbar-clock { font: 500 var(--t-12)/1 var(--font-mono); color: var(--fg-1); min-width: 36px; }
-.world-stats { position: absolute; top: var(--s-4); left: var(--s-3); z-index: 24; font: 500 var(--t-12)/1 var(--font-mono); color: var(--fg-2); text-shadow: 0 1px 8px rgba(0,0,0,.6); pointer-events: none; }
+.world-stats { position: absolute; bottom: var(--s-4); right: var(--s-3); z-index: 18; font: 500 var(--t-12)/1 var(--font-mono); color: var(--fg-2); text-shadow: 0 1px 8px rgba(0,0,0,.6); pointer-events: none; }
+
+/* regions strip — named places with regen/fly-to/remove */
+.regionbar { position: absolute; bottom: 196px; left: 50%; transform: translateX(-50%); z-index: 25; display: flex; gap: var(--s-2); padding: 4px var(--s-2); max-width: calc(100vw - 32px); overflow-x: auto; }
+.region-chip { display: inline-flex; align-items: center; gap: 2px; }
+.region-chip input { width: 84px; background: none; border: none; font: 500 var(--t-12)/1 var(--font-mono); color: var(--fg-0); border-bottom: 1px dashed transparent; }
+.region-chip input:focus { outline: none; border-bottom-color: var(--fg-2); }
+.region-chip button { background: none; border: none; color: var(--fg-2); font-size: 12px; padding: 2px 4px; border-radius: 4px; cursor: pointer; }
+.region-chip button:hover { color: var(--fg-0); background: var(--glass-hi); }
 
 /* responsive */
 @media (max-width: 860px) {
@@ -303,6 +311,7 @@
   .dockwrap { left: var(--s-3); right: var(--s-3); bottom: 132px; max-width: none; }
   .command { bottom: 128px; width: calc(100% - 24px); }
   .worldbar { bottom: 196px; flex-wrap: wrap; justify-content: center; }
+  .regionbar { bottom: 252px; }
   .home-h { font-size: var(--t-44); }
 }
 @media (prefers-reduced-motion: reduce) {

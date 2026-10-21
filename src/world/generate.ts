@@ -7,7 +7,7 @@
 
 import type { WorldSpec, WorldDeltas, WorldLaws } from '../core/worldmodel';
 import { EARTH_LAWS } from '../core/worldmodel';
-import { applyStrokes, baseHeight } from './terrain';
+import { heightAt } from './terrain';
 import { thermalErode, hydraulicLite, type Grid } from './erode';
 import { temperatureAt, moistureAt, biomeAt, specBiomes, BIOME_CODES } from './climate';
 import { TILE_VERTS, tileStep, tileOrigin, type TileKey } from './tiles';
@@ -18,7 +18,7 @@ export interface TileRequest {
   spec: WorldSpec;
   seed: number;
   laws?: WorldLaws;
-  deltas: Pick<WorldDeltas, 'terrain' | 'water'>;
+  deltas: Pick<WorldDeltas, 'terrain' | 'water' | 'regions'>;
   tile: TileKey;
 }
 
@@ -46,7 +46,7 @@ export function generateTile(req: TileRequest): TileResult {
   for (let j = 0; j < N; j++) {
     for (let i = 0; i < N; i++) {
       const x = ox + (i - MARGIN) * step, z = oz + (j - MARGIN) * step;
-      grid.data[j * N + i] = applyStrokes(deltas.terrain, x, z, baseHeight(spec, seed, x, z));
+      grid.data[j * N + i] = heightAt(spec, seed, deltas.terrain, x, z, deltas.regions ?? []);
     }
   }
   const t1 = Date.now();

@@ -12,6 +12,29 @@ import { TileStreamer } from './stream';
 import { TILE_VERTS, tileId, tileOrigin, tileStep } from './tiles';
 import { heightAt } from './terrain';
 import { specBiomes } from './climate';
+import { treeSpots } from './vegetation';
+import { hashf3 } from '../core/prng';
+
+/** merge two indexed BufferGeometries (position/normal only) —
+    enough for the two-primitive tree; no three/examples dep. */
+function mergeGeoms(a: THREE.BufferGeometry, b: THREE.BufferGeometry): THREE.BufferGeometry {
+  const pa = a.getAttribute('position').array as Float32Array;
+  const pb = b.getAttribute('position').array as Float32Array;
+  const na = a.getAttribute('normal').array as Float32Array;
+  const nb = b.getAttribute('normal').array as Float32Array;
+  const pos = new Float32Array(pa.length + pb.length); pos.set(pa); pos.set(pb, pa.length);
+  const nrm = new Float32Array(na.length + nb.length); nrm.set(na); nrm.set(nb, na.length);
+  const ia = a.getIndex()!.array as ArrayLike<number>, ib = b.getIndex()!.array as ArrayLike<number>;
+  const idx = new Uint16Array(ia.length + ib.length);
+  for (let i = 0; i < ia.length; i++) idx[i] = ia[i];
+  const off = pa.length / 3;
+  for (let i = 0; i < ib.length; i++) idx[ia.length + i] = ib[i] + off;
+  const g = new THREE.BufferGeometry();
+  g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  g.setIndex(new THREE.BufferAttribute(idx, 1));
+  return g;
+}
 import type { TileResult } from './generate';
 
 // ── biome → base color (procedural palette, not satellite truth) ──
@@ -36,6 +59,16 @@ export class WorldView {
   private meshes = new Map<string, THREE.Mesh>();
   private waterPlane!: THREE.Mesh;
   private skyDome!: THREE.Mesh;
+  private cloudLayer: THREE.Mesh | null = null;
+  private precip: THREE.Points | null = null;
+  private trees = new Map<string, THREE.InstancedMesh>();
+  private treeGeo: THREE.BufferGeometry | null = null;
+  private waterClock = 0;
+  private clockOffset = 0;      // seconds of live time drift (speed ≠ 0)
+  private lastDateTime: string | undefined;
+  private atmoT = 0;            // throttle for applyAtmosphere
+  private qualityTier = 2;      // 2 = full, 1 = reduced, 0 = minimal
+  private lastT = performance.now();
   private sun = new THREE.DirectionalLight();
   private hemi = new THREE.HemisphereLight();
   private world: WorldState;
@@ -66,6 +99,8 @@ export class WorldView {
     this.buildSky();
     this.buildWater();
     this.buildCloudDeck();
+    this.buildCloudLayer();
+    this.buildPrecip();
     this.scene.fog = new THREE.Fog(SKY_HORIZON.getHex(), this.bounds * 0.8, this.bounds * 2.8);
     this.streamer = new TileStreamer();
     this.streamer.onTile((r) => this.addTile(r));
@@ -86,6 +121,8 @@ export class WorldView {
     if (changedSpec) {
       for (const m of this.meshes.values()) { this.scene.remove(m); m.geometry.dispose(); }
       this.meshes.clear();
+      for (const tr of this.trees.values()) { this.scene.remove(tr); tr.dispose(); }
+      this.trees.clear();
       this.streamer.invalidate();
       if (prevTerrain !== w.generation?.spec?.terrain) {
         if (this.cloudDeck) { this.scene.remove(this.cloudDeck); this.cloudDeck.geometry.dispose(); this.cloudDeck = null; }
@@ -132,6 +169,7 @@ export class WorldView {
   private addTile(r: TileResult) {
     const key = tileId(r.tile);
     if (this.meshes.has(key)) return;
+    if (r.tile.level <= 1) this.addTrees(r); // trees only where you'd see them
     const geo = this.tileGeometry(r);
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 });
     const mesh = new THREE.Mesh(geo, mat);
@@ -230,15 +268,24 @@ export class WorldView {
     const mat = new THREE.ShaderMaterial({
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: { top: { value: SKY_TOP.clone() }, horizon: { value: SKY_HORIZON.clone() },
-        sunDir: { value: new THREE.Vector3(0.5, 0.6, 0.5) }, sunColor: { value: new THREE.Color('#fff2d8') } },
+        sunDir: { value: new THREE.Vector3(0.5, 0.6, 0.5) }, sunColor: { value: new THREE.Color('#fff2d8') },
+        night: { value: 0 } },
       vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
       fragmentShader: `
-        varying vec3 vDir; uniform vec3 top, horizon, sunDir, sunColor;
+        varying vec3 vDir; uniform vec3 top, horizon, sunDir, sunColor; uniform float night;
+        float hash13(vec3 p){ p = fract(p*0.1031); p += dot(p, p.zyx+31.32); return fract((p.x+p.y)*p.z); }
         void main(){
           float t = clamp(vDir.y*1.6+0.18, 0., 1.);
           vec3 c = mix(horizon, top, t);
           float s = max(dot(normalize(vDir), normalize(sunDir)), 0.);
           c += sunColor * (pow(s, 350.)*3. + pow(s, 24.)*0.28);
+          // moon — a small pale disc opposite the sun
+          float m = max(dot(normalize(vDir), -normalize(sunDir)), 0.);
+          c += vec3(0.75, 0.8, 0.9) * pow(m, 900.) * 2.2 * night;
+          // stars — hashed cells, fade with the night term
+          vec3 cell = floor(normalize(vDir) * 180.);
+          float star = step(0.9985, hash13(cell));
+          c += vec3(0.9, 0.93, 1.) * star * night * smoothstep(0., 0.25, vDir.y);
           gl_FragColor = vec4(c, 1.);
         }`,
     });
@@ -247,11 +294,99 @@ export class WorldView {
     this.scene.add(this.skyDome);
   }
 
+  /** overcast layer — a noise-textured plane above the terrain.
+      Coverage + opacity follow weather.state; drifts on wind. */
+  private buildCloudLayer() {
+    const cv = document.createElement('canvas');
+    cv.width = cv.height = 128;
+    const ctx = cv.getContext('2d')!;
+    const img = ctx.createImageData(128, 128);
+    const seed = this.world.generation?.seed ?? 1;
+    for (let j = 0; j < 128; j++) for (let i = 0; i < 128; i++) {
+      // cheap value-noise puff field — domain wraps so the texture tiles
+      let a = 0, amp = 1, f = 1 / 16;
+      for (let o = 0; o < 4; o++) {
+        const x = i * f, y = j * f, xi = Math.floor(x), yi = Math.floor(y);
+        const xf = x - xi, yf = y - yi, W = 128 * f;
+        const h = (a0: number, b0: number) => hashf3(seed ^ 0xc10d, (a0 % W + W) % W | 0, (b0 % W + W) % W | 0, o);
+        const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+        a += amp * (h(xi, yi) * (1 - u) * (1 - v) + h(xi + 1, yi) * u * (1 - v) + h(xi, yi + 1) * (1 - u) * v + h(xi + 1, yi + 1) * u * v);
+        amp *= 0.5; f *= 2;
+      }
+      const p = (j * 128 + i) * 4;
+      img.data[p] = img.data[p + 1] = img.data[p + 2] = 255;
+      img.data[p + 3] = Math.max(0, Math.min(255, (a - 0.42) * 480));
+    }
+    ctx.putImageData(img, 0, 0);
+    const tex = new THREE.CanvasTexture(cv);
+    tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
+    tex.repeat.set(6, 6);
+    this.cloudLayer = new THREE.Mesh(
+      new THREE.PlaneGeometry(this.bounds * 3, this.bounds * 3).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+    this.cloudLayer.position.set(this.bounds / 2, Math.max(600, this.bounds * 0.35), this.bounds / 2);
+    this.scene.add(this.cloudLayer);
+  }
+
+  /** precipitation — points recycled inside a camera-centered box.
+      Count + drift encode the weather state honestly. */
+  private buildPrecip() {
+    const N = 4000;
+    const pos = new Float32Array(N * 3);
+    for (let i = 0; i < N; i++) {
+      pos[i * 3] = Math.random() * 2 - 1;
+      pos[i * 3 + 1] = Math.random() * 2 - 1;
+      pos[i * 3 + 2] = Math.random() * 2 - 1;
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+    this.precip = new THREE.Points(g, new THREE.PointsMaterial({
+      color: '#c8d4e0', size: 1.4, transparent: true, opacity: 0, sizeAttenuation: true, depthWrite: false }));
+    this.precip.frustumCulled = false;
+    this.scene.add(this.precip);
+  }
+
+  /** instanced trees per tile — canopy cone + trunk cylinder merged
+      into one geometry; per-instance color jitters the canopy. */
+  private treeGeometry(): THREE.BufferGeometry {
+    if (this.treeGeo) return this.treeGeo;
+    const canopy = new THREE.ConeGeometry(3.4, 9, 6);
+    canopy.translate(0, 7.5, 0);
+    const trunk = new THREE.CylinderGeometry(0.5, 0.7, 4, 5);
+    trunk.translate(0, 2, 0);
+    const g = mergeGeoms(canopy, trunk);
+    this.treeGeo = g;
+    return g;
+  }
+
+  private addTrees(r: TileResult) {
+    const gen = this.world.generation!;
+    const spots = treeSpots(gen.spec!, gen.seed, this.world.laws ?? EARTH_LAWS,
+      this.world.deltas?.terrain ?? [], r.tile, r.moisture);
+    if (!spots.length) return;
+    const m = new THREE.InstancedMesh(this.treeGeometry(),
+      new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 }), spots.length);
+    const mat4 = new THREE.Matrix4(), col = new THREE.Color();
+    for (let i = 0; i < spots.length; i++) {
+      const s = spots[i];
+      mat4.makeScale(s.scale, s.scale, s.scale).setPosition(s.x, s.y, s.z);
+      m.setMatrixAt(i, mat4);
+      col.set('#3d5c2e').offsetHSL(s.hue * 0.05 - 0.025, 0, s.hue * 0.08 - 0.04);
+      m.setColorAt(i, col);
+    }
+    m.instanceMatrix.needsUpdate = true;
+    if (m.instanceColor) m.instanceColor.needsUpdate = true;
+    const key = tileId(r.tile);
+    this.trees.set(key, m);
+    this.scene.add(m);
+  }
+
   /** time + weather → sun position, sky tint, fog, water level. */
   private applyAtmosphere() {
     const w = this.world;
     const time = w.time, weather = w.weather;
-    const hour = time ? new Date(time.dateTime).getHours() + new Date(time.dateTime).getMinutes() / 60 : 12;
+    const base = time ? new Date(time.dateTime).getHours() + new Date(time.dateTime).getMinutes() / 60 : 12;
+    const hour = (base + this.clockOffset / 3600) % 24;
     const dayT = ((hour - 5.5) / 14) * Math.PI; // ~05:30 → 0, ~19:30 → π (M4: modulate by season/latitude)
     const elev = Math.sin(dayT), azim = Math.cos(dayT) * 1.6;
     const sunDir = new THREE.Vector3(Math.sin(azim + 0.6), Math.max(elev, -0.15), Math.cos(azim + 0.6)).normalize();
@@ -271,6 +406,27 @@ export class WorldView {
     mat.uniforms.sunDir.value.copy(sunDir);
     mat.uniforms.top.value.copy(SKY_TOP).lerp(NIGHT_TOP, 1 - vis);
     mat.uniforms.horizon.value.copy(SKY_HORIZON).lerp(NIGHT_HORIZON, 1 - vis);
+    mat.uniforms.night.value = 1 - vis;
+    // cloud layer coverage follows the weather state — 'clouds' is
+    // broken cover, storm/fog are near-solid, clear is wisps
+    if (this.cloudLayer) {
+      const cm = this.cloudLayer.material as THREE.MeshBasicMaterial;
+      const cover = { clear: 0.1, clouds: 0.5, rain: 0.75, snow: 0.75, storm: 0.92, fog: 0.85, dust: 0.3 }[weather?.state ?? 'clear'];
+      cm.opacity = cover * (0.55 + 0.35 * vis);
+      cm.color.set(weather?.state === 'storm' ? '#5a6472' : '#e8edf2').multiplyScalar(0.35 + vis * 0.65);
+      // cloud shadow dims the ground under heavy cover
+      this.sun.intensity *= 1 - cover * 0.45;
+      this.hemi.intensity *= 1 - cover * 0.2;
+    }
+    // precipitation: rain falls fast + slants on wind, snow drifts
+    if (this.precip) {
+      const pm = this.precip.material as THREE.PointsMaterial;
+      const wet = weather?.state === 'rain' || weather?.state === 'storm';
+      const cold = weather?.state === 'snow';
+      pm.opacity = wet || cold ? (weather?.intensity ?? 0.5) * (wet ? 0.75 : 0.9) : 0;
+      pm.size = cold ? 2.4 : 1.3;
+      pm.color.set(cold ? '#eef2f8' : '#9fb2c4');
+    }
     // weather is real state — dust scatters warm, fog/storm close in
     const dusty = weather?.state === 'dust';
     if (dusty) {
@@ -340,16 +496,76 @@ export class WorldView {
     this.camera.lookAt(lookAt);
     // stream around the camera
     this.streamer.update(this.reqBase(), this.camera.position.x, this.camera.position.z, this.bounds);
-    // evict far tiles
+    // evict far tiles (and their trees)
     for (const [key, mesh] of this.meshes) {
       const t = mesh.userData.tile as string;
-      if (!this.streamer.wanted.has(t)) { this.scene.remove(mesh); mesh.geometry.dispose(); this.meshes.delete(key); }
+      if (!this.streamer.wanted.has(t)) {
+        this.scene.remove(mesh); mesh.geometry.dispose(); this.meshes.delete(key);
+        const tr = this.trees.get(key);
+        if (tr) { this.scene.remove(tr); tr.dispose(); this.trees.delete(key); }
+      }
+    }
+    // live world time — speed≠0 drifts the clock; atmosphere follows.
+    // A canonical dateTime change (user slid the clock) is authoritative —
+    // tracked here because the reducer may mutate the same object.
+    const dt = Math.min(0.1, (t - this.lastT) / 1000);
+    this.lastT = t;
+    const dateTime = this.world.time?.dateTime;
+    if (dateTime !== this.lastDateTime) { this.lastDateTime = dateTime; this.clockOffset = 0; }
+    const speed = this.world.time?.speed ?? 0;
+    if (speed !== 0) {
+      this.clockOffset += dt * speed;
+      this.atmoT += dt;
+      if (this.atmoT > 0.25) { this.atmoT = 0; this.applyAtmosphere(); }
+    }
+    // water shimmer — a low swell; displacement is honest movement
+    this.waterClock += dt;
+    this.waterPlane.position.y = (this.world.laws?.seaLevel ?? 0) + Math.sin(this.waterClock * 0.6) * 0.15;
+    // precipitation falls through the camera box
+    if (this.precip && (this.precip.material as THREE.PointsMaterial).opacity > 0.01) {
+      const cold = this.world.weather?.state === 'snow';
+      const fall = cold ? -180 * dt : -900 * dt;
+      const wind = (this.world.laws?.windBase ?? 4) * dt * 2;
+      const attr = this.precip.geometry.getAttribute('position') as THREE.BufferAttribute;
+      for (let i = 0; i < attr.count; i++) {
+        attr.array[i * 3 + 1] += fall + (cold ? Math.sin(this.waterClock * 2 + i) * 0.4 : 0);
+        attr.array[i * 3] += wind;
+        if (attr.array[i * 3 + 1] < -1) attr.array[i * 3 + 1] += 2;
+        if (attr.array[i * 3] > 1) attr.array[i * 3] -= 2;
+      }
+      attr.needsUpdate = true;
+      // the box follows the camera — 120m³ of falling weather
+      const s = 60;
+      this.precip.scale.set(s, s, s);
+      this.precip.position.copy(this.camera.position);
+    }
+    // cloud drift on wind
+    if (this.cloudLayer) {
+      const tex = (this.cloudLayer.material as THREE.MeshBasicMaterial).map;
+      if (tex) { tex.offset.x += dt * 0.003 * (1 + (this.world.laws?.windBase ?? 0) / 8); }
     }
     this.resize();
     this.renderer.render(this.scene, this.camera);
     this.frameMs.push(performance.now() - t);
     if (this.frameMs.length > 90) this.frameMs.shift();
+    this.adaptQuality();
   };
+
+  /** adaptive quality — drop pixel ratio when the rolling fps sags,
+      restore when it recovers. Honest degradation, not a fake cap. */
+  private adaptQuality() {
+    if (this.frameMs.length < 60) return;
+    const fps = this.fps();
+    if (fps < 30 && this.qualityTier > 0) {
+      this.qualityTier--;
+      this.renderer.setPixelRatio(this.qualityTier === 1 ? 1.25 : 1);
+      this.frameMs.length = 0;
+    } else if (fps > 55 && this.qualityTier < 2 && this.frameMs.length === 90) {
+      this.qualityTier++;
+      this.renderer.setPixelRatio(this.qualityTier === 1 ? 1.25 : Math.min(2, window.devicePixelRatio));
+      this.frameMs.length = 0;
+    }
+  }
 
   private resize() {
     const el = this.canvas.parentElement;
@@ -368,6 +584,9 @@ export class WorldView {
     this.streamer.dispose();
     for (const m of this.meshes.values()) { this.scene.remove(m); m.geometry.dispose(); }
     this.meshes.clear();
+    for (const tr of this.trees.values()) { this.scene.remove(tr); tr.dispose(); }
+    this.trees.clear();
+    this.treeGeo?.dispose();
     this.renderer.dispose();
   }
 }

@@ -3669,6 +3669,18 @@ console.log('\n═══ WORLD GENERATION — M3 tile pipeline ═══');
   const ms = Date.now() - t0;
   console.log(`    L1 tile in ${ms}ms (sample+erode+classify)`);
   ok('a tile generates in under 2s on the main thread', ms < 2000);
+
+  // M4 — vegetation scatter is deterministic and honest
+  const { treeSpots } = await import('../src/world/vegetation');
+  const { EARTH_LAWS } = await import('../src/core/worldmodel');
+  const veg = generateTile({ spec: { ...spec, biomes: ['temperate'], climate: { ...spec.climate, moisture: 0.8 } }, seed: 7, deltas, tile });
+  const s1 = treeSpots({ ...spec, biomes: ['temperate'] }, 7, EARTH_LAWS, [], tile, veg.moisture);
+  const s2 = treeSpots({ ...spec, biomes: ['temperate'] }, 7, EARTH_LAWS, [], tile, veg.moisture);
+  ok('tree spots are deterministic', JSON.stringify(s1) === JSON.stringify(s2));
+  ok('tree spots land on ground', s1.every((s) => Number.isFinite(s.y)));
+  const desert = defaultSpec('desert');
+  const bare = treeSpots({ ...desert, biomes: ['desert'] }, 7, EARTH_LAWS, [], tile, veg.moisture);
+  ok('a desert-only world scatters no trees', bare.length === 0);
 }
 
 process.exit(failures ? 1 : 0);

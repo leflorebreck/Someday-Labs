@@ -39,6 +39,11 @@ export function WorldBar({ world, bus }: { world: WorldState; bus: CommandBus })
       <input type="range" className="worldbar-time" min={0} max={24} step={0.25} value={hour}
         aria-label="Time of day" onChange={(e) => setHour(+e.target.value)} />
       <span className="worldbar-clock">{String(Math.floor(hour)).padStart(2, '0')}:{String(Math.round((hour % 1) * 60)).padStart(2, '0')}</span>
+      <button className="iconbtn" title={time.speed > 0 ? 'Pause world time' : 'Run world time (60×)'}
+        aria-label={time.speed > 0 ? 'Pause world time' : 'Run world time'}
+        onClick={() => bus.apply({ kind: 'world-time', time: { speed: time.speed > 0 ? 0 : 60 } }, time.speed > 0 ? 'time paused' : 'time flowing')}>
+        {time.speed > 0 ? '❚❚' : '▶'}
+      </button>
       <div className="sep" />
       <Segmented aria="Weather" value={weather.state}
         options={WEATHER_STATES.map((w) => ({ value: w, label: w }))}

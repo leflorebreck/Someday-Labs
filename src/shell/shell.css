@@ -275,6 +275,22 @@
 .view-fallback img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 .view-fallback .chip { position: relative; z-index: 2; }
 
+/* ── world-engine shell ── */
+.lane-title { font: 600 var(--t-13)/1 var(--font-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--fg-2); margin: var(--s-5) 0 var(--s-3); }
+.world-thumb { background: linear-gradient(160deg, hsl(var(--h, 200) 30% 22%), hsl(calc(var(--h, 200) + 40) 45% 10%)); }
+.t-coastal-valley { --h: 200; }
+.t-alpine-lake { --h: 210; }
+.t-desert-mesa { --h: 20; }
+.t-floating-isles { --h: 270; }
+.thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+
+.worldbar { position: absolute; bottom: 140px; left: 50%; transform: translateX(-50%); z-index: 26; display: flex; align-items: center; gap: var(--s-2); padding: 6px var(--s-3); max-width: calc(100vw - 32px); overflow-x: auto; }
+.worldbar-id { display: flex; flex-direction: column; min-width: 0; padding-right: var(--s-1); }
+.worldbar-id em { font: italic 500 var(--t-13)/1.15 var(--font-serif); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; max-width: 200px; }
+.worldbar-id small { font: 500 var(--t-12)/1.3 var(--font-mono); color: var(--fg-2); }
+.worldbar-time { width: 96px; accent-color: var(--spark-b); }
+.worldbar-clock { font: 500 var(--t-12)/1 var(--font-mono); color: var(--fg-1); min-width: 36px; }
+
 /* responsive */
 @media (max-width: 860px) {
   .title-chip input { width: 24vw; min-width: 56px; }
@@ -285,6 +301,7 @@
   .tool-rail .sep { width: 1px; height: auto; margin: 6px 4px; }
   .dockwrap { left: var(--s-3); right: var(--s-3); bottom: 132px; max-width: none; }
   .command { bottom: 128px; width: calc(100% - 24px); }
+  .worldbar { bottom: 196px; flex-wrap: wrap; justify-content: center; }
   .home-h { font-size: var(--t-44); }
 }
 @media (prefers-reduced-motion: reduce) {

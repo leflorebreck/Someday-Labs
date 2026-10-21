@@ -48,14 +48,42 @@ await page.locator('.command input').press('Enter');
 await page.waitForTimeout(1200);
 ok('unrecognized input surfaces a hint', await page.locator('.toast').count() > 0);
 
-// surprise me must land on a seeded world — not the alternates no-op
+// surprise me lands on a generated world — not the alternates no-op
 await page.goto('http://localhost:5199/');
 await page.waitForTimeout(800);
 await page.locator('.chip.spark').click();
 await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 15000 });
-await page.waitForFunction(`(window.__imagine.engine["working"].subject ?? null) !== null`, undefined, { timeout: 20000 });
-const seeded = await page.evaluate('window.__imagine.engine["working"].subject');
-ok('surprise me seeded a real world', !!seeded, seeded ?? 'no subject');
+await page.waitForFunction(`(window.__imagine.engine["working"].generation?.seed ?? null) !== null`, undefined, { timeout: 20000 });
+const wSeed = await page.evaluate('window.__imagine.engine["working"].generation?.spec?.setting');
+ok('surprise me generated a world', !!wSeed, wSeed ?? 'no generation');
+ok('the world bar is visible', await page.locator('.worldbar').isVisible());
+
+console.log('\n═══ WORLD BAR — real world ops ═══');
+// every control writes canonical state through the ops bus
+const weather0 = (await world()).weather?.state;
+await page.locator('.worldbar [role="tablist"][aria-label="Weather"] [role="tab"]', { hasText: 'storm' }).click();
+await page.waitForTimeout(1400);
+ok('weather op lands in canonical state', (await world()).weather?.state === 'storm', `was ${weather0}`);
+
+await page.locator('.worldbar [role="tablist"][aria-label="Season"] [role="tab"]').nth(3).click();
+await page.waitForTimeout(1400);
+ok('season op lands', (await world()).time?.season === 'winter');
+
+const hour0 = new Date((await world()).time?.dateTime ?? '').getHours();
+await page.locator('.worldbar-time').fill('6');
+await page.waitForTimeout(1400);
+const hour1 = new Date((await world()).time?.dateTime ?? '').getHours();
+ok('time-of-day slider writes the world clock', hour1 !== hour0 || hour1 === 6, `${hour0} → ${hour1}`);
+
+await page.locator('.worldbar [role="tablist"][aria-label="World laws"] [role="tab"]', { hasText: 'mars' }).click();
+await page.waitForTimeout(1400);
+ok('law preset op lands — gravity is martian', Math.abs((await world()).laws?.gravity - 3.71) < 1e-9);
+
+// every world op undoes through history
+await page.locator('.chrome-tr [aria-label="Undo"]').click();
+await page.waitForTimeout(1200);
+ok('world ops undo through history', Math.abs((await world()).laws?.gravity - 9.80665) < 1e-9);
+await page.screenshot({ path: 'docs/screens/after/worldbar-1440.png' });
 
 console.log('\n═══ WORKSPACE ═══');
 await page.goto('http://localhost:5199/play?idea=' + encodeURIComponent('a marble run'));

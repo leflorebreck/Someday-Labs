@@ -17,6 +17,9 @@ import { useRoute } from './route';
 import { toast } from './toast';
 import { Btn, Chip, Drawer, Slider, Scrubber } from './kit';
 import { Dock } from './Dock';
+import { WorldBar } from './WorldBar';
+import { presetById } from '../world/presets';
+import { defaultSpec } from '../core/worldmodel';
 import * as I from './icons';
 
 const frac = (e: { clientX: number; clientY: number }, el: HTMLElement) => {
@@ -73,8 +76,17 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     (window as unknown as { __imagine?: unknown }).__imagine = { engine, bus }; // test seam
     if (projectId) engine.resumeProject(projectId);
     else {
-      const idea = new URLSearchParams(window.location.search).get('idea');
-      if (idea) { engine.startFresh(); engine.type(idea); }
+      const params = new URLSearchParams(window.location.search);
+      const worldId = params.get('world');
+      const idea = params.get('idea');
+      const preset = worldId ? presetById(worldId) : null;
+      if (preset) {
+        engine.startFresh();
+        engine.gesture([{ type: 'world-generate', spec: preset.spec, seed: Math.floor(Math.random() * 1e9) }], `imagined ${preset.label.toLowerCase()}`);
+      } else if (worldId === 'blank') {
+        engine.startFresh();
+        engine.gesture([{ type: 'world-generate', spec: defaultSpec('an open world'), seed: Math.floor(Math.random() * 1e9) }], 'imagined an open world');
+      } else if (idea) { engine.startFresh(); engine.type(idea); }
     }
     return off;
   }, [engine, bus, projectId]);
@@ -300,6 +312,9 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
             </div>
           </div>}
         </div>
+
+        {/* world bar — real ops on a generated world */}
+        {world?.generation && <WorldBar world={world} bus={bus} />}
 
         {/* tool rail */}
         <div className="glass tool-rail" role="toolbar" aria-label="Tools">

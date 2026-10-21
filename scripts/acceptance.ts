@@ -3587,6 +3587,14 @@ console.log('\n═══ WORLD KERNEL — M1 canonical world model ═══');
 
   // ── emptyDeltas shape ──
   ok('emptyDeltas covers all sections', Object.keys(emptyDeltas()).length === 6);
+
+  // ── M2 presets: every gallery card generates a valid world ──
+  const { WORLD_PRESETS, presetById } = await import('../src/world/presets');
+  ok('four P0 presets ship', WORLD_PRESETS.length === 4);
+  ok('every preset spec validates', WORLD_PRESETS.every((p) => !!validateSpec(p.spec).spec));
+  const pw = applyOp(emptyWorld(3), { kind: 'world-generate', spec: presetById('desert-mesa')!.spec, seed: 9 });
+  ok('preset generates a world', pw.changed && pw.world.generation?.spec?.terrain === 'mesa');
+  ok('preset carries its spec into state', pw.world.generation?.spec?.setting === 'a desert mesa canyon country');
 }
 
 process.exit(failures ? 1 : 0);

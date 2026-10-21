@@ -305,7 +305,7 @@ export class ImagineEngine {
       canUndo: this.undoStack.length > 0,
       canRedo: this.redoStack.length > 0,
       projects: Projects.listProjects().map((p) => ({ id: p.id, name: p.name, mode: p.mode, updatedAt: p.updatedAt, frame: p.frame })),
-      hasWorld: !!this.working.subject || this.working.objects.length > 0 || this.working.characters.length > 0 || !!this.working.scenario,
+      hasWorld: !!this.working.subject || this.working.objects.length > 0 || this.working.characters.length > 0 || !!this.working.scenario || !!this.working.generation,
       providerName: this.providerName,
       interpreterId: activeInterpreterId(),
       assumptions: this.working.scenario?.assumptions ?? [],

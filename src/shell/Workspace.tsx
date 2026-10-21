@@ -7,6 +7,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ImagineEngine, type Snapshot } from '../state/engine';
 import type { SpatialView } from '../space/render';
+import type { WorldView } from '../world/view';
 import type { WorldObject } from '../core/types';
 import { canMove, resizeIntentFor, resizeReadout } from '../core/manipulate';
 import { CommandBus } from './bus';
@@ -55,7 +56,8 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const [cmdResult, setCmdResult] = useState<string | null>(null);
   const [viewErr, setViewErr] = useState(false);
   const [shareLink, setShareLink] = useState<string | null>(null);
-  const viewRef = useRef<SpatialView | null>(null);
+  const viewRef = useRef<SpatialView | WorldView | null>(null);
+  const viewKind = useRef<'spatial' | 'world' | null>(null);
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const dragRef = useRef<{ kind: string; id: string } | null>(null);
@@ -92,14 +94,23 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   }, [engine, bus, projectId]);
 
   // the view binds once the first snapshot arrives — snap is null
-  // on the first render, so this effect must wait for it
+  // on the first render, so this effect must wait for it.
+  // a generated world mounts the streaming WorldView; an object
+  // scene mounts the SpatialView. Switching disposes the other.
   useEffect(() => {
-    if (!snap || viewRef.current) return;
+    if (!snap) return;
+    const want: 'spatial' | 'world' = snap.world.generation ? 'world' : 'spatial';
+    if (viewRef.current && viewKind.current === want) return;
     let dead = false;
-    void import('../space/render').then((m) => {
+    const p = want === 'world' ? import('../world/view') : import('../space/render');
+    void p.then((m) => {
       if (dead || !canvasRef.current) return;
       try {
-        viewRef.current = m.createSpatialView(canvasRef.current, snap.world);
+        viewRef.current?.dispose();
+        viewRef.current = want === 'world'
+          ? new (m as typeof import('../world/view')).WorldView(canvasRef.current, snap.world)
+          : (m as typeof import('../space/render')).createSpatialView(canvasRef.current, snap.world);
+        viewKind.current = want;
       } catch {
         // WebGL/context failure — the engine's image channel still
         // carries the idea; say so instead of showing a dead stage
@@ -149,6 +160,18 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   }, [engine, bus, snap]);
 
   const world = snap?.world ?? null;
+  const isWorld = !!world?.generation;
+  const [worldStats, setWorldStats] = useState<{ tiles: number; fps: number; cached: number } | null>(null);
+  // real streaming stats — the M4 adaptive-quality seam reads these
+  useEffect(() => {
+    if (!isWorld) { queueMicrotask(() => setWorldStats(null)); return; }
+    const t = setInterval(() => {
+      const v = viewRef.current as WorldView | null;
+      const s = v?.stats?.();
+      if (s) setWorldStats({ tiles: s.tiles, fps: s.fps, cached: s.cached });
+    }, 1000);
+    return () => clearInterval(t);
+  }, [isWorld]);
   const objects = world?.objects ?? [];
   const selected = objects.find((o) => o.id === snap?.selectedId)
     ?? (world && snap?.selectedId && snap.selectedId === world.subjectId
@@ -267,6 +290,9 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
           <Chip tone="warn">Live 3D unavailable on this device{snap?.frame ? ' — showing the latest render' : ''}</Chip>
         </div>}
         {snap?.materializing && <div className="materializing glass"><span className="pulse" />imagining…</div>}
+        {worldStats && <div className="world-stats" aria-label="Streaming stats">
+          {worldStats.tiles} tiles · {worldStats.fps} fps · {worldStats.cached} cached
+        </div>}
         {snap && !snap.hasWorld && !snap.materializing && (
           <button className="empty-invite" onClick={() => cmdRef.current?.focus()}>
             <em>Nothing here yet.</em>

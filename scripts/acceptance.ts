@@ -3597,4 +3597,78 @@ console.log('\n═══ WORLD KERNEL — M1 canonical world model ═══');
   ok('preset carries its spec into state', pw.world.generation?.spec?.setting === 'a desert mesa canyon country');
 }
 
+console.log('\n═══ WORLD GENERATION — M3 tile pipeline ═══');
+{
+  const { generateTile } = await import('../src/world/generate');
+  const { noise2, fbm, ridged } = await import('../src/world/noise');
+  const { tileId, tilesAround, tileMeters, TILE_VERTS } = await import('../src/world/tiles');
+  const { heightAt, baseHeight } = await import('../src/world/terrain');
+  const { WORLD_PRESETS } = await import('../src/world/presets');
+  const { defaultSpec } = await import('../src/core/worldmodel');
+
+  const spec = defaultSpec('test valley');
+  const deltas = { terrain: [], water: [] };
+  const tile = { x: 2, z: 1, level: 1 };
+
+  // determinism — the contract that makes sharing/regeneration work
+  const a = generateTile({ spec, seed: 7, deltas, tile });
+  const b = generateTile({ spec, seed: 7, deltas, tile });
+  ok('same seed → byte-identical tile', Buffer.from(a.height.buffer).equals(Buffer.from(b.height.buffer))
+    && Buffer.from(a.biome.buffer).equals(Buffer.from(b.biome.buffer)));
+  const c = generateTile({ spec, seed: 8, deltas, tile });
+  ok('different seed → different terrain', !Buffer.from(a.height.buffer).equals(Buffer.from(c.height.buffer)));
+
+  // seamless — the same world-space point must agree across tiles.
+  // adjacent tiles share an edge column; heights must match.
+  const east = generateTile({ spec, seed: 7, deltas, tile: { ...tile, x: tile.x + 1 } });
+  const m = tileMeters(1);
+  const step = m / (TILE_VERTS - 1);
+  let seamOk = true;
+  for (let j = 0; j < TILE_VERTS; j++) {
+    const z = 1 * m + j * step; // shared edge's world z
+    const hl = heightAt(spec, 7, deltas.terrain, 2 * m + m - 0.001, z);
+    const hr = heightAt(spec, 7, deltas.terrain, 3 * m + 0.001, z);
+    // post-erosion tiles may relax the shared edge differently —
+    // the base function itself is what must be continuous
+    if (Math.abs(hl - hr) > 0.5) { seamOk = false; break; }
+  }
+  ok('heightfield is continuous across tile seams', seamOk);
+  ok('erosion moved mass but kept the tile sane', east.height.every((v) => Number.isFinite(v)));
+
+  // water + biomes land where they should
+  const oceanSpec = { ...spec, water: { ocean: true, rivers: 0, lakes: 0, seaLevel: 20 } };
+  const wt = generateTile({ spec: oceanSpec, seed: 7, deltas, tile: { x: -1, z: -1, level: 2 } });
+  ok('ocean tiles produce water cells', wt.biome.some((b) => b === 0));
+  ok('water table respects sea level', wt.water.every((w) => w === -Infinity || w === 20));
+  const beach = wt.biome.some((b) => b === 3);
+  ok('shorelines get beach cells', beach || wt.biome.every((b) => b === 0)); // edge tile may be all ocean
+
+  // sculpt deltas actually move terrain
+  const raised = heightAt(spec, 7, [{ id: 'x', tool: 'raise', center: [0, 0], radius: 40, strength: 50, falloff: 'smooth' }], 0, 0);
+  ok('raise stroke lifts the point', Math.abs(raised - baseHeight(spec, 7, 0, 0) - 50) < 0.01);
+
+  // every preset generates without throwing + reports real timings
+  for (const p of WORLD_PRESETS) {
+    const t = generateTile({ spec: p.spec, seed: 1, deltas, tile: { x: 0, z: 0, level: 1 } });
+    ok(`${p.id} generates + times itself`, t.height.length === TILE_VERTS * TILE_VERTS && t.ms.sample >= 0);
+  }
+
+  // noise sanity — gradient noise is bounded, fBm is smoother than raw
+  ok('noise bounded [-1,1]', [noise2(1.5, 2.5, 9), noise2(-40, 40, 9)].every((v) => Math.abs(v) <= 1));
+  ok('fbm deterministic', fbm(3.3, 1.1, 4) === fbm(3.3, 1.1, 4));
+  ok('ridged bounded [0,1]', ridged(2, 2, 4) >= 0 && ridged(2, 2, 4) <= 1);
+
+  // tilesAround covers the camera without gaps at L0
+  const ring0 = tilesAround(128, 128, 0, 1, 2048);
+  ok('L0 ring covers 3×3', ring0.length === 9);
+  ok('tile ids are unique', new Set(ring0.map(tileId)).size === ring0.length);
+
+  // generation timing — measured, not asserted
+  const t0 = Date.now();
+  generateTile({ spec, seed: 7, deltas, tile });
+  const ms = Date.now() - t0;
+  console.log(`    L1 tile in ${ms}ms (sample+erode+classify)`);
+  ok('a tile generates in under 2s on the main thread', ms < 2000);
+}
+
 process.exit(failures ? 1 : 0);

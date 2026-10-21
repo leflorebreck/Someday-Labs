@@ -54,7 +54,7 @@ export const WORLD_PRESETS: WorldPreset[] = [
       water: { ocean: false, rivers: 1, lakes: 0, seaLevel: -80 },
       landmarks: [{ kind: 'natural-arch' }],
       settlements: [{ count: 1, size: 'hamlet', style: 'adobe' }],
-      laws: 'earth', time: '2025-09-22T18:45:00', weather: 'dust',
+      laws: 'earth', time: '2025-09-22T17:15:00', weather: 'dust',
     }),
   },
   {

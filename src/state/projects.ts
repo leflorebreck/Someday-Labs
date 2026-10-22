@@ -98,3 +98,54 @@ export function projectToHistory(p: SavedProject): History {
     counter: p.nodes.length,
   };
 }
+
+// ── portable project file (.imagine.json) ────────────────────
+// v2 carries the whole version graph so branches survive the
+// trip; v1 files ({v:1, name, world}) still open — they resume
+// as a single commit.
+
+export interface ProjectFile {
+  v: 2;
+  name: string;
+  world: WorldState;
+  nodes: VersionNode[];
+  headId: string;
+  branch: string;
+}
+
+export function encodeProjectFile(name: string, world: WorldState, history: History): string {
+  const head = H.head(history);
+  const file: ProjectFile = {
+    v: 2,
+    name: name || head?.label || 'untitled',
+    world: JSON.parse(JSON.stringify(world)),
+    nodes: [...history.nodes.values()].map((n) => ({ ...n, world: JSON.parse(JSON.stringify(n.world)) })),
+    headId: history.headId ?? '',
+    branch: head?.branch ?? 'main',
+  };
+  return JSON.stringify(file, null, 2);
+}
+
+export interface ImportedProject { name: string; world: WorldState; history: History }
+
+export function decodeProjectFile(text: string): ImportedProject | null {
+  try {
+    const o = JSON.parse(text);
+    if (!o || typeof o !== 'object') return null;
+    if (o.v === 2 && o.world && Array.isArray(o.nodes) && typeof o.headId === 'string') {
+      const history: History = {
+        nodes: new Map((o.nodes as VersionNode[]).map((n) => [n.id, { ...n, world: migrateWorld(n.world), frame: n.frame?.startsWith('blob:') ? undefined : n.frame }])),
+        headId: o.headId,
+        counter: o.nodes.length,
+      };
+      return { name: typeof o.name === 'string' ? o.name : 'imported', world: migrateWorld(o.world), history };
+    }
+    if ((o.v === 1 || o.v === undefined) && o.world && typeof o.world === 'object') {
+      const world = migrateWorld(o.world);
+      const history: History = { nodes: new Map(), headId: null, counter: 0 };
+      H.commit(history, world, `imported — ${typeof o.name === 'string' ? o.name : 'world'}`, 'imported file');
+      return { name: typeof o.name === 'string' ? o.name : 'imported', world, history };
+    }
+    return null;
+  } catch { return null; }
+}

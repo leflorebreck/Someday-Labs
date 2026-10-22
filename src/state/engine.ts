@@ -1466,6 +1466,12 @@ export class ImagineEngine {
 
   saveCurrent(name?: string) { this.runControl({ type: 'save', name }, ''); }
 
+  /** portable project file — world + full version graph, commit flushed first. */
+  exportProjectFile(name: string): string {
+    this.flushCommit();
+    return Projects.encodeProjectFile(name, this.working, this.history);
+  }
+
   resumeProject(id: string) {
     const p = Projects.listProjects().find((x) => x.id === id);
     if (!p) { this.flashHint('project not found'); return; }

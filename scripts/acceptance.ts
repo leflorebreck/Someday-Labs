@@ -4020,6 +4020,21 @@ console.log('\n═══ BE MODE — M6 avatar controller ═══');
   ok('a same-spec reseed still reports a diff', diffWorlds(w8, evNext).length > 0
     && evNext.generation!.seed !== w8.generation!.seed);
   ok('non-challenge text is not cleared by accident', !isChallengeClear('clear skies'));
+
+  // ── M12: portable project file — export carries the graph ──
+  const { encodeProjectFile, decodeProjectFile } = await import('../src/state/projects');
+  const fHist = H.emptyHistory();
+  H.commit(fHist, w8, 'first', 'a world');
+  H.commit(fHist, { ...w8, subject: 'a rocket' } as WorldState, 'second', 'a rocket');
+  const file = encodeProjectFile('mesa run', w8, fHist);
+  const back = decodeProjectFile(file);
+  ok('project file round-trips the name', back?.name === 'mesa run');
+  ok('project file round-trips the version graph', back !== null && back.history.nodes.size === 2 && back.history.headId === fHist.headId);
+  ok('imported history resumes at the head', back !== null && H.head(back.history)?.label === 'a rocket');
+  ok('v1 world-only exports still open', decodeProjectFile(JSON.stringify({ v: 1, name: 'legacy', world: w8 }))?.world !== undefined
+    && decodeProjectFile(JSON.stringify({ v: 1, name: 'legacy', world: w8 }))?.history.nodes.size === 1);
+  ok('junk does not import', decodeProjectFile('{"v":7}') === null && decodeProjectFile('not json') === null);
+  ok('v2 with no nodes is rejected', decodeProjectFile(JSON.stringify({ v: 2, name: 'x', world: w8, nodes: 'no', headId: 'h' })) === null);
 }
 
 process.exit(failures ? 1 : 0);

@@ -450,8 +450,8 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
 
   const exportJson = () => {
     if (!world) { toast('Nothing to export yet', { tone: 'warn' }); return; }
-    download(`data:application/json,${encodeURIComponent(JSON.stringify({ v: 1, name: title || 'untitled', world }, null, 2))}`, `${title || 'imagine'}.json`);
-    toast('Exported the canonical state');
+    download(`data:application/json,${encodeURIComponent(engine.exportProjectFile(title || 'untitled'))}`, `${title || 'imagine'}.imagine.json`);
+    toast('Exported the world and its history');
   };
 
   const selObj = selected && 'form' in selected ? selected : null;

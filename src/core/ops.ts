@@ -42,6 +42,7 @@ export type Op =
   | { kind: 'set-spawn'; point: import('./worldmodel').SpawnPoint }
   | { kind: 'set-avatar'; avatar: Partial<import('./worldmodel').AvatarState> }
   | { kind: 'set-reality'; settings: Partial<import('./worldmodel').RealitySettings> }
+  | { kind: 'set-challenge'; challenge: import('./worldmodel').WorldChallenge | null }
   | { kind: 'world-restore'; sections: Partial<Pick<WorldState, 'generation' | 'deltas' | 'laws' | 'time' | 'weather' | 'spawn' | 'avatar' | 'reality'>> };
 
 export interface DiffEntry {
@@ -135,6 +136,7 @@ export function opIntents(op: Op, world: WorldState): Intent[] {
     case 'set-spawn': return [{ type: 'set-spawn', point: op.point }];
     case 'set-avatar': return [{ type: 'set-avatar', avatar: op.avatar }];
     case 'set-reality': return [{ type: 'set-reality', settings: op.settings }];
+    case 'set-challenge': return [{ type: 'set-challenge', challenge: op.challenge }];
     case 'world-restore': return [{ type: 'world-restore', sections: op.sections }];
   }
 }
@@ -182,7 +184,9 @@ export function diffWorlds(a: WorldState, b: WorldState): DiffEntry[] {
     if (x !== y || xLast !== yLast || inPlace)
       out.push({ field: `deltas.${sec}`, before: `${x}${xLast ? ` …${xLast}` : ''}`, after: `${y}${yLast ? ` …${yLast}` : ''}${inPlace && x === y ? ' (edited)' : ''}` });
   }
-  if (JSON.stringify(a.generation?.spec ?? null) !== JSON.stringify(b.generation?.spec ?? null))
+  // the whole generation record — a same-spec reseed ("another like
+  // it") changes only the seed and must still read as a real change
+  if (JSON.stringify(a.generation ?? null) !== JSON.stringify(b.generation ?? null))
     out.push({ field: 'world.spec', before: a.generation?.spec ? 'set' : null, after: b.generation?.spec ? 'set' : null });
   if (JSON.stringify(a.laws ?? null) !== JSON.stringify(b.laws ?? null))
     out.push({ field: 'world.laws', before: a.laws, after: b.laws });
@@ -192,7 +196,7 @@ export function diffWorlds(a: WorldState, b: WorldState): DiffEntry[] {
     out.push({ field: 'world.weather', before: a.weather, after: b.weather });
   // avatar/spawn/reality are canonical state too — the bus drops ops
   // whose diff is empty, so these must be visible
-  for (const f of ['avatar', 'spawn', 'reality', 'placements'] as const) {
+  for (const f of ['avatar', 'spawn', 'reality', 'placements', 'challenge'] as const) {
     if (JSON.stringify(a[f] ?? null) !== JSON.stringify(b[f] ?? null))
       out.push({ field: `world.${f}`, before: a[f] ? 'set' : null, after: b[f] ? 'set' : null });
   }
@@ -292,6 +296,8 @@ export function invertOp(world: WorldState, op: Op): Op[] {
       const prev = world.spawn?.points.find((p) => p.id === op.point.id);
       return prev ? [{ kind: 'set-spawn', point: prev }] : [];
     }
+    case 'set-challenge':
+      return [{ kind: 'set-challenge', challenge: world.challenge ?? null }];
     case 'remove-delta': case 'regen-region': case 'set-avatar': case 'set-reality':
     case 'spec-update': case 'world-restore':
       return []; // undo via history — these don't have cheap inverses

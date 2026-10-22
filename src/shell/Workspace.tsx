@@ -24,6 +24,7 @@ import { defaultSpec } from '../core/worldmodel';
 import { interpretWorldCommand } from '../world/commands';
 import { settlementSites } from '../world/settlements';
 import { naturalHeight } from '../world/terrain';
+import { challengeVerdict } from '../world/challenge';
 import { EARTH_LAWS } from '../core/worldmodel';
 import * as I from './icons';
 
@@ -205,6 +206,8 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   }, [tool, isWorld, snap]);
   const [worldStats, setWorldStats] = useState<{ tiles: number; fps: number; cached: number } | null>(null);
   const [realityStatus, setRealityStatus] = useState<{ tier: string; tracing: boolean; samples: number; note?: string } | null>(null);
+  const [onboard, setOnboard] = useState(() => { try { return !localStorage.getItem('imagine.onboarded'); } catch { return false; } });
+  const dismissOnboard = () => { setOnboard(false); try { localStorage.setItem('imagine.onboarded', '1'); } catch { /* private mode */ } };
   // real streaming + fidelity stats — the M4 adaptive-quality seam
   // reads these; the reality chip reports requested-vs-actual honestly
   useEffect(() => {
@@ -474,6 +477,14 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
             {realityStatus.tracing
               ? `studio · ${Math.round(realityStatus.samples)} spp`
               : realityStatus.note ?? 'draft light'}
+          </div>
+        )}
+        {world?.challenge && <ChallengeChip world={world} />}
+        {onboard && world?.generation && (
+          <div className="onboard glass" role="note">
+            <span><strong>WASD + drag</strong> to fly · <em>enter the world</em> walks you in ·<br />
+              plant something and <em>launch it</em> · <em>take a photo</em> keeps a frame</span>
+            <button onClick={dismissOnboard} aria-label="Dismiss">got it</button>
           </div>
         )}
         {snap && !snap.hasWorld && !snap.materializing && (
@@ -761,6 +772,26 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
           {readOnly && <Chip tone="warn">read-only shared view</Chip>}
         </Drawer>
       </>}
+    </div>
+  );
+}
+
+/** M11 — the declared goal against the latest recorded run.
+    Units come from the metric itself; "no run yet" is honest. */
+function ChallengeChip({ world }: { world: import('../core/types').WorldState }) {
+  const c = world.challenge!;
+  const v = challengeVerdict(world);
+  const fmt = (x: number) =>
+    c.metric === 'apogee' ? (x >= 1000 ? `${(x / 1000).toFixed(x % 1000 ? 1 : 0)} km` : `${Math.round(x)} m`)
+    : c.metric === 'maxVelocity' ? `${x.toFixed(0)} m/s`
+    : c.metric === 'maxAcceleration' ? `${x.toFixed(1)} g`
+    : c.metric === 'duration' ? `${x.toFixed(1)} s`
+    : `${x}`;
+  const dir = c.direction === 'at-least' ? '≥' : '≤';
+  return (
+    <div className="world-stats challenge" aria-label="Challenge" title={c.label ?? ''}>
+      goal {c.metric} {dir} {fmt(c.target)}
+      {v ? ` · ${v.met ? 'met ✓' : `best ${fmt(v.value)}`}` : ' · no run yet'}
     </div>
   );
 }

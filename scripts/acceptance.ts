@@ -3980,6 +3980,46 @@ console.log('\n═══ BE MODE — M6 avatar controller ═══');
       p3.sleeping && (Math.abs(p3.rot[0]) > 0.05 || Math.abs(p3.rot[2]) > 0.05 || Math.abs(p3.pos[2]) > 0.5));
     phys3!.dispose();
   }
+
+  // ── M11: challenges + evolution — declared goals on real runs ──
+  const { parseChallenge, challengeVerdict, isChallengeClear } = await import('../src/world/challenge');
+  ok('"challenge: reach 30 km" parses to apogee ≥ 30 000 m',
+    parseChallenge('challenge: reach 30 km')?.metric === 'apogee' && parseChallenge('challenge: reach 30 km')?.target === 30000);
+  ok('"the goal is duration under 60 s" parses honestly',
+    parseChallenge('the goal is duration under 60 s')?.direction === 'at-most' && parseChallenge('the goal is duration under 60 s')?.target === 60);
+  ok('plain text is not a challenge', parseChallenge('make it taller') === null);
+  const cq = interpretWorldCommand('challenge: reach 30 km', w8);
+  ok('challenge text → set-challenge op', cq?.ops[0]?.kind === 'set-challenge');
+  const cw = applyOp(w8, cq!.ops[0]);
+  ok('the goal lands canonical', cw.world.challenge?.metric === 'apogee' && cw.world.challenge.target === 30000 && cw.changed);
+  ok('set-challenge reports a diff', cw.diff.some((d) => d.field === 'world.challenge'));
+  const cwInv = applyOp(cw.world, cw.inverse[0]!);
+  ok('set-challenge inverts cleanly', cwInv.world.challenge === undefined);
+  // verdict reads the newest run that recorded the metric — honestly
+  const withRun = { ...cw.world, simulations: [
+    { id: 'r1', name: 'run 1', model: 'rocket', metrics: { apogee: 12000 } },
+    { id: 'r2', name: 'run 2', model: 'rocket', metrics: { apogee: 31000 } },
+    { id: 'r3', name: 'run 3', model: 'other', metrics: {} },
+  ] as never };
+  const vd = challengeVerdict(withRun);
+  ok('verdict reads the latest run with the metric', vd?.run.id === 'r2' && vd.met && vd.value === 31000);
+  const cwFail = applyOp(w8, { kind: 'set-challenge', challenge: { metric: 'apogee', target: 50000, direction: 'at-least' } });
+  const vdFail = challengeVerdict({ ...cwFail.world, simulations: [{ id: 'r9', model: 'rocket', metrics: { apogee: 12000 } } as never] });
+  ok('a shortfall reports honestly', vdFail && !vdFail.met && vdFail.value === 12000);
+  ok('no challenge → no verdict', challengeVerdict(w8) === null);
+  ok('clear words clear the goal', isChallengeClear('clear the challenge') &&
+    interpretWorldCommand('clear the challenge', w8)?.ops[0]?.kind === 'set-challenge');
+  // evolve — "another like it" reseeds THIS spec, a canonical sibling
+  const ev = interpretWorldCommand('another like it', w8);
+  ok('"another like it" regenerates the same spec', ev?.ops[0]?.kind === 'world-generate'
+    && JSON.stringify((ev.ops[0] as { spec?: unknown }).spec) === JSON.stringify(w8.generation!.spec));
+  // the bus drops ops whose diff is empty — a same-spec reseed used to
+  // diff to nothing because generation.seed wasn't compared
+  const { diffWorlds, opIntents } = await import('../src/core/ops');
+  const evNext = applyIntents(w8, ev!.ops.flatMap((o) => opIntents(o, w8)));
+  ok('a same-spec reseed still reports a diff', diffWorlds(w8, evNext).length > 0
+    && evNext.generation!.seed !== w8.generation!.seed);
+  ok('non-challenge text is not cleared by accident', !isChallengeClear('clear skies'));
 }
 
 process.exit(failures ? 1 : 0);

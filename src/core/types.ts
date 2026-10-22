@@ -355,6 +355,8 @@ export interface ImaginationState {
   /** built objects planted in the world — rootId (entity or subjectId)
       → spot on the terrain. Canonical, world-space meters. */
   placements?: Record<string, { x: number; z: number; yaw?: number }>;
+  /** a declared goal ("reach 30 km") evaluated against recorded runs */
+  challenge?: import('./worldmodel').WorldChallenge;
 }
 
 /** @deprecated canonical name is ImaginationState */
@@ -457,6 +459,7 @@ export type Intent =
   | { type: 'set-spawn'; point: import('./worldmodel').SpawnPoint }
   | { type: 'set-avatar'; avatar: Partial<import('./worldmodel').AvatarState> }
   | { type: 'set-reality'; settings: Partial<import('./worldmodel').RealitySettings> }
+  | { type: 'set-challenge'; challenge: import('./worldmodel').WorldChallenge | null }
   | { type: 'world-restore'; sections: Partial<Pick<ImaginationState, 'generation' | 'deltas' | 'laws' | 'time' | 'weather' | 'spawn' | 'avatar' | 'reality'>> }
   | { type: 'save'; name?: string }
   | { type: 'load'; name?: string }

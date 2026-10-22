@@ -187,6 +187,16 @@ export interface RealitySettings {
   lockedReference?: string;   // pinned Reality Frame id
   pinnedFrames: string[];     // frame ids
 }
+/** a declared goal evaluated against recorded runs — canonical,
+    undoable, honest. `metric` names a Simulation.metrics key
+    ('apogee', 'maxVelocity', 'duration'…); the verdict reads the
+    latest run that actually recorded it — no fake pass. */
+export interface WorldChallenge {
+  metric: string;
+  target: number;               // in the metric's own units
+  direction: 'at-least' | 'at-most';
+  label?: string;
+}
 
 // ── validation — a malformed or oversized spec is rejected,
 // never partially applied (§4.2, §14) ──

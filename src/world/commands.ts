@@ -10,6 +10,7 @@ import type { WorldState } from '../core/types';
 import type { Season, TerrainCharacter, WeatherState, WorldSpec } from '../core/worldmodel';
 import { defaultSpec, validateSpec } from '../core/worldmodel';
 import { prng, hashString } from '../core/prng';
+import { parseChallenge, isChallengeClear } from './challenge';
 
 export interface WorldCommand {
   ops: Op[];
@@ -119,6 +120,22 @@ export function interpretWorldCommand(text: string, world: WorldState, at?: [num
     return { ops: [{ kind: 'set-reality', settings: { tier: 'R1' } }], caption: 'studio light (path traced)' };
   if (/\b(?:draft|lite|fast) (?:quality|mode|light)\b|\brealtime\b|\breal-?time\b|\bfaster render\b/.test(t))
     return { ops: [{ kind: 'set-reality', settings: { tier: 'R0' } }], caption: 'draft light (realtime)' };
+
+  // M11 evolve — "another like it" / "a variation" reseeds THIS
+  // spec: same world idea, a sibling terrain. Canonical + undoable.
+  if (/\banother like (?:it|this)|a variation|evolve (?:the |this )?world|reseed\b/.test(t) && world.generation?.spec) {
+    const seed = Math.floor(prng(hashString(t) ^ Date.now())() * 1e9);
+    return { ops: [{ kind: 'world-generate', spec: world.generation.spec, seed }], caption: 'a sibling world' };
+  }
+
+  // M11 challenge — a declared goal on recorded runs. Cleared first
+  // ("clear the challenge" must not fall through to weather 'clear')
+  if (isChallengeClear(t))
+    return { ops: [{ kind: 'set-challenge', challenge: null }], caption: 'challenge cleared' };
+  const ch = parseChallenge(t);
+  if (ch)
+    return { ops: [{ kind: 'set-challenge', challenge: ch }],
+      caption: `goal: ${ch.metric} ${ch.direction === 'at-least' ? '≥' : '≤'} ${ch.target >= 1000 ? `${(ch.target / 1000).toFixed(ch.target % 1000 ? 1 : 0)} km` : `${ch.target} m`}` };
 
   // weather
   const weather = pick(WEATHER_WORDS, t);

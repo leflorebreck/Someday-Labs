@@ -1013,6 +1013,10 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         w.reality = { tier: 'R0', quality: 'auto', pinnedFrames: [], ...w.reality, ...i.settings };
         break;
       }
+      case 'set-challenge': {
+        w.challenge = i.challenge ?? undefined;      // null clears the goal
+        break;
+      }
       case 'world-restore': {
         // inverse path for whole-section ops (generate/regen/variant)
         const rw = w as unknown as Record<string, unknown>;

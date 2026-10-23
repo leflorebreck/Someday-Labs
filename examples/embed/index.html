@@ -1,0 +1,35 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Imagine — embed example</title>
+<!--
+  Packaged-embed example (H-M10/H-M11).
+
+  Build the viewer bundle, then copy this file into dist-embed/
+  (or copy dist-embed/* next to this file) and serve the directory
+  statically — the module script resolves its chunk siblings
+  relative to itself, so the whole directory must travel together:
+
+    npm run build:embed
+    cp examples/embed/index.html dist-embed/
+    npx serve dist-embed            # or any static server
+-->
+<style>
+  body { margin: 0; font: 15px/1.5 system-ui, sans-serif; background: #0b0f16; color: #cdd7e4; }
+  main { max-width: 960px; margin: 40px auto; padding: 0 20px; }
+  [data-imagine] { margin: 18px 0 32px; }
+  code { color: #7ec3ff; }
+</style>
+<main>
+  <h1>A world, embedded</h1>
+  <p>This page carries no Imagine shell — the module script below mounts a live world view inside each <code>data-imagine</code> element.</p>
+
+  <!-- a built-in preset generates a fresh world -->
+  <div data-imagine="preset:coastal-valley" style="height:480px"></div>
+
+  <!-- a share payload replays the exact world it carried —
+       swap in your own /s/<payload> string -->
+  <div data-imagine="preset:desert-mesa" data-imagine-open="/" style="height:420px"></div>
+
+  <p><small>Read-only views — no editing surface, no cloud. <code>preset:</code> ids: coastal-valley, desert-mesa, floating-isles, alpine-lake.</small></p>
+</main>
+<script type="module" src="imagine-embed.js"></script>

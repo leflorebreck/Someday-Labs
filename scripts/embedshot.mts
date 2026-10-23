@@ -1,19 +1,19 @@
 // H-M10 — the packaged embed: imagine-embed.js served from a plain
 // static directory mounts a live world view on a foreign page.
 import { chromium } from '@playwright/test';
-import { existsSync, writeFileSync } from 'node:fs';
+import { existsSync, copyFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import { readFile } from 'node:fs/promises';
 import { join, extname } from 'node:path';
 
 const DIR = 'dist-embed';
 const MIME: Record<string, string> = { '.js': 'text/javascript', '.html': 'text/html', '.wasm': 'application/wasm' };
-writeFileSync(join(DIR, 'test.html'), `<!doctype html><meta charset=utf8><title>embed test</title>
-<div data-imagine="preset:desert-mesa" style="width:900px;height:560px"></div>
-<script type="module" src="/imagine-embed.js"></script>`);
+// serve the REAL checked-in example — docs stay honest because a
+// browser actually loads them
+copyFileSync('examples/embed/index.html', join(DIR, 'index.html'));
 
 const server = createServer(async (req, res) => {
-  const path = req.url === '/' ? '/test.html' : (req.url ?? '/').split('?')[0];
+  const path = req.url === '/' ? '/index.html' : (req.url ?? '/').split('?')[0];
   if (path === '/favicon.ico') { res.writeHead(204); res.end(); return; }
   try {
     const body = await readFile(join(DIR, path));
@@ -34,10 +34,10 @@ page.on('response', (r) => { if (r.status() >= 400) errs.push(`${r.status()}: ${
 await page.goto('http://localhost:8791/');
 await page.waitForSelector('canvas', { timeout: 15000 });
 await page.waitForTimeout(8000);
-const badge = await page.locator('[data-imagine] div').last().innerText();
-console.log('badge:', badge);
-const hasView = await page.evaluate(`!!document.querySelector('[data-imagine]')._imagineView`);
-console.log('live view mounted:', hasView);
+const badges = await page.locator('[data-imagine] div').allInnerTexts();
+console.log('badges:', JSON.stringify(badges));
+const hasView = await page.evaluate(`[...document.querySelectorAll('[data-imagine]')].every((el) => !!el._imagineView)`);
+console.log('live views mounted:', hasView);
 await page.screenshot({ path: '/tmp/h10-embed.png' });
 console.log('errors:', errs.length ? errs.slice(0, 5) : 'none');
 await browser.close(); server.close();

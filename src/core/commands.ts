@@ -5,11 +5,11 @@
 // the caller falls through to the object interpreter.
 // ─────────────────────────────────────────────────────────────
 
-import type { Op } from '../core/ops';
-import type { WorldState } from '../core/types';
-import type { Season, TerrainCharacter, WeatherState, WorldSpec } from '../core/worldmodel';
-import { defaultSpec, validateSpec } from '../core/worldmodel';
-import { prng, hashString } from '../core/prng';
+import type { Op } from './ops';
+import type { WorldState } from './types';
+import type { Season, TerrainCharacter, WeatherState, WorldSpec } from './worldmodel';
+import { defaultSpec, validateSpec } from './worldmodel';
+import { prng, hashString } from './prng';
 import { parseChallenge, isChallengeClear } from './challenge';
 
 export interface WorldCommand {

@@ -3685,7 +3685,7 @@ console.log('\n═══ WORLD GENERATION — M3 tile pipeline ═══');
 
 console.log('\n═══ WORLD BUILDER — M5 commands + regions ═══');
 {
-  const { interpretWorldCommand, specPatchFromText } = await import('../src/world/commands');
+  const { interpretWorldCommand, specPatchFromText } = await import('../src/core/commands');
   const { heightAt } = await import('../src/world/terrain');
   const { applyIntents, emptyWorld } = await import('../src/core/world');
   const { opIntents, applyOp } = await import('../src/core/ops');
@@ -3811,7 +3811,7 @@ console.log('\n═══ BE MODE — M6 avatar controller ═══');
   const { settlementSites, layoutSettlement, wallSegments, settlementsFor } = await import('../src/world/settlements');
   const { collideWalls, bodyFrom, stepAvatar, idleInput } = await import('../src/avatar/controller');
   const { defaultSpec } = await import('../src/core/worldmodel');
-  const { interpretWorldCommand } = await import('../src/world/commands');
+  const { interpretWorldCommand } = await import('../src/core/commands');
 
   const flatGround = () => 20;
   const sea = 0;
@@ -3982,7 +3982,7 @@ console.log('\n═══ BE MODE — M6 avatar controller ═══');
   }
 
   // ── M11: challenges + evolution — declared goals on real runs ──
-  const { parseChallenge, challengeVerdict, isChallengeClear } = await import('../src/world/challenge');
+  const { parseChallenge, challengeVerdict, isChallengeClear } = await import('../src/core/challenge');
   ok('"challenge: reach 30 km" parses to apogee ≥ 30 000 m',
     parseChallenge('challenge: reach 30 km')?.metric === 'apogee' && parseChallenge('challenge: reach 30 km')?.target === 30000);
   ok('"the goal is duration under 60 s" parses honestly',
@@ -4054,6 +4054,26 @@ console.log('\n═══ BE MODE — M6 avatar controller ═══');
     ok('utterances reach other peers', seen.some((s) => s.includes('make it rain')));
     s1.close(); s2.close();
   } else ok('collab unsupported reports honestly', !collabSupported());
+
+  // ── M14: the SDK — one programmatic handle over the canonical path ──
+  const { createImagine } = await import('../src/sdk/index');
+  const im = createImagine();
+  ok('sdk starts on an empty world', !im.world().generation);
+  const sdkGen = im.apply({ kind: 'world-generate', spec, seed: 314 } as never, 'a world');
+  ok('sdk apply lands a generated world', sdkGen.changed && !!im.world().generation && im.world().generation!.seed === 314);
+  const sdkCmd = im.command('make it night');
+  ok('sdk command parses + applies', !!sdkCmd && sdkCmd.changed && sdkCmd.caption.length > 0);
+  ok('sdk command reports unrecognized text', im.command('xyzzy nonsense') === null);
+  const pv = im.preview({ kind: 'world-weather', weather: { state: 'rain', intensity: 0.8 } } as never);
+  ok('sdk preview does not mutate', !!pv && pv.changed && im.world().weather?.state !== 'rain');
+  const sub = await new Promise<boolean>((res) => { const off = im.subscribe(() => { if (im.world().weather?.state === 'rain') { off(); res(true); } }); im.apply({ kind: 'world-weather', weather: { state: 'rain', intensity: 0.5 } } as never); setTimeout(() => { off(); res(false); }, 1000); });
+  ok('sdk subscribers see mutations', sub);
+  const f = im.exportProject('sdk-world');
+  ok('sdk export is a v2 project file', JSON.parse(f).v === 2 && JSON.parse(f).name === 'sdk-world');
+  const im2 = createImagine();
+  const pid = im2.importProject(f);
+  ok('sdk import resumes the same world', pid !== null && im2.world().generation?.seed === 314);
+  ok('sdk import rejects junk', createImagine().importProject('{nope') === null);
 }
 
 process.exit(failures ? 1 : 0);

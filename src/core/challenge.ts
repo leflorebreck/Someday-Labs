@@ -5,8 +5,8 @@
 // the metric — never a fake pass, never an invented number.
 // ─────────────────────────────────────────────────────────────
 
-import type { WorldState, Simulation } from '../core/types';
-import type { WorldChallenge } from '../core/worldmodel';
+import type { WorldState, Simulation } from './types';
+import type { WorldChallenge } from './worldmodel';
 
 export interface ChallengeVerdict {
   met: boolean;

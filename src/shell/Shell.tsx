@@ -8,6 +8,7 @@ import { Home } from './Home';
 import { Workspace } from './Workspace';
 import { Library } from './Library';
 import { ShareView } from './ShareView';
+import { EmbedView } from './Embed';
 import { ToastHost } from './kit';
 
 const LegacyApp = lazy(() => import('../App'));
@@ -19,6 +20,7 @@ function Routes() {
     case 'play': return <Workspace projectId={route.projectId} />;
     case 'library': return <Library />;
     case 'share': return <ShareView payload={route.payload} />;
+    case 'embed': return <EmbedView payload={route.payload} />;
     case 'legacy':
       return (
         <div className="legacy-mount">

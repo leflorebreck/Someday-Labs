@@ -21,10 +21,10 @@ import { Dock } from './Dock';
 import { WorldBar } from './WorldBar';
 import { presetById } from '../world/presets';
 import { defaultSpec } from '../core/worldmodel';
-import { interpretWorldCommand } from '../world/commands';
+import { interpretWorldCommand } from '../core/commands';
 import { settlementSites } from '../world/settlements';
 import { naturalHeight } from '../world/terrain';
-import { challengeVerdict } from '../world/challenge';
+import { challengeVerdict } from '../core/challenge';
 import { EARTH_LAWS } from '../core/worldmodel';
 import * as I from './icons';
 

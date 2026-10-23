@@ -186,8 +186,15 @@ export class WorldView {
   // ── M9 reality tiers ─────────────────────────────────────────
   /** world.reality.tier drove a change — engage or drop the tracer. */
   private applyReality(tier: string) {
-    if (tier === 'R1') {
-      this.tracer ??= new WorldTracer(this.renderer);
+    if (tier === 'R1' || tier === 'R2') {
+      // R2 is the extended tier — 3× the near field, deeper bounces,
+      // a finer environment capture. Same bounded-tracer honesty.
+      const ext = tier === 'R2';
+      if (this.tracer && (this.tracer.nearRadius > 400) !== ext) {
+        this.tracer.disengage(this.scene); this.tracer = null;
+      }
+      this.tracer ??= new WorldTracer(this.renderer,
+        ext ? { nearRadius: 1200, bounces: 5, envRes: 1024 } : {});
       void this.tracer.engage(this.scene, this.camera);
     } else {
       this.tracer?.disengage(this.scene);
@@ -198,9 +205,9 @@ export class WorldView {
   /** honest render status for the chrome — requested vs actual. */
   realityStatus(): { tier: string; tracing: boolean; samples: number; note?: string } {
     const tier = this.world.reality?.tier ?? 'R0';
-    if (tier !== 'R1' || !this.tracer) return { tier, tracing: false, samples: 0 };
+    if ((tier !== 'R1' && tier !== 'R2') || !this.tracer) return { tier, tracing: false, samples: 0 };
     if (this.tracer.state === 'unavailable')
-      return { tier, tracing: false, samples: 0, note: `R1 unavailable — ${this.tracer.lastError || 'no WebGL2 + float targets'} · staying on R0` };
+      return { tier, tracing: false, samples: 0, note: `${tier} unavailable — ${this.tracer.lastError || 'no WebGL2 + float targets'} · staying on R0` };
     if (this.tracer.state === 'building')
       return { tier, tracing: false, samples: 0, note: 'building the bounded trace scene…' };
     return { tier, tracing: true, samples: this.tracer.samples };
@@ -213,7 +220,7 @@ export class WorldView {
       const samples = await this.tracer.converge(160, 7000);
       if (this.disposed) return null;
       const url = this.canvas.toDataURL('image/png');
-      return { url, tier: 'R1', samples };
+      return { url, tier: this.world.reality?.tier ?? 'R1', samples };
     }
     this.renderer.render(this.scene, this.camera);
     return { url: this.canvas.toDataURL('image/png'), tier: 'R0', samples: 1 };
@@ -430,7 +437,7 @@ export class WorldView {
   private terrainMat(): THREE.MeshStandardMaterial {
     if (this.terrainMatCache) return this.terrainMatCache;
     const gen = this.world.generation;
-    const p = gen ? TERRAIN_PARAMS[gen.spec.terrain] : null;
+    const p = gen?.spec ? TERRAIN_PARAMS[gen.spec.terrain] : null;
     const sea = this.world.laws?.seaLevel ?? 0;
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 });
     const snowLine = p && p.amp >= 300 ? sea + p.base + p.amp * 0.5 : 1e9;

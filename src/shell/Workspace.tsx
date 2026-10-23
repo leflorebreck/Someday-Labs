@@ -486,7 +486,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         {realityStatus && realityStatus.tier !== 'R0' && (
           <div className="world-stats fidelity" aria-label="Fidelity">
             {realityStatus.tracing
-              ? `studio · ${Math.round(realityStatus.samples)} spp`
+              ? `${realityStatus.tier === 'R2' ? 'studio+' : 'studio'} · ${Math.round(realityStatus.samples)} spp`
               : realityStatus.note ?? 'draft light'}
           </div>
         )}

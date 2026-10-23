@@ -30,7 +30,7 @@ Stated plainly, so nothing in the product implies more than it does.
 ## World engine
 
 - **The avatar is a kinematic capsule**, not rigid-body physics: gravity/contact on the heightfield, wall push-out on building shells, swim at sea level. It does not model momentum, step climbing, or object interaction.
-- **R1 path tracing is near-field only.** The tracer collects geometry inside ~400 m of the camera and substitutes an environment capture for the rest — the horizon is a rendered approximation, honestly labeled "bounded near-field". R2/R3 are named as not-shipped tiers, never silently downgraded.
+- **R1/R2 path tracing is near-field only.** The tracer collects geometry inside ~400 m (R1) or ~1.2 km (R2) of the camera and substitutes an environment capture for the rest — the horizon is a rendered approximation, honestly labeled "bounded near-field". Water, cloud, and sky shader planes are excluded from the trace and appear only through the environment capture. R3 is named as a not-shipped tier, never silently downgraded; a failed capability probe falls back to R0 with a visible note.
 - **In-world drops are one rigid body per placed assembly.** Rapier simulates the assembly as a single body on the heightfield (a rocket tumbles and settles honestly); it does not simulate component breakup, fluid, or soft bodies.
 - **Challenges check recorded sim metrics only.** A challenge verdict reads the last run's measured apogee/duration/etc.; it is a goal check, not a certification.
 

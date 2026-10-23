@@ -1,6 +1,9 @@
 # ADR 0002 — three-gpu-pathtracer + three-mesh-bvh for the R1 tier
 
-Status: accepted (M9 implements; R1 is flag-gated)
+Status: accepted (M9 implements R1; H-M6 extends it to R2 — a wider
+bound, not a new renderer: 1.2 km near field, 5 bounces, 1K env
+capture vs R1's 400 m / 3 / 512. Same capability probe, same honest
+fallback. R3 remains declared-not-wired.)
 
 ## Context
 

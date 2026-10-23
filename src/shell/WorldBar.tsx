@@ -11,7 +11,7 @@ import { Segmented } from './kit';
 import { SEASONS, WEATHER_STATES, LAW_PRESETS, type Season, type WeatherState } from '../core/worldmodel';
 
 const SEASON_ICON: Record<Season, string> = { spring: '❀', summer: '☀', autumn: '🍂', winter: '❆' };
-const TIER_LABEL: Record<string, string> = { R0: 'draft', R1: 'studio' };
+const TIER_LABEL: Record<string, string> = { R0: 'draft', R1: 'studio', R2: 'studio+' };
 
 export function WorldBar({ world, bus, onPhoto }: { world: WorldState; bus: CommandBus; onPhoto?: () => void }) {
   const gen = world.generation!;
@@ -54,11 +54,11 @@ export function WorldBar({ world, bus, onPhoto }: { world: WorldState; bus: Comm
         options={[
           { value: 'R0', label: 'draft' },
           { value: 'R1', label: 'studio', title: 'path-traced near field — soft shadows + bounce light' },
-          { value: 'R2', label: 'R2', disabled: true, title: 'hybrid — not wired yet' },
+          { value: 'R2', label: 'studio+', title: 'extended trace — 3× near field, deeper bounces' },
           { value: 'R3', label: 'R3', disabled: true, title: 'not wired yet' },
         ] as { value: 'R0' | 'R1' | 'R2' | 'R3'; label: string; disabled?: boolean; title?: string }[]}
         onChange={(v) => {
-          if (v === 'R2' || v === 'R3') return; // declared, not wired — no fake tiers
+          if (v === 'R3') return; // declared, not wired — no fake tiers
           bus.apply({ kind: 'set-reality', settings: { tier: v } }, TIER_LABEL[v] ?? v);
         }} />
       {onPhoto && <button className="iconbtn" title="Photo — a converged frame of this view" aria-label="Take a photo" onClick={onPhoto}>📷</button>}

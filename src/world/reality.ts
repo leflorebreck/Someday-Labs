@@ -41,13 +41,18 @@ export class WorldTracer {
   cap: RealityCap;
   lastError = '';   // surfaced in the fidelity chip + test seam
   /** meshes inside this radius of the camera trace for real */
-  readonly nearRadius = 400;
+  readonly nearRadius: number;
+  private readonly bounces: number;
+  private readonly envRes: number;
   /** re-engage when the camera leaves this radius of the last build */
   private rehomeRadius = 160;
 
-  constructor(renderer: THREE.WebGLRenderer) {
+  constructor(renderer: THREE.WebGLRenderer, opts: { nearRadius?: number; bounces?: number; envRes?: number } = {}) {
     this.renderer = renderer;
     this.cap = r1Capable(renderer);
+    this.nearRadius = opts.nearRadius ?? 400;
+    this.bounces = opts.bounces ?? 3;
+    this.envRes = opts.envRes ?? 512;
   }
 
   get samples() { return this.pt?.samples ?? 0; }
@@ -99,7 +104,7 @@ export class WorldTracer {
       // far field + sky: a cubemap of the R0 scene from the camera
       // position becomes background + environment light — the traced
       // near field is lit by the world it sits inside (ADR-0002)
-      const cubeRT = new THREE.WebGLCubeRenderTarget(512, { type: THREE.HalfFloatType });
+      const cubeRT = new THREE.WebGLCubeRenderTarget(this.envRes, { type: THREE.HalfFloatType });
       const cubeCam = new THREE.CubeCamera(1, source.fog instanceof THREE.Fog ? source.fog.far * 4 : 20000, cubeRT);
       cubeCam.position.copy(camera.position);
       source.add(cubeCam);
@@ -119,7 +124,7 @@ export class WorldTracer {
         this.pt.minSamples = 3;
         this.pt.renderDelay = 80;
         this.pt.filterGlossyFactor = 0.5;
-        this.pt.bounces = 3;
+        this.pt.bounces = this.bounces;
       }
       await this.pt.setSceneAsync(trace, camera);
       if (seq !== this.seq) { this.putBack(trace, source); return false; }

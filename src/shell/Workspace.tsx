@@ -207,7 +207,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     (viewRef.current as WorldView | null)?.setEditing?.(
       isWorld && ['raise', 'lower', 'lake', 'region'].includes(tool));
   }, [tool, isWorld, snap]);
-  const [worldStats, setWorldStats] = useState<{ tiles: number; fps: number; cached: number } | null>(null);
+  const [worldStats, setWorldStats] = useState<{ tiles: number; fps: number; cached: number; quality?: number; drawMs?: number } | null>(null);
   const [realityStatus, setRealityStatus] = useState<{ tier: string; tracing: boolean; samples: number; note?: string } | null>(null);
   const [onboard, setOnboard] = useState(() => { try { return !localStorage.getItem('imagine.onboarded'); } catch { return false; } });
   const dismissOnboard = () => { setOnboard(false); try { localStorage.setItem('imagine.onboarded', '1'); } catch { /* private mode */ } };
@@ -218,7 +218,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     const t = setInterval(() => {
       const v = viewRef.current as WorldView | null;
       const s = v?.stats?.();
-      if (s) setWorldStats({ tiles: s.tiles, fps: s.fps, cached: s.cached });
+      if (s) setWorldStats({ tiles: s.tiles, fps: s.fps, cached: s.cached, quality: s.quality, drawMs: s.drawMs });
       const rs = v?.realityStatus?.();
       if (rs) setRealityStatus(rs);
     }, 1000);
@@ -481,7 +481,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         </div>}
         {snap?.materializing && <div className="materializing glass"><span className="pulse" />imagining…</div>}
         {worldStats && <div className="world-stats" aria-label="Streaming stats">
-          {worldStats.tiles} tiles · {worldStats.fps} fps · {worldStats.cached} cached
+          {worldStats.tiles} tiles · {worldStats.fps} fps · {worldStats.cached} cached{worldStats.quality !== undefined && worldStats.quality < 2 ? ` · reduced quality` : ''}
         </div>}
         {realityStatus && realityStatus.tier !== 'R0' && (
           <div className="world-stats fidelity" aria-label="Fidelity">

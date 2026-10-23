@@ -3952,6 +3952,16 @@ console.log('\n═══ BE MODE — M6 avatar controller ═══');
   ok('"draft mode" → R0', dq?.ops[0]?.kind === 'set-reality' && (dq.ops[0] as { settings?: { tier?: string } }).settings?.tier === 'R0');
   ok('path tracing words → R1', interpretWorldCommand('path traced', w8)?.ops[0]?.kind === 'set-reality');
 
+  // ── H-M8: the quality budget is a pure decision — sag steps down,
+  //     recovery steps up, bounded [0..2]; no fake cap ──
+  const { nextQualityTier } = await import('../src/world/view');
+  ok('a sagging frame rate drops a quality tier', nextQualityTier(24, 2) === 1);
+  ok('sustained sag bottoms out at tier 0, not below', nextQualityTier(20, 0) === 0);
+  ok('a recovered frame rate steps back up', nextQualityTier(60, 1) === 2);
+  ok('recovery is capped at tier 2', nextQualityTier(120, 2) === 2);
+  ok('mid-band holds the tier', nextQualityTier(45, 1) === 1);
+  ok('no frames yet is not a sag', nextQualityTier(0, 2) === 2);
+
   // ── M10: Rapier drop physics — real rigid bodies on a real
   //     heightfield; honest contact, per-build determinism ──
   const { WorldPhysics } = await import('../src/world/physics');

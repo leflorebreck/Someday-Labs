@@ -66,6 +66,15 @@ const SKY_HORIZON = new THREE.Color('#9fb8cf');
 const NIGHT_TOP = new THREE.Color('#04070f');
 const NIGHT_HORIZON = new THREE.Color('#16202e');
 
+/** H-M8 — the quality budget, pure so acceptance can hold it honest:
+      below 30 real fps step down a tier, above 55 step back up,
+      bounded [0..2] (tier 2 = device pixel ratio, 0 = 1×). */
+export function nextQualityTier(fps: number, tier: number): number {
+  if (fps > 0 && fps < 30) return Math.max(0, tier - 1);
+  if (fps > 55) return Math.min(2, tier + 1);
+  return tier;
+}
+
 export class WorldView {
   private renderer: THREE.WebGLRenderer;
   private scene = new THREE.Scene();
@@ -117,7 +126,8 @@ export class WorldView {
   private lastCamLook = { yaw: 0, pitch: 0 };
   private disposers: (() => void)[] = [];
   private raf = 0;
-  private frameMs: number[] = [];
+  private frameMs: number[] = [];      // render() call cost — CPU side
+  private frameTimes: number[] = [];   // rAF wall-clock stamps — real fps
   private canvas: HTMLCanvasElement;
   disposed = false;
 
@@ -235,7 +245,7 @@ export class WorldView {
       deltas: { terrain: this.world.deltas?.terrain ?? [], water: this.world.deltas?.water ?? [], regions: this.world.deltas?.regions ?? [] } };
   }
 
-  stats() { return { ...this.streamer.stats, tiles: this.meshes.size, fps: this.fps() }; }
+  stats() { return { ...this.streamer.stats, tiles: this.meshes.size, fps: this.fps(), drawMs: this.drawMs(), quality: this.qualityTier }; }
 
   // ── duck-typed SpatialView surface — world mode has no entity
   //    picking yet (M5 brush raycast adds it); no-op honestly ──
@@ -413,9 +423,19 @@ export class WorldView {
     this.brushRing.scale.setScalar(radius);
     this.brushRing.visible = true;
   }
+  /** real frame rate — rAF intervals, vsync-capped in a live browser.
+      (The old stat read 1000/render-call-ms — a CPU-cost figure that
+      claimed to be fps and overstated the rate ~40×.) */
   private fps() {
+    const ft = this.frameTimes;
+    if (ft.length < 2) return 0;
+    const span = ft[ft.length - 1] - ft[0];
+    return span > 0 ? Math.round(((ft.length - 1) * 1000) / span) : 0;
+  }
+  /** render() call cost in ms — what the GPU-bound main thread pays. */
+  private drawMs() {
     const ms = this.frameMs;
-    return ms.length ? Math.round(1000 / (ms.reduce((a, b) => a + b, 0) / ms.length)) : 0;
+    return ms.length ? +(ms.reduce((a, b) => a + b, 0) / ms.length).toFixed(1) : 0;
   }
 
   // ── tiles ───────────────────────────────────────────────────
@@ -1139,6 +1159,8 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.tick);
     const t = performance.now();
+    this.frameTimes.push(t);
+    if (this.frameTimes.length > 90) this.frameTimes.shift();
     const frameDt = Math.min(0.1, (t - this.lastT) / 1000);
     const f = new THREE.Vector3(-Math.sin(this.look.yaw) * Math.cos(this.look.pitch), Math.sin(this.look.pitch), -Math.cos(this.look.yaw) * Math.cos(this.look.pitch));
     const k = this.keys;
@@ -1260,20 +1282,17 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     this.adaptQuality();
   };
 
-  /** adaptive quality — drop pixel ratio when the rolling fps sags,
-      restore when it recovers. Honest degradation, not a fake cap. */
+  /** adaptive quality — drop pixel ratio when the REAL frame rate
+      sags below the budget, restore when it recovers. Honest
+      degradation, not a fake cap. */
   private adaptQuality() {
-    if (this.frameMs.length < 60) return;
-    const fps = this.fps();
-    if (fps < 30 && this.qualityTier > 0) {
-      this.qualityTier--;
-      this.renderer.setPixelRatio(this.qualityTier === 1 ? 1.25 : 1);
-      this.frameMs.length = 0;
-    } else if (fps > 55 && this.qualityTier < 2 && this.frameMs.length === 90) {
-      this.qualityTier++;
-      this.renderer.setPixelRatio(this.qualityTier === 1 ? 1.25 : Math.min(2, window.devicePixelRatio));
-      this.frameMs.length = 0;
-    }
+    if (this.frameTimes.length < 60) return;
+    const next = nextQualityTier(this.fps(), this.qualityTier);
+    if (next === this.qualityTier) return;
+    this.qualityTier = next;
+    this.renderer.setPixelRatio(next === 1 ? 1.25 : next === 0 ? 1 : Math.min(2, window.devicePixelRatio));
+    this.frameTimes.length = 0;
+    this.frameMs.length = 0;
   }
 
   private resize() {

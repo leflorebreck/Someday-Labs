@@ -92,6 +92,8 @@ export class WorldView {
   private clockOffset = 0;      // seconds of live time drift (speed ≠ 0)
   private lastDateTime: string | undefined;
   private atmoT = 0;            // throttle for applyAtmosphere
+  private rainT = 0;            // H-M7 — smoothed ground wetness
+  private snowT = 0;            // H-M7 — smoothed snow accumulation
   private qualityTier = 2;      // 2 = full, 1 = reduced, 0 = minimal
   private lastT = performance.now();
   private sun = new THREE.DirectionalLight();
@@ -449,6 +451,8 @@ export class WorldView {
       sh.uniforms.uCloudOff = { value: new THREE.Vector2() };
       // plane bounds*3 centered bounds/2, repeat 6 → uv = p·(2/b)+2
       sh.uniforms.uCloudScale = { value: 2 / this.bounds };
+      sh.uniforms.uRain = { value: 0 };
+      sh.uniforms.uSnowAccum = { value: 0 };
       this.terrainUniforms = sh.uniforms as never;
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vWpos;\nvarying float vH;')
@@ -457,6 +461,7 @@ export class WorldView {
         .replace('#include <common>', `#include <common>
 varying vec3 vWpos; varying float vH;
 uniform float uSnow; uniform float uSea;
+uniform float uRain; uniform float uSnowAccum;
 uniform sampler2D uCloudTex; uniform float uCloudCover; uniform vec2 uCloudOff; uniform float uCloudScale;
 float th21(vec2 p){ p=fract(p*vec2(234.34,435.345)); p+=dot(p,p+34.23); return fract(p.x*p.y); }
 float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
@@ -477,7 +482,14 @@ float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   // world coords, drifting with the wind
   float csh = texture2D(uCloudTex, vWpos.xz * uCloudScale + uCloudOff).a;
   diffuseColor.rgb *= 1.0 - csh * uCloudCover * 0.38;
+  // H-M7 — rain darkens the ground for real; falling snow sticks to
+  // flatter surfaces first, independent of the climate snow line
+  diffuseColor.rgb *= 1.0 - uRain * 0.3;
+  float accum = uSnowAccum * (1.0 - smoothstep(0.28, 0.6, slope));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98) * (0.90 + g * 0.10), accum * 0.92);
 }`)
+        .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
+  roughnessFactor *= 1.0 - uRain * 0.5;   // wet ground sheens under the sun/moon`)
         .replace('#include <fog_fragment>', `#ifdef USE_FOG
   // H-M4 — altitude-aware aerial haze: haze follows the path-average
   // altitude between camera and fragment. High viewpoints keep thin
@@ -1012,7 +1024,11 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     const day = Math.max(0, elev);
     // dusk keeps a usable twilight floor — near-black is honest but unreadable
     const vis = 0.3 + day * 0.7;
-    this.sun.position.copy(sunDir).multiplyScalar(1000).add(new THREE.Vector3(this.bounds / 2, 0, this.bounds / 2));
+    // H-M7 — after dusk the key light is the moon, which the sky
+    // shader draws opposite the sun — so the light comes from the
+    // same place the moon visibly is, not the sunken sun's path
+    const lightDir = elev <= 0 ? sunDir.clone().multiplyScalar(-1) : sunDir;
+    this.sun.position.copy(lightDir).multiplyScalar(1000).add(new THREE.Vector3(this.bounds / 2, 0, this.bounds / 2));
     this.sun.target.position.set(this.bounds / 2, 0, this.bounds / 2);
     this.sun.intensity = 0.5 + day * 2.6;
     this.sun.color.set(day > 0.25 ? '#fff4e0' : day > 0.05 ? '#ffd9a8' : '#a8b8d8'); // moonlight after dusk
@@ -1072,9 +1088,21 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     wMat.roughness = weather?.state === 'storm' ? 0.45 : 0.18;
     // H-M3 water uniforms follow the real sky + sun, not a fixed look
     if (this.waterUniforms) {
-      this.waterUniforms.uSunDir.value.copy(sunDir);
+      this.waterUniforms.uSunDir.value.copy(lightDir);   // moon glints at night
       this.waterUniforms.uSunCol.value.copy(this.sun.color);
       this.waterUniforms.uSkyCol.value.copy(fogColor);
+    }
+    // H-M7 — wet ground + snow accumulation track the real weather,
+    // smoothed: rain wets in ~a second and dries on the same clock,
+    // snow settles on flatter ground while it falls
+    const rain = weather?.state === 'rain' || weather?.state === 'storm' ? (weather?.intensity ?? 0.5) : 0;
+    const snowing = weather?.state === 'snow' ? (weather?.intensity ?? 0.5) : 0;
+    this.rainT += (rain - this.rainT) * 0.28;
+    this.snowT += (snowing - this.snowT) * 0.28;
+    if (this.terrainUniforms) {
+      const u = this.terrainUniforms as Record<string, { value: number }>;
+      u.uRain.value = this.rainT;
+      u.uSnowAccum.value = this.snowT;
     }
     this.renderer.toneMappingExposure = (weather?.state === 'storm' ? 0.9 : 1.15) * (0.6 + vis * 0.55);
   }

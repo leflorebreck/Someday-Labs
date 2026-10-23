@@ -146,7 +146,11 @@ export function interpretWorldCommand(text: string, world: WorldState, at?: [num
   if (hour !== null) {
     const d = new Date(world.time?.dateTime ?? '2025-06-21T12:00:00');
     d.setHours(Math.floor(hour), Math.round((hour % 1) * 60), 0, 0);
-    return { ops: [{ kind: 'world-time', time: { dateTime: d.toISOString().slice(0, 19) } }], caption: `${Math.floor(hour)}:00` };
+    // dateTime is a naive local string — toISOString would shift it to
+    // UTC and the clock would jump by the zone offset
+    const pad = (n: number) => String(n).padStart(2, '0');
+    const dateTime = `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}T${pad(d.getHours())}:${pad(d.getMinutes())}:${pad(d.getSeconds())}`;
+    return { ops: [{ kind: 'world-time', time: { dateTime } }], caption: `${Math.floor(hour)}:00` };
   }
   const season = pick(SEASON_WORDS, t);
   if (season && /season|climate|in \w+$/.test(t)) {

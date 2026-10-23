@@ -520,12 +520,52 @@ float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   }
 
   // ── water + sky ─────────────────────────────────────────────
+  // H-M3 — water: animated wave normals (two scrolling noise octaves),
+  // fresnel → sky color at grazing angles, sun glint on the perturbed
+  // normal. Uniforms are fed by applyAtmosphere — day/night/storm all
+  // follow real state. Still one quad — honest bound, labeled.
+  private waterUniforms: { uSunDir: { value: THREE.Vector3 }; uSunCol: { value: THREE.Color }; uSkyCol: { value: THREE.Color }; uTime: { value: number } } | null = null;
   private buildWater() {
     const geo = new THREE.PlaneGeometry(this.bounds * 4, this.bounds * 4, 1, 1);
     geo.rotateX(-Math.PI / 2);
-    this.waterPlane = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({
+    const mat = new THREE.MeshStandardMaterial({
       color: '#2e5d7d', transparent: true, opacity: 0.82, roughness: 0.18, metalness: 0.05,
-    }));
+    });
+    mat.onBeforeCompile = (sh) => {
+      const u = {
+        uSunDir: { value: new THREE.Vector3(0, 1, 0) },
+        uSunCol: { value: new THREE.Color(1, 1, 1) },
+        uSkyCol: { value: new THREE.Color('#9fb8cf') },
+        uTime: { value: 0 },
+      };
+      Object.assign(sh.uniforms, u);
+      this.waterUniforms = u;
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vWpos;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWpos = (modelMatrix * vec4(position,1.0)).xyz;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+varying vec3 vWpos;
+uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uSkyCol; uniform float uTime;
+float wGlint;
+float wh21(vec2 p){ p=fract(p*vec2(234.34,435.345)); p+=dot(p,p+34.23); return fract(p.x*p.y); }
+float wvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(wh21(i),wh21(i+vec2(1,0)),f.x),mix(wh21(i+vec2(0,1)),wh21(i+vec2(1,1)),f.x),f.y); }`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec2 wuv = vWpos.xz * 0.045;
+  float a1 = wvn(wuv * 1.6 + vec2(uTime * 0.045, uTime * 0.030));
+  float a2 = wvn(wuv * 5.2 - vec2(uTime * 0.026, uTime * 0.058));
+  vec3 wN = normalize(vec3((a1 - 0.5) * 0.55 + (a2 - 0.5) * 0.30, 1.0, (a1 - 0.5) * 0.35 - (a2 - 0.5) * 0.30));
+  vec3 wv = normalize(cameraPosition - vWpos);
+  float fres = pow(1.0 - max(dot(wv, wN), 0.0), 3.0);
+  diffuseColor.rgb = mix(diffuseColor.rgb, uSkyCol * (0.72 + 0.28 * fres), fres * 0.6);
+  wGlint = pow(max(dot(reflect(-wv, wN), uSunDir), 0.0), 140.0);
+}`)
+        .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
+reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
+    };
+    this.waterPlane = new THREE.Mesh(geo, mat);
     this.waterPlane.position.set(this.bounds / 2, this.world.laws?.seaLevel ?? 0, this.bounds / 2);
     this.waterPlane.userData.noTrace = true;   // one 4×bounds quad — the R1 env capture carries it
     this.scene.add(this.waterPlane);
@@ -950,6 +990,12 @@ float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
     const wMat = this.waterPlane.material as THREE.MeshStandardMaterial;
     wMat.color.set(weather?.state === 'storm' ? '#263f52' : '#2e5d7d');
     wMat.roughness = weather?.state === 'storm' ? 0.45 : 0.18;
+    // H-M3 water uniforms follow the real sky + sun, not a fixed look
+    if (this.waterUniforms) {
+      this.waterUniforms.uSunDir.value.copy(sunDir);
+      this.waterUniforms.uSunCol.value.copy(this.sun.color);
+      this.waterUniforms.uSkyCol.value.copy(fogColor);
+    }
     this.renderer.toneMappingExposure = (weather?.state === 'storm' ? 0.9 : 1.15) * (0.6 + vis * 0.55);
   }
 
@@ -1044,6 +1090,7 @@ float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
     }
     // water shimmer — a low swell; displacement is honest movement
     this.waterClock += dt;
+    if (this.waterUniforms) this.waterUniforms.uTime.value = this.waterClock;
     this.waterPlane.position.y = (this.world.laws?.seaLevel ?? 0) + Math.sin(this.waterClock * 0.6) * 0.15;
     // precipitation falls through the camera box
     if (this.precip && (this.precip.material as THREE.PointsMaterial).opacity > 0.01) {

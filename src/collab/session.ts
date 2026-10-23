@@ -18,6 +18,7 @@ export type CollabMessage =
   | { type: 'hello'; peer: PeerIdentity }
   | { type: 'presence'; peer: PeerIdentity; viewing?: string }
   | { type: 'utterance'; peer: PeerIdentity; seq: number; text: string; parentId: string | null }
+  | { type: 'ops'; peer: PeerIdentity; ops: unknown[]; label: string }
   | { type: 'sync'; peer: PeerIdentity; history: unknown; headId: string | null; counter: number }
   | { type: 'sync-request'; peer: PeerIdentity }
   | { type: 'leave'; peer: PeerIdentity };
@@ -81,6 +82,26 @@ export function ensureSpace(): string {
   return id;
 }
 
+// ── commons — spaces this device has joined ──────────────────
+// Local memory only: a space lives while a peer keeps it open.
+const SPACES_KEY = 'imagine.spaces';
+
+export function knownSpaces(): { id: string; lastSeen: number }[] {
+  try {
+    const raw = localStorage.getItem(SPACES_KEY);
+    const arr = raw ? JSON.parse(raw) : [];
+    return Array.isArray(arr) ? arr.filter((s) => s && typeof s.id === 'string') : [];
+  } catch { return []; }
+}
+
+export function recordSpace(id: string) {
+  try {
+    const all = knownSpaces().filter((s) => s.id !== id);
+    all.unshift({ id, lastSeen: Date.now() });
+    localStorage.setItem(SPACES_KEY, JSON.stringify(all.slice(0, 12)));
+  } catch { /* fine */ }
+}
+
 export function spaceUrl(id: string): string {
   if (typeof location === 'undefined') return `?space=${id}`;
   const u = new URL(location.href); u.search = `?space=${id}`;
@@ -89,6 +110,7 @@ export function spaceUrl(id: string): string {
 
 export interface SessionHandlers {
   onUtterance(text: string, who: PeerIdentity): void;
+  onOps(ops: unknown[], label: string, who: PeerIdentity): void;
   onPresence(peers: PresenceInfo[]): void;
   onSyncRequest(target: PeerIdentity): void;
   onSync(history: unknown, headId: string | null, counter: number, from: PeerIdentity): void;
@@ -115,6 +137,7 @@ export class CollabSession {
     this.hb = setInterval(() => this.beat(), 4000);
     this.transport.post({ type: 'hello', peer: this.me });
     this.beat();
+    recordSpace(space);
   }
 
   private beat(viewing?: string) {
@@ -125,6 +148,11 @@ export class CollabSession {
 
   say(text: string, parentId: string | null) {
     this.transport.post({ type: 'utterance', peer: this.me, seq: ++this.seq, text, parentId });
+  }
+
+  /** canonical ops replicate verbatim — peers apply the same op, not a re-parse */
+  sendOps(ops: unknown[], label: string) {
+    this.transport.post({ type: 'ops', peer: this.me, ops, label });
   }
 
   sendSync(history: unknown, headId: string | null, counter: number, to?: PeerIdentity) {
@@ -155,6 +183,10 @@ export class CollabSession {
       case 'utterance':
         this.peers.set(m.peer.id, { peer: m.peer, lastSeen: Date.now() });
         this.handlers.onUtterance(m.text, m.peer);
+        break;
+      case 'ops':
+        this.peers.set(m.peer.id, { peer: m.peer, lastSeen: Date.now() });
+        this.handlers.onOps(m.ops, m.label, m.peer);
         break;
       case 'sync-request':
         if (m.peer.id !== this.me.id) this.handlers.onSyncRequest(m.peer);

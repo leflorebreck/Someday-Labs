@@ -50,3 +50,4 @@ export const IRaise = (p: P) => <Icon paths={['M4 18l5-8 4 5 3-4 4 7H4z', 'M12 2
 export const ILower = (p: P) => <Icon paths={['M4 18l5-8 4 5 3-4 4 7H4z', 'M12 7V2m-2 3l2 2 2-2']} {...p} />;
 export const ILake = (p: P) => <Icon paths={['M2 14c2-2 4-2 6 0s4 2 6 0 4-2 6 0', 'M2 19c2-2 4-2 6 0s4 2 6 0 4-2 6 0', 'M8 4a4 4 0 0 1 8 0']} {...p} />;
 export const IRegion = (p: P) => <Icon paths={['M12 21s7-6.1 7-11a7 7 0 1 0-14 0c0 4.9 7 11 7 11z', 'M12 12a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5z']} {...p} />;
+export const IPeers = (p: P) => <Icon paths={['M9 11a3 3 0 1 0 0-6 3 3 0 0 0 0 6z', 'M2 20c0-3.3 3.1-5.5 7-5.5s7 2.2 7 5.5', 'M16 8.5a2.5 2.5 0 1 0 0-5', 'M17.5 14.8c2.3.7 4 2.3 4 4.7']} {...p} />;

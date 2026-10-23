@@ -3,6 +3,7 @@
 import { useRef, useState } from 'react';
 import { adapter, type StoredProject } from '../state/storage';
 import { decodeProjectFile } from '../state/projects';
+import { knownSpaces } from '../collab/session';
 import { Link } from './router';
 import { useRoute } from './route';
 import { toast } from './toast';
@@ -15,6 +16,7 @@ export function Library() {
   const [tick, setTick] = useState(0);
   void tick; // re-reads storage after deletes
   const fileRef = useRef<HTMLInputElement>(null);
+  const spaces = knownSpaces().sort((a, b) => b.lastSeen - a.lastSeen);
   const projects = adapter().list().sort((a, b) => b.updatedAt - a.updatedAt);
   const filtered = projects.filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()));
 
@@ -68,6 +70,23 @@ export function Library() {
         : <Empty title={q ? 'Nothing matches' : 'No saved worlds yet'}
             hint={q ? 'try another name' : 'Create something, then save it — it lands here.'}
             action={<Btn variant="primary" onClick={() => navigate('/')}>Imagine something</Btn>} />}
+      {!q && spaces.length > 0 && (
+        <div style={{ marginTop: 40 }}>
+          <h2 style={{ fontSize: 18, fontWeight: 600, margin: '0 0 4px' }}>Commons</h2>
+          <p style={{ color: 'var(--fg-2)', margin: '0 0 16px', fontSize: 13 }}>Shared spaces this device has joined — a space is live while a peer keeps it open.</p>
+          <div className="card-grid">
+            {spaces.map((s) => (
+              <div key={s.id} className="card" role="button" tabIndex={0} style={{ cursor: 'pointer' }}
+                onClick={() => navigate(`/play?space=${s.id}`)}
+                onKeyDown={(e) => e.key === 'Enter' && navigate(`/play?space=${s.id}`)}>
+                <div className="thumb"><span>⧉</span></div>
+                <strong>space {s.id}</strong>
+                <small>joined {new Date(s.lastSeen).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</small>
+              </div>
+            ))}
+          </div>
+        </div>
+      )}
     </div>
   );
 }

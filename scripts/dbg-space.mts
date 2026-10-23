@@ -1,0 +1,30 @@
+import { chromium } from '@playwright/test';
+import { existsSync } from 'node:fs';
+const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'], ...(existsSync(chrome) ? { executablePath: chrome } : {}) });
+const mk = async () => {
+  const p = await browser.newPage();
+  p.on('console', (m) => { if (m.type() === 'error') console.log('  console-err:', m.text().slice(0, 200)); });
+  p.on('pageerror', (e) => console.log('  pageerror:', e.message.slice(0, 200)));
+  return p;
+};
+const host = await mk();
+await host.goto('http://localhost:5199/play?world=desert-mesa');
+await host.waitForFunction('!!window.__imagine?.engine');
+await host.waitForTimeout(4000);
+await host.getByRole('button', { name: 'Together' }).click();
+await host.getByRole('button', { name: 'Come look at this with me' }).click();
+const link = await host.locator('input[aria-label="Invite link"]').inputValue();
+console.log('link:', link);
+console.log('host collab:', await host.evaluate('window.__imagine.engine["session"] ? "yes" : "no"'));
+
+const guest = await mk();
+await guest.goto(link);
+await guest.waitForFunction('!!window.__imagine?.engine');
+await guest.waitForTimeout(6000);
+console.log('guest collab:', await guest.evaluate('window.__imagine.engine["session"] ? "yes" : "no"'));
+console.log('guest working generation:', await guest.evaluate('JSON.stringify(window.__imagine.engine["working"].generation ?? null)').then(s => s?.slice(0, 200)));
+console.log('guest history counter:', await guest.evaluate('window.__imagine.engine["history"].counter'));
+console.log('guest nodes:', await guest.evaluate('window.__imagine.engine["history"].nodes.size'));
+console.log('host peers:', await host.evaluate('window.__imagine.engine["session"]?.peersHere?.length ?? -1'));
+await browser.close();

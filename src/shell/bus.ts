@@ -36,6 +36,7 @@ export class CommandBus {
     const diff = diffWorlds(before, next);
     if (!diff.length) return { changed: false, diff, caption: 'no change' };
     this.engine.gesture(list.flatMap((o) => opIntents(o, before)), label ?? diffCaption(diff));
+    this.engine.broadcastOps(list, label ?? diffCaption(diff)); // peers apply the same op
     return { changed: true, diff, caption: label ?? diffCaption(diff) };
   }
 

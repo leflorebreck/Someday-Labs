@@ -62,6 +62,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const sayResult = (text: string, undoable = false, ms = 4200) => { setCmdResult({ text, undoable }); setTimeout(() => setCmdResult(null), ms); };
   const [viewErr, setViewErr] = useState(false);
   const [shareLink, setShareLink] = useState<string | null>(null);
+  const [together, setTogether] = useState(false);
   const [be, setBe] = useState(false);               // M6 — inside the world at human scale
   const [places, setPlaces] = useState(false);
   const [avatarHud, setAvatarHud] = useState<{ x: number; y: number; z: number; mode: string } | null>(null);
@@ -94,6 +95,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       const params = new URLSearchParams(window.location.search);
       const worldId = params.get('world');
       const idea = params.get('idea');
+      const space = params.get('space');
       const preset = worldId ? presetById(worldId) : null;
       if (preset) {
         engine.startFresh();
@@ -102,6 +104,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         engine.startFresh();
         engine.gesture([{ type: 'world-generate', spec: defaultSpec('an open world'), seed: Math.floor(Math.random() * 1e9) }], 'imagined an open world');
       } else if (idea) { engine.startFresh(); engine.type(idea); }
+      if (space) engine.joinSpace(space); // invite link → land inside the shared idea
     }
     return off;
   }, [engine, bus, projectId]);
@@ -426,6 +429,14 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     } catch { toast("Couldn't build the link", { tone: 'warn' }); }
   };
 
+  const [spaceLink, setSpaceLink] = useState<string | null>(null);
+  useEffect(() => { if (snap?.collab) setSpaceLink((l) => l ?? engine.spaceUrl()); }, [snap?.collab, engine]);
+  const invite = () => {
+    const url = engine.shareSpace();
+    if (!url) { toast("This browser can't host a shared space", { tone: 'warn' }); return; }
+    setSpaceLink(url);
+  };
+
   const capturePng = () => {
     const url = canvasRef.current?.toDataURL('image/png');
     if (!url) { toast('Nothing to capture yet', { tone: 'warn' }); return; }
@@ -516,6 +527,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
             <Btn variant="icon" tip="Library" onClick={() => navigate('/library')} aria="Library"><I.ILibrary /></Btn>
             <Btn variant="icon" tip="Save" kbd="" onClick={save} aria="Save"><I.ISave /></Btn>
             <Btn variant="icon" tip="Share & export" active={!!shareLink} onClick={() => shareLink ? setShareLink(null) : share()} aria="Share and export"><I.IShare /></Btn>
+            <Btn variant="icon" tip="Together" active={together || !!snap?.collab} onClick={() => setTogether((t) => !t)} aria="Together"><I.IPeers /></Btn>
             <Btn variant="icon" tip="Details" active={details} onClick={() => setDetails((d) => !d)} aria="Details"><I.IDetails /></Btn>
           </div>
           {shareLink && <div className="glass sharepop" role="dialog" aria-label="Share and export">
@@ -530,6 +542,31 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
               <Btn variant="secondary" onClick={capturePng}><I.ICamera /> Save PNG</Btn>
               <Btn variant="secondary" onClick={exportJson}><I.IDownload /> Export JSON</Btn>
             </div>
+          </div>}
+          {together && snap && <div className="glass sharepop togetherpop" role="dialog" aria-label="Together">
+            <div className="sharepop-head"><strong>Together</strong>
+              <button className="btn icon" aria-label="Close" onClick={() => setTogether(false)}><I.IClose /></button></div>
+            <div className="peers" aria-label="Who's here">
+              <div className="peer"><span className="peer-dot you" /><span>{snap.me.name}</span><small>you</small></div>
+              {snap.presence.map((p) => <div key={p.peer.id} className="peer"><span className="peer-dot" />
+                <span>{p.peer.name === 'You' ? 'Someone' : p.peer.name}</span><small>{p.viewing ? `looking at ${p.viewing}` : 'here'}</small></div>)}
+              {!snap.presence.length && snap.collab && <p className="quiet">Just you, for now — the link brings someone in.</p>}
+            </div>
+            {snap.collabSupported
+              ? <div className="sharepop-link">
+                  {spaceLink
+                    ? <><input readOnly value={spaceLink} onFocus={(e) => e.target.select()} aria-label="Invite link" />
+                        <Btn variant="primary" onClick={() => void navigator.clipboard?.writeText(spaceLink).then(() => toast('Invite copied'), () => toast('Select and copy the link above', { tone: 'warn' }))}>Copy</Btn></>
+                    : <Btn variant="primary" onClick={invite}>Come look at this with me</Btn>}
+                </div>
+              : <p className="sharepop-note">This browser can’t host a shared space — the copy link still works.</p>}
+            {snap.collab && <p className="sharepop-note">Everyone in this space sees every change land — same device for now; a remote room is the honest next step.</p>}
+            {snap.talk.length > 0 && <div className="talk-log" aria-label="The conversation">
+              {snap.talk.slice(-6).map((l, i) => <p key={l.at + i} className={l.local ? 'local' : ''}><em>{l.local ? l.who : l.who === 'You' ? 'Someone' : l.who}</em> {l.text}</p>)}
+            </div>}
+            {snap.collab && <div className="sharepop-exports">
+              <Btn variant="secondary" onClick={() => { engine.leaveSpace(); setSpaceLink(null); setTogether(false); }}>Leave the space</Btn>
+            </div>}
           </div>}
         </div>
 

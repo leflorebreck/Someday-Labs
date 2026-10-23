@@ -10,6 +10,7 @@ import type { WorldState, Mode, Intent, FailureKind, RenderOperation, Representa
 import { interpret } from '../core/interpreter';
 import { semanticInterpret, activeInterpreterId } from '../core/semantic';
 import { applyIntents, emptyWorld, cloneWorld, restyleProductComponents } from '../core/world';
+import { opIntents, type Op } from '../core/ops';
 import * as H from '../core/history';
 import type { VersionNode } from '../core/history';
 import { compilePrompt, represent } from '../generation/prompt';
@@ -1540,6 +1541,10 @@ export class ImagineEngine {
 
   spaceUrl(): string | null { return this.session ? spaceUrl(this.session.space) : null; }
 
+  /** replicate canonical ops to the space — called by the command bus
+      after a real change, so peers apply the same op, not a re-parse. */
+  broadcastOps(ops: Op[], label: string) { this.session?.sendOps(ops, label); }
+
   renameMe(name: string) {
     const me = renamePeer(name);
     if (this.session) {
@@ -1571,6 +1576,13 @@ export class ImagineEngine {
       onUtterance: (text, who) => {
         this.flashHint(`${who.name} — ${text.length > 40 ? text.slice(0, 40) + '…' : text}`, 3200);
         this.onUtterance(text, false, who);
+      },
+      onOps: (ops, label, who) => {
+        // the peer's canonical op, lowered against OUR world — same
+        // op, same deterministic result; no re-interpretation drift
+        this.flushCommit();
+        this.pushTalk(who.name, label, false);
+        this.gesture((ops as Op[]).flatMap((o) => opIntents(o, this.working)), `${who.name}: ${label}`);
       },
       onPresence: (peers) => { this.presence = peers; this.notify(); },
       onSyncRequest: () => { this.flushCommit(); this.session?.sendSync(H.serialize(this.history), this.history.headId, this.history.counter); },

@@ -4035,6 +4035,25 @@ console.log('\n═══ BE MODE — M6 avatar controller ═══');
     && decodeProjectFile(JSON.stringify({ v: 1, name: 'legacy', world: w8 }))?.history.nodes.size === 1);
   ok('junk does not import', decodeProjectFile('{"v":7}') === null && decodeProjectFile('not json') === null);
   ok('v2 with no nodes is rejected', decodeProjectFile(JSON.stringify({ v: 2, name: 'x', world: w8, nodes: 'no', headId: 'h' })) === null);
+
+  // ── M13: shared idea — spaces remembered, sessions sync ──
+  const { knownSpaces, recordSpace, CollabSession, collabSupported } = await import('../src/collab/session');
+  recordSpace('sptest1'); recordSpace('sptest2'); recordSpace('sptest1');
+  const ks = knownSpaces();
+  ok('joined spaces are remembered once, newest first', ks[0]?.id === 'sptest1' && ks.filter((s) => s.id === 'sptest1').length === 1 && ks.some((s) => s.id === 'sptest2'));
+  if (collabSupported()) {
+    const seen: string[] = [];
+    const joined: string[] = [];
+    const s1 = new CollabSession('accspace', { onUtterance: (t, w) => seen.push(`${w.name}:${t}`), onPresence: () => {}, onSyncRequest: () => {}, onSync: () => {}, onJoin: (p) => joined.push(p.name), onLeave: () => {} });
+    await new Promise((r) => setTimeout(r, 50));
+    const s2 = new CollabSession('accspace', { onUtterance: () => {}, onPresence: (peers) => { if (peers.length) seen.push(`peers:${peers.length}`); }, onSyncRequest: () => {}, onSync: () => {}, onJoin: () => {}, onLeave: () => {} });
+    await new Promise((r) => setTimeout(r, 100));
+    s2.say('make it rain', null);
+    await new Promise((r) => setTimeout(r, 100));
+    ok('a peer session registers', knownSpaces().some((s) => s.id === 'accspace'));
+    ok('utterances reach other peers', seen.some((s) => s.includes('make it rain')));
+    s1.close(); s2.close();
+  } else ok('collab unsupported reports honestly', !collabSupported());
 }
 
 process.exit(failures ? 1 : 0);

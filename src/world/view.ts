@@ -10,7 +10,7 @@ import type { WorldState } from '../core/types';
 import { EARTH_LAWS } from '../core/worldmodel';
 import { TileStreamer } from './stream';
 import { TILE_VERTS, tileId, tileOrigin, tileStep } from './tiles';
-import { heightAt, naturalHeight } from './terrain';
+import { heightAt, naturalHeight, TERRAIN_PARAMS } from './terrain';
 import { specBiomes } from './climate';
 import { treeSpots } from './vegetation';
 import { settlementsFor } from './settlements';
@@ -161,6 +161,7 @@ export class WorldView {
       this.meshes.clear();
       for (const tr of this.trees.values()) { this.scene.remove(tr); tr.dispose(); }
       this.trees.clear();
+      this.terrainMatCache?.dispose(); this.terrainMatCache = null;   // spec params feed its uniforms
       this.streamer.invalidate();
       this.buildStructures();   // settlements derive from spec+seed+deltas
       if (prevTerrain !== w.generation?.spec?.terrain) {
@@ -403,13 +404,54 @@ export class WorldView {
     if (this.meshes.has(key)) return;
     if (r.tile.level <= 1) this.addTrees(r); // trees only where you'd see them
     const geo = this.tileGeometry(r);
-    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 });
-    const mesh = new THREE.Mesh(geo, mat);
+    const mesh = new THREE.Mesh(geo, this.terrainMat());
     const [ox, oz] = tileOrigin(r.tile);
     mesh.position.set(ox, 0, oz);
     mesh.userData.tile = key;
     this.meshes.set(key, mesh);
     this.scene.add(mesh);
+  }
+
+  // H-M1 — one shared terrain material, shader-patched for real
+  // surface: per-pixel grain, slope→rock, altitude snow (terrain
+  // character decides the line — deserts get none), shore wet band.
+  private terrainMatCache: THREE.MeshStandardMaterial | null = null;
+  private terrainMat(): THREE.MeshStandardMaterial {
+    if (this.terrainMatCache) return this.terrainMatCache;
+    const gen = this.world.generation;
+    const p = gen ? TERRAIN_PARAMS[gen.spec.terrain] : null;
+    const sea = this.world.laws?.seaLevel ?? 0;
+    const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 });
+    const snowLine = p && p.amp >= 300 ? sea + p.base + p.amp * 0.5 : 1e9;
+    mat.onBeforeCompile = (sh) => {
+      sh.uniforms.uSnow = { value: snowLine };
+      sh.uniforms.uSea = { value: sea };
+      sh.vertexShader = sh.vertexShader
+        .replace('#include <common>', '#include <common>\nvarying vec3 vWpos;\nvarying float vH;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWpos = (modelMatrix * vec4(position,1.0)).xyz;\nvH = vWpos.y;');
+      sh.fragmentShader = sh.fragmentShader
+        .replace('#include <common>', `#include <common>
+varying vec3 vWpos; varying float vH;
+uniform float uSnow; uniform float uSea;
+float th21(vec2 p){ p=fract(p*vec2(234.34,435.345)); p+=dot(p,p+34.23); return fract(p.x*p.y); }
+float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
+  return mix(mix(th21(i),th21(i+vec2(1,0)),f.x),mix(th21(i+vec2(0,1)),th21(i+vec2(1,1)),f.x),f.y); }`)
+        .replace('#include <color_fragment>', `#include <color_fragment>
+{
+  vec3 nrm3 = normalize(vNormal);
+  float slope = 1.0 - clamp(nrm3.y, 0.0, 1.0);
+  float g = tvn(vWpos.xz * 0.35) * 0.55 + tvn(vWpos.xz * 2.4) * 0.30 + tvn(vWpos.xz * 14.0) * 0.15;
+  diffuseColor.rgb *= 0.88 + g * 0.24;
+  vec3 rock = vec3(0.44, 0.41, 0.38) * (0.80 + g * 0.35);
+  diffuseColor.rgb = mix(diffuseColor.rgb, rock, smoothstep(0.30, 0.62, slope) * 0.9);
+  float snow = smoothstep(uSnow, uSnow + 22.0, vH) * (1.0 - smoothstep(0.5, 0.72, slope));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98) * (0.90 + g * 0.10), snow * 0.95);
+  float wet = (1.0 - smoothstep(uSea + 0.35, uSea + 2.0, vH)) * step(uSea, vH);
+  diffuseColor.rgb *= 1.0 - wet * 0.32;
+}`);
+    };
+    this.terrainMatCache = mat;
+    return mat;
   }
 
   private tileGeometry(r: TileResult): THREE.BufferGeometry {
@@ -1037,6 +1079,7 @@ export class WorldView {
     for (const tr of this.trees.values()) { this.scene.remove(tr); tr.dispose(); }
     this.trees.clear();
     this.treeGeo?.dispose();
+    this.terrainMatCache?.dispose(); this.terrainMatCache = null;
     this.tracer?.disengage(this.scene);
     this.phys?.dispose(); this.phys = null;
     this.renderer.dispose();

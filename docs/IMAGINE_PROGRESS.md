@@ -14,6 +14,22 @@
 - M6 versions + run history compare + variants/branching + share/export/capture — done (versions + directions drawers, alternates tray, compare delta table, share-link popover, PNG capture + JSON export; version restore clears playback/compare; acceptance +9, shell smoke +14)
 - M7 polish + a11y (axe) + perf + visual QA 4 sizes + e2e + docs — done (`scripts/a11y.mts` axe gate — 0 serious/critical, fixed dock release-button label mismatch; `scripts/visual-qa.mts` four-size captures to `docs/screens/after/`; fixed mobile title-chip overflow past 390px; `browser.ts` repointed to `/legacy` + say() wait 1150→1400ms flake fix; `docs/KNOWN_LIMITATIONS.md`; full gate: build 0 err, lint 0/0, 1071 checks 0 fail, shell smoke 47/47, test:browser green)
 
+## Hyper-realism + platform elevation program (H-M0–H-M12)
+
+- H-M0 fidelity audit — done (gaps ranked: flat vertex-color terrain is the biggest — no grain/slope-rock/snow/shore; water is a uniform quad — no fresnel/glint; trees are 6-sided cones; clouds a flat alpha plane; fog uniform linear)
+- H-M1 terrain material — done (shared `terrainMat()` in view.ts: MeshStandardMaterial + onBeforeCompile — 3-octave value-noise grain (±12%), slope→rock blend, altitude snow line derived from TERRAIN_PARAMS (base + amp×0.5, only for amp≥300 terrain — deserts/islands honestly get none), wet band just above sea level; one shared material per view, re-created on spec change, disposed on unmount; fps unchanged ~1800+; worldshot 4/4 — alpine gets a real snow line, mesa gets canyon striation)
+- H-M2 vegetation — seeded multi-part trees (trunk + canopy), biome silhouettes, shadows
+- H-M3 water — fresnel sky reflection, sun glint, shore blending
+- H-M4 atmosphere — altitude + distance fog scattering, valley haze
+- H-M5 clouds — soft clustered billboards + ground shadows
+- H-M6 R2 — upgraded path-trace tier (denoise, higher budget, honest label)
+- H-M7 night/weather realism — moonlight, wet surfaces, snow accumulation
+- H-M8 performance floor — measured FPS budgets + adaptive quality proof
+- H-M9 cross-device transport — honest LAN sync via a transport seam (no fake cloud)
+- H-M10 packaged embed — standalone viewer bundle / script-tag story
+- H-M11 docs + examples — viewer docs, integration examples
+- H-M12 label sweep + final QA — every claim audited, full gate
+
 ## World-engine program (M0–M15)
 
 - W-M0 world audit + capability probe + ADRs — done (`scripts/capability-probe.mts`: WebGL2+float+WebGPU+workers+WASM-SIMD on M1, no SAB; ADRs 0001–0005; audit delta in `docs/imagine-audit.md`)

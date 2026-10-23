@@ -30,14 +30,23 @@ function mergeGeoms(a: THREE.BufferGeometry, b: THREE.BufferGeometry): THREE.Buf
   const nb = b.getAttribute('normal').array as Float32Array;
   const pos = new Float32Array(pa.length + pb.length); pos.set(pa); pos.set(pb, pa.length);
   const nrm = new Float32Array(na.length + nb.length); nrm.set(na); nrm.set(nb, na.length);
-  const ia = a.getIndex()!.array as ArrayLike<number>, ib = b.getIndex()!.array as ArrayLike<number>;
-  const idx = new Uint16Array(ia.length + ib.length);
-  for (let i = 0; i < ia.length; i++) idx[i] = ia[i];
-  const off = pa.length / 3;
-  for (let i = 0; i < ib.length; i++) idx[ia.length + i] = ib[i] + off;
+  // some source geoms are non-indexed (icospheres) — emit a sequence
+  const va = pa.length / 3, vb = pb.length / 3;
+  const ia = a.getIndex()?.array as ArrayLike<number> | undefined;
+  const ib = b.getIndex()?.array as ArrayLike<number> | undefined;
+  const la = ia?.length ?? va, lb = ib?.length ?? vb;
+  const idx = new Uint16Array(la + lb);
+  for (let i = 0; i < la; i++) idx[i] = ia ? ia[i] : i;
+  for (let i = 0; i < lb; i++) idx[la + i] = (ib ? ib[i] : i) + va;
   const g = new THREE.BufferGeometry();
   g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+  const ca = a.getAttribute('color')?.array as Float32Array | undefined;
+  const cb = b.getAttribute('color')?.array as Float32Array | undefined;
+  if (ca && cb) {
+    const col = new Float32Array(ca.length + cb.length); col.set(ca); col.set(cb, ca.length);
+    g.setAttribute('color', new THREE.BufferAttribute(col, 3));
+  }
   g.setIndex(new THREE.BufferAttribute(idx, 1));
   return g;
 }
@@ -68,7 +77,7 @@ export class WorldView {
   private cloudLayer: THREE.Mesh | null = null;
   private precip: THREE.Points | null = null;
   private trees = new Map<string, THREE.InstancedMesh>();
-  private treeGeo: THREE.BufferGeometry | null = null;
+  private treeGeoCache = new Map<string, THREE.BufferGeometry>();
   private structures = new THREE.Group();
   private placedRoot = new THREE.Group();       // M8: built objects planted in the world
   private placedGroups = new Map<string, THREE.Group>();  // placement rootId → its group
@@ -628,14 +637,36 @@ float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
 
   /** instanced trees per tile — canopy cone + trunk cylinder merged
       into one geometry; per-instance color jitters the canopy. */
-  private treeGeometry(): THREE.BufferGeometry {
-    if (this.treeGeo) return this.treeGeo;
-    const canopy = new THREE.ConeGeometry(3.4, 9, 6);
-    canopy.translate(0, 7.5, 0);
-    const trunk = new THREE.CylinderGeometry(0.5, 0.7, 4, 5);
-    trunk.translate(0, 2, 0);
-    const g = mergeGeoms(canopy, trunk);
-    this.treeGeo = g;
+  // H-M2 — two seeded species: conifer (layered cones) on dry/high
+  // ground and broadleaf (clustered crowns) where moisture allows.
+  // Vertex colors bake bark/leaf; instanceColor only jitters lightness
+  // so the trunk stays bark, not green-tinted.
+  private treeGeometry(kind: 'conifer' | 'broadleaf'): THREE.BufferGeometry {
+    const hit = this.treeGeoCache.get(kind);
+    if (hit) return hit;
+    const paint = (g: THREE.BufferGeometry, hex: string) => {
+      const c = new THREE.Color(hex), n = g.getAttribute('position').count;
+      const a = new Float32Array(n * 3);
+      for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
+      g.setAttribute('color', new THREE.BufferAttribute(a, 3));
+      return g;
+    };
+    const bark = '#5b4530', leaf = '#3d5c2e';
+    let g: THREE.BufferGeometry;
+    if (kind === 'conifer') {
+      const trunk = paint(new THREE.CylinderGeometry(0.35, 0.6, 5.2, 5).translate(0, 2.6, 0), bark);
+      const c1 = paint(new THREE.ConeGeometry(2.9, 4.6, 7).translate(0, 6.0, 0), leaf);
+      const c2 = paint(new THREE.ConeGeometry(2.2, 3.8, 7).translate(0, 8.6, 0), leaf);
+      const c3 = paint(new THREE.ConeGeometry(1.4, 3.0, 6).translate(0, 10.8, 0), leaf);
+      g = mergeGeoms(mergeGeoms(trunk, c1), mergeGeoms(c2, c3));
+    } else {
+      const trunk = paint(new THREE.CylinderGeometry(0.4, 0.65, 5.0, 5).translate(0, 2.5, 0), bark);
+      const c1 = paint(new THREE.IcosahedronGeometry(2.8, 1).scale(1, 0.82, 1).translate(0, 6.4, 0), leaf);
+      const c2 = paint(new THREE.IcosahedronGeometry(2.0, 1).translate(1.5, 7.3, 0.6), leaf);
+      const c3 = paint(new THREE.IcosahedronGeometry(1.7, 1).translate(-1.3, 7.2, -0.7), leaf);
+      g = mergeGeoms(mergeGeoms(trunk, c1), mergeGeoms(c2, c3));
+    }
+    this.treeGeoCache.set(kind, g);
     return g;
   }
 
@@ -644,21 +675,46 @@ float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
     const spots = treeSpots(gen.spec!, gen.seed, this.world.laws ?? EARTH_LAWS,
       this.world.deltas?.terrain ?? [], r.tile, r.moisture);
     if (!spots.length) return;
-    const m = new THREE.InstancedMesh(this.treeGeometry(),
-      new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 }), spots.length);
-    const mat4 = new THREE.Matrix4(), col = new THREE.Color();
-    for (let i = 0; i < spots.length; i++) {
-      const s = spots[i];
-      mat4.makeScale(s.scale, s.scale, s.scale).setPosition(s.x, s.y, s.z);
-      m.setMatrixAt(i, mat4);
-      col.set('#3d5c2e').offsetHSL(s.hue * 0.05 - 0.025, 0, s.hue * 0.08 - 0.04);
-      m.setColorAt(i, col);
+    // species: the spot's own tile moisture decides — wet ground gets
+    // broadleaf crowns, dry slopes stay conifer. Alpine/boreal specs
+    // bias conifer; tropical/temperate bias broadleaf.
+    const V = TILE_VERTS, step = tileStep(r.tile.level), [ox, oz] = tileOrigin(r.tile);
+    const mAt = (x: number, z: number) => {
+      const i = Math.min(V - 1, Math.max(0, Math.round((x - ox) / step)));
+      const j = Math.min(V - 1, Math.max(0, Math.round((z - oz) / step)));
+      return r.moisture[j * V + i];
+    };
+    const biomes = gen.spec!.biomes;
+    const cold = biomes.some((b) => /alpine|boreal|taiga|tundra/.test(b));
+    const lush = biomes.some((b) => /tropical|temperate|mediterranean/.test(b));
+    const split: Record<'conifer' | 'broadleaf', typeof spots> = { conifer: [], broadleaf: [] };
+    for (const s of spots) {
+      const moist = mAt(s.x, s.z);
+      const kind = moist > (cold ? 0.72 : lush ? 0.38 : 0.55) ? 'broadleaf' : 'conifer';
+      split[kind].push(s);
     }
-    m.instanceMatrix.needsUpdate = true;
-    if (m.instanceColor) m.instanceColor.needsUpdate = true;
-    const key = tileId(r.tile);
-    this.trees.set(key, m);
-    this.scene.add(m);
+    const mat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, vertexColors: true });
+    const mat4 = new THREE.Matrix4(), col = new THREE.Color(), key = tileId(r.tile);
+    for (const kind of ['conifer', 'broadleaf'] as const) {
+      const list = split[kind];
+      if (!list.length) continue;
+      const m = new THREE.InstancedMesh(this.treeGeometry(kind), mat, list.length);
+      for (let i = 0; i < list.length; i++) {
+        const s = list[i];
+        // seeded lean + squash — wind-shaped silhouettes, deterministic
+        mat4.makeRotationFromEuler(new THREE.Euler((s.hue - 0.5) * 0.06, s.hue * Math.PI * 2, (s.hue - 0.5) * 0.06))
+          .multiply(new THREE.Matrix4().makeScale(s.scale, s.scale * (0.9 + s.hue * 0.25), s.scale))
+          .setPosition(s.x, s.y, s.z);
+        m.setMatrixAt(i, mat4);
+        // lightness jitter only — bark/canopy keep their vertex colors
+        col.setScalar(0.86 + s.hue * 0.28);
+        m.setColorAt(i, col);
+      }
+      m.instanceMatrix.needsUpdate = true;
+      if (m.instanceColor) m.instanceColor.needsUpdate = true;
+      this.trees.set(`${key}:${kind}`, m);
+      this.scene.add(m);
+    }
   }
 
   // ── M7 settlements — instanced architecture, enterable shells ──
@@ -968,8 +1024,9 @@ float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
       const t = mesh.userData.tile as string;
       if (!this.streamer.wanted.has(t)) {
         this.scene.remove(mesh); mesh.geometry.dispose(); this.meshes.delete(key);
-        const tr = this.trees.get(key);
-        if (tr) { this.scene.remove(tr); tr.dispose(); this.trees.delete(key); }
+        for (const tk of [...this.trees.keys()].filter((k) => k === key || k.startsWith(key + ':'))) {
+          const tr = this.trees.get(tk)!; this.scene.remove(tr); tr.dispose(); this.trees.delete(tk);
+        }
       }
     }
     // live world time — speed≠0 drifts the clock; atmosphere follows.
@@ -1078,7 +1135,8 @@ float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
     this.meshes.clear();
     for (const tr of this.trees.values()) { this.scene.remove(tr); tr.dispose(); }
     this.trees.clear();
-    this.treeGeo?.dispose();
+    for (const g of this.treeGeoCache.values()) g.dispose();
+    this.treeGeoCache.clear();
     this.terrainMatCache?.dispose(); this.terrainMatCache = null;
     this.tracer?.disengage(this.scene);
     this.phys?.dispose(); this.phys = null;

@@ -18,7 +18,7 @@
 
 - H-M0 fidelity audit — done (gaps ranked: flat vertex-color terrain is the biggest — no grain/slope-rock/snow/shore; water is a uniform quad — no fresnel/glint; trees are 6-sided cones; clouds a flat alpha plane; fog uniform linear)
 - H-M1 terrain material — done (shared `terrainMat()` in view.ts: MeshStandardMaterial + onBeforeCompile — 3-octave value-noise grain (±12%), slope→rock blend, altitude snow line derived from TERRAIN_PARAMS (base + amp×0.5, only for amp≥300 terrain — deserts/islands honestly get none), wet band just above sea level; one shared material per view, re-created on spec change, disposed on unmount; fps unchanged ~1800+; worldshot 4/4 — alpine gets a real snow line, mesa gets canyon striation)
-- H-M2 vegetation — seeded multi-part trees (trunk + canopy), biome silhouettes, shadows
+- H-M2 vegetation — done (two species: layered-cone conifer + clustered-icosahedron broadleaf, vertex-colored bark/canopy so instanceColor only jitters lightness — trunks stay bark, not green-tinted; species picked per-spot from tile moisture (wet→broadleaf, dry→conifer) with alpine/boreal + tropical/temperate biome bias; seeded lean+squash rotations; mergeGeoms now carries color + non-indexed sources; trees keyed `tile:kind` so species evict together; worldshot 4/4 clean, coastal-valley aerial shows snowline+forests+lakes, conifers verified at eye level)
 - H-M3 water — fresnel sky reflection, sun glint, shore blending
 - H-M4 atmosphere — altitude + distance fog scattering, valley haze
 - H-M5 clouds — soft clustered billboards + ground shadows

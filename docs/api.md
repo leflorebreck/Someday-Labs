@@ -63,12 +63,29 @@ The payload is the deflate+base64 share format (`src/shell/share.ts`)
 — the world travels inside the URL, no backend required. The embed is
 a view, not an editor: mutations are not exposed.
 
+## Packaged viewer — `imagine-embed.js`
+
+`npm run build:embed` emits `dist-embed/` — a standalone viewer bundle
+that mounts a live world on any static page, no app shell required:
+
+```html
+<script type="module" src="/embed/imagine-embed.js"></script>
+<div data-imagine="preset:desert-mesa"></div>
+<div data-imagine="<share-payload>" data-imagine-open="https://your-host/s/<payload>"></div>
+```
+
+Every `[data-imagine]` element gets a canvas + badge. `preset:<id>`
+generates a fresh world from a built-in preset; a share payload shows
+the exact world it carried. Serve the whole `dist-embed/` directory —
+the entry file lazy-loads its chunk/worker siblings from the same
+path. Read-only, no chrome, no mutation surface.
+
 ## What is *not* here yet (honest scope)
 
 - Hosted multi-tenant API / accounts — no backend exists; the storage
   adapter seam (`src/state/storage.ts`) is where one lands.
-- Remote collab transport — shared spaces are same-device
-  BroadcastChannel today; the `CollabSession` transport interface is
-  the seam (`src/collab/session.ts`).
+- Internet collab — shared spaces sync same-device (BroadcastChannel)
+  or over a LAN relay (`scripts/relay.mts`, plain ws, no auth);
+  nothing crosses the open internet yet.
 - WebSocket streaming of live ops — `broadcastOps` is the seam; the
   REST bridge is request/response only.

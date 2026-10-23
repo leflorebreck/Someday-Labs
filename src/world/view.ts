@@ -457,7 +457,17 @@ float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98) * (0.90 + g * 0.10), snow * 0.95);
   float wet = (1.0 - smoothstep(uSea + 0.35, uSea + 2.0, vH)) * step(uSea, vH);
   diffuseColor.rgb *= 1.0 - wet * 0.32;
-}`);
+}`)
+        .replace('#include <fog_fragment>', `#ifdef USE_FOG
+  // H-M4 — altitude-aware aerial haze: haze follows the path-average
+  // altitude between camera and fragment. High viewpoints keep thin
+  // air clarity; low paths through valley air stay hazier. Distance
+  // still comes from the scene fog uniforms.
+  float tfog = smoothstep(fogNear, fogFar, vFogDepth);
+  float pathAlt = max(((vH + cameraPosition.y) * 0.5) - uSea, 0.0);
+  tfog *= exp(-pathAlt * 0.0011);
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, tfog);
+#endif`);
     };
     this.terrainMatCache = mat;
     return mat;

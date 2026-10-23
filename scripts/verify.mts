@@ -1,0 +1,26 @@
+// VERIFY — the full offline gate in one command: architecture
+// boundaries, the 60s demo regression, the acceptance suite, a
+// typecheck+build, and lint. Browser probes (shell-smoke, m*shot,
+// a11y) stay separate — they need a live dev server.
+
+import { spawnSync } from 'node:child_process';
+
+const steps: [string, string[]][] = [
+  ['boundaries', ['tsx', 'scripts/boundaries.mts']],
+  ['smoke', ['tsx', 'scripts/smoke.ts']],
+  ['acceptance', ['tsx', 'scripts/acceptance.ts']],
+  ['build', ['run', 'build']],
+  ['lint', ['run', 'lint']],
+];
+
+let failed = 0;
+for (const [name, args] of steps) {
+  const t0 = Date.now();
+  const cmd = name === 'build' || name === 'lint' ? 'npm' : 'npx';
+  const r = spawnSync(cmd, args, { stdio: 'inherit', cwd: process.cwd() });
+  const ms = ((Date.now() - t0) / 1000).toFixed(1);
+  if (r.status !== 0) { console.error(`\n✗ ${name} failed (${ms}s)`); failed++; }
+  else console.log(`✓ ${name} (${ms}s)`);
+}
+if (failed) { console.error(`\n${failed} step(s) failed`); process.exit(1); }
+console.log('\nVERIFY OK — offline gate green');

@@ -24,10 +24,20 @@ Stated plainly, so nothing in the product implies more than it does.
 ## Collaboration
 
 - Shared spaces sync over `BroadcastChannel` — **same device, same origin only**. Two windows on one machine are real peers; remote transport is future work and the UI says so.
+- Canonical ops replicate verbatim (ADR-0005) — a peer applies the same op, not a re-parse. Concurrency is last-writer for overlapping fields; disjoint ops commute. Per-actor undo stays local.
+- The Commons is a **remembered-spaces list on this device**, not a hosted directory. A space is live only while a peer keeps it open.
 
 ## World engine
 
 - **The avatar is a kinematic capsule**, not rigid-body physics: gravity/contact on the heightfield, wall push-out on building shells, swim at sea level. It does not model momentum, step climbing, or object interaction.
+- **R1 path tracing is near-field only.** The tracer collects geometry inside ~400 m of the camera and substitutes an environment capture for the rest — the horizon is a rendered approximation, honestly labeled "bounded near-field". R2/R3 are named as not-shipped tiers, never silently downgraded.
+- **In-world drops are one rigid body per placed assembly.** Rapier simulates the assembly as a single body on the heightfield (a rocket tumbles and settles honestly); it does not simulate component breakup, fluid, or soft bodies.
+- **Challenges check recorded sim metrics only.** A challenge verdict reads the last run's measured apogee/duration/etc.; it is a goal check, not a certification.
+
+## Developer platform
+
+- **The REST bridge is unauthenticated and single-process** (`scripts/api-server.mts`). It is a local dev bridge over the SDK — no auth, no rate limiting, no isolation. Do not expose it to a network you do not trust.
+- **The embed route is a view, not an editor.** `/e/<payload>` mounts the shared world read-only; mutations are not exposed.
 - **Buildings are enterable shells** — walls with a real door gap, a floor slab, a roof. Interiors have no furnishings or windows yet.
 - **Roads are surface ribbons**, not a navmesh — they follow the terrain and are for reading a town's structure, not for driving simulation.
 - **Settlement placement is best-fit seeded search** — on mountains the "flattest" spot may still be a bench; lots flatten into pads so buildings sit true, but street slope is unconstrained.

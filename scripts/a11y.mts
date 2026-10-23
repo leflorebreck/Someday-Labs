@@ -40,6 +40,20 @@ await page.goto('http://localhost:5199/library');
 await page.waitForTimeout(800);
 await audit('library');
 
+await page.goto('http://localhost:5199/play?world=desert-mesa');
+await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 15000 });
+await page.waitForTimeout(4500);
+await audit('world workspace');
+
+const payload = await page.evaluate(async () => {
+  const { encodeShare } = await import('/src/shell/share.ts');
+  return encodeShare('a11y embed', (window as any).__imagine.engine['working']);
+});
+await page.goto(`http://localhost:5199/e/${payload}`);
+await page.waitForSelector('canvas.spatial-canvas', { timeout: 15000 });
+await page.waitForTimeout(2000);
+await audit('embed');
+
 await browser.close();
 if (bad) { console.log(`\n${bad} serious/critical violations`); process.exit(1); }
 console.log('\na11y: no serious or critical violations');

@@ -495,7 +495,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
           <div className="onboard glass" role="note">
             <span><strong>WASD + drag</strong> to fly · <em>enter the world</em> walks you in ·<br />
               plant something and <em>launch it</em> · <em>take a photo</em> keeps a frame</span>
-            <button onClick={dismissOnboard} aria-label="Dismiss">got it</button>
+            <button onClick={dismissOnboard}>got it</button>
           </div>
         )}
         {snap && !snap.hasWorld && !snap.materializing && (
@@ -659,7 +659,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         </div>}
 
         {/* object list */}
-        {outline && !be && <div className="glass outline" role="tree" aria-label="Scene objects">
+        {outline && !be && <div className="glass outline" role={objects.length ? 'tree' : 'group'} aria-label="Scene objects">
           <div className="outline-head"><span>OBJECTS</span><span>{objects.length}</span></div>
           <div className="outline-list">
             {objects.map((o) => (

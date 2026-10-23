@@ -53,6 +53,8 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const bus = useMemo(() => new CommandBus(engine), [engine]);
 
   const [snap, setSnap] = useState<Snapshot | null>(null);
+  const snapRef = useRef<Snapshot | null>(null);
+  snapRef.current = snap;
   const [title, setTitle] = useState('untitled');
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'err'>('idle');
   const [tool, setTool] = useState<'select' | 'rotate' | 'duplicate' | 'raise' | 'lower' | 'lake' | 'region'>('select');
@@ -144,6 +146,8 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     viewRef.current?.setSelected(snap.selectedId ?? null);
     viewRef.current?.setPose(snap.pose);
     viewRef.current?.setGhost(snap.ghostPose);
+    (viewRef.current as WorldView | null)?.setPeers?.(
+      snap.presence.map((p) => ({ id: p.peer.id, name: p.peer.name === 'You' ? 'Someone' : p.peer.name, pos: p.pos, heading: p.heading, mode: p.mode })));
   }, [snap]);
 
   const worldView = () => (viewKind.current === 'world' ? viewRef.current as WorldView : null);
@@ -222,9 +226,16 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       if (s) setWorldStats({ tiles: s.tiles, fps: s.fps, cached: s.cached, quality: s.quality, drawMs: s.drawMs });
       const rs = v?.realityStatus?.();
       if (rs) setRealityStatus(rs);
+      // collaborative play — my avatar pose rides the presence beat;
+      // peers land in the world as markers. Both ephemeral, both
+      // honest about staleness.
+      if (snapRef.current?.collab && v) {
+        const a = v.avatar();
+        engine.updatePresence(a ? a.position : null, a?.heading ?? 0, a?.mode ?? 'walk');
+      }
     }, 1000);
     return () => clearInterval(t);
-  }, [isWorld]);
+  }, [isWorld, engine]);
   const objects = world?.objects ?? [];
   // settlement centers — teleport targets in Be mode, same deterministic
   // layout the renderer uses (shell reads the layout, never rebuilds it)

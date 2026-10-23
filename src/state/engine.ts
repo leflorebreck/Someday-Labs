@@ -1545,6 +1545,14 @@ export class ImagineEngine {
       after a real change, so peers apply the same op, not a re-parse. */
   broadcastOps(ops: Op[], label: string) { this.session?.sendOps(ops, label); }
 
+  /** ephemeral avatar pose → presence. Local physics play (drops,
+      flight playback) is deliberately NOT replicated — canonical ops
+      are. Positions are last-seen markers, honest about staleness. */
+  updatePresence(pos: [number, number, number] | null, heading = 0, mode = 'walk') {
+    if (pos) this.session?.setPresence(pos, heading, mode);
+    else this.session?.clearPresence();
+  }
+
   renameMe(name: string) {
     const me = renamePeer(name);
     if (this.session) {

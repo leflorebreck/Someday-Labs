@@ -17,14 +17,14 @@ export interface PeerIdentity { id: string; name: string }
 
 export type CollabMessage =
   | { type: 'hello'; peer: PeerIdentity }
-  | { type: 'presence'; peer: PeerIdentity; viewing?: string }
+  | { type: 'presence'; peer: PeerIdentity; viewing?: string; pos?: [number, number, number]; heading?: number; mode?: string }
   | { type: 'utterance'; peer: PeerIdentity; seq: number; text: string; parentId: string | null }
   | { type: 'ops'; peer: PeerIdentity; ops: unknown[]; label: string }
   | { type: 'sync'; peer: PeerIdentity; history: unknown; headId: string | null; counter: number }
   | { type: 'sync-request'; peer: PeerIdentity }
   | { type: 'leave'; peer: PeerIdentity };
 
-export interface PresenceInfo { peer: PeerIdentity; viewing?: string; lastSeen: number }
+export interface PresenceInfo { peer: PeerIdentity; viewing?: string; pos?: [number, number, number]; heading?: number; mode?: string; lastSeen: number }
 
 interface Transport {
   post(msg: CollabMessage): void;
@@ -177,11 +177,27 @@ export class CollabSession {
     recordSpace(space);
   }
 
+  private viewingLabel?: string;
+  private posState?: { pos: [number, number, number]; heading: number; mode: string };
+  private lastPosBeat = 0;
+
   private beat(viewing?: string) {
-    this.transport.post({ type: 'presence', peer: this.me, viewing });
+    if (viewing !== undefined) this.viewingLabel = viewing;
+    this.transport.post({ type: 'presence', peer: this.me, viewing: this.viewingLabel, ...this.posState });
   }
 
   setViewing(label?: string) { this.beat(label); }
+
+  /** ephemeral avatar pose — presence, not canonical state. Peers
+      render the marker where you last actually were; it drops with
+      the same staleness window as presence itself (~12s). */
+  setPresence(pos: [number, number, number], heading: number, mode: string) {
+    this.posState = { pos, heading, mode };
+    const now = Date.now();
+    if (now - this.lastPosBeat > 900) { this.lastPosBeat = now; this.beat(); }
+  }
+
+  clearPresence() { this.posState = undefined; this.beat(); }
 
   say(text: string, parentId: string | null) {
     this.transport.post({ type: 'utterance', peer: this.me, seq: ++this.seq, text, parentId });
@@ -214,7 +230,7 @@ export class CollabSession {
         this.handlers.onSyncRequest(m.peer); // greet with our state so they land inside the idea
         break;
       case 'presence':
-        this.peers.set(m.peer.id, { peer: m.peer, viewing: m.viewing, lastSeen: Date.now() });
+        this.peers.set(m.peer.id, { peer: m.peer, viewing: m.viewing, pos: m.pos, heading: m.heading, mode: m.mode, lastSeen: Date.now() });
         this.handlers.onPresence(this.peersHere);
         break;
       case 'utterance':

@@ -30,6 +30,10 @@
 - H-M11 docs + examples — done (`examples/embed/index.html` is a real runnable two-embed page — embedshot.mts copies it into dist-embed and verifies BOTH views mount live in a browser, so the example can't rot; `examples/lan/README.md` is the relay recipe (run, URL params, honest scope); docs/api.md documents the packaged viewer + attributes)
 - H-M12 label sweep + final QA — done (claims audit: "photorealistic" strings are provider prompts, not product claims; fidelity labels honest — draft/studio/studio+ real, R3 disabled-not-wired; photo = converged frame with tier+samples provenance; fps now real rAF rate; collab copy names the transport actually in use. Full gate green: `npm run verify` (boundaries, smoke, acceptance ~103s, build, lint), a11y 0 serious/critical on all five surfaces, shell-smoke all pass, plus the session's own browser proofs — r2shot, weathershot, worldshot 4/4 @60fps, lanshot, embedshot — zero errors)
 
+## Post-program: bounded collaborative play
+
+- Play — done (peers as real avatars: the presence beat now carries the ephemeral Be-mode pose (pos/heading/mode, ~1s cadence); `WorldView.setPeers` renders remote peers as labeled capsule+name markers that drop on the ~12s staleness window or immediately when a peer leaves Be. Works over both transports — BroadcastChannel and the LAN relay. Honest bound: local physics play (drops, flight playback) is NOT replicated — canonical ops are; peer motion is last-seen markers, not streamed animation. playshot.mts proves marker-at-real-position + clean drop, zero errors)
+
 ## World-engine program (M0–M15)
 
 - W-M0 world audit + capability probe + ADRs — done (`scripts/capability-probe.mts`: WebGL2+float+WebGPU+workers+WASM-SIMD on M1, no SAB; ADRs 0001–0005; audit delta in `docs/imagine-audit.md`)

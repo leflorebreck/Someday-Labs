@@ -389,6 +389,65 @@ export class WorldView {
   avatar(): AvatarState | null { return this.body ? toState(this.body) : null; }
   isBe() { return this.mode === 'be'; }
 
+  // ── collaborative play — remote peers as real markers ────────
+  // A peer is a capsule + name where their presence last reported
+  // them; stale peers drop with the presence window. Ephemeral —
+  // never canonical state.
+  private peerMarkers = new Map<string, THREE.Group>();
+  private peerTexCache = new Map<string, THREE.CanvasTexture>();
+
+  private peerLabel(name: string): THREE.CanvasTexture {
+    let tex = this.peerTexCache.get(name);
+    if (tex) return tex;
+    const cv = document.createElement('canvas');
+    cv.width = 256; cv.height = 64;
+    const ctx = cv.getContext('2d')!;
+    ctx.font = '600 30px system-ui, sans-serif';
+    ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+    ctx.fillStyle = 'rgba(8,12,20,0.62)';
+    const w = Math.min(240, ctx.measureText(name).width + 36);
+    ctx.beginPath(); ctx.roundRect(128 - w / 2, 8, w, 48, 12); ctx.fill();
+    ctx.fillStyle = '#e6edf6';
+    ctx.fillText(name, 128, 33);
+    tex = new THREE.CanvasTexture(cv);
+    this.peerTexCache.set(name, tex);
+    return tex;
+  }
+
+  private peerMarker(name: string): THREE.Group {
+    const g = new THREE.Group();
+    const body = new THREE.Mesh(
+      new THREE.CapsuleGeometry(0.32, 1.05, 6, 12),
+      new THREE.MeshStandardMaterial({ color: '#7ea3cc', roughness: 0.85 }));
+    body.position.y = 0.85;
+    g.add(body);
+    const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.peerLabel(name), transparent: true, depthTest: false }));
+    spr.scale.set(2.4, 0.6, 1);
+    spr.position.y = 2.25;
+    g.add(spr);
+    return g;
+  }
+
+  /** peers with a reported position get a marker; absent/stale ones
+      lose it. Called by the shell with the live presence list. */
+  setPeers(peers: { id: string; name: string; pos?: [number, number, number]; heading?: number; mode?: string }[]) {
+    const seen = new Set<string>();
+    for (const p of peers) {
+      if (!p.pos) continue;
+      seen.add(p.id);
+      let g = this.peerMarkers.get(p.id);
+      if (!g) { g = this.peerMarker(p.name); this.peerMarkers.set(p.id, g); this.scene.add(g); }
+      g.position.set(p.pos[0], p.pos[1], p.pos[2]);
+      g.rotation.y = p.heading ?? 0;
+    }
+    for (const [id, g] of this.peerMarkers) {
+      if (seen.has(id)) continue;
+      this.scene.remove(g);
+      for (const c of g.children) if (c instanceof THREE.Mesh) { c.geometry.dispose(); (c.material as THREE.Material).dispose(); }
+      this.peerMarkers.delete(id);
+    }
+  }
+
   // ── M5 brushes — raycast the terrain, preview the stroke ────
   /** world (x,z) under a viewport fraction, or null off-terrain. */
   terrainHit(fx: number, fy: number): [number, number] | null {
@@ -1316,6 +1375,10 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     this.trees.clear();
     for (const g of this.treeGeoCache.values()) g.dispose();
     this.treeGeoCache.clear();
+    for (const g of this.peerMarkers.values()) this.scene.remove(g);
+    this.peerMarkers.clear();
+    for (const t of this.peerTexCache.values()) t.dispose();
+    this.peerTexCache.clear();
     this.terrainMatCache?.dispose(); this.terrainMatCache = null;
     this.tracer?.disengage(this.scene);
     this.phys?.dispose(); this.phys = null;

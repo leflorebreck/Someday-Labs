@@ -25,6 +25,7 @@ import { interpretWorldCommand } from '../core/commands';
 import { settlementSites } from '../world/settlements';
 import { naturalHeight } from '../world/terrain';
 import { challengeVerdict } from '../core/challenge';
+import { transportKind } from '../collab/session';
 import { EARTH_LAWS } from '../core/worldmodel';
 import * as I from './icons';
 
@@ -560,7 +561,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
                     : <Btn variant="primary" onClick={invite}>Come look at this with me</Btn>}
                 </div>
               : <p className="sharepop-note">This browser can’t host a shared space — the copy link still works.</p>}
-            {snap.collab && <p className="sharepop-note">Everyone in this space sees every change land — same device for now; a remote room is the honest next step.</p>}
+            {snap.collab && <p className="sharepop-note">Everyone in this space sees every change land — {transportKind() === 'lan' ? 'over the LAN relay (no auth — anyone who can reach it can join)' : 'same device only; add ?relay=ws://host:8790 for LAN sync'}.</p>}
             {snap.talk.length > 0 && <div className="talk-log" aria-label="The conversation">
               {snap.talk.slice(-6).map((l, i) => <p key={l.at + i} className={l.local ? 'local' : ''}><em>{l.local ? l.who : l.who === 'You' ? 'Someone' : l.who}</em> {l.text}</p>)}
             </div>}

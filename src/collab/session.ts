@@ -6,10 +6,11 @@
 // world ops), so a mutation one person makes becomes everyone's
 // version history — not a description of it.
 //
-// Transport is a seam: BroadcastChannel today (real, live sync
-// between windows on this device — "come look at this with me"
-// is a link you open). A network transport lands behind the same
-// interface when one exists. Nothing here fakes remote presence.
+// Transport is a seam: BroadcastChannel between windows on this
+// device, or a WebSocket through the LAN relay (scripts/relay.mts)
+// when the link carries ?relay=ws://host:port — real network sync,
+// plain ws, no auth. Nothing here fakes remote presence: a peer is
+// only shown while it actually beats.
 // ─────────────────────────────────────────────────────────────
 
 export interface PeerIdentity { id: string; name: string }
@@ -39,6 +40,39 @@ class BroadcastTransport implements Transport {
   post(msg: CollabMessage) { this.ch.postMessage(msg); }
   onMessage(cb: (msg: CollabMessage) => void) { this.ch.onmessage = (e) => cb(e.data as CollabMessage); }
   close() { this.ch.close(); }
+}
+
+// WebSocket — real network sync through a LAN relay
+// (scripts/relay.mts). Honest scope: the relay is plain ws on the
+// local network — no TLS, no auth, no cloud. It reaches exactly the
+// devices that can reach the relay.
+class WSTransport implements Transport {
+  private ws: WebSocket;
+  private queue: CollabMessage[] = [];
+  constructor(relay: string, spaceId: string) {
+    const sep = relay.includes('?') ? '&' : '?';
+    this.ws = new WebSocket(`${relay}${sep}space=${encodeURIComponent(spaceId)}`);
+    this.ws.onopen = () => { for (const m of this.queue) this.ws.send(JSON.stringify(m)); this.queue = []; };
+  }
+  post(msg: CollabMessage) {
+    if (this.ws.readyState === WebSocket.OPEN) this.ws.send(JSON.stringify(msg));
+    else this.queue.push(msg);
+  }
+  onMessage(cb: (msg: CollabMessage) => void) {
+    this.ws.onmessage = (e) => { try { cb(JSON.parse(e.data as string) as CollabMessage); } catch { /* junk stays junk */ } };
+  }
+  close() { this.ws.close(); }
+}
+
+/** the relay this page should sync through, if the link carried one */
+export function relayUrl(): string | null {
+  if (typeof location === 'undefined') return null;
+  return new URLSearchParams(location.search).get('relay');
+}
+
+/** which transport a session in this page would actually use */
+export function transportKind(): 'lan' | 'device' {
+  return relayUrl() ? 'lan' : 'device';
 }
 
 export function collabSupported(): boolean {
@@ -105,6 +139,8 @@ export function recordSpace(id: string) {
 export function spaceUrl(id: string): string {
   if (typeof location === 'undefined') return `?space=${id}`;
   const u = new URL(location.href); u.search = `?space=${id}`;
+  const relay = relayUrl();
+  if (relay) u.search += `&relay=${encodeURIComponent(relay)}`;  // invite carries the transport
   return u.toString();
 }
 
@@ -128,11 +164,12 @@ export class CollabSession {
   private hb: ReturnType<typeof setInterval>;
   private handlers: SessionHandlers;
 
-  constructor(space: string, handlers: SessionHandlers) {
+  constructor(space: string, handlers: SessionHandlers, relay?: string) {
     this.me = identity();
     this.space = space;
     this.handlers = handlers;
-    this.transport = new BroadcastTransport(space);
+    const url = relay ?? relayUrl();
+    this.transport = url ? new WSTransport(url, space) : new BroadcastTransport(space);
     this.transport.onMessage((m) => this.receive(m));
     this.hb = setInterval(() => this.beat(), 4000);
     this.transport.post({ type: 'hello', peer: this.me });

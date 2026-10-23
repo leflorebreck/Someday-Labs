@@ -4066,6 +4066,35 @@ console.log('\n═══ BE MODE — M6 avatar controller ═══');
     ok('a peer session registers', knownSpaces().some((s) => s.id === 'accspace'));
     ok('utterances reach other peers', seen.some((s) => s.includes('make it rain')));
     s1.close(); s2.close();
+    // ── H-M9: the same session syncs across a real LAN relay ──
+    // A WebSocketServer room-forwarder on localhost stands in for
+    // scripts/relay.mts; two sessions join over real sockets.
+    try {
+      const { WebSocketServer } = await import('ws');
+      const wss = new WebSocketServer({ port: 8799 });
+      const rooms = new Map<string, Set<import('ws').WebSocket>>();
+      wss.on('connection', (ws, req) => {
+        const space = new URL(req.url ?? '/', 'http://x').searchParams.get('space')!;
+        if (!rooms.has(space)) rooms.set(space, new Set());
+        rooms.get(space)!.add(ws);
+        ws.on('message', (d) => { for (const p of rooms.get(space)!) if (p !== ws && p.readyState === p.OPEN) p.send(d.toString()); });
+        ws.on('close', () => rooms.get(space)!.delete(ws));
+      });
+      await new Promise((r) => wss.on('listening', r));
+      const lanSeen: string[] = [];
+      const lanPeers: number[] = [];
+      const s3 = new CollabSession('lanspace', { onUtterance: (t, w) => lanSeen.push(`${w.name}:${t}`), onPresence: (p) => lanPeers.push(p.length), onSyncRequest: () => {}, onSync: () => {}, onJoin: () => {}, onLeave: () => {} }, 'ws://localhost:8799');
+      const s4 = new CollabSession('lanspace', { onUtterance: () => {}, onPresence: () => {}, onSyncRequest: () => {}, onSync: () => {}, onJoin: () => {}, onLeave: () => {} }, 'ws://localhost:8799');
+      await new Promise((r) => setTimeout(r, 400));
+      s4.say('over the lan', null);
+      await new Promise((r) => setTimeout(r, 400));
+      ok('lan relay delivers utterances cross-transport', lanSeen.some((s) => s.includes('over the lan')));
+      ok('lan peers see each other', lanPeers.some((n) => n > 0));
+      s3.close(); s4.close(); wss.close();
+    } catch (e) {
+      ok('lan relay test could not run', false);
+      console.log('   relay error:', (e as Error).message);
+    }
   } else ok('collab unsupported reports honestly', !collabSupported());
 
   // ── M14: the SDK — one programmatic handle over the canonical path ──

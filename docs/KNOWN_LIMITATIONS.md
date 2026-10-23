@@ -23,7 +23,7 @@ Stated plainly, so nothing in the product implies more than it does.
 
 ## Collaboration
 
-- Shared spaces sync over `BroadcastChannel` — **same device, same origin only**. Two windows on one machine are real peers; remote transport is future work and the UI says so.
+- Shared spaces sync over `BroadcastChannel` (same device, same origin) or a WebSocket LAN relay (`?relay=ws://host:port`, `scripts/relay.mts`). The relay is plain ws — **no TLS, no auth, no persistence**; anyone who can reach the port can join any space. There is no cloud; a space lives while a peer keeps it open.
 - Canonical ops replicate verbatim (ADR-0005) — a peer applies the same op, not a re-parse. Concurrency is last-writer for overlapping fields; disjoint ops commute. Per-actor undo stays local.
 - The Commons is a **remembered-spaces list on this device**, not a hosted directory. A space is live only while a peer keeps it open.
 

@@ -87,6 +87,8 @@ export class WorldView {
   private beWalls: ColliderSeg[] = [];
   private objectWalls: ColliderSeg[] = [];
   private waterClock = 0;
+  private cloudDrift = new THREE.Vector2();
+  private terrainUniforms: Record<string, { value: unknown }> | null = null;
   private clockOffset = 0;      // seconds of live time drift (speed ≠ 0)
   private lastDateTime: string | undefined;
   private atmoT = 0;            // throttle for applyAtmosphere
@@ -435,6 +437,12 @@ export class WorldView {
     mat.onBeforeCompile = (sh) => {
       sh.uniforms.uSnow = { value: snowLine };
       sh.uniforms.uSea = { value: sea };
+      sh.uniforms.uCloudTex = { value: this.cloudPuffTex };
+      sh.uniforms.uCloudCover = { value: 0 };
+      sh.uniforms.uCloudOff = { value: new THREE.Vector2() };
+      // plane bounds*3 centered bounds/2, repeat 6 → uv = p·(2/b)+2
+      sh.uniforms.uCloudScale = { value: 2 / this.bounds };
+      this.terrainUniforms = sh.uniforms as never;
       sh.vertexShader = sh.vertexShader
         .replace('#include <common>', '#include <common>\nvarying vec3 vWpos;\nvarying float vH;')
         .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWpos = (modelMatrix * vec4(position,1.0)).xyz;\nvH = vWpos.y;');
@@ -442,6 +450,7 @@ export class WorldView {
         .replace('#include <common>', `#include <common>
 varying vec3 vWpos; varying float vH;
 uniform float uSnow; uniform float uSea;
+uniform sampler2D uCloudTex; uniform float uCloudCover; uniform vec2 uCloudOff; uniform float uCloudScale;
 float th21(vec2 p){ p=fract(p*vec2(234.34,435.345)); p+=dot(p,p+34.23); return fract(p.x*p.y); }
 float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   return mix(mix(th21(i),th21(i+vec2(1,0)),f.x),mix(th21(i+vec2(0,1)),th21(i+vec2(1,1)),f.x),f.y); }`)
@@ -457,6 +466,10 @@ float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98) * (0.90 + g * 0.10), snow * 0.95);
   float wet = (1.0 - smoothstep(uSea + 0.35, uSea + 2.0, vH)) * step(uSea, vH);
   diffuseColor.rgb *= 1.0 - wet * 0.32;
+  // H-M5 — the puff layer casts a real shadow: same texture, same
+  // world coords, drifting with the wind
+  float csh = texture2D(uCloudTex, vWpos.xz * uCloudScale + uCloudOff).a;
+  diffuseColor.rgb *= 1.0 - csh * uCloudCover * 0.38;
 }`)
         .replace('#include <fog_fragment>', `#ifdef USE_FOG
   // H-M4 — altitude-aware aerial haze: haze follows the path-average
@@ -633,37 +646,80 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
 
   /** overcast layer — a noise-textured plane above the terrain.
       Coverage + opacity follow weather.state; drifts on wind. */
-  private buildCloudLayer() {
+  // H-M5 — two real cloud layers: soft clustered cumulus puffs low,
+  // thin cirrus streaks high. The same puff texture feeds a terrain
+  // cloud-shadow term so the ground darkens under cover — honest
+  // correspondence, not decoration.
+  private cloudPuffTex: THREE.CanvasTexture | null = null;
+  private cirrusLayer: THREE.Mesh | null = null;
+
+  private cloudTexture(kind: 'puffs' | 'cirrus'): THREE.CanvasTexture {
     const cv = document.createElement('canvas');
     cv.width = cv.height = 128;
     const ctx = cv.getContext('2d')!;
     const img = ctx.createImageData(128, 128);
     const seed = this.world.generation?.seed ?? 1;
-    for (let j = 0; j < 128; j++) for (let i = 0; i < 128; i++) {
-      // cheap value-noise puff field — domain wraps so the texture tiles
-      let a = 0, amp = 1, f = 1 / 16;
-      for (let o = 0; o < 4; o++) {
-        const x = i * f, y = j * f, xi = Math.floor(x), yi = Math.floor(y);
-        const xf = x - xi, yf = y - yi, W = 128 * f;
-        const h = (a0: number, b0: number) => hashf3(seed ^ 0xc10d, (a0 % W + W) % W | 0, (b0 % W + W) % W | 0, o);
-        const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
-        a += amp * (h(xi, yi) * (1 - u) * (1 - v) + h(xi + 1, yi) * u * (1 - v) + h(xi, yi + 1) * (1 - u) * v + h(xi + 1, yi + 1) * u * v);
-        amp *= 0.5; f *= 2;
+    if (kind === 'cirrus') {
+      // thin stretched noise — streaks along the wind
+      for (let j = 0; j < 128; j++) for (let i = 0; i < 128; i++) {
+        let a = 0, amp = 1, fx = 1 / 24, fy = 1 / 6;
+        for (let o = 0; o < 3; o++) {
+          const x = i * fx, y = j * fy, xi = Math.floor(x), yi = Math.floor(y);
+          const xf = x - xi, yf = y - yi, W = 128 * fx, H = 128 * fy;
+          const h = (a0: number, b0: number) => hashf3(seed ^ 0xc1d5, (a0 % W + W) % W | 0, (b0 % H + H) % H | 0, o);
+          const u = xf * xf * (3 - 2 * xf), v = yf * yf * (3 - 2 * yf);
+          a += amp * (h(xi, yi) * (1 - u) * (1 - v) + h(xi + 1, yi) * u * (1 - v) + h(xi, yi + 1) * (1 - u) * v + h(xi + 1, yi + 1) * u * v);
+          amp *= 0.5; fx *= 1.7; fy *= 1.7;
+        }
+        const p = (j * 128 + i) * 4;
+        img.data[p] = img.data[p + 1] = img.data[p + 2] = 255;
+        img.data[p + 3] = Math.max(0, Math.min(255, (a - 0.5) * 260));
       }
-      const p = (j * 128 + i) * 4;
-      img.data[p] = img.data[p + 1] = img.data[p + 2] = 255;
-      img.data[p + 3] = Math.max(0, Math.min(255, (a - 0.42) * 480));
+    } else {
+      // soft clustered puffs — jittered blob centers on a wrapped grid
+      for (let j = 0; j < 128; j++) for (let i = 0; i < 128; i++) {
+        let a = 0;
+        for (let gy = 0; gy < 4; gy++) for (let gx = 0; gx < 4; gx++) {
+          const jx = hashf3(seed ^ 0xc10d, gx, gy, 0) * 26, jz = hashf3(seed ^ 0xc11e, gx, gy, 1) * 26;
+          const r = 7 + hashf3(seed ^ 0xc12f, gx, gy, 2) * 11;
+          const cx = gx * 32 + jx, cy = gy * 32 + jz;
+          // wrapped distance so puffs tile
+          let dx = Math.abs(i - cx); if (dx > 64) dx = 128 - dx;
+          let dy = Math.abs(j - cy); if (dy > 64) dy = 128 - dy;
+          const d = Math.hypot(dx, dy) / r;
+          if (d < 1) { const t = 1 - d * d * (3 - 2 * d); a = Math.max(a, t); }
+        }
+        const p = (j * 128 + i) * 4;
+        img.data[p] = img.data[p + 1] = img.data[p + 2] = 255;
+        img.data[p + 3] = Math.min(255, a * 300);
+      }
     }
     ctx.putImageData(img, 0, 0);
     const tex = new THREE.CanvasTexture(cv);
     tex.wrapS = tex.wrapT = THREE.RepeatWrapping;
-    tex.repeat.set(6, 6);
+    return tex;
+  }
+
+  private buildCloudLayer() {
+    const seed = this.world.generation?.seed ?? 1;
+    void seed;
+    this.cloudPuffTex = this.cloudTexture('puffs');
+    this.cloudPuffTex.repeat.set(6, 6);
     this.cloudLayer = new THREE.Mesh(
       new THREE.PlaneGeometry(this.bounds * 3, this.bounds * 3).rotateX(-Math.PI / 2),
-      new THREE.MeshBasicMaterial({ map: tex, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+      new THREE.MeshBasicMaterial({ map: this.cloudPuffTex, transparent: true, opacity: 0, depthWrite: false, fog: false }));
     this.cloudLayer.position.set(this.bounds / 2, Math.max(600, this.bounds * 0.35), this.bounds / 2);
     this.cloudLayer.userData.noTrace = true;
     this.scene.add(this.cloudLayer);
+    // high cirrus — thinner, higher, slower
+    const cirTex = this.cloudTexture('cirrus');
+    cirTex.repeat.set(3, 3);
+    this.cirrusLayer = new THREE.Mesh(
+      new THREE.PlaneGeometry(this.bounds * 4, this.bounds * 4).rotateX(-Math.PI / 2),
+      new THREE.MeshBasicMaterial({ map: cirTex, transparent: true, opacity: 0, depthWrite: false, fog: false }));
+    this.cirrusLayer.position.set(this.bounds / 2, Math.max(900, this.bounds * 0.55), this.bounds / 2);
+    this.cirrusLayer.userData.noTrace = true;
+    this.scene.add(this.cirrusLayer);
   }
 
   /** precipitation — points recycled inside a camera-centered box.
@@ -970,9 +1026,16 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
       const cover = { clear: 0.1, clouds: 0.5, rain: 0.75, snow: 0.75, storm: 0.92, fog: 0.85, dust: 0.3 }[weather?.state ?? 'clear'];
       cm.opacity = cover * (0.55 + 0.35 * vis);
       cm.color.set(weather?.state === 'storm' ? '#5a6472' : '#e8edf2').multiplyScalar(0.35 + vis * 0.65);
-      // cloud shadow dims the ground under heavy cover
+      if (this.cirrusLayer) {
+        const cm2 = this.cirrusLayer.material as THREE.MeshBasicMaterial;
+        cm2.opacity = (0.15 + cover * 0.4) * (0.5 + 0.5 * vis);
+        cm2.color.set(weather?.state === 'storm' ? '#6a7482' : '#eef1f6').multiplyScalar(0.45 + vis * 0.55);
+      }
+      // cloud shadow dims the ground under heavy cover — both the
+      // hemisphere-level light loss and the per-pixel puff shadow
       this.sun.intensity *= 1 - cover * 0.45;
       this.hemi.intensity *= 1 - cover * 0.2;
+      if (this.terrainUniforms) (this.terrainUniforms as Record<string, { value: number }>).uCloudCover.value = cover;
     }
     // precipitation: rain falls fast + slants on wind, snow drifts
     if (this.precip) {
@@ -1101,6 +1164,11 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     // water shimmer — a low swell; displacement is honest movement
     this.waterClock += dt;
     if (this.waterUniforms) this.waterUniforms.uTime.value = this.waterClock;
+    // cloud drift — the puff layer + its ground shadow share one offset
+    const wind = (this.world.laws?.windBase ?? 4) * 0.00004;
+    this.cloudDrift.x += dt * wind; this.cloudDrift.y += dt * wind * 0.6;
+    if (this.cloudPuffTex) { this.cloudPuffTex.offset.set(this.cloudDrift.x, this.cloudDrift.y); }
+    if (this.terrainUniforms) (this.terrainUniforms.uCloudOff as { value: THREE.Vector2 }).value.copy(this.cloudDrift);
     this.waterPlane.position.y = (this.world.laws?.seaLevel ?? 0) + Math.sin(this.waterClock * 0.6) * 0.15;
     // precipitation falls through the camera box
     if (this.precip && (this.precip.material as THREE.PointsMaterial).opacity > 0.01) {

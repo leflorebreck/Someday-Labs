@@ -1513,13 +1513,9 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         const engaged = scene;                   // setWorld may swap `scene` mid-trace — putBack targets the scene we borrowed from
         if (!await tracer.engage(engaged, cam)) return raster();
         try {
-          const t0 = performance.now();
-          while (tracer.samples < 160 && performance.now() - t0 < 9000) {
-            tracer.render();
-            await new Promise((r) => requestAnimationFrame(r));
-          }
-          const url = canvas.toDataURL('image/png');
-          return { url, tier: 'R1', samples: tracer.samples };
+          await tracer.converge(256, 25000);
+          const shot = await tracer.capture();       // render + readback in one task
+          return shot ? { url: shot.url, tier: 'R1', samples: shot.samples } : raster();
         } finally { tracer.disengage(engaged); }
       } catch { return raster(); }
       finally { tracingPhoto = false; }

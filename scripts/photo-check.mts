@@ -33,13 +33,14 @@ const objectsBefore = await page.evaluate('JSON.stringify(window.__imagine.engin
 assert.ok(objectsBefore.length > 2, 'objects present');
 
 // intercept the download the photo produces
-const downloadPromise = page.waitForEvent('download', { timeout: 20000 }).catch(() => null);
+const downloadPromise = page.waitForEvent('download', { timeout: 60000 }).catch(() => null);
 await page.locator('.command input').fill('take a photo');
 await page.locator('.command input').press('Enter');
 
 const toast = page.locator('.toast').last();
-await page.waitForTimeout(12000);                       // converge bound: 160 samples / 9 s
+await page.waitForTimeout(35000);                       // converge bound: 160 samples / 9 s
 const dl = await downloadPromise;
+if (dl) await dl.saveAs('/tmp/imagine-photo-dl.png');
 const toastText = (await toast.allTextContents()).join(' ');
 console.log('  toast:', toastText || '(none)');
 
@@ -73,10 +74,10 @@ const objectsAfter = await page.evaluate('JSON.stringify(window.__imagine.engine
 ok('canonical objects untouched by the capture', objectsAfter === objectsBefore);
 
 // a second capture — repeated traces must not corrupt the scene
-const dl2 = page.waitForEvent('download', { timeout: 20000 }).catch(() => null);
+const dl2 = page.waitForEvent('download', { timeout: 60000 }).catch(() => null);
 await page.locator('.command input').fill('take a photo');
 await page.locator('.command input').press('Enter');
-await page.waitForTimeout(12000);
+await page.waitForTimeout(35000);
 ok('a second capture also resolves', !!(await dl2));
 
 await page.screenshot({ path: '/tmp/imagine-photo-object.png' });

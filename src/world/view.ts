@@ -229,10 +229,10 @@ export class WorldView {
       live view, with the tier + sample count attached honestly. */
   async capturePhoto(): Promise<{ url: string; tier: string; samples: number } | null> {
     if (this.tracer?.active) {
-      const samples = await this.tracer.converge(160, 7000);
+      await this.tracer.converge(256, 20000);
       if (this.disposed) return null;
-      const url = this.canvas.toDataURL('image/png');
-      return { url, tier: this.world.reality?.tier ?? 'R1', samples };
+      const shot = await this.tracer.capture();      // render + denoise + readback in one task
+      if (shot) return { url: shot.url, tier: this.world.reality?.tier ?? 'R1', samples: shot.samples };
     }
     this.renderer.render(this.scene, this.camera);
     return { url: this.canvas.toDataURL('image/png'), tier: 'R0', samples: 1 };

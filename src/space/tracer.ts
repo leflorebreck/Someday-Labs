@@ -82,9 +82,12 @@ export class WorldTracer {
       if (v.distanceToSquared(at) - rr * rr < r2) keep.push(o);
     });
     // reparent the live objects (not clones — geometry/materials shared);
-    // remember their parents so disengage puts them back
+    // remember their parents so disengage puts them back. attach() —
+    // not add() — preserves each object's world transform: object-scene
+    // meshes live inside per-entity Groups, and add() would drop them
+    // back to local coordinates (the whole scene collapses to origin).
     this.keepParents = keep.map((o) => ({ parent: o.parent!, child: o }));
-    for (const o of keep) into.add(o);
+    for (const o of keep) into.attach(o);
   }
 
   /** swap the viewport to traced frames. Returns false → stay R0. */
@@ -150,7 +153,7 @@ export class WorldTracer {
     for (const { parent, child } of this.keepParents ?? []) {
       let p: THREE.Object3D | null = parent, ok = false;
       while (p) { if (p === source) { ok = true; break; } p = p.parent; }
-      if (ok) parent.add(child); // else: stale — the child leaves the graph
+      if (ok) parent.attach(child); // else: stale — the child leaves the graph
     }
     this.keepParents = null;
     trace.clear();
@@ -178,6 +181,22 @@ export class WorldTracer {
     while (this.pt && this.samples < target && performance.now() - t0 < budgetMs)
       await new Promise((r) => requestAnimationFrame(r));
     return this.samples;
+  }
+
+  /** photo finish — render the latest accumulation and read the
+      canvas back inside ONE rAF task. preserveDrawingBuffer is off,
+      so a toDataURL issued after the compositor ran can return a
+      cleared buffer; drawing + reading in a single task is the only
+      reliable capture. */
+  async capture(): Promise<{ url: string; samples: number } | null> {
+    if (!this.pt || this.state !== 'on') return null;
+    const r = this.renderer;
+    return new Promise((resolve) => requestAnimationFrame(() => {
+      try {
+        this.pt!.renderSample();
+        resolve({ url: (r.domElement as HTMLCanvasElement).toDataURL('image/png'), samples: this.samples });
+      } catch { resolve(null); }
+    }));
   }
 
   disengage(source: THREE.Scene) {

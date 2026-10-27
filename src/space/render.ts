@@ -775,6 +775,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       Math.min(window.devicePixelRatio || 1, 2));
     const env = await envOf(T, renderer);
     let scene = new T.Scene(); scene.environment = env;
+    let sceneSeq = 0;                      // last setWorld wins — see install guard below
     let spec = buildScene(latest);
     applyAtmosphere(T, spec, scene);
     let groups = await buildNodes(T, spec, scene);
@@ -1386,6 +1387,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
 
     inner = {
       async setWorld(next: WorldState) {
+        const seq = ++sceneSeq;
         const nextSpec = buildScene(next);
         const keepOrbit = isRocketAssembly(next)
           && spec.nodes.some((n) => n.name === 'stage-1' && next.objects.some((o) => o.id === n.id))
@@ -1408,8 +1410,9 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         const prevFog = prev.fog ? (prev.fog as InstanceType<THREE['Fog']>).color.clone() : null;
 
         const s2 = new T.Scene(); s2.environment = env;
-        // atmosphere seeds from the previous scene, then settles
-        applyAtmosphere(T, spec, s2);
+        // use `nextSpec` for the rest of the build — `spec` is shared
+        // mutable state and an interleaved setWorld overwrites it
+        applyAtmosphere(T, nextSpec, s2);
         const bgTo = (s2.background as InstanceType<THREE['Color']>).clone();
         const fogTo = s2.fog ? (s2.fog as InstanceType<THREE['Fog']>).color.clone() : null;
         const envTo = s2.environmentIntensity;
@@ -1418,14 +1421,18 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         s2.environmentIntensity = prev.environmentIntensity ?? envTo;
         num(s2 as unknown as Record<string, number>, 'environmentIntensity', envTo, 800);
 
-        groups = await buildNodes(T, spec, s2);
+        // local map — a concurrent setWorld can interleave at this await
+        // and overwrite `groups`; iterating the shared variable then
+        // reads the other call's ids (fadeIn(undefined) crash)
+        const nextGroups = await buildNodes(T, nextSpec, s2);
+        groups = nextGroups;
         ghostKey = ''; ghosts.clear(); ghostPivot = null;   // ghosts rebuild lazily from the fresh groups
-        baseY = new Map(spec.nodes.map((n) => [n.id, n.position[1]]));
-        basePos = new Map(spec.nodes.map((n) => [n.id, [...n.position] as [number, number, number]]));
-        baseRotX = new Map(spec.nodes.map((n) => [n.id, groups.get(n.id)?.rotation.x ?? 0]));
-        baseRotY = new Map(spec.nodes.map((n) => [n.id, groups.get(n.id)?.rotation.y ?? 0]));
-        for (const n of spec.nodes) {
-          const g = groups.get(n.id)!;
+        baseY = new Map(nextSpec.nodes.map((n) => [n.id, n.position[1]]));
+        basePos = new Map(nextSpec.nodes.map((n) => [n.id, [...n.position] as [number, number, number]]));
+        baseRotX = new Map(nextSpec.nodes.map((n) => [n.id, nextGroups.get(n.id)?.rotation.x ?? 0]));
+        baseRotY = new Map(nextSpec.nodes.map((n) => [n.id, nextGroups.get(n.id)?.rotation.y ?? 0]));
+        for (const n of nextSpec.nodes) {
+          const g = nextGroups.get(n.id)!;
           const old = prevGroups.get(n.id);
           if (!old) { fadeIn(g); continue; }
           g.position.copy(old.position); g.rotation.y = old.rotation.y; g.scale.copy(old.scale);
@@ -1446,8 +1453,8 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
           });
           add(430, () => {}, () => { s2.remove(g); g.traverse((m) => (m as InstanceType<THREE['Mesh']>).geometry?.dispose()); });
         }
-        buildGround(T, spec.ground, spec, s2);
-        applyLights(T, spec, s2);
+        buildGround(T, nextSpec.ground, nextSpec, s2);
+        applyLights(T, nextSpec, s2);
         s2.traverse((o) => {
           const li = o as InstanceType<THREE['Light']>;
           if (!li.isLight || !li.name || !li.name.startsWith('lt:')) return;
@@ -1459,7 +1466,13 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
           num(li as unknown as Record<string, number>, 'intensity', toI, 700);
           col(li.color, toC, 700);
         });
-        if (!keepOrbit) swingCamera(spec.camera.position, spec.camera.target, spec.camera.fov);
+        if (!keepOrbit) swingCamera(nextSpec.camera.position, nextSpec.camera.target, nextSpec.camera.fov);
+        if (seq !== sceneSeq) {
+          // a newer setWorld finished first — this build is stale;
+          // don't install it over theirs (last writer wins)
+          s2.traverse((o) => { const m = o as InstanceType<THREE['Mesh']>; m.geometry?.dispose(); (m.material as InstanceType<THREE['Material']>)?.dispose?.(); });
+          return;
+        }
         s2.add(selRing, selHandle, dropRing);           // adornments ride the swap
         scene = s2;
         // the outgoing scene is fully replaced — nodes that faded out

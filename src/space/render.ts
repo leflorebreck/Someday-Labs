@@ -564,7 +564,17 @@ export async function nodeGroup(T: THREE, n: SceneSpec['nodes'][number], spec: S
     } else group.add(makeMesh(T, p));
   }
   const mounted = /pendant|window|sign|sconce|chandelier/.test(n.name);
-  if (spec.nodes.length === 1 && !mounted && spec.ground !== 'room' && spec.ground !== 'void') group.add(contactShadow(T, 1.1));
+  // every grounded node carries its own contact disc, sized to the real
+  // footprint — multi-node scenes used to ground only lone subjects
+  if (!mounted && spec.ground !== 'void' && group.children.length) {
+    const box = new T.Box3().setFromObject(group);
+    const span = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
+    if (Number.isFinite(span) && span > 0.01) {
+      const disc = contactShadow(T, span * 1.12);
+      disc.position.set((box.max.x + box.min.x) / 2, 0.006 + Math.max(0, box.min.y), (box.max.z + box.min.z) / 2);
+      group.add(disc);
+    }
+  }
   if (/pendant|lamp|sconce|chandelier/.test(n.name)) {
     const pl = new T.PointLight(new T.Color('#ffbe78'), 5, 5.5, 1.8);
     pl.position.set(0, 0.05, 0); group.add(pl);

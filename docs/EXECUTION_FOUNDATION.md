@@ -178,8 +178,26 @@ history commit (multi-intent ops batch into a single gesture), verification
 runs before commit, and unsupported relationships report an honest limitation
 rather than mutating an unrelated facet.
 
-Phase A gates still open: the photographic realism gate requires compared
-before/after captures, and full `npm run verify` plus the heavier browser
-journeys (marble, chair, collab, LAN, embed) have not been rerun end-to-end in
-this pass. No vehicle, aircraft, or organic-object operation pack has started —
-Phase B remains gated.
+Phase A gates still open: **the photographic realism gate is NOT passed.** A
+six-scene × wide/mid/macro capture suite now exists
+(`scripts/realism-shots.mts`, output under `docs/screens/realism/{before,after}/`)
+and grounding was measurably improved — every grounded node now carries its own
+footprint-sized contact disc instead of only lone subjects — but the captures
+are still recognizably realtime renders, not photographs: procedural textures
+read as flat at macro distance, thin-leg grain bands read as segmentation,
+highlight rolloff on marble clips vein detail, and there is no ambient
+occlusion in crevices. The gate stays open until after-captures honestly
+compare against attributed real photographs.
+
+Everything else in Phase A is verified: full `npm run verify`, 1,305 acceptance
+checks, shell-smoke, a11y, and every heavy journey — marble, loop, assembly,
+collab (BroadcastChannel + LAN relay), gesture, embed, worldshot 4/4, lanshot,
+r2shot, weathershot, playshot, browser-playback, worldobjshot. During that pass
+three real issues were fixed: legacy journey scripts still targeted `/` after
+the shell moved the app to `/legacy`; the shell's `.legacy-back` link overlayed
+and blocked the legacy app's presence button; and multi-intent ops split into
+multiple history commits so one undo could not restore them (plans now batch
+into a single gesture).
+
+No vehicle, aircraft, or organic-object operation pack has started — Phase B
+remains gated on the realism gate.

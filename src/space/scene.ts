@@ -437,7 +437,7 @@ function rocketParts(mat: MaterialSpec): Part[] {
   return parts;
 }
 
-function shapePartsFor(o: WorldObject, mat: MaterialSpec): Part[] {
+function shapePartsFor(o: WorldObject, mat: MaterialSpec, w?: WorldState): Part[] {
   const n = o.name.toLowerCase();
   if (/rocket|missile|launch(?:er| vehicle)|spacecraft|sounding/.test(n)) return rocketParts(mat);
   // named rocket components
@@ -562,6 +562,30 @@ function shapePartsFor(o: WorldObject, mat: MaterialSpec): Part[] {
       { shape: 'box', size: [0.04, 0.46, 0.04], offset: [0.18, 0.23, -0.18], material: { color: '#3a3a38', metalness: 0.5, roughness: 0.5 }, name: 'leg' },
       { shape: 'box', size: [0.04, 0.46, 0.04], offset: [-0.18, 0.23, -0.18], material: { color: '#3a3a38', metalness: 0.5, roughness: 0.5 }, name: 'leg' },
     ];
+  if (/\bbanana|plantain\b/.test(n)) {
+    // ripeness/peeled are canonical state: explicit descriptors or
+    // the banana model's simParams both reach here
+    const words = [n, ...o.descriptors].join(' ');
+    const ripe = w?.simParams?.ripeness ?? (/green|unripe/.test(words) ? 0.2 : /overripe|brown|spotty/.test(words) ? 0.85 : 0.55);
+    const peeled = (w?.simParams?.peeled ?? 0) > 0.5 || /peeled|open/.test(words);
+    const skin = ripe > 0.75 ? '#8a6b34' : ripe > 0.45 ? '#e0b93c' : '#b8bf4a';
+    const arc: [number, number, number][] = [[-0.11, 0, 0], [-0.05, 0.07, 0], [0.03, 0.1, 0], [0.1, 0.05, 0], [0.13, -0.01, 0]];
+    if (peeled) {
+      // flesh body + three skin flaps folded back
+      return [
+        { shape: 'tube', path: arc, radius: 0.024, offset: [0, 0.03, 0], material: { color: '#f2ecd8', roughness: 0.55 }, castShadow: true, name: n },
+        ...([0.4, 0.9, 1.5] as const).map((a, i) => ({
+          shape: 'box' as const, size: [0.02, 0.1, 0.045] as [number, number, number],
+          offset: [0.02, 0.06 + Math.sin(a) * 0.03, Math.cos(a) * 0.035] as [number, number, number],
+          rotate: [a, 0, -0.5] as [number, number, number], material: { color: skin, roughness: 0.7 }, name: `peel-${i + 1}`,
+        })),
+      ];
+    }
+    return [
+      { shape: 'tube', path: arc, radius: 0.026, offset: [0, 0.03, 0], material: { color: skin, roughness: 0.65 }, castShadow: true, name: n },
+      { shape: 'cylinder', radius: 0.008, height: 0.03, offset: [0.135, 0, 0], rotate: [0, 0, 1.2], material: { color: '#5a4a28', roughness: 0.8 }, name: 'stem' },
+    ];
+  }
   if (/\bcar|coupe|sedan|roadster|vehicle|automobile|racer\b/.test(n)) {
     const wheel = (x: number, z: number): Part => ({ shape: 'cylinder', radius: 0.19, height: 0.09, offset: [x, 0.19, z], rotate: [Math.PI / 2, 0, 0], material: { color: '#1c1c1e', roughness: 0.9 }, name: 'wheel' });
     return [
@@ -838,7 +862,7 @@ export function buildScene(w: WorldState): SceneSpec {
     for (const o of w.objects.filter((x) => !x.form)) {
       const ow = [o.name, ...o.descriptors, o.material ?? ''];
       const mat = materialOf(ow, { color: '#d8d4cc', roughness: 0.5 });
-      nodes.push({ id: o.id, name: o.name, parts: shapePartsFor(o, mat),
+      nodes.push({ id: o.id, name: o.name, parts: shapePartsFor(o, mat, w),
         position: withOffset(o, [1.4 + (fi++) * 0.7, 0, 0.9]), rotationY: o.rotateY ?? 0,
         scale: sizeOf(o, ow), heightScale: heightOf(ow), widthScale: widthOf(ow) });
     }
@@ -891,7 +915,7 @@ export function buildScene(w: WorldState): SceneSpec {
     const subjH0 = heightOf(subjWords) * (scaleOf(subjWords) || 1);
     const subjParts = isBottle
       ? [...bottleParts(subjMat, solid), ...inferredBottleParts(w.objects, subjH0)]
-      : shapePartsFor({ id: 's', kind: 'x', name: w.subject ?? 'object', descriptors: [] }, subjMat);
+      : shapePartsFor({ id: 's', kind: 'x', name: w.subject ?? 'object', descriptors: [] }, subjMat, w);
     nodes.push({
       id: w.subjectId ?? 'subject', name: w.subject ?? 'object',
       parts: subjParts,
@@ -907,7 +931,7 @@ export function buildScene(w: WorldState): SceneSpec {
       if (o === body) continue; // the body is the subject node itself
       const ow = [o.name, ...o.descriptors, o.material ?? ''];
       const mat = materialOf(ow, { color: '#d8d4cc', roughness: 0.5 });
-      const parts = shapePartsFor(o, mat);
+      const parts = shapePartsFor(o, mat, w);
       let pos: [number, number, number];
       if (/cap|lid|crown|stopper/.test(o.name)) pos = [0, 1.52 * subjH, 0];             // seated over the lip
       else if (/liquid/.test(o.name)) pos = [0, 0.02, 0];                               // fills from the foot
@@ -941,7 +965,7 @@ export function buildScene(w: WorldState): SceneSpec {
     const mat = materialOf(ow, materialOf(allWords, { color: '#8a7360', roughness: 0.6 }));
     const col = (i % 3) - 1, row = Math.floor(i / 3);
     const base: [number, number, number] = [col * 1.5, 0, row * -1.4];
-    nodes.push({ id: o.id, name: o.name, parts: shapePartsFor(o, mat), position: withOffset(o, positionOf(o, base)), rotationY: (/bar|counter/.test(o.name) ? 0 : 0.2 * (i % 2 ? 1 : -1)) + (o.rotateY ?? 0), scale: sizeOf(o, ow), heightScale: heightOf(ow), widthScale: widthOf(ow) });
+    nodes.push({ id: o.id, name: o.name, parts: shapePartsFor(o, mat, w), position: withOffset(o, positionOf(o, base)), rotationY: (/bar|counter/.test(o.name) ? 0 : 0.2 * (i % 2 ? 1 : -1)) + (o.rotateY ?? 0), scale: sizeOf(o, ow), heightScale: heightOf(ow), widthScale: widthOf(ow) });
   });
   // world knowledge furnishes what the user hasn't named yet —
   // a restaurant isn't an empty room while it's still being imagined

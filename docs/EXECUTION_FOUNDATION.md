@@ -210,5 +210,34 @@ and blocked the legacy app's presence button; and multi-intent ops split into
 multiple history commits so one undo could not restore them (plans now batch
 into a single gesture).
 
-No vehicle, aircraft, or organic-object operation pack has started — Phase B
-remains gated on the realism gate.
+Pass 2 (realism + Phase B in parallel):
+
+- AO: the live SpatialView renders through EffectComposer → GTAOPass →
+  OutputPass, quality-tiered (AO drops first when the frame rate sags);
+  creases, joints and contacts darken physically in the after captures.
+- Macro materials: bump/roughness micro-relief on wood/marble/plaster, a
+  handling-smudge sheen on glossy untextured surfaces, texture density scaled
+  to real part span, marble veining deepened against the countertop reference.
+- Conditioning passes for the hybrid layer gained view-space normals and a
+  material-ID mask (six maps total); `scripts/eval-hybrid.mts` proves every
+  provider request carries all six; `scripts/hybrid-spike.mts` measured ~360 ms
+  pass latency at 640×360 headless, byte-identical same-state passes, zero
+  orbit-triggered provider reruns, and honest live-3D fallback on provider
+  failure.
+- Interpreter gap fixed: bare-noun product ideas ("a mechanical wristwatch",
+  "a leather wallet") now materialize an object — the watch scene in the
+  realism suite went from empty to real geometry.
+- Scored gate: `docs/screens/realism/RUBRIC.md` — 7 dimensions, 17 captures,
+  before 79 → after 106 of 238. Improvement is real but absolute quality is
+  still short of photographic. **Verdict: NOT YET PASSED.** Final call is a
+  blind side-by-side, not this number.
+- Phase B first slice landed: `src/packs/contract.ts` (OperationPack —
+  affordances/viewpoints/tunables/environments/fidelity tiers), vehicle pack
+  (point-mass lap solver + lap pose + "lap it"/tuning through sim-assume) and
+  banana pack (ballistic drop + ripen/peel canonical params → geometry).
+  Param utterances on a live motion model now rerun through the same
+  sim-assume → simParams → recorded-run path as rockets. 46 new acceptance
+  checks; 1,351 total, zero failures.
+
+Watch macro exposure is a known defect — small metallic products clip under
+the studio env; fixing product-scene exposure balance is on the realism list.

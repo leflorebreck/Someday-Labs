@@ -8,7 +8,9 @@
 import type { Interpretation, Intent, Mode, Environment, SubjectKind, WorldState, Perspective, OptGoal } from './types';
 import { findEntity, COLORS } from './world';
 import { parseAssumption, activeModelId } from '../sim/run';
+import { packFor } from '../packs';   // index registers the packs — packFor() must see them live
 import { rocketScope } from '../construct/rocketAssembly';
+import { domainFor } from '../construct/domains';
 import { resolveObject } from './references';
 import { isMetric } from './formLayout';
 
@@ -900,6 +902,16 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     intents.push({ type: 'sim-run' });
     return 'take the shot';
   }
+  // pack affordances — the owning pack's declared verbs run its
+  // recorded sim. "lap it" on a car, "drop it" on a banana — the
+  // declaration in packs/ drives this, not a per-domain regex here.
+  if (ctx.world) {
+    const aff = packFor(ctx.world)?.affordances.find((a) => a.intent === 'sim-run' && a.verbs.test(t));
+    if (aff) {
+      intents.push({ type: 'sim-run' });
+      return aff.label;
+    }
+  }
   // economic hypotheticals ("what if rent goes up 15%") are stated
   // assumptions on the idea, not visual branches
   if (/\b(?:run|simulate|compute|work out|do)\s+(?:it|this|that|the (?:scenario|simulation|numbers?|economics|math|model|forecast))\b|\brun it\b|\b(?:what would (?:this|it) (?:actually )?(?:cost|make)|would (?:this|it) make money|does the math work|the unit economics|the economics)\b|\bstress\s*test\b|\bfeasib(?:le|ility)\b|\bfirst[\s-]?pass (?:model|analysis|feasibility)\b/.test(t)) {
@@ -1266,7 +1278,12 @@ function bareSubject(t: string): { subject: string; kind: SubjectKind; era?: str
   if (s.length < 3 || s.length > 60) return null;
   if (/^(i|we|you|he|she|they|it|make|show|go|run|what|how|why|where|when|which|who|let|put|take|give|add|remove|delete|undo|redo|save|compare|choose|pick|zoom|turn|move|start|open|close|bring|invite|explain|tell|list|help|stop|wait|actually|yes|no|ok|okay|sure|please|can|could|would|should|is|are|was|were|do|does|did|that|this|there|here|now|then|and|but|or|so|if)\b/.test(s)) return null;
   const subject = s.replace(/\s+(?:in|at|on|near|by|under|above|beneath)\s+(?:the\s+)?[a-z][a-z .'-]+$/i, '').trim() || s;
-  if (subject.length < 3 || COLORS.has(subject) || STYLE_RE.test(subject) || TIMES.some(([re]) => re.test(subject))) return null;
+  if (subject.length < 3 || COLORS.has(subject) || TIMES.some(([re]) => re.test(subject))) return null;
+  // a phrase that is ONLY style words ("make it minimal") is a
+  // descriptor, not a subject — but "a luxury perfume bottle" must
+  // still materialize: style is a modifier, not a veto.
+  const meat = subject.toLowerCase().replace(STYLE_RE, ' ').replace(/\b(?:a|an|the|new|fresh|my|our)\b/g, ' ').trim();
+  if (!meat) return null;
   let kind: SubjectKind = 'concept';
   const low = subject.normalize('NFD').replace(/[̀-ͯ]/g, '');
   for (const [re, k] of KIND_PATTERNS) { re.lastIndex = 0; if (re.test(low)) { kind = k; break; } }
@@ -1347,6 +1364,21 @@ export function interpret(text: string, ctx: Ctx): Interpretation {
       if (bs.era) unique.push({ type: 'set-era', era: bs.era });
       caption ??= bs.subject;
     }
+  }
+
+  // an object-kind subject must materialize at least one entity —
+  // "a mechanical wristwatch" produced an empty scene because the
+  // head noun wasn't in OBJECT_WORDS. Fall back to the subject's own
+  // head noun so the semantic catalog (watch/bottle/chair…) always
+  // gets an object to build from. A construct domain (rocket, chair,
+  // tower…) builds the real assembly downstream — no filler entity.
+  const claimed = domainFor(t0);
+  for (const i of unique) {
+    if (i.type !== 'imagine' || i.kind !== 'object' || claimed) continue;
+    const head = i.subject.replace(/^(?:a|an|the|my|our|some)\s+/i, '').trim().split(/\s+/).pop()?.replace(/[^a-z0-9-]/gi, '').toLowerCase();
+    if (!head) continue;
+    const covered = unique.some((o) => o.type === 'add-object' && (i.subject.toLowerCase().includes(o.object.name) || o.object.name.includes(head)));
+    if (!covered) unique.push({ type: 'add-object', object: { kind: 'object', name: head, descriptors: i.subject.split(/\s+/).filter((w) => /wooden|marble|brass|leather|glass|steel|metal|ceramic|gold|silver|black|white|red|blue|green|round|square|minimal|antique|modern/.test(w)) } });
   }
 
   return { intents: unique, caption, correction, scope };

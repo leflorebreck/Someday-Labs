@@ -44,6 +44,7 @@ const GRANDFATHERED: [string, string][] = [
   ['core/hash.ts', 'construct'],
   ['core/interpreter.ts', 'construct'],
   ['core/interpreter.ts', 'sim'],
+  ['core/interpreter.ts', 'packs'],   // Phase B: pack affordances gate utterance→sim-run — ADR 0004 note
   ['core/manipulate.ts', 'sim'],
   ['core/types.ts', 'develop'],
   ['core/world.ts', 'construct'],

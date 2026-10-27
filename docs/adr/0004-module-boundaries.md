@@ -26,3 +26,14 @@ and rejects any edge that crosses a layer upward (e.g. `world` importing
 + Boundary violations fail `npm test` alongside everything else.
 + Zero deps.
 − We maintain the rule table ourselves — it's a small literal map.
+
+
+## Amendment — core → packs (Phase B)
+
+`core/interpreter.ts` imports `packs/` so an owning pack's declared
+affordance verbs ("lap it" on a vehicle, "drop it" on a banana) can emit
+`sim-run` without the interpreter hardcoding per-domain regexes. The
+direction stays honest: packs declare, interpreter consumes; packs never
+import sim/state, so no cycle. Recorded as a grandfathered edge — the
+long-term direction is pack verbs lowering to typed ops, which would let
+the rule live in ops (core) instead.

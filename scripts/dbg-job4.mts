@@ -1,0 +1,13 @@
+import { chromium } from '@playwright/test';
+import { existsSync } from 'node:fs';
+const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const b = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'], ...(existsSync(chrome) ? { executablePath: chrome } : {}) });
+const page = await b.newPage();
+await page.addInitScript(() => { localStorage.setItem('imagine.hybrid','1'); (globalThis as any).__IMAGINE_CONSTRUCT = true; });
+await page.route(/pollinations\.ai|googleapis\.com|\/api\/imagine\//, (r) => r.fulfill({ status: 503, body: '{}' }));
+await page.goto('http://localhost:5199/play?idea=' + encodeURIComponent('a luxury perfume bottle'));
+await page.waitForSelector('canvas.spatial-canvas', { timeout: 20000 });
+await page.waitForTimeout(6000);
+const info = await page.evaluate("(() => { const e = window.__imagine && window.__imagine.engine; const w = e.working; const h = JSON.parse(localStorage.getItem('imagine.history.v1')||'{}'); const hw = h.nodes && h.nodes.find(n=>n.id===h.headId) && h.nodes.find(n=>n.id===h.headId).world; return { wSubject: w.subject, wSK: w.subjectKind, hwSubject: hw && hw.subject, hwSK: hw && hw.subjectKind, hwObjs: hw && hw.objects.length }; })()");
+console.log(JSON.stringify(info, null, 1));
+await b.close();

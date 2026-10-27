@@ -12,6 +12,8 @@
 
 import type { WorldState, SimConstraint, SimOutcome, SimSensitivity, SimVariable, Simulation } from '../core/types';
 import { genericModelFor } from './generic';
+import { simulateLap, VEHICLE_WARNINGS } from './vehicle';
+import { simulateDrop } from './banana';
 import { simulateRocket, ROCKET_DEFAULTS } from './rocket';
 import { simulateFlight, TWO_STAGE_30KM } from './rocket2';
 import { simulateTip } from './chairTip';
@@ -642,7 +644,100 @@ const launcherModel: FeasModel = {
   nextTest: () => 'Change the shot — speed or elevation — or drag the basket, and run again; the answer is scored or missed, and by how much.',
 };
 
-const MODELS: FeasModel[] = [rocketModel, chairTipModel, marbleModel, towerModel, launcherModel, droneModel, vesselModel, hotelModel, restaurantModel, beverageModel];
+// ── ground vehicle — Phase B pack: lap the test circuit ────────
+// Point-mass lap on a fixed oval (sim/vehicle.ts). Tunables are
+// the same canonical simParams a rocket param edit uses — "more
+// downforce" reruns the same recorded lap path.
+const vehicleModel: FeasModel = {
+  id: 'vehicle',
+  match: (w) => constructEnabled() && /\b(?:sports?\s*cars?|race\s*cars?|coupe|roadster|ferrari|lamborghini|porsche|racer|go[\s-]?kart|formula|lap|track)\b/i.test(ideaText(w)),
+  fidelity: 'illustrative point-mass lap on a fixed oval — comparative tuning, not vehicle dynamics',
+  uncertainty: 'No slip angle, load sensitivity, gearing, driver or aero balance. Corner speed is a clean μ(1+kv²/mg) bound.',
+  variables: [
+    { key: 'power', label: 'power', unit: 'kW', infer: (w) => qty(ideaText(w), /(\d+(?:\.\d+)?)\s*(?:kw|hp|bhp)/) ? qty(ideaText(w), /(\d+(?:\.\d+)?)\s*kw/) ?? +(qty(ideaText(w), /(\d+(?:\.\d+)?)\s*(?:hp|bhp)/)! * 0.7457).toFixed(1) : /electric|tesla|ferrari|lamborghini|formula|race/.test(ideaText(w)) ? 450 : 220, wasStated: (w) => /\d+\s*(?:kw|hp|bhp)/.test(ideaText(w)) },
+    { key: 'mass', label: 'mass', unit: 'kg', infer: (w) => qty(ideaText(w), /(\d[\d,]*)\s*kg/) ?? (/lightweight|caterham|kart|formula/.test(ideaText(w)) ? 800 : 1400), wasStated: (w) => /\d[\d,]*\s*kg/.test(ideaText(w)) },
+    { key: 'grip', label: 'tire grip', unit: 'μ', infer: (w) => qty(ideaText(w), /(?:grip|tires?|tyres?)\s*(?:of|at|=)?\s*(\d+(?:\.\d+)?)\s*(?:μ|g\b|coefficient)?/) ?? (/slick|race|track/.test(ideaText(w)) ? 1.25 : 0.95), wasStated: (w) => /slick|street tire|track tire|grip/.test(ideaText(w)) },
+    { key: 'downforce', label: 'downforce @ 50 m/s', unit: 'N', infer: (w) => qty(ideaText(w), /downforce\s*(?:of|at|=)?\s*(\d[\d,]*)/) ?? (/wing|aero|formula|gt3|race/.test(ideaText(w)) ? 2200 : 400), wasStated: (w) => /downforce|wing|aero/.test(ideaText(w)) },
+    { key: 'drag', label: 'drag area', unit: 'CdA m²', infer: (w) => qty(ideaText(w), /(?:cda|drag)\s*(?:of|at|=)?\s*(\d+(?:\.\d+)?)/) ?? (/wing|formula|open.?wheel/.test(ideaText(w)) ? 1.15 : 0.72) },
+  ],
+  requirements: () => [],
+  evaluate: (p, _missing, w) => {
+    if (w && !w.objects.some((o) => /car|coupe|sedan|roadster|vehicle|automobile|racer|kart/.test(o.name ?? '')))
+      return { metric: 0, metricLabel: 'unresolved', outcomes: [{ label: 'issue', value: 'the car is gone — nothing to lap', kind: 'estimate' as const }], status: 'failed', warnings: VEHICLE_WARNINGS, solver: 'vehicle — no car', configSnapshot: { ...p } };
+    const res = simulateLap({ power: (p.power ?? 220) * 1000, mass: p.mass ?? 1400, grip: p.grip ?? 0.95, downforce: p.downforce ?? 400, drag: p.drag ?? 0.72 });
+    if (!res.ok) return { metric: 0, metricLabel: 'unresolved', outcomes: res.issues.map((i) => ({ label: 'issue', value: i, kind: 'estimate' as const })), status: 'failed', warnings: res.warnings, solver: res.solver, modelVersion: res.modelVersion, configSnapshot: { ...p } };
+    const m = res.metrics;
+    const outcomes: SimOutcome[] = [
+      { label: 'lap time', value: `${num(m.lapTime as number, 2)} s`, kind: 'derived' },
+      { label: 'top speed', value: `${num(m.vmax as number, 1)} km/h`, kind: 'derived' },
+      { label: 'corner speed', value: `${num(m.cornerSpeed as number, 1)} km/h`, kind: 'derived', note: 'grip + aero bound' },
+      { label: 'car', value: `${num(p.power ?? 0, 0)} kW · ${num(p.mass ?? 0, 0)} kg · μ ${num(p.grip ?? 0, 2)} · ${num(p.downforce ?? 0, 0)} N downforce`, kind: 'derived' },
+      { label: 'circuit', value: `fixed oval · ${num(m.circuitLength as number, 0)} m`, kind: 'derived' },
+    ];
+    return {
+      metric: m.lapTime as number, metricLabel: 'lap time', metricUnit: 's',
+      outcomes,
+      trajectory: res.points,
+      metrics: m,
+      solver: res.solver,
+      modelVersion: res.modelVersion,
+      status: 'completed',
+      events: res.events,
+      warnings: res.warnings,
+      configSnapshot: { ...p },
+    };
+  },
+  nextTest: () => 'Tune it and lap again — downforce buys corner speed, power buys the straights; the comparison table measures the trade.',
+};
+
+// ── banana — Phase B pack: ripen it, peel it, drop it ──────────
+// The physics is a ballistic drop; the rest is stateful material
+// truth — ripeness and peeled live in simParams like every other
+// canonical parameter and drive the part builder in scene.ts.
+const bananaModel: FeasModel = {
+  id: 'banana',
+  match: (w) => constructEnabled() && /\bbanana|plantain\b/i.test(ideaText(w)),
+  fidelity: 'ballistic drop + qualitative ripeness outcome — not a deformation sim',
+  uncertainty: 'No air drag, tumble physics or squashing. The split/bruise outcome is a ripeness × height threshold, honestly labeled.',
+  variables: [
+    { key: 'height', label: 'release height', unit: 'm', infer: (w) => qty(ideaText(w), /(?:from|at|drop)\s*(\d+(?:\.\d+)?)\s*(?:m|meters?)\b/) ?? 1.1, wasStated: (w) => /\d+(?:\.\d+)?\s*(?:m|meters?)\b/.test(ideaText(w)) },
+    { key: 'ripeness', label: 'ripeness', unit: '0–1', infer: (w) => w.simParams?.ripeness ?? (/green|unripe|firm/.test(ideaText(w)) ? 0.2 : /overripe|brown|spotty/.test(ideaText(w)) ? 0.85 : 0.55), wasStated: (w) => w.simParams?.ripeness !== undefined || /green|unripe|ripe|overripe|brown|spotty/.test(ideaText(w)) },
+    { key: 'peeled', label: 'peeled', unit: '0/1', infer: (w) => w.simParams?.peeled ?? 0 },
+  ],
+  requirements: () => [],
+  evaluate: (p, _missing, w) => {
+    if (w && !w.objects.some((o) => /banana|plantain/.test(o.name ?? '')))
+      return { metric: 0, metricLabel: 'unresolved', outcomes: [{ label: 'issue', value: 'the banana is gone — nothing to drop', kind: 'estimate' as const }], status: 'failed', warnings: WARNINGS_B, solver: 'banana — no fruit', configSnapshot: { ...p } };
+    const res = simulateDrop({ height: p.height ?? 1.1, ripeness: Math.max(0, Math.min(1, p.ripeness ?? 0.55)) });
+    if (!res.ok) return { metric: 0, metricLabel: 'unresolved', outcomes: res.issues.map((i) => ({ label: 'issue', value: i, kind: 'estimate' as const })), status: 'failed', warnings: res.warnings, solver: res.solver, modelVersion: res.modelVersion, configSnapshot: { ...p } };
+    const m = res.metrics;
+    const outcomes: SimOutcome[] = [
+      { label: 'outcome', value: m.outcome === 'split open' ? `split open on impact — ${num(m.impactSpeed as number, 1)} km/h` : m.outcome === 'bruised' ? `landed with a bruise — ${num(m.impactSpeed as number, 1)} km/h` : `held together — ${num(m.impactSpeed as number, 1)} km/h`, kind: 'derived' },
+      { label: 'fall', value: `${num(m.fallTime as number, 2)} s from ${num(m.dropHeight as number, 2)} m`, kind: 'derived' },
+      { label: 'state', value: `ripeness ${num(p.ripeness ?? 0, 2)} · ${p.peeled ? 'peeled' : 'unpeeled'}`, kind: 'derived' },
+    ];
+    return {
+      metric: m.impactSpeed as number, metricLabel: 'impact speed', metricUnit: 'km/h',
+      actuals: { intact: m.outcome === 'intact' ? 1 : 0 },
+      outcomes,
+      trajectory: res.points,
+      metrics: m,
+      solver: res.solver,
+      modelVersion: res.modelVersion,
+      status: 'completed',
+      events: res.events,
+      warnings: res.warnings,
+      configSnapshot: { ...p },
+    };
+  },
+  nextTest: () => 'Ripen it and drop it again — ripeness is canonical state, so the comparison table measures the difference.',
+};
+const WARNINGS_B = [
+  'ballistic drop — no air drag, no tumble physics, no restitution detail',
+  'the landing outcome is a qualitative threshold, not a deformation sim',
+];
+
+const MODELS: FeasModel[] = [rocketModel, chairTipModel, marbleModel, towerModel, launcherModel, vehicleModel, bananaModel, droneModel, vesselModel, hotelModel, restaurantModel, beverageModel];
 
 // the canonical entities each model's geometry depends on — a run's
 // dependency signature covers these entities' transform fields
@@ -657,6 +752,8 @@ const MODEL_PARTS: Record<string, RegExp> = {
   tower: /^block-\d+$|^plinth$/,
   // the shot consumes the tube's aim + the basket's placement
   launcher: /^launcher$|^ball$|^basket$|^stand$|^base$/,
+  vehicle: /car|coupe|sedan|roadster|vehicle|automobile|racer|kart/i,
+  banana: /banana|plantain/i,
 };
 
 /** the transform fields a model actually consumes on its own entities —
@@ -699,7 +796,7 @@ export function activeModelId(w: WorldState): string | null { return pickModel(w
     whose stated-param edits auto-rerun through the batch pipeline */
 export function isMotionModel(w: WorldState): boolean {
   const id = activeModelId(w);
-  return id === 'rocket' || id === 'chair' || id === 'marble' || id === 'tower' || id === 'launcher';
+  return id === 'rocket' || id === 'chair' || id === 'marble' || id === 'tower' || id === 'launcher' || id === 'vehicle' || id === 'banana';
 }
 
 // ── persistent stated parameters — the experiment model ──────
@@ -787,6 +884,15 @@ const PARAM_ALIAS: [RegExp, string[]][] = [
   // launcher — the shot's knobs; tower — the stack's count
   [/launch angle|elevation|arc\b|aim higher|aim lower/, ['angle']],
   [/how (?:hard|fast)|heave|throw harder/, ['speed']],
+  // Phase B packs — vehicle + banana. Candidates resolve against
+  // the live model's params, so these never bind on other domains.
+  [/horsepower|\bhp\b|\bbhp\b|\bpower\b|engine/, ['power', 'powerPerKg', 'powerDraw']],
+  [/tire grip|tyre grip|\bgrip\b|tires?|tyres?|slicks?/, ['grip', 'mu']],
+  [/downforce|aero load|\bwing\b|spoiler/, ['downforce']],
+  [/drag area|\bcda\b/, ['drag']],
+  [/ripeness|ripen|unripe|overripe|ripe\b/, ['ripeness']],
+  [/peeled|\bpeel\b/, ['peeled']],
+  [/drop height|release height|drop it from/, ['height']],
   [/blocks?|slabs?|stack height/, ['blocks']],
   [/seats?|covers?/, ['seats']],
   [/rooms?/, ['rooms']],
@@ -864,7 +970,7 @@ export function parseAssumption(t: string): AssumptionSpec | null {
   if (y) { const keys = scopedKeys(y[1]); if (keys) { const n = +y[2]; return spec(keys, `${y[1].trim()} +${n}%`, 'scale', 1 + n / 100); } }
   y = m(/(?:reduce|decrease|cut|lower|drop|shrink|down)\s+(?:the\s+|its\s+)?([a-z0-9][a-z0-9'\- ]{0,28}?)\s+(?:by\s+)?(\d+(?:\.\d+)?)\s*%/);
   if (y) { const keys = scopedKeys(y[1]); if (keys) { const n = +y[2]; return spec(keys, `${y[1].trim()} −${n}%`, 'scale', 1 - n / 100); } }
-  y = m(/(?:increase|raise|set|make|change|reduce|decrease|lower|drop)\s+(?:the\s+|its\s+)?([a-z0-9][a-z0-9'\- ]{0,28}?)\s+(?:to\s+|is\s+|of\s+|=\s*)?(\d[\d,]*(?:\.\d+)?)\s*(mn|kn|n|km|kilometers?|kg|t|tonnes?|meters?|m|s|%|percent)\b/i);
+  y = m(/(?:increase|raise|set|make|change|reduce|decrease|lower|drop)\s+(?:the\s+|its\s+)?([a-z0-9][a-z0-9'\- ]{0,28}?)\s+(?:to\s+|is\s+|of\s+|=\s*)?(\d[\d,]*(?:\.\d+)?)\s*(mn|kn|n|km|kilometers?|kg|t|tonnes?|meters?|m|s|%|percent|kw|kilowatts?|hp|bhp)\b/i);
   if (y) {
     const keys = scopedKeys(y[1]);
     if (keys) {
@@ -873,6 +979,7 @@ export function parseAssumption(t: string): AssumptionSpec | null {
       else if (/^km|^kilometer/.test(u)) n *= 1e3;
       else if (/^t$|^tonne/.test(u)) n *= 1e3;
       else if (u === '%' || u === 'percent') n /= 100;
+      else if (/^hp|^bhp/.test(u)) n *= 0.7457;
       return spec(keys, `${y[1].trim()} → ${y[2]} ${y[3]}`, 'set', n);
     }
   }

@@ -1099,7 +1099,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
   // behind (e.g. a spec that preceded the subject it describes)
   // and rerun once so the consequence is immediately visible.
   const modelId = activeModelId(w);
-  if (modelId === 'rocket' || modelId === 'chair' || modelId === 'marble' || modelId === 'tower' || modelId === 'launcher') {
+  if (modelId === 'rocket' || modelId === 'chair' || modelId === 'marble' || modelId === 'tower' || modelId === 'launcher' || modelId === 'vehicle' || modelId === 'banana') {
     const specs = (w.simDraft ?? []).map((d) => parseAssumption(d.text ?? '')).filter((x): x is NonNullable<typeof x> => !!x);
     for (const s of specs) {
       const r = applyParamOverride(w, s);

@@ -1,0 +1,13 @@
+{
+  "passLatencyMs": 312,
+  "passDeterministic": true,
+  "orbitRerunsJobs": 0,
+  "providerCalls": 3,
+  "canonicalHashStable": true,
+  "jobStatusOk": "ready (background not segmentable — complex environment) — job: job_1 draft → ready (background not segmentable — complex environment)",
+  "fallbackWorks": true,
+  "jobLatencyMs": null,
+  "iou": null,
+  "conditioned": "none",
+  "errors": []
+}

@@ -1,0 +1,13 @@
+import { chromium } from '@playwright/test';
+import { existsSync } from 'node:fs';
+const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const b = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'], ...(existsSync(chrome) ? { executablePath: chrome } : {}) });
+const page = await b.newPage();
+await page.addInitScript(() => { localStorage.setItem('imagine.hybrid','1'); (globalThis as any).__IMAGINE_CONSTRUCT = true; });
+await page.route(/pollinations\.ai|googleapis\.com|\/api\/imagine\//, (r) => r.fulfill({ status: 503, body: '{}' }));
+await page.goto('http://localhost:5199/play?idea=' + encodeURIComponent('a luxury perfume bottle'));
+await page.waitForSelector('canvas.spatial-canvas', { timeout: 20000 });
+await page.waitForTimeout(3000);
+const info = await page.evaluate("(() => { const e = window.__imagine && window.__imagine.engine; return { flag: localStorage.getItem('imagine.hybrid'), subjectId: e && e.working && e.working.subjectId, hybrid: e && e['snap'] ? JSON.stringify(e['snap']().hybrid) : 'no-snap', hasJobs: !!(e && e['jobs']) }; })()");
+console.log(JSON.stringify(info, null, 1));
+await b.close();

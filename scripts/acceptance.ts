@@ -3669,6 +3669,121 @@ console.log('\n═══ LAUNCHER — a ball into a basket ═══');
   ok('playback math leaves the world untouched', stateHash(w) === sh0);
 }
 
+
+console.log('\n═══ PHASE B PACKS — vehicle + banana ═══');
+{
+  (globalThis as any).__IMAGINE_CONSTRUCT = '1';
+  const { simulateLap, cornerSpeed, trackPoint, TRACK } = await import('../src/sim/vehicle');
+  const { simulateDrop } = await import('../src/sim/banana');
+  const { packFor, allPacks } = await import('../src/packs/contract');
+  const { poseFor } = await import('../src/motion/pose');
+  const { runScenario, persistedParamSpecs, activeModelId } = await import('../src/sim/run');
+  const { stateHash } = await import('../src/core/hash');
+  const { buildScene } = await import('../src/space/scene');
+
+  // ── the shared contract ──────────────────────────────────
+  ok('both packs registered', allPacks().some((p) => p.id === 'vehicle') && allPacks().some((p) => p.id === 'banana'));
+
+  // ── vehicle pack ─────────────────────────────────────────
+  let w = emptyWorld(311);
+  ({ w } = say(w, 'a sports car'));
+  ok('vehicle model owns the car idea', activeModelId(w) === 'vehicle');
+  ok('vehicle pack claims the world', packFor(w)?.id === 'vehicle');
+  const vp = packFor(w)!;
+  ok('pack exposes affordances + viewpoints + tunables',
+    vp.affordances.length >= 3 && vp.viewpoints.length >= 2 && vp.tunables.length >= 4);
+  ok('every tunable names a model variable + range',
+    vp.tunables.every((t) => t.min < t.max && t.step > 0 && t.key.length > 0));
+  ok('pack declares honest fidelity tiers', Object.keys(vp.fidelity.dt).length >= 3 && !!vp.fidelity.minTier);
+
+  // solver determinism + physics sanity
+  const spec = { power: 220e3, mass: 1400, grip: 0.95, downforce: 400, drag: 0.72 };
+  const lap = simulateLap(spec);
+  ok('lap solver completes', lap.ok && lap.points.length > 100);
+  ok('lap deterministic', JSON.stringify(simulateLap(spec).metrics) === JSON.stringify(lap.metrics));
+  ok('lap time + top speed are honest numbers', (lap.metrics.lapTime as number) > 20 && (lap.metrics.vmax as number) > 60);
+  ok('lap events recorded', lap.events.some((e) => e.kind === 'start') && lap.events.at(-1)!.kind === 'lap');
+  ok('corner entries recorded', lap.events.filter((e) => e.kind === 'corner').length === 2);
+  ok('warnings name the limits', lap.warnings.length >= 3);
+  ok('solver refuses nonsense', !simulateLap({ ...spec, mass: 0 }).ok && !simulateLap({ ...spec, drag: 0 }).ok);
+  ok('more grip = faster corner speed', cornerSpeed({ ...spec, grip: 1.3 }) > cornerSpeed(spec));
+  ok('more downforce = faster corner speed', cornerSpeed({ ...spec, downforce: 3000 }) > cornerSpeed(spec));
+  ok('more power does not fake more corner speed', cornerSpeed({ ...spec, power: 800e3 }) === cornerSpeed(spec));
+  ok('a slicker tune is a faster lap', (simulateLap({ ...spec, power: 450e3, grip: 1.25, downforce: 2200 }).metrics.lapTime as number) < (lap.metrics.lapTime as number));
+  ok('track closes on itself', (() => { const p = trackPoint(TRACK.length); return Math.abs(p.x) < 1e-9 && Math.abs(p.z) < 1e-9; })());
+
+  // the run through the canonical path — "lap it" is a sim-run
+  ({ w } = say(w, 'lap it'));
+  const lap0 = w.simulations.at(-1)!;
+  ok('lap produced a recorded run', lap0.model === 'vehicle' && (lap0.trajectory?.length ?? 0) > 50);
+  ok('run carries solver + warnings', /point-mass|lap/.test(lap0.solver ?? '') && (lap0.warnings?.length ?? 0) >= 3);
+  ok('lap events on the record', lap0.events!.some((e) => e.kind === 'lap'));
+  const vpose = poseFor(w, lap0, 2)!;
+  ok('pose names the car entity', 'vehicle' in vpose && vpose.vehicle === w.objects[0]!.id);
+  const h0 = stateHash(w);
+  poseFor(w, lap0, 5);
+  ok('lap playback leaves the world untouched', stateHash(w) === h0);
+
+  // tuning = the same sim-assume path as rocket params
+  ({ w } = say(w, 'set the power to 500 kW'));
+  const lap2 = w.simulations.at(-1)!;
+  ok('a stated power is a new recorded run', lap2.model === 'vehicle' && lap2.id !== lap0.id);
+  ok('the stated value reached the solver', lap2.configSnapshot?.power === 500);
+  ok('more power ran a quicker lap', (lap2.metrics?.lapTime as number) < (lap0.metrics?.lapTime as number));
+
+  // deleting the car fails honestly
+  const wv = applyIntents(w, [{ type: 'remove-object', match: 'car' }]);
+  const gone = runScenario(wv, persistedParamSpecs(wv), 'orphan');
+  ok('no car → honest failure', gone.status === 'failed' && !(gone.trajectory?.length));
+
+  // ── banana pack ──────────────────────────────────────────
+  let wb = emptyWorld(411);
+  ({ wb } = { wb: say(wb, 'a banana').w });
+  ok('banana model owns the idea', activeModelId(wb) === 'banana');
+  ok('banana pack claims the world', packFor(wb)?.id === 'banana');
+  const bp = packFor(wb)!;
+  ok('banana affordances — drop / inspect / closeup', ['drop', 'inspect', 'closeup'].every((a) => bp.affordances.some((x) => x.id === a)));
+  ok('banana tunables — ripen / peel / height', ['ripeness', 'peeled', 'height'].every((k) => bp.tunables.some((t) => t.key === k)));
+
+  // the fruit actually materializes — curved tube + stem
+  const bNodes = buildScene(wb).nodes;
+  const bPart = bNodes.find((n) => /banana/i.test(n.name))?.parts;
+  ok('banana renders as a curved body', !!bPart?.some((p) => p.shape === 'tube') && !!bPart.some((p) => p.name === 'stem'));
+
+  // solver: deterministic, honest, ripeness-conditioned
+  const d1 = simulateDrop({ height: 1.1, ripeness: 0.55 });
+  ok('drop solver completes', d1.ok && d1.points.length >= 2);
+  ok('drop deterministic', JSON.stringify(simulateDrop({ height: 1.1, ripeness: 0.55 }).metrics) === JSON.stringify(d1.metrics));
+  ok('impact speed is honest physics', Math.abs((d1.metrics.impactSpeed as number) - Math.sqrt(2 * 9.81 * 1.1) * 3.6) < 0.2);
+  ok('impact event recorded', d1.events.some((e) => e.kind === 'impact'));
+  ok('ripe splits where green holds', simulateDrop({ height: 1.1, ripeness: 0.9 }).metrics.outcome === 'split open'
+    && simulateDrop({ height: 1.1, ripeness: 0.2 }).metrics.outcome !== 'split open');
+  ok('a gentle drop is gentler', (simulateDrop({ height: 0.4, ripeness: 0.55 }).metrics.impactSpeed as number) < (d1.metrics.impactSpeed as number));
+  ok('drop solver refuses nonsense', !simulateDrop({ height: 0, ripeness: 0.5 }).ok);
+  ok('drop warnings are carried', d1.warnings.length >= 2);
+
+  ({ wb } = { wb: say(wb, 'drop it').w });
+  const drop = wb.simulations.at(-1)!;
+  ok('drop produced a recorded run', drop.model === 'banana' && (drop.trajectory?.length ?? 0) >= 2);
+  ok('drop pose dispatches', 'banana' in (poseFor(wb, drop, 0.2) ?? {}));
+  const dpose = poseFor(wb, drop, 0.05) as { at: number[] };
+  ok('the falling pose reads the recorded height', dpose.at[1] > 0.5);
+  const h1 = stateHash(wb);
+  poseFor(wb, drop, 0.3);
+  ok('drop playback leaves the world untouched', stateHash(wb) === h1);
+
+  // peeled is canonical state that reaches the geometry —
+  // stated through the same sim-assume path as any param edit
+  const wb2 = say(cloneWorld(wb), 'set peeled to 1').w;
+  const peeledParts = buildScene(wb2).nodes.find((n) => /banana/i.test(n.name))?.parts;
+  ok('a peeled banana renders its flaps', wb2.simParams?.peeled === 1 && !!peeledParts?.some((p) => /^peel-/.test(p.name ?? '')));
+
+  // missing fruit fails honestly
+  const wb3 = applyIntents(wb, [{ type: 'remove-object', match: 'banana' }]);
+  const noFruit = runScenario(wb3, persistedParamSpecs(wb3), 'orphan');
+  ok('no banana → honest failure', noFruit.status === 'failed' && !(noFruit.trajectory?.length));
+}
+
 console.log('\n═══ OPS — the shell command contract ═══');
 {
   const { applyOp, opIntents, invertOp, diffCaption } = await import('../src/core/ops');

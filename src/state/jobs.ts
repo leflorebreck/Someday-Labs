@@ -190,7 +190,7 @@ export class ImageJobQueue {
         operation: 'edit' as const,
         entityIds: job.entityIds,
         reference: canRef || canMaps ? { frame: shadedURL, key: job.stateHash } : undefined,
-        controlMaps: canMaps ? { depth: await blobToDataURL(passes.depth), edges: await blobToDataURL(passes.edges), silhouette: await blobToDataURL(passes.silhouette) } : undefined,
+        controlMaps: canMaps ? { depth: await blobToDataURL(passes.depth), normal: await blobToDataURL(passes.normal), edges: await blobToDataURL(passes.edges), silhouette: await blobToDataURL(passes.silhouette), idMask: await blobToDataURL(passes.idMask), matMask: await blobToDataURL(passes.matMask), matMap: passes.meta.matMap, idMap: passes.meta.idMap } : undefined,
         // surface-detail continuity only — geometry comes from the passes
         surfaceRef: provider.capabilities.includes('multi-reference') && prior ? { frame: prior.url, key: prior.job.stateHash } : undefined,
         seed: job.seed, tier: job.tier,

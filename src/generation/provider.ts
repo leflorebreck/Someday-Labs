@@ -62,7 +62,7 @@ export interface RenderRequest {
       Providers without 'control-maps' ignore these; callers then put
       the shaded pass in `reference` and say "preserve geometry" in
       the prompt instead */
-  controlMaps?: { depth?: string; edges?: string; silhouette?: string };
+  controlMaps?: { depth?: string; normal?: string; edges?: string; silhouette?: string; idMask?: string; matMask?: string; idMap?: Record<string, string>; matMap?: Record<string, string> };
   /** latest ready image of the same entity — surface detail only,
       never geometry. Sent only when the provider advertises
       'multi-reference'; the 3D pass remains the structural source */

@@ -34,7 +34,7 @@ export async function three(): Promise<THREE> {
 // ── procedural surface grain — the difference between a solid color
 // and a material. small canvas textures, cached per kind+color ─────
 const texCache = new Map<string, InstanceType<THREE['CanvasTexture']>>();
-function surfaceTex(T: THREE, kind: NonNullable<MaterialSpec['texture']>, base: string, repeat: number, vertical = false): InstanceType<THREE['CanvasTexture']> {
+function surfaceTex(T: THREE, kind: NonNullable<MaterialSpec['texture']> | 'smudge', base: string, repeat: number, vertical = false): InstanceType<THREE['CanvasTexture']> {
   const key = `${kind}:${base}:${repeat}:${vertical ? 'v' : 'h'}`;
   const hit = texCache.get(key);
   if (hit) return hit;
@@ -116,6 +116,22 @@ function surfaceTex(T: THREE, kind: NonNullable<MaterialSpec['texture']>, base: 
       else ctx.arc(x, y, 1 + rnd() * 2, 0, Math.PI * 1.4);
       ctx.stroke();
     }
+  } else if (kind === 'smudge') {
+    // handling sheen — soft wipe patches + fingerprint whorls. Map-only
+    // use: near-white base keeps nominal roughness, brighter strokes are
+    // the slightly-duller oil trace
+    for (let i = 0; i < 14; i++) {
+      const px = rnd() * S, py = rnd() * S, pr = 14 + rnd() * 60;
+      const g = ctx.createRadialGradient(px, py, 2, px, py, pr);
+      g.addColorStop(0, `rgba(255,255,255,${0.10 + rnd() * 0.14})`);
+      g.addColorStop(1, 'rgba(255,255,255,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(px, py, pr, 0, 7); ctx.fill();
+    }
+    ctx.strokeStyle = 'rgba(255,255,255,0.18)'; ctx.lineWidth = 0.6;
+    for (let i = 0; i < 7; i++) {
+      const cx2 = rnd() * S, cy2 = rnd() * S, rr = 4 + rnd() * 9;
+      for (let a = 0; a < 4; a++) { ctx.beginPath(); ctx.arc(cx2, cy2, rr + a * 1.6, rnd() * 2, Math.PI * (0.9 + rnd())); ctx.stroke(); }
+    }
   } else {
     // plaster — soft mottling, lighter and darker patches, fine speckle
     for (let i = 0; i < 46; i++) {
@@ -174,6 +190,10 @@ function makeMaterial(T: THREE, m: MaterialSpec, texRepeat = 1, texVertical = fa
       // roughness varies with the surface — plaster stays matte
       if (m.texture !== 'plaster') mat.roughnessMap = mat.bumpMap;
     }
+    // handling marks on glossy finishes — fingerprints and wipe sheen
+    // at roughly fingertip scale, not a generic noise layer
+    if (!m.texture && (m.roughness ?? 0.5) < 0.55 && !(m.transmission ?? 0))
+      mat.roughnessMap = surfaceTex(T, 'smudge', '#f4f4f4', Math.max(texRepeat * 2, 1));
     if (m.texture === 'brushed') { mat.anisotropy = 0.45; mat.anisotropyRotation = Math.PI / 2; }
     if (m.texture === 'fabric') { mat.sheen = 0.3; mat.sheenColor.set(m.color); mat.sheenRoughness = 0.8; }
   }
@@ -321,7 +341,7 @@ function buildGround(T: THREE, ground: Ground, spec: SceneSpec, scene: InstanceT
     const side = new T.Mesh(new T.PlaneGeometry(r.depth, r.height), mat(r.wallMaterial, 2));
     side.rotation.y = Math.PI / 2; side.position.set(-r.width / 2, r.height / 2, 0); side.receiveShadow = true; scene.add(side);
     const side2 = side.clone(); side2.rotation.y = -Math.PI / 2; side2.position.x = r.width / 2; scene.add(side2);
-    const ceil = new T.Mesh(new T.PlaneGeometry(r.width, r.depth), mat({ ...r.wallMaterial, color: '#3a3530', texture: undefined }));
+    const ceil = new T.Mesh(new T.PlaneGeometry(r.width, r.depth), mat({ ...r.wallMaterial, color: '#3a3530', texture: 'plaster' }));
     ceil.rotation.x = Math.PI / 2; ceil.position.y = r.height; scene.add(ceil);
     // baseboard — the small architectural line that makes a wall read
     // as a wall instead of an infinite plane
@@ -821,7 +841,9 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       // groups' own geometry (bottom, rear = the −z edge)
       const spinPose = pose && 'spin' in pose ? pose : null;
       const ballPose = pose && 'ball' in pose ? pose : null;
-      const flyPose = pose && !('spin' in pose) && !('ball' in pose) ? pose : null;
+      const lapPose = pose && 'vehicle' in pose ? pose : null;
+      const dropPose = pose && 'banana' in pose ? pose : null;
+      const flyPose = pose && !('spin' in pose) && !('ball' in pose) && !('vehicle' in pose) && !('banana' in pose) ? pose : null;
       let pivot: InstanceType<THREE['Vector3']> | null = null;
       if (spinPose && spinPose.rad > 1e-6) {
         const box = new T.Box3();
@@ -830,8 +852,20 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
           pivot = new T.Vector3((box.min.x + box.max.x) / 2, box.min.y, spinPose.edge === 'rear' ? box.min.z : box.max.z);
       }
       for (const [id, g] of groups) {
-        const inPose = !!pose && (spinPose ? spinPose.spin.includes(id) : ballPose ? id === ballPose.ball : flyPose!.lift.includes(id));
-        if (inPose && ballPose) {
+        const inPose = !!pose && (spinPose ? spinPose.spin.includes(id) : ballPose ? id === ballPose.ball : lapPose ? id === lapPose.vehicle : dropPose ? id === dropPose.banana : flyPose!.lift.includes(id));
+        if (inPose && lapPose) {
+          // the recorded lap sample carries the car around the
+          // display oval — position + heading from the record
+          g.visible = true;
+          g.position.set(lapPose.at[0], lapPose.at[1], lapPose.at[2]);
+          g.rotation.set(0, lapPose.yaw, 0, 'YXZ');
+        } else if (inPose && dropPose) {
+          // the recorded fall carries the fruit — height from the
+          // record; pitch tips it over after impact
+          g.visible = true;
+          g.position.set(dropPose.at[0], dropPose.at[1], dropPose.at[2]);
+          g.rotation.set(dropPose.tilt, 0, 0);
+        } else if (inPose && ballPose) {
           // the recorded sample carries the marble across the table —
           // position from the record; roll is the derived spin
           g.visible = true;
@@ -922,7 +956,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     };
     const ensureGhosts = () => {
       const p = latestGhost;
-      const ids = p ? ('spin' in p ? p.spin : 'ball' in p ? [p.ball] : p.lift) : [];
+      const ids = p ? ('spin' in p ? p.spin : 'ball' in p ? [p.ball] : 'vehicle' in p ? [p.vehicle] : 'banana' in p ? [p.banana] : p.lift) : [];
       const key = ids.join('|');
       if (key === ghostKey) return;
       clearGhosts();
@@ -973,6 +1007,12 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       } else if ('ball' in p) {
         const g = ghosts.get(p.ball);
         if (g) { g.position.set(p.at[0], p.at[1], p.at[2]); g.rotation.set(p.roll, p.yaw, 0, 'YXZ'); }
+      } else if ('vehicle' in p) {
+        const g = ghosts.get(p.vehicle);
+        if (g) { g.position.set(p.at[0], p.at[1], p.at[2]); g.rotation.set(0, p.yaw, 0, 'YXZ'); }
+      } else if ('banana' in p) {
+        const g = ghosts.get(p.banana);
+        if (g) { g.position.set(p.at[0], p.at[1], p.at[2]); g.rotation.set(p.tilt, 0, 0); }
       } else {
         for (const id of p.lift) {
           const g = ghosts.get(id); const by = baseY.get(id);
@@ -1002,8 +1042,13 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     const composer = new EffectComposer(renderer);
     composer.addPass(new RenderPass(scene, cam));
     const gtao = new GTAOPass(scene, cam, canvas.clientWidth || 800, canvas.clientHeight || 450);
+    gtao.updateGtaoMaterial({ radius: 0.3, distanceExponent: 1.2, thickness: 1, samples: 16 });
+    gtao.blendIntensity = 0.85;                    // creases, not halos
     composer.addPass(gtao);
     composer.addPass(new OutputPass());
+    // quality tier — AO is the first thing to yield when the frame rate
+    // sags; it returns when the budget recovers. measured, not guessed.
+    let aoFrames = 0, aoClock = 0;
 
     // ── direct manipulation — the hand catches entities. The drag
     // previews on the live groups only; the release is the caller's
@@ -1301,6 +1346,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
 
     let raf = 0; let alive = true;
     let cameraLift = 0;
+    let prevT = performance.now();
     const loop = () => {
       if (!alive) return;
       cam.position.y -= cameraLift; controls.target.y -= cameraLift;
@@ -1317,7 +1363,15 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       cameraLift = Math.max(latestPose && 'climb' in latestPose ? latestPose.climb : 0,
         latestGhost && 'climb' in latestGhost ? latestGhost.climb : 0) * POSE_LIFT;
       cam.position.y += cameraLift; controls.target.y += cameraLift;
-      controls.update(); composer.render(); raf = requestAnimationFrame(loop);
+      controls.update(); composer.render();
+      aoFrames++; aoClock += now - prevT; prevT = now;
+      if (aoFrames >= 120) {
+        const fps = aoFrames / Math.max(1e-3, aoClock / 1000);
+        if (fps < 40 && gtao.enabled) gtao.enabled = false;
+        else if (fps > 52 && !gtao.enabled) gtao.enabled = true;
+        aoFrames = 0; aoClock = 0;
+      }
+      raf = requestAnimationFrame(loop);
     };
     loop();
 

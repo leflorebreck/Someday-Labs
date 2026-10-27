@@ -17,8 +17,10 @@ import { chairPose, type ChairPose } from './chairPose';
 import { marblePose, type MarblePose } from './marblePose';
 import { towerPose, type TowerPose } from './towerPose';
 import { launcherPose, type LauncherPose } from './launcherPose';
+import { vehiclePose, type VehiclePose } from './vehiclePose';
+import { bananaPose, type BananaPose } from './bananaPose';
 
-export type Pose = RocketPose | ChairPose | MarblePose | TowerPose | LauncherPose;
+export type Pose = RocketPose | ChairPose | MarblePose | TowerPose | LauncherPose | VehiclePose | BananaPose;
 
 export function poseFor(w: WorldState, sim: Simulation | null, t: number, apogeeRef?: number): Pose | null {
   if (!sim?.trajectory?.length) return null;
@@ -27,5 +29,7 @@ export function poseFor(w: WorldState, sim: Simulation | null, t: number, apogee
   if (sim.model === 'rocket') return rocketPose(w, sim, t, apogeeRef);
   if (sim.model === 'tower') return towerPose(w, sim, t);
   if (sim.model === 'launcher') return launcherPose(w, sim, t);
+  if (sim.model === 'vehicle') return vehiclePose(w, sim, t);
+  if (sim.model === 'banana') return bananaPose(w, sim, t);
   return null;
 }

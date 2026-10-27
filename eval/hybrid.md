@@ -1,10 +1,10 @@
-# Hybrid pipeline eval — 2026-10-08T23:25:43
+# Hybrid pipeline eval — 2026-10-27T06:09:17
 
 | metric | value |
 |---|---|
-| mutation→state latency | 16.7, 5.0, 0.9, 1.0, 1.6 ms |
-| settle→draft latency | 63, 64, 62, 65, 63 ms |
-| final latency | 63 ms |
+| mutation→state latency | 13.6, 0.8, 0.6, 0.9, 0.8 ms |
+| settle→draft latency | 65, 65, 66, 65, 65 ms |
+| final latency | 66 ms |
 | superseded jobs | 2 (correct: true) |
 | cache hit on identical state | true |
 | seed per-entity deterministic | true / true |
@@ -22,7 +22,7 @@
 | interactive | ✓ | ✗ bitmap | ✓ (3D authoritative) |
 | geometry fidelity | identity (is truth) | unverifiable | IoU-gated |
 | photorealism | pbr-limited | provider | provider, validated |
-| appearance latency | 0 | ~63ms | ~63ms + instant 3D |
+| appearance latency | 0 | ~65ms | ~65ms + instant 3D |
 | cost | 0 calls | 1 call/mutation | 1.6 calls/mutation |
 | staleness | impossible | possible | prevented (hash-gated, measured) |
 

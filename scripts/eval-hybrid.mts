@@ -33,19 +33,19 @@ const say = (w: WorldState, t: string): WorldState => {
 };
 const png = (byte: number) => new Blob([new Uint8Array([137, 80, 78, 71, byte])], { type: 'image/png' });
 const fakePasses = (w: WorldState): RenderPasses => ({
-  shaded: png(1), depth: png(2), silhouette: png(3), edges: png(4), idMask: png(5),
-  meta: { camera: { ...w.camera }, environment: structuredClone(w.environment), stateVersion: w.stateVersion ?? 0, stateHash: stateHash(w), idMap: { '102030': 'subj' } },
+  shaded: png(1), depth: png(2), normal: png(6), silhouette: png(3), edges: png(4), idMask: png(5), matMask: png(7),
+  meta: { camera: { ...w.camera }, environment: structuredClone(w.environment), stateVersion: w.stateVersion ?? 0, stateHash: stateHash(w), idMap: { '102030': 'subj' }, matMap: { '20c0de': 'MeshStandardMaterial|m0.9|r0.2|t0|o1|cff' } },
 });
 
-interface ProviderCall { tier?: string; at: number }
+interface ProviderCall { tier?: string; at: number; controlMaps?: string[] }
 const calls: ProviderCall[] = [];
 let behavior: 'ok' | 'rate-limit' | 'deny' | 'flaky' = 'ok';
 const RENDER_MS = 40;
 const provider: VisualProvider = {
   id: 'eval', name: 'eval provider',
-  capabilities: ['image-reference', 'text-to-image'], capabilityLevel: 3,
+  capabilities: ['image-reference', 'text-to-image', 'control-maps'], capabilityLevel: 3,
   async *render(req) {
-    calls.push({ tier: req.tier, at: Date.now() });
+    calls.push({ tier: req.tier, at: Date.now(), controlMaps: req.controlMaps ? Object.keys(req.controlMaps).filter((k) => (req.controlMaps as Record<string, unknown>)[k]) : undefined });
     if (behavior === 'flaky') { behavior = 'ok'; throw new ProviderFailure('provider_rate_limited', 'rate limited (1st attempt)', 429); }
     if (behavior === 'rate-limit') throw new ProviderFailure('provider_rate_limited', 'rate limited', 429);
     if (behavior === 'deny') throw new ProviderFailure('provider_unsupported', 'unsupported', 400);
@@ -102,6 +102,11 @@ for (const m of mutations) {
 }
 S.mutationLatencyMs = mutLat.map((v) => +v.toFixed(2));
 S.draftLatencyMs = draftLat.map((v) => +v.toFixed(0));
+// the eval provider advertises control-maps — every request must
+// carry the full conditioning set: depth, normal, edges, silhouette,
+// object-ID mask and material mask with their lookup tables
+S.controlMapsSent = calls.every((c) => !!c.controlMaps?.includes('depth') && c.controlMaps.includes('normal') && c.controlMaps.includes('silhouette') && c.controlMaps.includes('idMask') && c.controlMaps.includes('matMask'));
+console.log(`  control-maps on every provider request: ${S.controlMapsSent ? 'yes (depth/normal/silhouette/edges/idMask/matMask)' : 'MISSING — conditioning regression'}`);
 
 console.log('\n═══ 2 · final latency ═══');
 {

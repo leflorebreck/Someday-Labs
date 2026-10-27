@@ -195,7 +195,12 @@ export default defineConfig(({ mode }) => ({
   plugins: [react(), imagineProxy(loadEnv(mode, process.cwd(), ''))],
   optimizeDeps: {
     // pre-bundle rapier — it's discovered only by the lazy physics
-    // import, and a late discovery would force a dev-server reload
-    include: ['@dimforge/rapier3d-compat'],
+    // import, and a late discovery would force a dev-server reload.
+    // same for the postprocessing chain the spatial view lazy-loads.
+    include: ['@dimforge/rapier3d-compat',
+      'three/examples/jsm/postprocessing/EffectComposer.js',
+      'three/examples/jsm/postprocessing/RenderPass.js',
+      'three/examples/jsm/postprocessing/GTAOPass.js',
+      'three/examples/jsm/postprocessing/OutputPass.js'],
   },
 }))

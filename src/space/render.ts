@@ -969,6 +969,18 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     controls.maxPolarAngle = Math.PI * 0.52;
     controls.target.set(...spec.camera.target);
 
+    // real ambient occlusion — contact discs approximate floor contact;
+    // GTAO shades the crevices and junctions they can't reach
+    const { EffectComposer } = await import('three/examples/jsm/postprocessing/EffectComposer.js');
+    const { RenderPass } = await import('three/examples/jsm/postprocessing/RenderPass.js');
+    const { GTAOPass } = await import('three/examples/jsm/postprocessing/GTAOPass.js');
+    const { OutputPass } = await import('three/examples/jsm/postprocessing/OutputPass.js');
+    const composer = new EffectComposer(renderer);
+    composer.addPass(new RenderPass(scene, cam));
+    const gtao = new GTAOPass(scene, cam, canvas.clientWidth || 800, canvas.clientHeight || 450);
+    composer.addPass(gtao);
+    composer.addPass(new OutputPass());
+
     // ── direct manipulation — the hand catches entities. The drag
     // previews on the live groups only; the release is the caller's
     // typed intent — the scene never writes to the world.
@@ -1187,6 +1199,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       const w = canvas.clientWidth, h = canvas.clientHeight;
       if (!w || !h) return;
       renderer.setSize(w, h, false);
+      composer.setSize(w, h);
       cam.aspect = w / h; cam.updateProjectionMatrix();
     };
     const ro = new ResizeObserver(resize); ro.observe(canvas);
@@ -1280,7 +1293,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       cameraLift = Math.max(latestPose && 'climb' in latestPose ? latestPose.climb : 0,
         latestGhost && 'climb' in latestGhost ? latestGhost.climb : 0) * POSE_LIFT;
       cam.position.y += cameraLift; controls.target.y += cameraLift;
-      controls.update(); renderer.render(scene, cam); raf = requestAnimationFrame(loop);
+      controls.update(); composer.render(); raf = requestAnimationFrame(loop);
     };
     loop();
 
@@ -1369,7 +1382,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       dispose() {
         alive = false; cancelAnimationFrame(raf); ro.disconnect(); controls.dispose();
         scene.traverse((o) => { const m = o as InstanceType<THREE['Mesh']>; m.geometry?.dispose(); });
-        renderer.dispose();
+        composer.dispose(); renderer.dispose();
       },
     };
     // click → entity: raycast the live scene, walk up to the group

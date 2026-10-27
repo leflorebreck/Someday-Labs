@@ -109,11 +109,11 @@ const COLORS: [RegExp, string][] = [
 const MATERIALS: [RegExp, Partial<MaterialSpec>][] = [
   [/\bsilver|chrome|steel|metal(?:lic)?\b/, { color: '#c9ccd1', metalness: 0.95, roughness: 0.22 }],
   [/\bgold(?:en)?\b/, { color: '#c9a15a', metalness: 0.9, roughness: 0.32 }],
-  [/\bmarble\b/, { color: '#eae6df', roughness: 0.28, metalness: 0, texture: 'marble' }],
+  [/\bmarble\b/, { color: '#e4e0d7', roughness: 0.34, metalness: 0, texture: 'marble' }],
   [/\b(?:dark\s+)?wood(?:en)?\b/, { color: '#4a3626', roughness: 0.75, metalness: 0, texture: 'wood' }],
   [/\bglass\b/, { color: '#e8ecec', roughness: 0.06, metalness: 0, transmission: 0.85, opacity: 0.4 }],
   [/\bliquid|water|juice\b/, { roughness: 0.15, metalness: 0, transmission: 0.3, opacity: 0.85 }],
-  [/\bmarble counter\b/, { color: '#eae6df', roughness: 0.28 }],
+  [/\bmarble counter\b/, { color: '#e4e0d7', roughness: 0.34 }],
   [/\bleather\b/, { color: '#6b4a33', roughness: 0.65 }],
   [/\bconcrete|stone\b/, { color: '#9a978f', roughness: 0.85 }],
   [/\bneon|glowing\b/, { emissiveIntensity: 1.6 }],

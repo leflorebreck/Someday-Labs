@@ -34,8 +34,8 @@ export async function three(): Promise<THREE> {
 // ── procedural surface grain — the difference between a solid color
 // and a material. small canvas textures, cached per kind+color ─────
 const texCache = new Map<string, InstanceType<THREE['CanvasTexture']>>();
-function surfaceTex(T: THREE, kind: NonNullable<MaterialSpec['texture']>, base: string, repeat: number): InstanceType<THREE['CanvasTexture']> {
-  const key = `${kind}:${base}:${repeat}`;
+function surfaceTex(T: THREE, kind: NonNullable<MaterialSpec['texture']>, base: string, repeat: number, vertical = false): InstanceType<THREE['CanvasTexture']> {
+  const key = `${kind}:${base}:${repeat}:${vertical ? 'v' : 'h'}`;
   const hit = texCache.get(key);
   if (hit) return hit;
   const S = 256;
@@ -118,12 +118,14 @@ function surfaceTex(T: THREE, kind: NonNullable<MaterialSpec['texture']>, base: 
   tex.colorSpace = T.SRGBColorSpace;
   tex.wrapS = tex.wrapT = T.RepeatWrapping;
   tex.repeat.set(repeat, repeat);
+  // tall parts run grain along their length, not across it
+  if (vertical) { tex.center.set(0.5, 0.5); tex.rotation = Math.PI / 2; }
   tex.anisotropy = 4;
   texCache.set(key, tex);
   return tex;
 }
 
-function makeMaterial(T: THREE, m: MaterialSpec, texRepeat = 1): InstanceType<THREE['MeshPhysicalMaterial']> {
+function makeMaterial(T: THREE, m: MaterialSpec, texRepeat = 1, texVertical = false): InstanceType<THREE['MeshPhysicalMaterial']> {
   const mat = new T.MeshPhysicalMaterial({
     color: new T.Color(m.color),
     roughness: m.roughness,
@@ -142,10 +144,10 @@ function makeMaterial(T: THREE, m: MaterialSpec, texRepeat = 1): InstanceType<TH
   if (m.attenuationColor) { mat.attenuationColor = new T.Color(m.attenuationColor); mat.attenuationDistance = m.attenuationDistance ?? 0.5; }
   if (m.emissive) { mat.emissive = new T.Color(m.emissive); mat.emissiveIntensity = m.emissiveIntensity ?? 0.4; }
   if (m.texture) {
-    mat.map = surfaceTex(T, m.texture, m.color, texRepeat);
+    mat.map = surfaceTex(T, m.texture, m.color, texRepeat, texVertical);
     mat.color.set('#ffffff');
     if (['brushed', 'leather', 'fabric', 'grain'].includes(m.texture)) {
-      mat.bumpMap = surfaceTex(T, m.texture, '#888888', texRepeat);
+      mat.bumpMap = surfaceTex(T, m.texture, '#888888', texRepeat, texVertical);
       mat.bumpScale = m.texture === 'brushed' ? 0.00015 : 0.0006;
     }
     if (m.texture === 'brushed') { mat.anisotropy = 0.45; mat.anisotropyRotation = Math.PI / 2; }
@@ -222,7 +224,11 @@ function makeMesh(T: THREE, p: Part): InstanceType<THREE['Mesh']> {
     if (p.rotate) decal.rotation.set(...p.rotate);
     return decal;
   }
-  const mesh = new T.Mesh(g, makeMaterial(T, p.material));
+  // texture density follows the real span — one tile ≈ one meter, so a
+  // 7 cm leg doesn't wear the bar's planks; tall parts run grain vertical
+  const span = p.size ? Math.max(...p.size) : Math.max((p.radius ?? 0.5) * 2, p.height ?? 1);
+  const tall = !!p.size && p.size[1] > Math.max(p.size[0], p.size[2]) * 1.4;
+  const mesh = new T.Mesh(g, makeMaterial(T, p.material, Math.max(0.25, span), tall));
   mesh.name = p.name ?? '';                // part identity — lets a rebuild
                                            // morph "the same thing" instead
                                            // of flashing a new one

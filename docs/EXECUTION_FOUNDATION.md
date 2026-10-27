@@ -181,13 +181,16 @@ rather than mutating an unrelated facet.
 Phase A gates still open: **the photographic realism gate is NOT passed.** A
 six-scene × wide/mid/macro capture suite now exists
 (`scripts/realism-shots.mts`, output under `docs/screens/realism/{before,after}/`)
-and grounding was measurably improved — every grounded node now carries its own
-footprint-sized contact disc instead of only lone subjects — but the captures
-are still recognizably realtime renders, not photographs: procedural textures
-read as flat at macro distance, thin-leg grain bands read as segmentation,
-highlight rolloff on marble clips vein detail, and there is no ambient
-occlusion in crevices. The gate stays open until after-captures honestly
-compare against attributed real photographs.
+and three real defects were fixed against the before-captures: every grounded
+node now carries its own footprint-sized contact disc (previously only lone
+subjects), texture density now scales with each part's real span (~one tile
+per meter — a 7 cm leg no longer wears the bar's planks) with grain oriented
+along tall members, and marble roughness/color were retuned so highlight
+rolloff no longer clips the veins to flat white. The captures are still
+recognizably realtime renders, not photographs: procedural surfaces flatten
+at macro distance, walls and skies lack believable imperfection, and there is
+no ambient occlusion in crevices. The gate stays open until after-captures
+honestly compare against attributed real photographs.
 
 Everything else in Phase A is verified: full `npm run verify`, 1,305 acceptance
 checks, shell-smoke, a11y, and every heavy journey — marble, loop, assembly,

@@ -21,6 +21,10 @@ export interface VehiclePose {
   /** instantaneous speed (m/s) — for UI readouts */
   speed: number;
   seg: 'straight' | 'corner';
+  /** Display bounds of the recorded circuit, for playback framing. */
+  radius: number;
+  /** Schematic path sampled from this run, in the same display frame. */
+  path: [number, number, number][];
 }
 
 // the display oval the recorded lap replays over — scaled to the
@@ -53,5 +57,9 @@ export function vehiclePose(w: WorldState, sim: Simulation, t: number): VehicleP
   // (cos θ, −sin θ) in the xz plane, so θ = atan2(−dz, dx)
   const yaw = Math.abs(dx) + Math.abs(dz) > 1e-6 ? Math.atan2(-dz, dx) : 0;
   const seg = (p as { seg?: number }).seg === 1 ? 'corner' : 'straight';
-  return { t: p.t, vehicle: car.id, at: [(p.x - cx) * scale, 0, (p.z - cz) * scale], yaw, speed: p.sp ?? 0, seg };
+  const radius = Math.hypot((maxX - minX) * scale / 2, DISPLAY_R) + 1.5;
+  const stride = Math.max(1, Math.floor(pts.length / 160));
+  const path = pts.filter((q, i) => i % stride === 0 && q.x !== undefined && q.z !== undefined)
+    .map((q): [number, number, number] => [(q.x! - cx) * scale, 0.012, (q.z! - cz) * scale]);
+  return { t: p.t, vehicle: car.id, at: [(p.x - cx) * scale, 0, (p.z - cz) * scale], yaw, speed: p.sp ?? 0, seg, radius, path };
 }

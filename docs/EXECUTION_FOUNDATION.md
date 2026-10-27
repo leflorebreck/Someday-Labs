@@ -241,3 +241,33 @@ Pass 2 (realism + Phase B in parallel):
 
 Watch macro exposure is a known defect — small metallic products clip under
 the studio env; fixing product-scene exposure balance is on the realism list.
+
+## Rally-car demo repair
+
+The public utterance sequence `a rally car` → `lap it` → `give it more power`
+→ `lap it again` now uses the vehicle model without the construction feature
+flag. The matcher recognizes cars, and qualitative pack tuning explicitly
+means a 10% parameter change through `sim-assume`; it no longer adds a
+component named “power.” The default inferred power is 220 kW, then 242 kW.
+The recorded fixed-oval lap changes from 44.14 s to 43.70 s.
+
+The shell playback dock now includes the vehicle model. Click **Play** after
+`lap it`, or use **Lap it** on the initial dock to run and play. The view draws
+one car using its canonical entity ID and frames a schematic oval derived
+from the recorded trajectory. This remains a point-mass tuning comparison
+with simple car geometry; keyboard driving and rally-terrain dynamics are
+not implemented.
+
+Browser diagnosis also exposed renderer continuity bugs: the composer held
+the old scene after replacement, playback snapshots rebuilt unchanged
+worlds every frame, and overlapping camera transitions reset lap framing.
+The passes now follow the current scene, identical world references skip
+rebuilds, and the latest camera transition wins. Stale asynchronous builds
+are discarded before mutating live groups.
+
+Regression coverage: `scripts/vehicle-check.mts` exercises the exact utterances,
+Play, viewport picking, immutable run records, tuning and reload with
+construction explicitly disabled and provider routes mocked. Its screenshot
+is `/tmp/imagine-rally-playback.png`. Additional acceptance checks cover the
+default model, one-car scene identity, tuning and repeated runs.
+The photographic-realism gate remains **NOT YET PASSED**.

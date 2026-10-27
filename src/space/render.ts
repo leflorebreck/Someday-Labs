@@ -841,6 +841,8 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       g.userData.canopy = c;
       return c;
     };
+    let lapFramed = false;
+    let lapPath: InstanceType<THREE['LineLoop']> | null = null;
     const applyPose = () => {
       const pose = latestPose;
       // a spin pose is a rigid-body rotation — the pivot is the
@@ -849,6 +851,30 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       const spinPose = pose && 'spin' in pose ? pose : null;
       const ballPose = pose && 'ball' in pose ? pose : null;
       const lapPose = pose && 'vehicle' in pose ? pose : null;
+      if (lapPose && !lapFramed) {
+        if (lapPath) { lapPath.removeFromParent(); lapPath.geometry.dispose(); (lapPath.material as InstanceType<THREE['Material']>).dispose(); }
+        lapPath = new T.LineLoop(
+          new T.BufferGeometry().setFromPoints(lapPose.path.map((p) => new T.Vector3(...p))),
+          new T.LineBasicMaterial({ color: '#75684b' }));
+        lapPath.userData.noTrace = true;
+        scene.add(lapPath);
+        const halfFov = Math.atan(Math.tan(cam.fov * Math.PI / 360) * Math.min(1, cam.aspect));
+        const distance = lapPose.radius / Math.sin(halfFov);
+        cam.far = Math.max(cam.far, distance + lapPose.radius * 2);
+        cam.updateProjectionMatrix();
+        controls.maxDistance = Math.max(controls.maxDistance, distance * 2);
+        swingCamera([0, distance * 0.65, distance * 0.76], [0, 0, 0], cam.fov, 600);
+      } else if (!lapPose && lapFramed) {
+        if (lapPath) { lapPath.removeFromParent(); lapPath.geometry.dispose(); (lapPath.material as InstanceType<THREE['Material']>).dispose(); lapPath = null; }
+        controls.maxDistance = Math.max(14, (spec.framing?.radius ?? 1) * 20);
+        swingCamera(spec.camera.position, spec.camera.target, spec.camera.fov, 600);
+      }
+      if (scene.fog instanceof T.Fog) {
+        const span = lapPose ? lapPose.radius : Math.max(1, spec.framing?.radius ?? 1);
+        scene.fog.near = 9 * span;
+        scene.fog.far = 26 * span;
+      }
+      lapFramed = !!lapPose;
       const dropPose = pose && 'banana' in pose ? pose : null;
       const flyPose = pose && !('spin' in pose) && !('ball' in pose) && !('vehicle' in pose) && !('banana' in pose) ? pose : null;
       let pivot: InstanceType<THREE['Vector3']> | null = null;
@@ -1047,7 +1073,8 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     const { GTAOPass } = await import('three/examples/jsm/postprocessing/GTAOPass.js');
     const { OutputPass } = await import('three/examples/jsm/postprocessing/OutputPass.js');
     const composer = new EffectComposer(renderer);
-    composer.addPass(new RenderPass(scene, cam));
+    const renderPass = new RenderPass(scene, cam);
+    composer.addPass(renderPass);
     const gtao = new GTAOPass(scene, cam, canvas.clientWidth || 800, canvas.clientHeight || 450);
     gtao.updateGtaoMaterial({ radius: 0.3, distanceExponent: 1.2, thickness: 1, samples: 16 });
     gtao.blendIntensity = 0.85;                    // creases, not halos
@@ -1294,7 +1321,9 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     // camera swings around the subject on a spherical arc — never
     // cuts straight through the object the way a position lerp does.
     // Shared by world rebuilds, reset-view, and frame-entity.
+    let cameraSeq = 0;
     const swingCamera = (toPos: [number, number, number], toTarget: [number, number, number], fov: number, dur = 950) => {
+      const seq = ++cameraSeq;
       cam.position.y -= cameraLift; controls.target.y -= cameraLift; cameraLift = 0;
       const t0 = controls.target.clone();
       const t1 = new T.Vector3(...toTarget);
@@ -1305,6 +1334,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       while (dTheta < -Math.PI) dTheta += 2 * Math.PI;
       const fov0 = cam.fov;
       add(dur, (k) => {
+        if (seq !== cameraSeq) return;
         const tt = t0.clone().lerp(t1, k);
         const sp = new T.Spherical(
           s0.radius + (s1.radius - s0.radius) * k,
@@ -1425,6 +1455,12 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         // and overwrite `groups`; iterating the shared variable then
         // reads the other call's ids (fadeIn(undefined) crash)
         const nextGroups = await buildNodes(T, nextSpec, s2);
+        if (!alive || seq !== sceneSeq) {
+          // Reject stale builds before touching live groups or reparenting
+          // outgoing nodes; disposal must only visit this build's meshes.
+          s2.traverse((o) => { const m = o as InstanceType<THREE['Mesh']>; m.geometry?.dispose(); (m.material as InstanceType<THREE['Material']>)?.dispose?.(); });
+          return;
+        }
         groups = nextGroups;
         ghostKey = ''; ghosts.clear(); ghostPivot = null;   // ghosts rebuild lazily from the fresh groups
         baseY = new Map(nextSpec.nodes.map((n) => [n.id, n.position[1]]));
@@ -1467,14 +1503,11 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
           col(li.color, toC, 700);
         });
         if (!keepOrbit) swingCamera(nextSpec.camera.position, nextSpec.camera.target, nextSpec.camera.fov);
-        if (seq !== sceneSeq) {
-          // a newer setWorld finished first — this build is stale;
-          // don't install it over theirs (last writer wins)
-          s2.traverse((o) => { const m = o as InstanceType<THREE['Mesh']>; m.geometry?.dispose(); (m.material as InstanceType<THREE['Material']>)?.dispose?.(); });
-          return;
-        }
         s2.add(selRing, selHandle, dropRing);           // adornments ride the swap
         scene = s2;
+        lapFramed = false;
+        renderPass.scene = scene;
+        gtao.scene = scene;
         // the outgoing scene is fully replaced — nodes that faded out
         // were reparented into s2 and dispose themselves on completion
         prev.traverse((o) => { const m = o as InstanceType<THREE['Mesh']>; m.geometry?.dispose(); (m.material as InstanceType<THREE['Material']>)?.dispose?.(); });
@@ -1537,7 +1570,12 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     inner.setWorld(latest); // catch up if the world moved while three loaded
   })();
   return {
-    setWorld: (w: WorldState) => { latest = w; inner?.setWorld(w); },
+    setWorld: (w: WorldState) => {
+      // Playback snapshots carry the same immutable world. Rebuilding
+      // it every frame resets the camera and replaces the animated mesh.
+      if (w === latest) return;
+      latest = w; inner?.setWorld(w);
+    },
     pick: (nx: number, ny: number) => livePick?.(nx, ny) ?? null,
     setPose: (p: Pose | null) => { latestPose = p; },
     setGhost: (p: Pose | null) => { latestGhost = p; },

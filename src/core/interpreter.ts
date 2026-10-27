@@ -200,6 +200,17 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   let caption: string | undefined;
   const t = part;
   const w = ctx.world;
+  // Qualitative pack tuning precedes component creation: "give it
+  // more power" edits a declared parameter, never adds a power object.
+  const tune = t.match(/^(?:give (?:it|this)|make (?:it|this)|use)\s+(more|less)\s+(.+)$/);
+  if (w && tune) {
+    const param = packFor(w)?.tunables.find((p) => p.words.test(tune[2]));
+    if (param) {
+      const text = `${tune[1] === 'more' ? 'increase' : 'reduce'} ${param.key} by 10%`;
+      intents.push({ type: 'sim-assume', text, label: text });
+      return text;
+    }
+  }
   // These relationships need a metric placement solver. Do not let an
   // unsupported placement turn into an interior/weather/appearance edit.
   if (/^(?:put|place|set|move|build|create)\s+.+?\s+(?:inside|behind|underneath|between|next to|beside)\s+/.test(t)) {

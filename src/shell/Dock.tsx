@@ -8,7 +8,7 @@
 import { useMemo, useState } from 'react';
 import type { ImagineEngine, Snapshot } from '../state/engine';
 import type { Simulation, WorldState } from '../core/types';
-import { activeModelId, runStale } from '../sim/run';
+import { activeModelId, isMotionModel, runStale } from '../sim/run';
 import { compareRows } from '../sim/compare';
 import { Btn, Chip } from './kit';
 import * as I from './icons';
@@ -19,10 +19,13 @@ const BADGE: Record<string, string> = {
   tower: 'Physics · rigid column',
   launcher: 'Physics · point projectile',
   rocket: 'Analytical · staged flight',
+  vehicle: 'Illustrative · fixed-oval lap',
+  banana: 'Analytical · ballistic drop',
 };
 
 const TRIGGER: Record<string, string> = {
   marble: 'Release', chair: 'Tip it', tower: 'Topple', launcher: 'Fire', rocket: 'Launch',
+  vehicle: 'Lap', banana: 'Drop',
 };
 
 const SPEED = [0.5, 1, 2, 4];
@@ -31,7 +34,7 @@ export function Dock({ engine, snap, world }: { engine: ImagineEngine; snap: Sna
   const [showData, setShowData] = useState(false);
   const [showRuns, setShowRuns] = useState(false);
   const modelId = activeModelId(world);
-  const motion = modelId === 'rocket' || modelId === 'chair' || modelId === 'marble' || modelId === 'tower' || modelId === 'launcher';
+  const motion = isMotionModel(world);
   const runs = useMemo(() => (world.simulations ?? []).filter((s) => (s.trajectory?.length ?? 0) > 0), [world.simulations]);
   const sim: Simulation | null = snap.simulation ?? runs.at(-1) ?? null;
   const pb = snap.playback;

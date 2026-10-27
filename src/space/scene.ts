@@ -905,7 +905,9 @@ export function buildScene(w: WorldState): SceneSpec {
     // as a second mesh
     const isBottle = /bottle|water|beverage|drink|soda|flask/.test((w.subject ?? '').toLowerCase()) ||
       w.objects.some((o) => /bottle/.test(o.name));
-    const body = isBottle ? w.objects.find((o) => /^bottle$/.test(o.name)) : undefined;
+    const isVehicle = /\b(?:car|coupe|sedan|roadster|vehicle|automobile|racer|kart)\b/i.test(w.subject ?? '');
+    const body = isBottle ? w.objects.find((o) => /^bottle$/.test(o.name))
+      : isVehicle ? w.objects.find((o) => /\b(?:car|coupe|sedan|roadster|vehicle|automobile|racer|kart)\b/i.test(o.name)) : undefined;
     const subjWords = [w.subject ?? '', ...w.descriptors, ...(body ? [...body.descriptors, body.material ?? ''] : [])];
     const subjMat = materialOf(subjWords, { color: '#e8e4dc', roughness: 0.35 });
     // a stated opaque color means the user imagines a thing of that color —
@@ -917,9 +919,11 @@ export function buildScene(w: WorldState): SceneSpec {
       ? [...bottleParts(subjMat, solid), ...inferredBottleParts(w.objects, subjH0)]
       : shapePartsFor({ id: 's', kind: 'x', name: w.subject ?? 'object', descriptors: [] }, subjMat, w);
     nodes.push({
-      id: w.subjectId ?? 'subject', name: w.subject ?? 'object',
+      id: isVehicle && body ? body.id : w.subjectId ?? 'subject', name: w.subject ?? 'object',
       parts: subjParts,
-      position: [0, 0, 0], rotationY: 0, scale: scaleOf(subjWords) || 1,
+      position: isVehicle && body ? withOffset(body, [0, 0, 0]) : [0, 0, 0],
+      rotationY: isVehicle ? body?.rotateY ?? 0 : 0,
+      scale: isVehicle && body ? sizeOf(body, subjWords) : scaleOf(subjWords) || 1,
       heightScale: heightOf(subjWords), widthScale: widthOf(subjWords),
     });
     // components attach around the subject — each keeps its own id.

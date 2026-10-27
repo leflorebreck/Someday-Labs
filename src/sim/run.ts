@@ -650,7 +650,7 @@ const launcherModel: FeasModel = {
 // downforce" reruns the same recorded lap path.
 const vehicleModel: FeasModel = {
   id: 'vehicle',
-  match: (w) => constructEnabled() && /\b(?:sports?\s*cars?|race\s*cars?|coupe|roadster|ferrari|lamborghini|porsche|racer|go[\s-]?kart|formula|lap|track)\b/i.test(ideaText(w)),
+  match: (w) => /\b(?:cars?|coupe|sedan|roadster|ferrari|lamborghini|porsche|racer|go[\s-]?kart|formula)\b/i.test(ideaText(w)),
   fidelity: 'illustrative point-mass lap on a fixed oval — comparative tuning, not vehicle dynamics',
   uncertainty: 'No slip angle, load sensitivity, gearing, driver or aero balance. Corner speed is a clean μ(1+kv²/mg) bound.',
   variables: [

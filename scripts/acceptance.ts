@@ -3685,6 +3685,27 @@ console.log('\n═══ PHASE B PACKS — vehicle + banana ═══');
   ok('both packs registered', allPacks().some((p) => p.id === 'vehicle') && allPacks().some((p) => p.id === 'banana'));
 
   // ── vehicle pack ─────────────────────────────────────────
+  (globalThis as any).__IMAGINE_CONSTRUCT = false;
+  let rally = emptyWorld(310);
+  ({ w: rally } = say(rally, 'a rally car'));
+  ok('rally car works without construction flag', activeModelId(rally) === 'vehicle');
+  const rallyCar = rally.objects.find((o) => o.name === 'car')!;
+  const rallyScene = buildScene(rally);
+  ok('rally car renders once with the playback entity id',
+    rallyScene.nodes.length === 1 && rallyScene.nodes[0].id === rallyCar.id);
+  ({ w: rally } = say(rally, 'lap it'));
+  const firstLap = rally.simulations?.at(-1);
+  ok('rally lap is recorded in the default app', firstLap?.model === 'vehicle' && !!firstLap.trajectory?.length);
+  ({ w: rally } = say(rally, 'give it more power'));
+  ok('more power tunes the car rather than adding an object',
+    rally.objects.length === 1 && Math.abs(rally.simParams!.power - 242) < 1e-8);
+  ok('power tuning preserves the original run and improves lap time',
+    JSON.stringify(rally.simulations[0]) === JSON.stringify(firstLap) &&
+    (rally.simulations.at(-1)!.metrics!.lapTime as number) < (firstLap!.metrics!.lapTime as number));
+  ({ w: rally } = say(rally, 'lap it again'));
+  ok('lap it again records the tuned configuration', rally.simulations.length === 3 &&
+    Math.abs(rally.simulations.at(-1)!.configSnapshot!.power - 242) < 1e-8);
+  (globalThis as any).__IMAGINE_CONSTRUCT = '1';
   let w = emptyWorld(311);
   ({ w } = say(w, 'a sports car'));
   ok('vehicle model owns the car idea', activeModelId(w) === 'vehicle');

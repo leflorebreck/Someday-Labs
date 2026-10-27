@@ -33,7 +33,7 @@ export interface MaterialSpec {
   emissiveIntensity?: number;
 }
 
-export type Shape = 'box' | 'cylinder' | 'sphere' | 'capsule' | 'lathe' | 'plane' | 'cone' | 'glb' | 'tube' | 'ring' | 'fin';
+export type Shape = 'box' | 'cylinder' | 'sphere' | 'capsule' | 'lathe' | 'plane' | 'cone' | 'glb' | 'tube' | 'ring' | 'fin' | 'extrusion';
 
 export interface Part {
   shape: Shape;

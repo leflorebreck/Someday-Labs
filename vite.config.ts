@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { writeFileSync } from 'node:fs'
 import { ASSEMBLY_INSTRUCTION, parseAssembly } from './src/core/assembly.ts'
 import { createCinematicHandlers } from './src/generation/cinematic-server.ts'
+import { groundResponse } from './src/generation/grounding-server.ts'
 
 // ─────────────────────────────────────────────────────────────
 // IMAGINATION PROXY — keeps the image credential server-side.
@@ -180,6 +181,13 @@ function imagineProxy(env: Record<string, string>): Plugin {
     middlewares.use('/api/imagine/cinematic/status', (req, res) => void cinematicStatus(req, res).catch((e) => { console.error('[cinematic]', e); send(res, 502, { error: 'Cinematic service unavailable' }) }))
     middlewares.use('/api/imagine/cinematic/task', (req, res) => void cinematicPoll(req, res).catch((e) => { console.error('[cinematic]', e); send(res, 502, { error: 'Cinematic service unavailable' }) }))
     middlewares.use('/api/imagine/cinematic', (req, res) => void cinematicCreate(req, res).catch((e) => { console.error('[cinematic]', e); send(res, 502, { error: 'Cinematic service unavailable' }) }))
+    middlewares.use('/api/imagine/ground', async (req, res) => {
+      if (req.method !== 'POST') return send(res, 405, { error: 'method not allowed' })
+      let body: { query?: string } = {}
+      try { body = JSON.parse(await readBody(req)) } catch { return send(res, 400, { error: 'invalid request' }) }
+      const r = await groundResponse(body).catch((e) => { console.error('[ground]', e); return { status: 502, body: { status: 'unavailable' } } })
+      send(res, r.status, r.body)
+    })
     middlewares.use('/api/imagine/represent', (req, res, next) => void represent(req, res).catch(next))
   }
 

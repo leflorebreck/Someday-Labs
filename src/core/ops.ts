@@ -11,6 +11,8 @@ import type { Environment, Intent, WorldObject, WorldState } from './types';
 import { applyIntents } from './world';
 
 export type Op =
+  | { kind: 'set-grounding'; grounding: import('./grounding').Grounding }
+  | { kind: 'build-grounded' }
   | { kind: 'begin-design'; subject: string }
   | { kind: 'position-metric'; id: string; at?: [number, number, number]; relation?: NonNullable<WorldObject['spatial']>['relation'] }
   | { kind: 'dimension-metric'; id: string; size: [number, number, number] }
@@ -69,6 +71,8 @@ const nameOf = (w: WorldState, id: string) => w.objects.find((o) => o.id === id)
 
 export function opIntents(op: Op, world: WorldState): Intent[] {
   switch (op.kind) {
+    case 'set-grounding': return [{ type: 'set-grounding', grounding: op.grounding }];
+    case 'build-grounded': return [{ type: 'build-grounded' }];
     case 'begin-design': return world.subject ? [] : [{ type: 'imagine', subject: op.subject, kind: 'object' }];
     case 'position-metric': return [{ type: 'position-metric', id: op.id, at: op.at, relation: op.relation }];
     case 'dimension-metric': return [{ type: 'dimension-metric', id: op.id, size: op.size }];
@@ -202,7 +206,7 @@ export function diffWorlds(a: WorldState, b: WorldState): DiffEntry[] {
     out.push({ field: 'world.weather', before: a.weather, after: b.weather });
   // avatar/spawn/reality are canonical state too — the bus drops ops
   // whose diff is empty, so these must be visible
-  for (const f of ['avatar', 'spawn', 'reality', 'placements', 'challenge'] as const) {
+  for (const f of ['avatar', 'spawn', 'reality', 'placements', 'challenge', 'grounding'] as const) {
     if (JSON.stringify(a[f] ?? null) !== JSON.stringify(b[f] ?? null))
       out.push({ field: `world.${f}`, before: a[f] ? 'set' : null, after: b[f] ? 'set' : null });
   }
@@ -220,6 +224,7 @@ export function applyOp(world: WorldState, op: Op): OpResult {
 export function invertOp(world: WorldState, op: Op): Op[] {
   const obj = (id: string) => world.objects.find((o) => o.id === id);
   switch (op.kind) {
+    case 'set-grounding': case 'build-grounded': return []; // exact undo uses history
     case 'begin-design': return [];
     case 'position-metric': case 'dimension-metric': return []; // exact undo uses existing history
     case 'transform-entity': {

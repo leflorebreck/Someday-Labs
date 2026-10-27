@@ -1,0 +1,371 @@
+// Published facts and explicit assumptions, never an LLM's remembered specs.
+import type { WorldObject, WorldState } from './types';
+import { formTransforms, transformedBounds } from './formLayout';
+
+export type GroundValue = number | string | number[][] | null;
+export interface GroundSource {
+  id: string; url: string; title: string; retrievedAt: string;
+  license: string; attribution: string; role: 'manufacturer' | 'structured' | 'reference';
+}
+export interface GroundFact {
+  value: GroundValue; sourceId: string; evidence: string; confidence: number;
+}
+export interface GroundProperty {
+  key: string; label: string; unit: string; value: GroundValue;
+  origin: 'sourced' | 'derived' | 'assumed'; confidence: number;
+  evidence: GroundFact[]; note: string; required?: boolean; tolerance?: number;
+  conflict?: boolean; overridden?: boolean;
+}
+export interface Grounding {
+  version: 1; mode: 'grounded' | 'free'; query: string;
+  entity: { id: string; label: string; kind: 'car' | 'object' | 'block' };
+  status: 'ready' | 'needs_input' | 'not_found' | 'unavailable' | 'built';
+  sources: GroundSource[]; properties: GroundProperty[];
+  candidates: { id: string; label: string; description: string }[];
+  notices: string[]; ownedIds: string[];
+  verification?: { key: string; passed: boolean; detail: string }[];
+}
+export const groundId = (text: string) => encodeURIComponent(text).replace(/%/g, '_');
+export const blankGrounding = (query: string): Grounding => ({
+  version: 1, mode: 'grounded', query,
+  entity: { id: groundId(query), label: query, kind: 'object' },
+  status: 'needs_input', sources: [], properties: [], candidates: [], notices: [], ownedIds: [],
+});
+export const missingProperty = (key: string, label: string, unit: string, required = false): GroundProperty =>
+  ({ key, label, unit, required, value: null, origin: 'assumed', confidence: 0, evidence: [], note: 'Not found in retrieved sources.', tolerance: 0.01 });
+
+/** Conflicts retain every candidate. No averaging incompatible variants. */
+export function reconcileProperty(p: GroundProperty, facts: GroundFact[]): GroundProperty {
+  const ranked = [...facts].sort((a, b) => b.confidence - a.confidence);
+  if (!ranked.length) return p;
+  const value = ranked[0].value;
+  const conflict = ranked.some((f) => typeof value === 'number' && typeof f.value === 'number'
+    ? Math.abs(f.value - value) > Math.max(1e-8, Math.abs(value) * (p.tolerance ?? 0.01))
+    : JSON.stringify(f.value) !== JSON.stringify(value));
+  return { ...p, value, origin: 'sourced', evidence: ranked, confidence: ranked[0].confidence,
+    conflict, note: conflict ? 'Conflicting published values. Choose a variant or override this value.'
+      : 'Highest-confidence retrieved value; equivalent observations retained.' };
+}
+export function readiness(g: Grounding): Grounding['status'] {
+  if (!g.properties.length || g.candidates.length > 1) return 'needs_input';
+  return g.properties.some((p) => p.required && (p.value === null || p.conflict && !p.overridden))
+    ? 'needs_input' : 'ready';
+}
+export function overrideGrounding(g: Grounding, key: string, value: GroundValue): Grounding {
+  const next = structuredClone(g);
+  const p = next.properties.find((p) => p.key === key);
+  if (!p) throw new Error('Unknown property');
+  if (p.unit === 'm' || p.unit === 'kg') {
+    if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0 || value > 1e6)
+      throw new Error('Enter a positive finite value in the displayed units.');
+  }
+  p.value = value; p.overridden = true; p.origin = 'assumed'; p.confidence = 1;
+  p.note = 'User override; confidence is in the stated choice, not external verification.';
+  next.status = readiness(next); next.verification = undefined;
+  return next;
+}
+/** Re-grounding cannot erase user choices, estimates or derivations. */
+export function mergeGrounding(old: Grounding, fresh: Grounding): Grounding {
+  if (old.entity.id !== fresh.entity.id) throw new Error('Resolve the same entity before re-grounding.');
+  const next = structuredClone(fresh);
+  next.mode = old.mode; next.ownedIds = [...old.ownedIds];
+  next.sources = [...new Map([...old.sources, ...fresh.sources].map((s) => [s.id, s])).values()];
+  next.properties = old.properties.map((p) => {
+    const incoming = fresh.properties.find((q) => q.key === p.key);
+    return !p.overridden && p.origin === 'sourced' && incoming?.origin === 'sourced' ? incoming : p;
+  });
+  next.properties.push(...fresh.properties.filter((p) => !old.properties.some((q) => q.key === p.key)));
+  next.status = readiness(next);
+  return next;
+}
+
+export function groundingProblem(g: Grounding): string | null {
+  if (!g || g.version !== 1 || !['grounded', 'free'].includes(g.mode) ||
+    !g.entity?.id || typeof g.query !== 'string' || !Array.isArray(g.properties) ||
+    !Array.isArray(g.sources) || !Array.isArray(g.candidates) || !Array.isArray(g.ownedIds) ||
+    g.properties.length > 1000 || g.sources.length > 100) return 'Invalid grounding record.';
+  const ids = new Set(g.sources.map((s) => s.id));
+  for (const s of g.sources) {
+    if (!/^https:\/\//.test(s.url) || !Number.isFinite(Date.parse(s.retrievedAt)) || !s.license || !s.attribution)
+      return 'Every source needs an HTTPS URL, retrieval date, license and attribution.';
+  }
+  for (const p of g.properties) {
+    if (!p.key || !p.unit || !['sourced', 'derived', 'assumed'].includes(p.origin) ||
+      !Number.isFinite(p.confidence) || p.confidence < 0 || p.confidence > 1 ||
+      typeof p.value === 'number' && !Number.isFinite(p.value) ||
+      !Array.isArray(p.evidence)) return 'Invalid property or units.';
+    if (p.origin === 'sourced' && !p.evidence.length) return 'A sourced value needs evidence.';
+    if (p.evidence.some((e) => !ids.has(e.sourceId) || !e.evidence)) return 'Property evidence references a missing source.';
+    if (Array.isArray(p.value) && (p.value.length > 1000 || p.value.some((p) =>
+      !Array.isArray(p) || p.length !== 2 || !p.every(Number.isFinite)))) return 'Invalid footprint coordinates.';
+    if (p.required && p.value !== null && (p.unit === 'm' || p.unit === 'kg') &&
+      (typeof p.value !== 'number' || p.value <= 0 || p.value > 1e6)) return 'Required dimensions must be positive and finite.';
+  }
+  return null;
+}
+
+/** Local tangent-plane projection; source coordinates remain WGS84. */
+export function projectFootprint(points: number[][], origin: number[]): [number, number][] {
+  const r = 6371008.8, rad = Math.PI / 180;
+  return points.map(([lon, lat]) => [(lon - origin[0]) * rad * r * Math.cos(origin[1] * rad), -(lat - origin[1]) * rad * r]);
+}
+export function groundedObjects(g: Grounding): WorldObject[] {
+  const error = groundingProblem(g);
+  if (error) throw new Error(error);
+  if (readiness(g) !== 'ready') throw new Error('Resolve missing required values and conflicts before building.');
+  const value = (key: string) => g.properties.find((p) => p.key === key)?.value;
+  const prefix = `ground-${groundId(g.entity.id)}`;
+  const object = (id: string, name: string, size: [number, number, number], position: [number, number, number],
+    material = 'matte paint'): WorldObject => ({
+    id: `${prefix}-${id}`, kind: 'object', name, descriptors: [],
+    spatial: { version: 1, units: 'm' }, material,
+    form: { shape: 'box', size, position, bevel: 0 },
+    groundingKeys: g.properties.map((p) => p.key),
+  });
+  if (g.entity.kind === 'block') {
+    const footprints = g.properties.filter((p) => p.key.endsWith('.footprint'));
+    if (!footprints.length) throw new Error('No building footprints were retrieved.');
+    const all = footprints.flatMap((p) => p.value as number[][]);
+    const origin = [all.reduce((s, p) => s + p[0], 0) / all.length, all.reduce((s, p) => s + p[1], 0) / all.length];
+    return footprints.map((p) => {
+      const id = p.key.replace('.footprint', '');
+      const ring = projectFootprint(p.value as number[][], origin);
+      const lo = [Math.min(...ring.map((p) => p[0])), Math.min(...ring.map((p) => p[1]))];
+      const hi = [Math.max(...ring.map((p) => p[0])), Math.max(...ring.map((p) => p[1]))];
+      const cx = (lo[0] + hi[0]) / 2, cz = (lo[1] + hi[1]) / 2;
+      const height = value(`${id}.height`) as number;
+      const o = object(id, p.label, [hi[0] - lo[0], height, hi[1] - lo[1]], [cx, height / 2, cz], 'concrete');
+      o.form!.shape = 'extrusion'; o.form!.profile = ring.map(([x, z]) => [x - cx, z - cz]);
+      o.groundingKeys = [p.key, `${id}.height`];
+      return o;
+    });
+  }
+  const [l, h, w] = ['length', 'height', 'width'].map((k) => value(k) as number);
+  if (![l, h, w].every((n) => Number.isFinite(n) && n > 0)) throw new Error('Length, width and height are required.');
+  if (g.entity.kind !== 'car') return [object('body', g.entity.label, [l, h, w], [0, h / 2, 0])];
+  // The envelope is factual; proportions, bodywork and finish are an
+  // explicitly recorded template assumption, not manufacturer CAD.
+  const body = object('body', `${g.entity.label} car body`, [l, h * 0.4, w * 0.86], [0, h * 0.5, 0]);
+  const roof = object('cabin', 'cabin (assumed shape)', [l * 0.48, h * 0.38, w * 0.72], [0, h * 0.81, 0], 'glass');
+  const wheels = [-1, 1].flatMap((x) => [-1, 1].map((z) => {
+    const o = object(`wheel-${x}-${z}`, `wheel ${x},${z} (assumed size)`,
+      [h * 0.32, w * 0.12, h * 0.32], [x * l * 0.32, h * 0.16, z * w * 0.44], 'rubber');
+    o.form!.shape = 'cylinder'; o.form!.rotation = [Math.PI / 2, 0, 0];
+    return o;
+  }));
+  return [body, roof, ...wheels];
+}
+
+export function verifyGrounding(w: WorldState, g: Grounding): NonNullable<Grounding['verification']> {
+  const expected = groundedObjects(g), transforms = formTransforms(w);
+  const checks: NonNullable<Grounding['verification']> = [];
+  if (g.entity.kind === 'block') {
+    for (const e of expected) {
+      const actual = w.objects.find((o) => o.id === e.id);
+      checks.push({ key: e.name, passed: !!actual && JSON.stringify(actual.form) === JSON.stringify(e.form)
+        && JSON.stringify(transforms.get(e.id)?.position) === JSON.stringify(e.form!.position),
+      detail: 'Projected source polygon, placement and height must match the authored extrusion.' });
+    }
+  } else {
+    const bounds = expected.map((e) => {
+      const o = w.objects.find((o) => o.id === e.id);
+      return o?.form && transforms.has(o.id) ? transformedBounds(o.form, transforms.get(o.id)!) : null;
+    });
+    for (const [key, axis] of [['length', 0], ['height', 1], ['width', 2]] as const) {
+      const p = g.properties.find((p) => p.key === key)!;
+      const measured = bounds.every(Boolean) ? Math.max(...bounds.map((b) => b!.max[axis])) - Math.min(...bounds.map((b) => b!.min[axis])) : NaN;
+      checks.push({ key, passed: Math.abs(measured - (p.value as number)) <= (p.value as number) * Math.min(p.tolerance ?? 0.01, 0.01),
+        detail: `${key}: built ${measured} m; spec ${p.value} m; tolerance ≤1%.` });
+    }
+  }
+  return checks;
+}
+
+// ─── retrieval seam ─────────────────────────────────────────
+// The server endpoint returns raw upstream payloads with provenance;
+// extraction below is pure and runs identically in tests.
+
+export interface GroundResolution {
+  status: 'resolved' | 'ambiguous' | 'not_found' | 'unavailable';
+  query: string;
+  kind?: Grounding['entity']['kind'];
+  candidates: Grounding['candidates'];
+  sources: (GroundSource & { data: unknown })[];
+  entity?: { id: string; label: string };
+}
+
+/** Test seam: set to bypass HTTP in node/browser tests. */
+export async function resolveGrounding(query: string): Promise<GroundResolution> {
+  const hook = (globalThis as { __IMAGINE_GROUND_RESOLVE__?: (q: string) => Promise<GroundResolution> }).__IMAGINE_GROUND_RESOLVE__;
+  if (hook) return hook(query);
+  if (typeof fetch !== 'function' || typeof window === 'undefined')
+    return { status: 'unavailable', query, candidates: [], sources: [] };
+  const r = await fetch('/api/imagine/ground', {
+    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query }),
+    signal: AbortSignal.timeout(20000),
+  });
+  if (!r.ok) return { status: 'unavailable', query, candidates: [], sources: [] };
+  return r.json();
+}
+
+interface WikidataClaim { mainsnak?: { datavalue?: { value?: { amount?: string; unit?: string } } } }
+const WIKIDATA_METRIC: Record<string, { key: string; label: string; required?: boolean }> = {
+  P2043: { key: 'length', label: 'length', required: true },
+  P2049: { key: 'width', label: 'width', required: true },
+  P2048: { key: 'height', label: 'height', required: true },
+  P2052: { key: 'topSpeed', label: 'top speed' },
+  P2067: { key: 'mass', label: 'kerb mass' },
+  P2109: { key: 'power', label: 'power' },
+};
+const WIKIDATA_UNIT: Record<string, { unit: string; factor: number }> = {
+  'http://www.wikidata.org/entity/Q11573': { unit: 'm', factor: 1 },       // metre
+  'http://www.wikidata.org/entity/Q174728': { unit: 'm', factor: 0.01 },   // centimetre
+  'http://www.wikidata.org/entity/Q174789': { unit: 'm', factor: 0.001 },  // millimetre
+  'http://www.wikidata.org/entity/Q11570': { unit: 'kg', factor: 1 },      // kilogram
+  'http://www.wikidata.org/entity/Q191118': { unit: 'kg', factor: 907.18474 }, // short ton
+  'http://www.wikidata.org/entity/Q80811': { unit: 'km/h', factor: 1 },    // km/h
+  'http://www.wikidata.org/entity/Q180154': { unit: 'km/h', factor: 1.609344 }, // mph
+  'http://www.wikidata.org/entity/Q2101': { unit: 'kW', factor: 100 },     // metric hp → kW
+  'http://www.wikidata.org/entity/Q223399': { unit: 'kW', factor: 74.57 }, // hp → kW
+  'http://www.wikidata.org/entity/Q723': { unit: 'kW', factor: 0.001 },    // watt → kW
+};
+
+export function extractSpec(res: GroundResolution): Grounding {
+  const g = blankGrounding(res.query);
+  g.sources = res.sources.map(({ data: _data, ...s }) => s);
+  // candidates >1 means unresolved identity; once the resolver has picked
+  // an entity the alternates are informational, not ambiguity.
+  g.candidates = res.status === 'ambiguous' ? res.candidates
+    : res.entity ? [{ id: res.entity.id, label: res.entity.label, description: 'resolved' }] : res.candidates;
+  if (res.entity) g.entity = { ...res.entity, kind: res.kind ?? 'object' };
+  if (res.kind) g.entity.kind = res.kind;
+  if (res.status === 'ambiguous') { g.status = 'needs_input'; g.notices.push('Several real entities match — pick the one you mean.'); return g }
+  if (res.status !== 'resolved') {
+    g.status = res.status === 'not_found' ? 'not_found' : 'unavailable';
+    g.notices.push(res.status === 'not_found'
+      ? `No published specification found for “${res.query}”. Falling back to free imagination.`
+      : 'Retrieval is unavailable right now — nothing was invented. Try again or imagine freely.');
+    return g;
+  }
+  const raw = new Map(res.sources.map((s) => [s.id, s.data]));
+  if (res.kind === 'block') {
+    interface OsmWay { id: number; tags?: Record<string, string>; geometry?: { lat: number; lon: number }[] }
+    const osm = raw.get('overpass') as { elements?: OsmWay[] } | undefined;
+    const els: OsmWay[] = osm?.elements ?? [];
+    for (const [i, el] of els.entries()) {
+      const id = `b${i}`, name = el.tags?.name ?? `building ${i + 1}`;
+      const ring = (el.geometry ?? []).map((p: { lon: number; lat: number }) => [p.lon, p.lat]);
+      g.properties.push(reconcileProperty(
+        { key: `${id}.footprint`, label: `${name} footprint`, unit: 'WGS84°', value: null, origin: 'assumed', confidence: 0, evidence: [], note: '' },
+        [{ value: ring, sourceId: 'overpass', evidence: `way/${el.id} geometry (${ring.length} nodes)`, confidence: 0.95 }]));
+      const h = parseFloat(el.tags?.height ?? '');
+      const levels = parseFloat(el.tags?.['building:levels'] ?? '');
+      if (Number.isFinite(h)) g.properties.push(reconcileProperty(
+        { key: `${id}.height`, label: `${name} height`, unit: 'm', value: null, origin: 'assumed', confidence: 0, evidence: [], note: '', tolerance: 0.01 },
+        [{ value: h, sourceId: 'overpass', evidence: `way/${el.id} height=${h}`, confidence: 0.9 }]));
+      else if (Number.isFinite(levels)) g.properties.push(
+        { key: `${id}.height`, label: `${name} height`, unit: 'm', value: levels * 3, origin: 'derived', confidence: 0.7,
+          evidence: [{ value: levels, sourceId: 'overpass', evidence: `way/${el.id} building:levels=${levels}`, confidence: 0.9 }],
+          note: `Derived: ${levels} storeys × 3 m — not a measured height.`, tolerance: 0.2 });
+      else g.properties.push({ ...missingProperty(`${id}.height`, `${name} height`, 'm'), tolerance: 0.05 });
+    }
+    g.status = readiness(g);
+    if (g.status === 'needs_input') g.notices.push('Some buildings have no published height — assumed heights are flagged; proceed or enter values.');
+    return g;
+  }
+  // product/vehicle: gather facts per key from every retrieved source —
+  // Wikipedia infoboxes (CC BY-SA) and Wikidata claims (CC0) alike.
+  const facts = new Map<string, GroundFact[]>();
+  const fact = (key: string, f: GroundFact) => facts.set(key, [...(facts.get(key) ?? []), f]);
+
+  for (const s of res.sources.filter((s) => s.id.startsWith('enwiki-'))) {
+    const wt = (s.data as { wikitext?: string })?.wikitext ?? '';
+    for (const [re, key] of [
+      [/^\|\s*length\s*=\s*(.+)$/im, 'length'],
+      [/^\|\s*width\s*=\s*(.+)$/im, 'width'],
+      [/^\|\s*height\s*=\s*(.+)$/im, 'height'],
+      [/^\|\s*wheelbase\s*=\s*(.+)$/im, 'wheelbase'],
+      [/^\|\s*(?:kerb|curb)?\s*weight\s*=\s*([\s\S]{1,300}?)(?=\n\||$)/im, 'mass'],
+    ] as const) {
+      const raw = re.exec(wt)?.[1]; if (!raw) continue;
+      const convs = [...raw.matchAll(/\{\{(?:convert|cvt)\s*\|([^}]*)\}\}/gi)];
+      const conv2: Record<string, [string, number]> = { mm: ['m', .001], cm: ['m', .01], m: ['m', 1], kg: ['kg', 1], lb: ['kg', .45359237], in: ['m', .0254], ft: ['m', .3048] };
+      const seen = new Set<number>();
+      const push = (nums: number[], unitToken: string, range: boolean) => {
+        const c = conv2[unitToken.toLowerCase()];
+        if (!c || !nums.length) return;
+        const value = +(nums.length > 1 ? (nums[0] + nums[nums.length - 1]) / 2 * c[1] : nums[0] * c[1]).toFixed(4);
+        if (seen.has(value)) return;
+        seen.add(value);
+        fact(key, { value, sourceId: s.id,
+          evidence: `${key} = ${raw.trim().slice(0, 80)}${range ? ` (range ${nums.join('–')})` : ''}`, confidence: 0.8 });
+      };
+      if (convs.length) {
+        for (const conv of convs) {
+          const args = conv[1].split('|').map((a) => a.trim());
+          const all = args.filter((a) => /^[\d.,]+$/.test(a)).map((a) => parseFloat(a.replace(/,/g, '')));
+          const range = args.some((a) => /^(to|-|–|and)$/i.test(a));
+          // {{convert|3915|mm|in|abbr=on|1}} — trailing numbers are
+          // precision flags, not range endpoints
+          push(range ? [all[0], all[1] ?? all[0]] : all.slice(0, 1),
+            args.find((a) => /^(mm|cm|m|kg|lb|in|ft)$/i.test(a)) ?? '', range);
+        }
+      } else {
+        const txt = raw.replace(/,/g, '');
+        const r = /(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)/.exec(txt);
+        push(r ? [+r[1], +r[2]] : [parseFloat(txt.match(/\d+(?:\.\d+)?/)?.[0] ?? '')].filter(Number.isFinite),
+          /\b(mm|cm|kg|lb|ft|in|m)\b/i.exec(txt)?.[1] ?? '', !!r);
+      }
+    }
+  }
+
+  const wd = res.sources.find((s) => s.id.startsWith('wikidata-') && s.id !== 'wikidata-search');
+  const claims = ((raw.get(wd?.id ?? '') as { claims?: Record<string, WikidataClaim[]> })?.claims ?? {});
+  for (const [prop, spec] of Object.entries(WIKIDATA_METRIC)) {
+    for (const f of (claims[prop] ?? []).flatMap((c) => {
+      const v = c.mainsnak?.datavalue?.value;
+      const conv = v?.unit ? WIKIDATA_UNIT[v.unit] : (prop === 'P2067' ? WIKIDATA_UNIT['http://www.wikidata.org/entity/Q11570'] : prop === 'P2109' ? WIKIDATA_UNIT['http://www.wikidata.org/entity/Q723'] : undefined);
+      const n = parseFloat(v?.amount ?? '');
+      return conv && Number.isFinite(n)
+        ? [{ value: n * conv.factor, sourceId: wd!.id, evidence: `${prop} ${n} ${v?.unit?.split('/').pop() ?? 'm'}`, confidence: 0.85 }]
+        : [];
+    })) fact(spec.key, f);
+  }
+  const SPEC: Record<string, { label: string; unit: string; required?: boolean }> = {
+    length: { label: 'length', unit: 'm', required: true },
+    width: { label: 'width', unit: 'm', required: true },
+    height: { label: 'height', unit: 'm', required: true },
+    wheelbase: { label: 'wheelbase', unit: 'm' },
+    mass: { label: 'kerb mass', unit: 'kg' },
+    power: { label: 'power', unit: 'kW' },
+    topSpeed: { label: 'top speed', unit: 'km/h' },
+  };
+  for (const [key, spec] of Object.entries(SPEC)) {
+    const fs = facts.get(key) ?? [];
+    if (fs.length) g.properties.push(reconcileProperty(
+      { key, label: spec.label, unit: spec.unit, value: null, origin: 'assumed', confidence: 0, evidence: [], note: '', required: spec.required, tolerance: 0.01 }, fs));
+    else if (spec.required) g.properties.push(missingProperty(key, spec.label, spec.unit, true));
+  }
+  g.status = readiness(g);
+  if (g.status === 'needs_input')
+    g.notices.push(g.properties.some((p) => p.conflict)
+      ? 'Sources disagree on key values — the conflicts are shown; pick a value to proceed.'
+      : 'Key dimensions are missing from retrieved sources — enter them or imagine freely.');
+  return g;
+}
+
+export function groundingQuery(text: string, w: WorldState): { query: string; explicit: boolean } | null {
+  if (/\bimagine freely\b/i.test(text) || w.grounding?.mode === 'free') return null;
+  const explicit = /\b(?:to real specs|as it exists|based on|exactly like|ground(?:ed)?|re-ground)\b/i.test(text);
+  if (w.subject && !explicit) return null;
+  // Resolve new noun phrases as well as explicit named requests. Selection
+  // still requires a precise retrieved identity; search rank is not proof.
+  if (!explicit && /^(?:undo|redo|start over|save|photo|take|make it|give it|lap|drop|set |show |what |how )/i.test(text)) return null;
+  // Grounded-by-default applies to NAMED real things — a year, a model
+  // code (MX-5), or a capitalized proper name. A generic "wooden chair"
+  // never triggers a retrieval round-trip.
+  if (!explicit && !/(?:19|20)\d{2}\b|\b[A-Z][A-Za-z0-9]+-\w+|\b[A-Z][a-zA-Z]+\s+[A-Z0-9]/.test(text)) return null;
+  const query = text.replace(/\b(?:to real specs|as it exists|exactly like|based on|grounded|re-ground)\b/gi, '')
+    .replace(/^(?:build|create|imagine|ground)\s+(?:me\s+)?/i, '').replace(/^(?:a|an|the)\s+/i, '').trim();
+  return query ? { query, explicit } : explicit && w.subject ? { query: w.grounding?.query ?? w.subject, explicit } : null;
+}

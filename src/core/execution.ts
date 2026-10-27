@@ -4,6 +4,7 @@ import { diffWorlds, diffCaption, opIntents, type Op, type DiffEntry } from './o
 import { formTransforms, transformedBounds, isMetric, spatialProblems, type Vec3 } from './formLayout';
 import { resolveObject } from './references';
 import { canMove } from './manipulate';
+import { groundingProblem, readiness, verifyGrounding } from './grounding';
 
 export type ExecutionStatus = 'succeeded' | 'partially_succeeded' | 'failed' | 'requires_input' | 'unsupported';
 export interface ExecutionStep {
@@ -115,7 +116,21 @@ const spatial: Capability = {
 };
 
 /** Only implementations with real reducer operations register here. */
-export const executionCapabilities = new Map<string, Capability>([[spatial.id, spatial]]);
+const grounding: Capability = {
+  id: 'grounding',
+  accepts: (op) => op.kind === 'set-grounding' || op.kind === 'build-grounded',
+  validate(w, op) {
+    if (op.kind === 'set-grounding') return groundingProblem(op.grounding);
+    if (!w.grounding || w.grounding.mode !== 'grounded') return 'No grounded specification is selected.';
+    return readiness(w.grounding) === 'ready' ? null : 'Resolve missing values, identity or conflicting key dimensions.';
+  },
+  verify(_before, after, op) {
+    if (op.kind === 'set-grounding') return same(after.grounding, op.grounding) ? null : 'Specification was not saved.';
+    return after.grounding && verifyGrounding(after, after.grounding).every((c) => c.passed)
+      ? null : 'Built dimensions do not match the grounded specification.';
+  },
+};
+export const executionCapabilities = new Map<string, Capability>([[spatial.id, spatial], [grounding.id, grounding]]);
 
 export function planOperations(ops: Op[], label: string): ExecutionPlan {
   const flat = (list: Op[]): Op[] => list.flatMap((op) => op.kind === 'batch' ? flat(op.ops) : [op]);

@@ -10,12 +10,17 @@ import { SCHEMA_VERSION, type WorldMeta } from './worldmodel';
 import type { ImaginationState } from './types';
 import { hashString } from './prng';
 import { legacyDisplayScale, spatialProblems } from './formLayout';
+import { groundingProblem } from './grounding';
 
 let counter = 0;
 const newId = (prefix: string) =>
   `${prefix}_${Date.now().toString(36)}_${(counter++).toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
 
 export function migrateWorld(w: ImaginationState): ImaginationState {
+  if (w.grounding) {
+    const error = groundingProblem(w.grounding);
+    if (error) throw new Error(error);
+  }
   if (w.schemaVersion && w.schemaVersion > SCHEMA_VERSION) throw new Error('This project uses a newer schema.');
   const problems = spatialProblems(w);
   if (problems.length) throw new Error(problems[0]);

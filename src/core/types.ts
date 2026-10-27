@@ -29,7 +29,7 @@ export interface Character extends Entity {
 }
 
 export interface ComponentForm {
-  shape: 'box' | 'cylinder' | 'sphere' | 'lathe' | 'tube' | 'ring';
+  shape: 'box' | 'cylinder' | 'sphere' | 'lathe' | 'tube' | 'ring' | 'extrusion';
   size: [number, number, number];
   position: [number, number, number];
   rotation?: [number, number, number];
@@ -40,6 +40,7 @@ export interface ComponentForm {
 }
 
 export interface WorldObject extends Entity {
+  groundingKeys?: string[];
   /** Schema 2: form geometry and transform fields are in meters. Unknown
    * legacy primitives retain display units until explicitly dimensioned.
    * offset/rotateY/sizeScale remain the ONLY writable transform values. */
@@ -318,6 +319,7 @@ export interface ProductSpec {
 // providers render, this is the truth. ("WorldState" remains as an
 // alias for the environment-heavy shape it evolved from.)
 export interface ImaginationState {
+  grounding?: import('./grounding').Grounding;
   subject: string | null;
   subjectId?: string;
   subjectLabel?: TextSpec;         // the product's own editable text — canonical content decal'd onto the subject node
@@ -392,6 +394,8 @@ export interface OptGoal {
 // drives interaction (history / branching / save).
 
 export type Intent =
+  | { type: 'set-grounding'; grounding: import('./grounding').Grounding }
+  | { type: 'build-grounded' }
   | { type: 'imagine'; subject: string; kind: SubjectKind; mode?: Mode }
   | { type: 'describe'; descriptors: string[] }
   | { type: 'refine'; adds?: string[]; removes?: string[]; lighting?: string; scale?: 'smaller' | 'larger' | 'intimate' | 'grand' }  // taste: "warmer" / "less gold" / "too busy"

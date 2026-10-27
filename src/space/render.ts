@@ -203,6 +203,14 @@ function makeMaterial(T: THREE, m: MaterialSpec, texRepeat = 1, texVertical = fa
 function makeMesh(T: THREE, p: Part): InstanceType<THREE['Mesh']> {
   let g: import('three').BufferGeometry;
   switch (p.shape) {
+    case 'extrusion': {
+      const outline = new T.Shape((p.profile ?? []).map(([x, z]) => new T.Vector2(x, -z)));
+      const h = p.size?.[1] ?? 1;
+      g = new T.ExtrudeGeometry(outline, { depth: h, bevelEnabled: false, steps: 1 });
+      g.rotateX(-Math.PI / 2);
+      g.translate(0, -h / 2, 0);
+      break;
+    }
     case 'fin': {
       const outline = new T.Shape((p.profile ?? []).map(([x, y]) => new T.Vector2(x, y)));
       const depth = p.size?.[2] ?? 0.02;

@@ -4502,4 +4502,114 @@ console.log('\n═══ BE MODE — M6 avatar controller ═══');
   ok('sdk import rejects junk', createImagine().importProject('{nope') === null);
 }
 
+console.log('\n═══ GROUNDED CREATION — Section 8.8 ═══');
+{
+  const { extractSpec, overrideGrounding, mergeGrounding, verifyGrounding, blankGrounding, reconcileProperty } = await import('../src/core/grounding');
+  const { formTransforms, transformedBounds } = await import('../src/core/formLayout');
+  const resolve = (globalThis as any).__IMAGINE_GROUND_RESOLVE__ = async (q: string) => {
+    if (/mazda|mx-5/i.test(q)) return {
+      status: 'resolved', query: q, kind: 'car', entity: { id: 'Q123', label: 'Mazda MX-5 (ND)' },
+      candidates: [{ id: 'Q123', label: 'Mazda MX-5 (ND)', description: 'car model' }],
+      sources: [
+        { id: 'wikidata-Q123', url: 'https://www.wikidata.org/wiki/Special:EntityData/Q123.json', title: 'Wikidata: Mazda MX-5', retrievedAt: '2026-01-01T00:00:00Z', license: 'CC0', attribution: 'Wikidata contributors', role: 'structured',
+          data: { claims: {
+            P2043: [{ mainsnak: { datavalue: { value: { amount: '3.915', unit: 'http://www.wikidata.org/entity/Q11573' } } } }],
+            P2049: [{ mainsnak: { datavalue: { value: { amount: '1.735', unit: 'http://www.wikidata.org/entity/Q11573' } } } }],
+            P2048: [{ mainsnak: { datavalue: { value: { amount: '1.230', unit: 'http://www.wikidata.org/entity/Q11573' } } } }],
+            P2067: [{ mainsnak: { datavalue: { value: { amount: '1062', unit: 'http://www.wikidata.org/entity/Q11570' } } } }],
+          } } },
+      ],
+    };
+    if (/city block|osm/i.test(q)) return {
+      status: 'resolved', query: q, kind: 'block', entity: { id: 'osm-test', label: 'Test Block' },
+      candidates: [{ id: 'osm-test', label: 'Test Block', description: 'buildings' }],
+      sources: [
+        { id: 'nominatim', url: 'https://nominatim.openstreetmap.org/search?q=test', title: 'Nominatim', retrievedAt: '2026-01-01T00:00:00Z', license: 'ODbL', attribution: '© OpenStreetMap contributors', role: 'structured', data: { place: { lat: '51.5', lon: '-0.12' } } },
+        { id: 'overpass', url: 'https://overpass-api.de/api/interpreter?data=test', title: 'Overpass', retrievedAt: '2026-01-01T00:00:00Z', license: 'ODbL', attribution: '© OpenStreetMap contributors', role: 'structured',
+          data: { elements: [
+            // ~20 m × ~31.4 m footprint at lat 51.5 (lon deg ≈ 69.5 km)
+            { id: 1, tags: { name: 'shop', height: '12' }, geometry: [{ lat: 51.5, lon: -0.12 }, { lat: 51.5, lon: -0.1197122 }, { lat: 51.50018, lon: -0.1197122 }, { lat: 51.50018, lon: -0.12 }, { lat: 51.5, lon: -0.12 }] },
+            { id: 2, tags: { 'building:levels': '4' }, geometry: [{ lat: 51.5003, lon: -0.12 }, { lat: 51.5003, lon: -0.1198 }, { lat: 51.50045, lon: -0.1198 }, { lat: 51.50045, lon: -0.12 }, { lat: 51.5003, lon: -0.12 }] },
+          ] } },
+      ],
+    };
+    return { status: 'not_found', query: q, candidates: [], sources: [] };
+  };
+
+  // named car → retrieved spec → typed build → verified within 1%
+  const car = new ImagineEngine();
+  car.startFresh();
+  car.type('a 2024 Mazda MX-5 to real specs');
+  await tick(600);
+  let cs: any; car.subscribe((s) => (cs = s));
+  const g = cs.world.grounding;
+  ok('grounded spec recorded', !!g && g.mode === 'grounded' && g.entity.label.includes('MX-5'));
+  ok('spec is sourced with evidence', g.properties.filter((p: any) => p.origin === 'sourced' && p.evidence.length).length >= 4);
+  ok('provenance: url+date+license on every source', g.sources.every((s: any) => s.url.startsWith('https') && s.retrievedAt && s.license && s.attribution));
+  ok('car auto-built (low-stakes)', g.status === 'built' && g.ownedIds.length >= 6);
+  const carLen = g.properties.find((p: any) => p.key === 'length')!.value;
+  const t = formTransforms(cs.world), bounds = g.ownedIds.map((id: string) => cs.world.objects.find((o: any) => o.id === id)).filter(Boolean)
+    .map((o: any) => transformedBounds(o.form, t.get(o.id)!));
+  const measured = Math.max(...bounds.map((b: any) => b.max[0])) - Math.min(...bounds.map((b: any) => b.min[0]));
+  ok('built length within 1% of spec', Math.abs(measured - carLen) <= carLen * 0.01);
+  ok('verification recorded green', g.verification?.every((c: any) => c.passed));
+  ok('objects carry property provenance keys', cs.world.objects.filter((o: any) => o.groundingKeys?.length).length === g.ownedIds.length);
+  ok('shape is honestly flagged assumed', cs.world.objects.some((o: any) => /assumed/.test(o.name)));
+
+  // override + re-grounding preserves user values
+  const g2 = overrideGrounding(g, 'length', 4.0);
+  ok('override labeled assumed', g2.properties.find((p: any) => p.key === 'length')?.overridden === true);
+  const g3 = mergeGrounding(g2, extractSpec(await resolve('2024 Mazda MX-5')));
+  ok('re-grounding keeps user override', g3.properties.find((p: any) => p.key === 'length')?.value === 4.0);
+  ok('re-grounding refreshes untouched sourced rows', g3.properties.find((p: any) => p.key === 'width')?.origin === 'sourced');
+
+  // real city block — OSM footprints + heights verified
+  const blk = new ImagineEngine();
+  blk.startFresh();
+  blk.type('ground the city block at Test Street');
+  await tick(600);
+  let bs: any; blk.subscribe((s) => (bs = s));
+  const bg = bs.world.grounding;
+  ok('block spec extracted', bg?.entity.kind === 'block' && bg.properties.some((p: any) => p.key.endsWith('.footprint')));
+  ok('OSM attribution recorded', bg.sources.some((s: any) => /OpenStreetMap/.test(s.attribution) && s.license === 'ODbL'));
+  const derived = bg.properties.find((p: any) => p.key === 'b1.height');
+  ok('storey-derived height labeled derived', derived?.origin === 'derived' && derived.value === 12);
+  ok('block built', bg.status === 'built' && bg.ownedIds.length === 2);
+  const bt = formTransforms(bs.world);
+  const shop = bs.world.objects.find((o: any) => o.name === 'shop footprint');
+  const sb = transformedBounds(shop.form, bt.get(shop.id)!);
+  ok('footprint matches source within 1%', Math.abs((sb.max[2] - sb.min[2]) - 20.02) < 0.25 && Math.abs((sb.max[0] - sb.min[0]) - 19.9) < 0.3);
+  ok('sourced height within tolerance', Math.abs((sb.max[1] - sb.min[1]) - 12) < 0.12);
+
+  // unknown entity → honest notice + Free fallback, normal imagination resumes
+  const unk = new ImagineEngine();
+  unk.startFresh();
+  unk.type('a Quantum Zeppelin 3000');
+  await tick(600);
+  let us: any; unk.subscribe((s) => (us = s));
+  ok('unknown entity falls back honestly', us.world.grounding?.mode === 'free' && us.world.grounding.status === 'not_found');
+  ok('fallback still imagines freely', !!us.world.subject && /zeppelin/i.test(us.world.subject));
+
+  // conflicting sources stay visible and gate the build
+  const conflict = blankGrounding('mystery car');
+  conflict.entity = { id: 'Qx', label: 'Mystery', kind: 'car' };
+  conflict.sources = [{ id: 'sA', url: 'https://a.example/spec', title: 'A', retrievedAt: '2026-01-01T00:00:00Z', license: 'CC0', attribution: 'A', role: 'structured' }];
+  const len = reconcileProperty(
+    { key: 'length', label: 'length', unit: 'm', value: null, origin: 'assumed', confidence: 0, evidence: [], note: '', required: true, tolerance: 0.01 },
+    [{ value: 4.5, sourceId: 'sA', evidence: 'brochure', confidence: 0.9 }, { value: 4.9, sourceId: 'sA', evidence: 'database', confidence: 0.85 }]);
+  conflict.properties = [len,
+    reconcileProperty({ key: 'width', label: 'width', unit: 'm', value: null, origin: 'assumed', confidence: 0, evidence: [], note: '', required: true, tolerance: 0.01 },
+      [{ value: 1.8, sourceId: 'sA', evidence: 'brochure', confidence: 0.9 }]),
+    reconcileProperty({ key: 'height', label: 'height', unit: 'm', value: null, origin: 'assumed', confidence: 0, evidence: [], note: '', required: true, tolerance: 0.01 },
+      [{ value: 1.4, sourceId: 'sA', evidence: 'brochure', confidence: 0.9 }])];
+  ok('conflict stays visible', conflict.properties[0].conflict === true && conflict.properties[0].evidence.length === 2);
+  const planC = await import('../src/core/execution');
+  const wC = applyIntents(emptyWorld(1), [{ type: 'set-grounding', grounding: { ...conflict, status: 'needs_input' } }]);
+  const bad = planC.planOperations([{ kind: 'build-grounded' }], 't');
+  ok('conflict gates the build', planC.evaluateExecution(wC, bad).result.status !== 'succeeded');
+  const fixed = overrideGrounding({ ...conflict, status: 'needs_input' }, 'length', 4.7);
+  const wF = applyIntents(emptyWorld(1), [{ type: 'set-grounding', grounding: fixed }, { type: 'build-grounded' }]);
+  ok('override resolves conflict → build verifies', verifyGrounding(wF, wF.grounding!).every((c) => c.passed));
+}
+
 process.exit(failures ? 1 : 0);

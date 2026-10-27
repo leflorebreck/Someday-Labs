@@ -12,6 +12,7 @@ import { semanticInterpret, activeInterpreterId } from '../core/semantic';
 import { applyIntents, emptyWorld, cloneWorld, restyleProductComponents } from '../core/world';
 import { opIntents, diffWorlds, type Op } from '../core/ops';
 import { evaluateExecution, planOperations, planSpatialCommand, type ExecutionPlan, type ExecutionResult } from '../core/execution';
+import { extractSpec, groundingQuery, mergeGrounding, readiness, resolveGrounding, type Grounding } from '../core/grounding';
 import * as H from '../core/history';
 import type { VersionNode } from '../core/history';
 import { compilePrompt, represent } from '../generation/prompt';
@@ -563,6 +564,40 @@ export class ImagineEngine {
     return result;
   }
 
+  /**
+   * Grounded creation (Section 8.8): resolve → retrieve → extract →
+   * present → build, all through typed ops on the canonical world.
+   * Returns true when the utterance was handled; false hands control
+   * back to the normal interpreter (the honest Free-mode fallback).
+   */
+  private async beginGrounding(query: string): Promise<boolean> {
+    this.interpreting = true;
+    this.notify();
+    let fresh: Grounding;
+    try { fresh = extractSpec(await resolveGrounding(query)) }
+    catch {
+      fresh = extractSpec({ status: 'unavailable', query, candidates: [], sources: [] });
+    }
+    const prior = this.working.grounding;
+    let g = fresh;
+    if (prior?.mode === 'grounded' && (fresh.status === 'ready' || fresh.status === 'needs_input')) {
+      try { g = mergeGrounding(prior, fresh) } catch { /* different entity — fresh spec wins */ }
+    }
+    if (g.status === 'not_found' || g.status === 'unavailable') {
+      g.mode = 'free'; // never ground this session again silently
+      this.executeOps([{ kind: 'set-grounding', grounding: g }], `grounding · ${query}`);
+      this.interpreting = false;
+      this.flashHint(g.notices[0] ?? 'Nothing published found — imagining freely.', 6000);
+      return false;
+    }
+    const ops: Op[] = [{ kind: 'set-grounding', grounding: g }];
+    if (readiness(g) === 'ready') ops.push({ kind: 'build-grounded' });
+    const result = this.executeOps(ops, `grounded · ${g.entity.label}`);
+    this.interpreting = false;
+    this.flashHint(result.caption, 6000);
+    return true;
+  }
+
   private trace(kind: string, detail: string) {
     this.traceLog.push({ t: Date.now(), kind, detail });
     if (this.traceLog.length > 300) this.traceLog.shift();
@@ -617,6 +652,20 @@ export class ImagineEngine {
     // final: route through the semantic adapter chain (LLM if configured, rules always)
     this.inputQueue = this.inputQueue.then(async () => {
       if (seq !== this.inputSeq) return;
+      // Section 8.8 grounded creation — named real things and explicit
+      // "to real specs" requests resolve against published sources before
+      // the free-imagination interpreter sees them.
+      if (!from) {
+        if (/\bimagine freely\b/i.test(t) && this.working.grounding) {
+          const g = structuredClone(this.working.grounding);
+          g.mode = 'free';
+          this.executeOps([{ kind: 'set-grounding', grounding: g }], 'imagine freely');
+          this.flashHint('Free mode — the spec stays for reference; nothing is sourced.', 5000);
+          return;
+        }
+        const gq = groundingQuery(t, this.working);
+        if (gq && await this.beginGrounding(gq.query)) return;
+      }
       const plan = planSpatialCommand(t, this.working);
       if (plan) {
         const result = this.executePlan(plan, !from);

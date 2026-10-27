@@ -23,6 +23,7 @@ import { hashString } from './prng';
 import { migrateWorld } from './migrate';
 import { resolveObject } from './references';
 import { isMetric, formTransforms, spatialProblems } from './formLayout';
+import { groundingProblem, groundedObjects, verifyGrounding } from './grounding';
 import {
   SCHEMA_VERSION, GEN_VERSIONS, SCALE_METERS, EARTH_LAWS, LAW_PRESETS,
   WEATHER_STATES, SEASONS, emptyDeltas, validateSpec,
@@ -241,10 +242,33 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
     // does not bump the version
     const before = canonicalJSON(w);
     switch (i.type) {
+      case 'set-grounding':
+        if (!groundingProblem(i.grounding)) w.grounding = structuredClone(i.grounding);
+        break;
+      case 'build-grounded': {
+        const g = w.grounding;
+        if (!g || g.mode !== 'grounded') break;
+        const made = groundedObjects(g);
+        const old = new Map(w.objects.map((o) => [o.id, o]));
+        w.objects = [...w.objects.filter((o) => !g.ownedIds.includes(o.id)),
+          ...made.map((o) => ({ ...o, ...(old.get(o.id) ? {
+            descriptors: old.get(o.id)!.descriptors, material: old.get(o.id)!.material,
+            offset: old.get(o.id)!.offset, rotateY: old.get(o.id)!.rotateY,
+            sizeScale: old.get(o.id)!.sizeScale, label: old.get(o.id)!.label,
+          } : {}) }))];
+        w.subject ??= g.entity.label;
+        w.subjectId ??= entityId(w, 'subject');
+        w.subjectKind = g.entity.kind === 'block' ? 'place' : 'object';
+        w.representation = g.entity.kind === 'block' ? 'scene' : 'object';
+        g.ownedIds = made.map((o) => o.id);
+        g.verification = verifyGrounding(w, g);
+        g.status = g.verification.every((c) => c.passed) ? 'built' : 'needs_input';
+        break;
+      }
       case 'imagine': {
         if (w.subject && w.subject !== i.subject) {
           const { seed, entitySequence, participants } = w;
-          Object.assign(w, emptyWorld(seed), { subjectId: undefined, entitySequence, participants, development: undefined, product: undefined, facet: undefined, direction: undefined, perspective: undefined, experience: undefined });
+          Object.assign(w, emptyWorld(seed), { subjectId: undefined, entitySequence, participants, development: undefined, product: undefined, facet: undefined, direction: undefined, perspective: undefined, experience: undefined, grounding: undefined });
         }
         if (!w.subjectId || w.subject !== i.subject) w.subjectId = entityId(w, 'subject');
         w.subject = i.subject;

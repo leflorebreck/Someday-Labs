@@ -358,3 +358,34 @@
 .embed .embed-note { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; color: var(--fg-2); font-size: var(--t-14); }
 .embed-badge { position: absolute; bottom: var(--s-3); right: var(--s-3); display: flex; gap: var(--s-2); align-items: center; padding: 6px 10px; border-radius: var(--r-pill); background: var(--glass); border: 1px solid var(--hairline); font-size: var(--t-12); }
 .embed-badge a { color: var(--spark-b); text-decoration: none; }
+
+/* spec & sources — grounded creation (Section 8.8) */
+.ground-panel { position: absolute; right: var(--s-3); bottom: var(--s-4); z-index: 24; width: min(360px, 44vw); max-height: 70vh; overflow: auto; padding: var(--s-3); border-radius: var(--r-12); background: rgba(20,22,26,.92); backdrop-filter: blur(12px); border: 1px solid rgba(255,255,255,.08); display: flex; flex-direction: column; gap: var(--s-2); font: 400 var(--t-12)/1.4 var(--font-sans); color: var(--fg-1); }
+.ground-panel header { display: flex; align-items: baseline; gap: var(--s-2); }
+.ground-panel header strong { font-size: var(--t-14); }
+.ground-panel header .ground-kind { color: var(--fg-2); font-family: var(--font-mono); font-size: var(--t-11); margin-left: auto; }
+.ground-notice { color: var(--amber); font-size: var(--t-11); }
+.ground-row { display: grid; grid-template-columns: 18px 1fr 70px 34px 38px auto; gap: var(--s-1); align-items: center; padding: 2px 0; }
+.ground-row.conflict { outline: 1px solid rgba(255,180,60,.4); border-radius: 4px; padding: 3px; }
+.ground-origin { width: 16px; height: 16px; border-radius: 3px; text-align: center; font: 600 9px/16px var(--font-mono); }
+.ground-origin.sourced { background: rgba(90,200,120,.2); color: #7dd492; }
+.ground-origin.derived { background: rgba(90,160,220,.2); color: #7db8e8; }
+.ground-origin.assumed { background: rgba(220,170,70,.2); color: #d8b45a; }
+.ground-label { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ground-value { width: 100%; background: rgba(255,255,255,.06); border: 1px solid transparent; border-radius: 4px; color: var(--fg-0); font: 400 var(--t-12)/1 var(--font-mono); padding: 3px 4px; }
+.ground-value:focus { border-color: rgba(255,255,255,.25); outline: none; }
+.ground-unit, .ground-conf { color: var(--fg-2); font-family: var(--font-mono); font-size: var(--t-11); }
+.ground-flag { color: var(--amber); font-size: 9px; font-family: var(--font-mono); }
+.ground-conflict { grid-column: 1 / -1; color: #e8b07d; font-size: var(--t-11); font-family: var(--font-mono); }
+.ground-note { grid-column: 1 / -1; color: var(--fg-2); font-size: var(--t-11); }
+.ground-sources h4 { margin: var(--s-1) 0; font: 600 var(--t-11)/1 var(--font-mono); color: var(--fg-2); text-transform: uppercase; letter-spacing: .08em; }
+.ground-source { display: flex; flex-direction: column; }
+.ground-source a { color: #8fc4f0; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ground-source span { color: var(--fg-2); font-size: var(--t-10); font-family: var(--font-mono); }
+.ground-verify div.ok { color: #7dd492; font-size: var(--t-11); font-family: var(--font-mono); }
+.ground-verify div.bad { color: #e8836f; font-size: var(--t-11); font-family: var(--font-mono); }
+.ground-panel footer { display: flex; gap: var(--s-1); }
+.ground-panel footer button { flex: 1; padding: 6px; border-radius: 6px; border: 1px solid rgba(255,255,255,.12); background: rgba(255,255,255,.05); color: var(--fg-1); font: 500 var(--t-11)/1 var(--font-sans); cursor: pointer; }
+.ground-panel footer button.ground-build { background: rgba(90,200,120,.15); border-color: rgba(90,200,120,.3); }
+.ground-panel footer button:disabled { opacity: .35; cursor: default; }
+.ground-reopen { position: absolute; right: var(--s-3); bottom: var(--s-4); z-index: 24; padding: 6px 10px; border-radius: 8px; background: rgba(20,22,26,.9); border: 1px solid rgba(255,255,255,.1); color: var(--fg-2); font: 500 var(--t-11)/1 var(--font-mono); cursor: pointer; }

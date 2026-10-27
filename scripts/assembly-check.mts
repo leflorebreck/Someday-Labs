@@ -21,7 +21,7 @@ await page.route(/pollinations\.ai|googleapis\.com/, (r) => r.fulfill({ status: 
 // deterministic plans only — the LLM assembly proxy is optional;
 // offline, the deterministic domain plans own the parts list
 await page.route(/\/api\/imagine\//, (r) => r.fulfill({ status: 403, body: '{}' }));
-await page.goto('http://localhost:5199');
+await page.goto('http://localhost:5199/legacy');
 const input = page.getByRole('textbox', { name: 'Your thought' });
 const say = async (t: string, wait = 1800) => { await input.fill(t); await input.press('Enter'); await page.waitForTimeout(wait); };
 let pass = 0, fail = 0;

@@ -109,7 +109,7 @@ await page.route(/\/api\/imagine\/|pollinations\.ai|googleapis\.com/, (r) => {
   if (/\/represent|generateContent|pollinations/.test(r.request().url())) generationRequests++;
   return r.fulfill({ status: 503, contentType: 'application/json', body: '{"configured":false}' });
 });
-await page.goto('http://localhost:5199');
+await page.goto('http://localhost:5199/legacy');
 const input = page.getByRole('textbox', { name: 'Your thought' });
 const say = async (t: string) => { await input.fill(t); await input.press('Enter'); await page.waitForTimeout(1600); };
 await say('build me a two-stage rocket to reach 30 km');

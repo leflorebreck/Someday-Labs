@@ -22,7 +22,7 @@ const sayB = async (t: string, wait = 3000) => { await B.getByRole('textbox', { 
 const ok = (name: string, cond: boolean) => console.log(`${cond ? '✓' : '✗ FAIL'} ${name}`)
 
 // — DEMO 2, the collaborative sequence —
-await A.goto(URL, { waitUntil: 'networkidle' })
+await A.goto(URL + '/legacy', { waitUntil: 'networkidle' })
 await sayA('I want to open a tiny Italian restaurant in Oxford', 5000)
 
 // A opens the shared space, copies the link
@@ -75,6 +75,8 @@ ok('choice became a decision the idea remembers', (aDecisions ?? []).some((d: an
 await A.screenshot({ path: '/tmp/collab-05-chosen.png' })
 
 // talk log — the conversation lives in the space
+await A.keyboard.press('Escape')
+await A.waitForTimeout(400)
 await A.locator('.presence').click()
 await A.waitForTimeout(500)
 const talkLines = await A.locator('.talk-log p').count()

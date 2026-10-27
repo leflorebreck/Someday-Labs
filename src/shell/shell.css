@@ -272,7 +272,7 @@
 
 /* legacy wrapper */
 .legacy-mount { position: fixed; inset: 0; z-index: 5; }
-.legacy-back { position: fixed; top: 12px; right: 16px; z-index: 9999; }
+.legacy-back { position: fixed; top: 56px; right: 16px; z-index: 9999; }
 
 /* engine feedback — materializing + the empty invite */
 .materializing { position: absolute; top: var(--s-4); left: 50%; transform: translateX(-50%); z-index: 24; padding: 7px var(--s-4); border-radius: var(--r-pill); font: 500 var(--t-13)/1 var(--font-mono); color: var(--fg-1); display: flex; align-items: center; gap: var(--s-2); }

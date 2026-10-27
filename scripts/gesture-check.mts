@@ -7,7 +7,7 @@ const errs: string[] = [];
 page.on('pageerror', (e) => errs.push(e.message));
 await page.addInitScript(() => { (globalThis as any).__IMAGINE_CONSTRUCT = true; });
 await page.route(/pollinations\.ai|googleapis\.com/, (r) => r.fulfill({ status: 403, body: '{}' }));
-await page.goto('http://localhost:5199');
+await page.goto('http://localhost:5199/legacy');
 const input = page.getByRole('textbox', { name: 'Your thought' });
 await input.fill('imagine a small café with a marble bar and a round table');
 await input.press('Enter');

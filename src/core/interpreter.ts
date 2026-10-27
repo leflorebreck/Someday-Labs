@@ -9,6 +9,8 @@ import type { Interpretation, Intent, Mode, Environment, SubjectKind, WorldState
 import { findEntity, COLORS } from './world';
 import { parseAssumption, activeModelId } from '../sim/run';
 import { rocketScope } from '../construct/rocketAssembly';
+import { resolveObject } from './references';
+import { isMetric } from './formLayout';
 
 const PERSPECTIVES: Record<string, Perspective> = {
   observer: 'observer', owner: 'owner', founder: 'owner',
@@ -196,6 +198,13 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   let caption: string | undefined;
   const t = part;
   const w = ctx.world;
+  // These relationships need a metric placement solver. Do not let an
+  // unsupported placement turn into an interior/weather/appearance edit.
+  if (/^(?:put|place|set|move|build|create)\s+.+?\s+(?:inside|behind|underneath|between|next to|beside)\s+/.test(t)) {
+    const question = 'This spatial relationship is not supported yet. Nothing was moved; use a supported surface placement or an explicit terrain point.';
+    intents.push({ type: 'clarify', question });
+    return question;
+  }
   const inside = match(t, /^(?:show me|let'?s see|take me (?:to|into)|go (?:to|into))\s+(?:the\s+)?(kitchen|entrance|courtyard|dining room|bedroom|garden|terrace|lobby|back|front)$/);
   if (inside && ctx.hasSubject) {
     intents.push({ type: 'set-representation', kind: 'scene', facet: inside[1] });
@@ -707,7 +716,15 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     const n = +shove[2], dir = shove[3];
     const dx = /left/.test(dir) ? -n : /right/.test(dir) ? n : 0;
     const dz = /forward|closer/.test(dir) ? n : /back|away/.test(dir) ? -n : 0;
-    intents.push({ type: 'move-entity', match: shove[1].trim(), delta: [dx, 0, dz] });
+    const target = w ? resolveObject(w, shove[1]) : { error: 'Create an object first.' };
+    if ('error' in target) { intents.push({ type: 'clarify', question: target.error }); return target.error; }
+    const o = w!.objects.find((x) => x.id === target.id)!;
+    const offset = o.attachOffset ?? o.offset ?? [0, 0, 0];
+    if (!isMetric(o) && (Math.abs(offset[0] + dx) > 4 || Math.abs(offset[2] + dz) > 4)) {
+      const question = 'This studio move exceeds the current ±4 scene-unit range. Nothing was moved; terrain placement supports world coordinates.';
+      intents.push({ type: 'clarify', question }); return question;
+    }
+    intents.push({ type: 'move-entity', id: target.id, delta: [dx, 0, dz] });
     return `moved ${shove[1].trim()}`;
   }
   // measured scale — "make the table 1.5x bigger" / "twice as big"
@@ -726,13 +743,14 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   // the parent's assembly. Side-face drop, spoken.
   const attach = match(t, /\b(?:attach|mount|connect|join|fasten|fix|bolt|screw|weld|glue|hang)\s+(?:the\s+|a\s+|that\s+|this\s+)?([\w-][\w -]*?)\s+(?:to|onto|on|against)\s+(?:the\s+|a\s+|that\s+)?([\w-][\w -]*?)\s*$/);
   if (attach) {
-    const e = w ? findEntity(w, attach[1].trim()) : null;
-    const t2 = w ? findEntity(w, attach[2].trim()) : null;
-    const eo = e?.kind === 'object' ? w!.objects.find((o) => o.name === e.name) : null;
-    const to = t2?.kind === 'object' ? w!.objects.find((o) => o.name === t2.name) : null;
-    if (eo && to && eo.id !== to.id) {
-      intents.push({ type: 'attach-entity', id: eo.id, targetId: to.id });
-      return `attached ${eo.name} to ${to.name}`;
+    if (w) {
+      const eo = resolveObject(w, attach[1]), to = resolveObject(w, attach[2]);
+      const error = 'error' in eo ? eo.error : 'error' in to ? to.error : eo.id === to.id ? 'An object cannot attach to itself.' : null;
+      if (error) { intents.push({ type: 'clarify', question: error }); return error; }
+      if ('id' in eo && 'id' in to) {
+        intents.push({ type: 'attach-entity', id: eo.id, targetId: to.id });
+        return `attached ${eo.name} to ${to.name}`;
+      }
     }
   }
   // "detach the cushion", "unmount the shelf", "disconnect it"
@@ -746,13 +764,22 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   // put a thing on a thing — the drop-on-target gesture, spoken
   const placeOn = match(t, /\b(?:put|place|set|rest)\s+(?:the\s+|a\s+|that\s+|this\s+)?(\w[\w ]*?)\s+on(?:to)?\s+(?:the\s+|a\s+|that\s+|top of the\s+)?(\w[\w ]*?)\s*$/);
   if (placeOn) {
-    const e = w ? findEntity(w, placeOn[1]) : null;
-    const surf = w ? findEntity(w, placeOn[2]) : null;
-    const eo = e?.kind === 'object' ? w!.objects.find((o) => o.name === e.name) : null;
-    const so = surf?.kind === 'object' ? w!.objects.find((o) => o.name === surf.name) : null;
-    if (eo && so && eo.id !== so.id) {
-      intents.push({ type: 'place-on', id: eo.id, targetId: so.id });
-      return `${eo.name} on the ${so.name}`;
+    if (w) {
+      // Existing product presentation presets actually build these surfaces.
+      // Keep that workflow explicit; it does not resolve an authored object.
+      if (!w.generation && /^(?:it|this|that)$/.test(placeOn[1])
+        && /^(?:a |the )?(?:grocery shelf|shelf|marble (?:kitchen )?counter|walnut desk)$/.test(placeOn[2])
+        && 'error' in resolveObject(w, placeOn[2])) {
+        intents.push({ type: 'set-location', location: toTitle(placeOn[2]) });
+        return `presentation scene: ${placeOn[2]}`;
+      }
+      const eo = resolveObject(w, placeOn[1]), so = resolveObject(w, placeOn[2]);
+      const error = 'error' in eo ? eo.error : 'error' in so ? so.error : eo.id === so.id ? 'An object cannot rest on itself.' : null;
+      if (error) { intents.push({ type: 'clarify', question: error }); return error; }
+      if ('id' in eo && 'id' in so) {
+        intents.push({ type: 'place-on', id: eo.id, targetId: so.id });
+        return `${eo.name} on the ${so.name}`;
+      }
     }
   }
 

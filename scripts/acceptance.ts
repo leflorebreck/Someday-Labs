@@ -48,6 +48,253 @@ const say = (w: WorldState, t: string) => {
 };
 const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
 
+console.log('═══ EXECUTION RELIABILITY — references, placement, identity ═══');
+{
+  const { interpretWorldCommand } = await import('../src/core/commands');
+  const { applyOp, diffWorlds } = await import('../src/core/ops');
+  const { buildScene } = await import('../src/space/scene');
+  const { CommandBus } = await import('../src/shell/bus');
+  const w = emptyWorld(713);
+  w.subject = 'a workshop'; w.subjectId = 'workshop'; w.subjectKind = 'place';
+  w.objects = [
+    { id: 'chair', kind: 'object', name: 'chair', descriptors: ['red'], material: 'wood', sizeScale: 1.2 },
+    { id: 'bench', kind: 'object', name: 'workbench', descriptors: [] },
+    { id: 'globe', kind: 'object', name: 'snow globe', descriptors: [] },
+    { id: 'table1', kind: 'object', name: 'table', descriptors: [] },
+    { id: 'table2', kind: 'object', name: 'table', descriptors: [] },
+  ];
+  // Variations exercise real state, including zero and negative coordinates.
+  const locations: [string, string, [number, number]][] = [
+    ['put the chair here', 'chair', [12, 34]],
+    ['place my chair here', 'chair', [12, 34]],
+    ['set the chair down here', 'chair', [12, 34]],
+    ['plant the chair at this spot', 'chair', [12, 34]],
+    ['move the chair there', 'chair', [12, 34]],
+    ['drop the chair here', 'chair', [12, 34]],
+    ['put it here', 'workshop', [12, 34]],
+    ['place the workshop here', 'workshop', [12, 34]],
+    ['put the second table here', 'table2', [12, 34]],
+    ['put the first table here', 'table1', [12, 34]],
+    ['move the snow globe here', 'globe', [12, 34]],
+    ['place the chair at (0, 0)', 'chair', [0, 0]],
+    ['put the chair at (-1200.5, 2300)', 'chair', [-1200.5, 2300]],
+    ['set the chair at 25, -48', 'chair', [25, -48]],
+  ];
+  for (const [text, id, expected] of locations) {
+    const c = interpretWorldCommand(text, w, [12, 34]);
+    const next = c?.ops.length ? applyOp(w, { kind: 'batch', ops: c.ops }).world : w;
+    const spot = next.placements?.[id];
+    ok(text, !!spot && spot.x === expected[0] && spot.z === expected[1]
+      && JSON.stringify(next.objects) === JSON.stringify(w.objects.map((o) => o.id === id ? { ...o, v: (o.v ?? 0) + 1 } : o)));
+  }
+  for (const text of ['put the unicorn here', 'put the table here', 'place the missing engine here', 'put the third table here']) {
+    const c = interpretWorldCommand(text, w, [12, 34]);
+    ok(`${text} refuses without a fallback`, !!c && c.ops.length === 0 && !!c.caption && !w.placements);
+  }
+  for (const text of ['put the chair here', 'place it there', 'a lake here', 'raise this', 'dig here']) {
+    const c = interpretWorldCommand(text, w);
+    ok(`${text} requires a point`, !!c?.needsPoint && !c.ops.length);
+  }
+  for (const text of ['put the chair on the workbench', 'place the chair onto the workbench', 'rest the chair on the workbench']) {
+    const result = say(w, text).w;
+    const diff = diffWorlds(w, result);
+    const n = buildScene(result).nodes.find((x) => x.id === 'chair');
+    const before = buildScene(w).nodes.find((x) => x.id === 'chair');
+    ok(`${text} changes state, diff and geometry`, result.objects[0].placedOn === 'bench'
+      && diff.some((d) => d.field === 'placedOn') && !!n && !!before && n.position[1] > before.position[1]);
+  }
+  const surface = cloneWorld(w);
+  surface.objects = [
+    { id: 'a', kind: 'object', name: 'crate', descriptors: [], placedOn: 'b' },
+    { id: 'b', kind: 'object', name: 'crate', descriptors: [], placedOn: 'bar' },
+    { id: 'bar', kind: 'object', name: 'bar', descriptors: [] },
+  ];
+  const stacked = buildScene(surface).nodes;
+  const low = stacked.find((n) => n.id === 'b')!, high = stacked.find((n) => n.id === 'a')!;
+  // The bar top is at 1.06 + 0.09/2. Its 2.3-unit foot rail is
+  // horizontal; treating that length as height used to make objects float.
+  // Crate body extends 0.21 below its origin; lid reaches 0.26 above.
+  ok('rotated foot rail does not lift the support plane', Math.abs(low.position[1] - 0.21 - 1.105) < 1e-6);
+  ok('centered child bottom and unordered stacking chain stay in contact', Math.abs(high.position[1] - low.position[1] - 0.47) < 1e-6);
+  for (const text of ['place the engine inside the fuselage', 'move the chair behind the building',
+    'put the chair next to the workbench', 'create a platform underneath the machine',
+    'place the chair on the missing platform', 'attach the chair to the missing platform',
+    'put the table on the workbench', 'move the chair 20 meters left']) {
+    const r = say(w, text);
+    ok(`${text} reports a limitation without unrelated mutation`, r.intents.length === 1
+      && r.intents[0].type === 'clarify' && diffWorlds(w, r.w).length === 0
+      && JSON.stringify(r.w.environment) === JSON.stringify(w.environment));
+  }
+  const changed = applyOp(w, { kind: 'set-material', id: 'table2', material: 'matte black plastic', color: 'black' }).world;
+  ok('material+color target the second identity only', changed.objects[4].material === 'matte black plastic'
+    && changed.objects[4].descriptors.includes('black')
+    && JSON.stringify(changed.objects.slice(0, 4)) === JSON.stringify(w.objects.slice(0, 4)));
+  const removed = applyOp(changed, { kind: 'delete-entity', id: 'table2' }).world;
+  ok('delete removes only the specified identity', removed.objects.length === 4 && removed.objects.some((o) => o.id === 'table1'));
+  const unknown = applyOp(w, { kind: 'set-material', id: 'missing', material: 'gold', color: 'red' });
+  ok('stale material id cannot create a component or restyle subject', !unknown.diff.length
+    && JSON.stringify(unknown.world.objects) === JSON.stringify(w.objects)
+    && JSON.stringify(unknown.world.descriptors) === JSON.stringify(w.descriptors));
+  for (const op of [
+    { kind: 'place-object' as const, id: 'missing', at: [12, 34] as [number, number] },
+    { kind: 'place-object' as const, id: 'chair', at: [NaN, 34] as [number, number] },
+    { kind: 'place-object' as const, id: 'chair', at: [12, 34] as [number, number], yaw: Infinity },
+    { kind: 'transform-entity' as const, id: 'chair', rotateY: Infinity },
+    { kind: 'transform-entity' as const, id: 'chair', scale: -2 },
+  ]) ok(`invalid ${op.kind} cannot change state`, applyOp(w, op).diff.length === 0);
+
+  // Exercise the bus, not just the reducer: a missing placedOn diff used to
+  // make the shell and SDK silently discard an otherwise valid placement.
+  const history = H.emptyHistory();
+  H.commit(history, w, 'fixture');
+  const project = Projects.saveProject('placement regression', history, w);
+  const engine = new ImagineEngine();
+  const bus = new CommandBus(engine);
+  let current = w;
+  const off = engine.subscribe((s) => { bus.track(s); current = s.world; });
+  engine.resumeProject(project!.id);
+  const result = bus.apply({ kind: 'place-on', id: 'chair', targetId: 'bench' });
+  ok('bus commits a surface-only relationship', result.changed && current.objects[0].placedOn === 'bench');
+  engine.undo();
+  ok('placement undo restores the original relationship', !current.objects[0].placedOn);
+  engine.redo();
+  ok('placement redo restores the surface relationship', current.objects[0].placedOn === 'bench');
+  const { decodeProjectFile } = await import('../src/state/projects');
+  const restored = decodeProjectFile(engine.exportProjectFile('placed chair'));
+  ok('portable reload preserves identity, material, dimensions and placement', restored?.world.objects[0].id === 'chair'
+    && restored.world.objects[0].placedOn === 'bench' && restored.world.objects[0].sizeScale === 1.2
+    && restored.world.objects[0].material === 'wood');
+  off(); engine.dispose();
+  store.clear();
+}
+
+console.log('═══ METRIC MIGRATION + VERIFIED EXECUTION ═══');
+{
+  const { migrateWorld } = await import('../src/core/migrate');
+  const { formBounds, formTransforms } = await import('../src/core/formLayout');
+  const { buildScene } = await import('../src/space/scene');
+  const { createImagine } = await import('../src/sdk/index');
+  const legacy = emptyWorld(810);
+  legacy.schemaVersion = 1;
+  legacy.subject = 'a test housing'; legacy.subjectId = 'housing-root'; legacy.subjectKind = 'object';
+  legacy.objects = [{ id: 'housing', name: 'housing', kind: 'component', descriptors: [], parent: legacy.subjectId,
+    offset: [0.45, 0, 0], material: 'aluminum',
+    form: { shape: 'box', size: [2, 4, 2], position: [0, 2, 0] } }];
+  const original = JSON.stringify(legacy);
+  const migrated = migrateWorld(legacy);
+  ok('schema 1 offsets convert from stage units to meters', migrated.schemaVersion === 2
+    && migrated.objects[0].offset?.[0] === 2 && migrated.objects[0].spatial?.migratedDisplayScale === 0.225);
+  ok('migration is immutable and idempotent', JSON.stringify(legacy) === original
+    && JSON.stringify(migrateWorld(migrated)) === JSON.stringify(migrated));
+  const b = formBounds(migrated, 'housing')!;
+  const scene = buildScene(migrated).nodes.find((n) => n.id === 'housing')!;
+  ok('four-meter geometry stays four meters in the scene', b.max[1] - b.min[1] === 4
+    && scene.parts[0].size![1] * scene.scale * scene.heightScale === 4);
+  ok('migration preserves identity and material', migrated.objects[0].id === 'housing' && migrated.objects[0].material === 'aluminum');
+  const legacyUnknown = { ...legacy, objects: [{ id: 'u', name: 'banjo', kind: 'object', descriptors: [] }] };
+  ok('unknown legacy geometry is not mislabeled metric', migrateWorld(legacyUnknown).objects[0].spatial?.units === 'legacy-display');
+  const moved = say(migrated, 'move the housing 20 meters left').w;
+  ok('twenty-meter move is not clamped', Math.abs(formTransforms(moved).get('housing')!.position[0] - formTransforms(migrated).get('housing')!.position[0] + 20) < 1e-9);
+  const oldHistory = H.emptyHistory();
+  const oldNode = H.commit(oldHistory, legacy, 'legacy');
+  oldNode.world = legacy; // emulate an actual schema-1 file, not a fresh commit
+  const { decodeProjectFile, encodeProjectFile } = await import('../src/state/projects');
+  const restoredOld = decodeProjectFile(encodeProjectFile('old', legacy, oldHistory))!;
+  ok('portable migration covers every history node', restoredOld.world.schemaVersion === 2
+    && [...restoredOld.history.nodes.values()].every((n) => n.world.schemaVersion === 2 && n.world.objects[0].offset?.[0] === 2));
+  const malformed = structuredClone(migrated);
+  malformed.objects[0].spatial!.origin = [NaN, 0, 0];
+  ok('invalid spatial coordinates reject file import', decodeProjectFile(JSON.stringify({ v: 1, world: malformed })) === null);
+
+  store.clear();
+  const im = createImagine();
+  const make = im.execute('create a box named housing 2 m wide 4 m high 1 m deep');
+  const id = im.world().objects.find((o) => o.name === 'housing')!.id;
+  ok('A: create runs through the real engine and verifies commit', make?.status === 'succeeded' && make.changed
+    && make.validations.some((v) => v.step === 'commit' && v.passed) && im.world().subject === 'Spatial design');
+  const width = im.execute('make housing 15% wider but leave length unchanged');
+  const edited = im.world().objects.find((o) => o.id === id)!;
+  ok('A: width changes 15%, length and identity persist', width?.status === 'succeeded' && edited.form?.size[0] === 2.3
+    && edited.form.size[2] === 1 && edited.id === id);
+  const material = im.execute('change housing to matte black plastic');
+  const materialNode = buildScene(im.world()).nodes.find((n) => n.id === id)!;
+  ok('A: actual material and mesh finish change without resizing', material?.status === 'succeeded'
+    && im.world().objects.find((o) => o.id === id)!.material === 'matte black plastic'
+    && materialNode.parts[0].material.roughness >= 0.5 && materialNode.parts[0].material.metalness !== 1
+    && im.world().objects.find((o) => o.id === id)!.form!.size[0] === 2.3);
+  im.execute('create a platform named pad 8 m wide 1 m high 8 m deep');
+  const padId = im.world().objects.find((o) => o.name === 'pad')!.id;
+  im.apply({ kind: 'transform-entity', id: padId, rotateY: Math.PI / 2 });
+  const commands = [
+    'put housing on pad', 'place the housing onto the pad', 'set housing on top of pad',
+    'rest housing on the center of the pad', 'position housing to the left of pad',
+    'put housing to the right of pad', 'move housing behind pad', 'place housing in front of pad',
+    'put housing next to pad', 'set housing beside pad', 'place housing underneath pad',
+    'position housing under pad', 'put housing to the right of pad with 25 cm clearance',
+    'place housing behind pad with 2 m gap', 'move housing to the left of pad with 1 ft clearance',
+    'place housing at (0, 2, 0)', 'move housing at (20, 2, -10)', 'position housing at (-2000, 2, 3000)',
+    'set housing at (0.25, 2.5, -0.75)', 'put housing at (100, 5, 100)',
+  ];
+  for (const command of commands) {
+    const result = im.execute(command);
+    const state = im.world(), o = state.objects.find((o) => o.id === id)!;
+    const bounds = formBounds(state, id)!;
+    let correct = true;
+    const at = /at \(([^)]+)\)/.exec(command);
+    if (at) correct = sameBounds(formTransforms(state).get(id)!.position, at[1].split(',').map(Number));
+    else if (/\bon(?:to)?\b|\bon top of\b/.test(command)) correct = Math.abs(bounds.min[1] - 1) < 1e-6;
+    else if (/\bunder\b|underneath/.test(command)) correct = Math.abs(bounds.max[1] + 0.1) < 1e-6;
+    else {
+      const gap = /25 cm/.test(command) ? 0.25 : /2 m/.test(command) ? 2 : /1 ft/.test(command) ? 0.3048 : 0.1;
+      // Reference yaw is +90°: local right = world -Z, local front = +X.
+      if (/right|next to|beside/.test(command)) correct = Math.abs(bounds.max[2] + 4 + gap) < 1e-5;
+      else if (/left/.test(command)) correct = Math.abs(bounds.min[2] - 4 - gap) < 1e-5;
+      else if (/behind/.test(command)) correct = Math.abs(bounds.max[0] + 4 + gap) < 1e-5;
+      else if (/front/.test(command)) correct = Math.abs(bounds.min[0] - 4 - gap) < 1e-5;
+    }
+    ok(`C: ${command}`, correct && result?.status === 'succeeded'
+      && result.validations.every((v) => v.passed) && bounds.min.every(Number.isFinite)
+      && o.form?.size[0] === 2.3 && o.material === 'matte black plastic');
+  }
+  im.execute('put housing to the right of pad with 2 m gap');
+  const prior = formTransforms(im.world()).get(id)!.position;
+  im.apply({ kind: 'transform-entity', id: padId, delta: [20, 0, 0] });
+  const next = formTransforms(im.world()).get(id)!.position;
+  ok('C: persistent relative placement follows a moved reference', Math.abs(next[0] - prior[0] - 20) < 1e-5);
+  ok('C: right side uses the rotated reference frame', next[2] < formTransforms(im.world()).get(padId)!.position[2]);
+  const cycle = im.execute('place pad on housing');
+  ok('C: relationship cycles are rejected without mutation', cycle?.status === 'failed' && !cycle.changed
+    && !im.world().objects.find((o) => o.id === padId)?.spatial?.relation);
+  im.execute('create a shell named enclosure 10 m wide 10 m high 10 m deep');
+  const contained = im.execute('put housing inside enclosure');
+  ok('C: containment verifies envelope and discloses fidelity', contained?.status === 'succeeded'
+    && contained.warnings.some((x) => x.includes('wall thickness')));
+  const tooBig = im.execute('make housing 900% wider');
+  ok('C: failed dimension change preserves a valid containment', tooBig?.status === 'failed'
+    && im.world().objects.find((o) => o.id === id)!.form!.size[0] === 2.3);
+  const missing = im.execute('place unknown on pad');
+  // Unknown named objects on surfaces remain on the legacy clarification path;
+  // metric absolute references always return a structured unresolved result.
+  ok('unknown absolute reference returns requires_input', im.execute('place unknown at (1, 2, 3)')?.status === 'requires_input'
+    && (missing === null || !missing.changed));
+  const partial = im.execute('move housing at (12, 2, 15); put housing inside missing');
+  ok('successful dependencies survive partial failure', partial?.status === 'partially_succeeded'
+    && formTransforms(im.world()).get(id)!.position[0] === 12 && !!partial.recovery);
+  const retry = im.execute('put housing on pad');
+  ok('failed operation can be corrected without recreating objects', retry?.status === 'succeeded' && im.world().objects.some((o) => o.id === id));
+  im.undo();
+  ok('metric relationship undo restores the prior position', im.world().objects.find((o) => o.id === id)!.spatial?.origin?.[0] === 12);
+  im.redo();
+  ok('metric relationship redo restores reference identity', im.world().objects.find((o) => o.id === id)!.spatial?.relation?.targetId === padId);
+  const file = im.exportProject('metric assembly');
+  const im2 = createImagine();
+  im2.importProject(file);
+  ok('A/C: saved project restores geometry, relationships and material', JSON.stringify(im2.world().objects) === JSON.stringify(im.world().objects));
+  ok('A/C: restored rendered bounds match', sameBounds(formBounds(im.world(), id), formBounds(im2.world(), id)));
+  store.clear();
+}
+function sameBounds(a: unknown, b: unknown) { return JSON.stringify(a) === JSON.stringify(b); }
+
 console.log('═══ REFERENCE RESOLUTION ═══');
 {
   let w = emptyWorld(1);
@@ -656,11 +903,12 @@ console.log('\n═══ PRODUCT ASSEMBLY ═══');
   ok('assembly → scene nodes', spec.nodes.length === 2);
   ok('parts carry form', spec.nodes.every((n) => n.parts.length > 0));
   const [chassis, gauge] = spec.nodes;
-  // assembly nodes are normalized to scene units — extents carry n.scale.
-  // the gauge is rotated 90° about X so its vertical reach is size[2]
-  const chassisTop = chassis.position[1] + (chassis.parts[0].size![1] / 2) * chassis.scale;
-  const gaugeBottom = gauge.position[1] - (gauge.parts[0].size![2] / 2) * gauge.scale;
-  ok('child snapped to parent face', Math.abs(gaugeBottom - chassisTop) < 0.02);
+  // Authored metric geometry is authoritative. The renderer used to silently
+  // snap this intentionally separated child onto a face; attachment must now
+  // be an explicit constraint, rather than hidden movement in the renderer.
+  ok('authored parent-local position survives rendering', Math.abs(gauge.position[1] - chassis.position[1] - 0.3) < 1e-9
+    && Math.abs(gauge.position[2] - chassis.position[2] - 0.2) < 1e-9);
+  ok('assembly dimensions render in meters', chassis.scale === 1 && chassis.parts[0].size![1] * chassis.heightScale === 0.4);
   // a root part rests on the ground
   const chassisBottom = chassis.position[1] - (chassis.parts[0].size![1] / 2) * chassis.scale;
   ok('root grounded', Math.abs(chassisBottom) < 0.01);
@@ -3576,7 +3824,7 @@ console.log('\n═══ WORLD KERNEL — M1 canonical world model ═══');
   const legacy = { ...emptyWorld(1) } as Record<string, unknown>;
   delete legacy.schemaVersion; delete legacy.meta;
   const migrated = migrateWorld(legacy as never);
-  ok('legacy world gets schemaVersion + meta', migrated.schemaVersion === 1 && !!migrated.meta?.id);
+  ok('legacy world gets schemaVersion + meta', migrated.schemaVersion === 2 && !!migrated.meta?.id);
   ok('migration is idempotent', migrateWorld(migrated).meta?.id === migrated.meta?.id);
 
   // ── prng determinism ──

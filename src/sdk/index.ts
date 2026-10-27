@@ -8,9 +8,10 @@
 // ─────────────────────────────────────────────────────────────
 
 import { ImagineEngine, type Snapshot } from '../state/engine';
-import { applyIntents, cloneWorld } from '../core/world';
+import { cloneWorld } from '../core/world';
 import { interpretWorldCommand } from '../core/commands';
-import { applyOp, diffWorlds, diffCaption, opIntents, type Op, type DiffEntry } from '../core/ops';
+import { applyOp, diffCaption, type Op, type DiffEntry } from '../core/ops';
+import type { ExecutionResult } from '../core/execution';
 import { decodeProjectFile } from '../state/projects';
 import { adapter } from '../state/storage';
 import type { WorldState } from '../core/types';
@@ -31,7 +32,8 @@ export interface ImagineHandle {
   command(text: string): CommandResult | null;
 
   /** typed canonical ops — undoable, diffed, broadcast to a space if joined. */
-  apply(ops: Op | Op[], label?: string): ApplyResult;
+  apply(ops: Op | Op[], label?: string): ExecutionResult;
+  execute(text: string): ExecutionResult | null;
 
   /** dry-run an op without touching state. */
   preview(op: Op): ApplyResult | null;
@@ -58,17 +60,7 @@ export function createImagine(): ImagineHandle {
   engine.subscribe((s) => { last = s; });
   const latest = () => last!.world;
 
-  const apply = (ops: Op | Op[], label?: string): ApplyResult => {
-    const list = Array.isArray(ops) ? ops : [ops];
-    const before = latest();
-    if (!before || !list.length) return { changed: false, diff: [], caption: 'no change' };
-    const next = applyIntents(before, list.flatMap((o) => opIntents(o, before)));
-    const diff = diffWorlds(before, next);
-    if (!diff.length) return { changed: false, diff, caption: 'no change' };
-    engine.gesture(list.flatMap((o) => opIntents(o, before)), label ?? diffCaption(diff));
-    engine.broadcastOps(list, label ?? diffCaption(diff));
-    return { changed: true, diff, caption: label ?? diffCaption(diff) };
-  };
+  const apply = (ops: Op | Op[], label?: string): ExecutionResult => engine.executeOps(ops, label);
 
   return {
     world: () => cloneWorld(latest()),
@@ -78,16 +70,19 @@ export function createImagine(): ImagineHandle {
     say: (text) => engine.type(text),
 
     command(text) {
+      const spatial = engine.executeCommand(text);
+      if (spatial) return spatial;
       const before = latest();
       if (!before) return null;
       const wc = interpretWorldCommand(text, before);
       if (!wc) return null;
-      if (!wc.ops.length) return { caption: wc.caption, changed: false, diff: [] };
+      if (wc.needsPoint || !wc.ops.length) return { caption: wc.caption, changed: false, diff: [] };
       const r = apply(wc.ops, wc.caption);
       return { caption: r.caption, changed: r.changed, diff: r.diff };
     },
 
     apply,
+    execute: (text) => engine.executeCommand(text),
 
     preview(op) {
       const before = latest();

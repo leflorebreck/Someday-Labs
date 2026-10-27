@@ -37,7 +37,8 @@ function readAll(): SavedProject[] {
   try {
     const raw = localStorage.getItem(KEY);
     const arr = raw ? JSON.parse(raw) : [];
-    return Array.isArray(arr) ? arr.filter(validateProject).map((p) => ({ ...p, world: migrateWorld(p.world) })) : [];
+    return Array.isArray(arr) ? arr.filter(validateProject).map((p) => ({ ...p, world: migrateWorld(p.world),
+      nodes: p.nodes.map((n) => ({ ...n, world: migrateWorld(n.world) })) })) : [];
   } catch { return []; }
 }
 
@@ -93,7 +94,7 @@ export function deleteProject(id: string) {
 /** Rebuild a History from a saved project so work can resume. */
 export function projectToHistory(p: SavedProject): History {
   return {
-    nodes: new Map(p.nodes.map((n) => [n.id, { ...n }])),
+    nodes: new Map(p.nodes.map((n) => [n.id, { ...n, world: migrateWorld(n.world) }])),
     headId: p.headId,
     counter: p.nodes.length,
   };

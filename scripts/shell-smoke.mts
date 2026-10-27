@@ -355,6 +355,47 @@ await page.waitForSelector('.outline-row', { timeout: 20000 });
 await page.waitForTimeout(1000);
 const wResumed = await world();
 ok('opening resumes the saved world', wResumed.subject != null && (wResumed.objects?.length ?? 0) > 0, wResumed.subject ?? 'no subject');
+
+console.log('\n═══ PLACEMENT EXECUTION — state, scene, restoration ═══');
+await page.goto('http://localhost:5199/play?idea=' + encodeURIComponent('a small café with a marble bar and a round table'));
+await page.waitForFunction('window.__imagine?.engine["working"].objects.some(o => o.name === "table")', undefined, { timeout: 20000 });
+await page.waitForTimeout(1800);
+const placementBefore = await world();
+const tableId = placementBefore.objects.find((o: { name: string }) => o.name === 'table')!.id;
+const barId = placementBefore.objects.find((o: { name: string }) => o.name === 'bar')!.id;
+await page.screenshot({ path: 'docs/screens/after/execution-surface-before.png' });
+await page.locator('.command input').fill('put the table on the bar');
+await page.locator('.command input').press('Enter');
+await page.waitForFunction(({ id, target }) => {
+  const app = (window as any).__imagine;
+  return app.engine.working.objects.find((o: any) => o.id === id)?.placedOn === target;
+}, { id: tableId, target: barId });
+await page.waitForTimeout(1300);
+ok('spoken surface placement persists the relationship', (await world()).objects.find((o: any) => o.id === tableId)?.placedOn === barId);
+const contact = await page.evaluate(async ({ id, target }) => {
+  const { buildScene } = await import('/src/space/scene.ts');
+  const { three, nodeGroup } = await import('/src/space/render.ts');
+  const T = await three();
+  const spec = buildScene((window as any).__imagine.engine.working);
+  const child = await nodeGroup(T, spec.nodes.find((n: any) => n.id === id)!, spec);
+  const support = await nodeGroup(T, spec.nodes.find((n: any) => n.id === target)!, spec);
+  const a = new T.Box3().setFromObject(child), b = new T.Box3().setFromObject(support);
+  return a.min.y - b.max.y;
+}, { id: tableId, target: barId });
+ok('rendered meshes contact within 1 mm', Math.abs(contact) < 0.001, `gap ${contact}`);
+await page.screenshot({ path: 'docs/screens/after/execution-surface-after.png' });
+await page.locator('.command input').fill('place the engine inside the fuselage');
+await page.locator('.command input').press('Enter');
+await page.waitForTimeout(600);
+ok('missing containment target gives visible feedback', (await page.locator('.toast').allTextContents()).some((t) => t.includes('No object named') || t.includes('not supported')));
+ok('unsupported containment preserves the environment', JSON.stringify((await world()).environment) === JSON.stringify(placementBefore.environment));
+// ?idea= intentionally starts a new project on mount. Reload the ordinary
+// workspace URL to exercise persisted state instead of rerunning creation.
+await page.evaluate(() => history.replaceState(null, '', '/play'));
+await page.reload();
+await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 15000 });
+ok('surface relationship survives browser reload', (await world()).objects.find((o: any) => o.id === tableId)?.placedOn === barId);
+
 await page.goto('http://localhost:5199/legacy');
 await page.waitForTimeout(4500);
 await page.screenshot({ path: 'docs/screens/after/legacy-1440.png' });

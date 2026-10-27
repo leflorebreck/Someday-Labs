@@ -9,23 +9,37 @@
 import { SCHEMA_VERSION, type WorldMeta } from './worldmodel';
 import type { ImaginationState } from './types';
 import { hashString } from './prng';
+import { legacyDisplayScale, spatialProblems } from './formLayout';
 
 let counter = 0;
 const newId = (prefix: string) =>
   `${prefix}_${Date.now().toString(36)}_${(counter++).toString(36)}${Math.floor(Math.random() * 1e6).toString(36)}`;
 
 export function migrateWorld(w: ImaginationState): ImaginationState {
+  if (w.schemaVersion && w.schemaVersion > SCHEMA_VERSION) throw new Error('This project uses a newer schema.');
+  const problems = spatialProblems(w);
+  if (problems.length) throw new Error(problems[0]);
   if (w.schemaVersion === SCHEMA_VERSION && w.meta) return w;
-  const now = Date.now();
+  // A migration must be deterministic, including old files without metadata.
+  const now = 0;
   const meta: WorldMeta = w.meta ?? {
-    id: w.subjectId ?? `w_${hashString(w.subject ?? 'untitled').toString(36)}_${(now % 1e6).toString(36)}`,
+    id: w.subjectId ?? `w_${hashString(w.subject ?? 'untitled').toString(36)}_${w.seed}`,
     title: w.subject ?? 'untitled',
     originalIntent: w.subject ?? '',
     createdAt: now,
     updatedAt: now,
     packs: [],
   };
-  return { ...w, schemaVersion: SCHEMA_VERSION, meta };
+  const oldScale = legacyDisplayScale(w);
+  const objects = w.objects.map((o) => {
+    if (o.spatial) return o;
+    if (!o.form) return { ...o, spatial: { version: 1 as const, units: 'legacy-display' as const } };
+    const convert = (v: [number, number, number]) => v.map((x) => x / oldScale) as [number, number, number];
+    return { ...o, spatial: { version: 1 as const, units: 'm' as const, migratedDisplayScale: oldScale },
+      ...(o.offset ? { offset: convert(o.offset) } : {}),
+      ...(o.attachOffset ? { attachOffset: convert(o.attachOffset) } : {}) };
+  });
+  return { ...w, schemaVersion: SCHEMA_VERSION, meta, objects };
 }
 
 /** mint a fresh entity/delta id — world deltas and pack entities

@@ -21,6 +21,8 @@ import { compareSims } from '../sim/compare';
 import { canonicalJSON } from './hash';
 import { hashString } from './prng';
 import { migrateWorld } from './migrate';
+import { resolveObject } from './references';
+import { isMetric, formTransforms, spatialProblems } from './formLayout';
 import {
   SCHEMA_VERSION, GEN_VERSIONS, SCALE_METERS, EARTH_LAWS, LAW_PRESETS,
   WEATHER_STATES, SEASONS, emptyDeltas, validateSpec,
@@ -312,8 +314,9 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         w.environment.era = i.era;
         break;
       case 'add-object': {
+        if (i.object.id && w.objects.some((o) => o.id === i.object.id)) break;
         if (!w.objects.some((o) => o.name === i.object.name))
-          w.objects.push({ ...i.object, id: entityId(w, 'object'), v: 1, parent: i.object.parent === 'subject' ? w.subjectId : w.objects.find((o) => o.name === i.object.parent)?.id ?? i.object.parent });
+          w.objects.push({ ...i.object, id: i.object.id ?? entityId(w, 'object'), v: 1, parent: i.object.parent === 'subject' ? w.subjectId : w.objects.find((o) => o.name === i.object.parent)?.id ?? i.object.parent });
         else {
           const o = w.objects.find((o) => o.name === i.object.name)!;
           i.object.descriptors.forEach((d) => attribute(o.descriptors, d));
@@ -323,15 +326,49 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         break;
       }
       case 'remove-object': {
-        const gone = new Set(w.objects.filter((o) => o.name.includes(i.match) || i.match.includes(o.name)).map((o) => o.id));
+        const gone = new Set(w.objects.filter((o) => i.id !== undefined ? o.id === i.id : o.name.includes(i.match) || i.match.includes(o.name)).map((o) => o.id));
+        const transforms = formTransforms(w);
         w.objects = w.objects.filter((o) => !gone.has(o.id));
         // structural honesty — relationships to a deleted entity die
         // with it; nothing may point at a ghost id
         for (const o of w.objects) {
+          if (o.spatial?.relation && gone.has(o.spatial.relation.targetId)) {
+            o.spatial = { version: 1, units: 'm', origin: transforms.get(o.id)?.position };
+            delete o.offset;
+            bump(o);
+          }
           if (o.placedOn && gone.has(o.placedOn)) { delete o.placedOn; bump(o); }
           if (o.parent && gone.has(o.parent) && o.parent !== w.subjectId) { delete o.parent; delete o.attachOffset; delete o.attachYaw; bump(o); }
         }
         break;
+      }
+      case 'position-metric': {
+        const o = w.objects.find((x) => x.id === i.id);
+        if (!o?.form || !isMetric(o) || !canMove(w, o.id)) break;
+        if (i.at && (i.at.length !== 3 || !i.at.every(Number.isFinite))) break;
+        if (!!i.at === !!i.relation) break;
+        const saved = structuredClone(o);
+        o.spatial = { version: 1, units: 'm', ...(i.at ? { origin: [...i.at] as [number, number, number] } : { relation: i.relation }) };
+        delete o.parent; delete o.placedOn; delete o.attachOffset; delete o.attachYaw; delete o.offset;
+        const errors = spatialProblems(w);
+        if (errors.length) {
+          for (const k of Object.keys(o)) delete (o as unknown as Record<string, unknown>)[k];
+          Object.assign(o, saved); w.narrative.events.push(errors[0]); break;
+        }
+        bump(o); break;
+      }
+      case 'dimension-metric': {
+        const o = w.objects.find((x) => x.id === i.id);
+        // Shape profiles need a shape-aware edit; resizing their size label
+        // without scaling the profile would be a false geometry change.
+        if (!o?.form || !isMetric(o) || !canMove(w, o.id) || !['box', 'cylinder', 'sphere'].includes(o.form.shape)) break;
+        if (i.size.length !== 3 || !i.size.every((v) => Number.isFinite(v) && v > 0 && v <= 1e6)) break;
+        if (o.form.shape === 'sphere' && !i.size.every((v) => v === i.size[0])) break;
+        if (o.form.shape === 'cylinder' && i.size[0] !== i.size[2]) break;
+        const previous = o.form.size;
+        o.form.size = [...i.size];
+        if (spatialProblems(w).length) { o.form.size = previous; break; }
+        bump(o); break;
       }
       case 'add-character': {
         const c: Character = { ...i.character, id: entityId(w, 'character') };
@@ -384,6 +421,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         break;
       }
       case 'move-entity': {
+        if (i.delta.length !== 3 || !i.delta.every(Number.isFinite)) break;
         // a pointer drag made canonical — a scene-space offset on
         // the entity's computed position. Floor drags only: y is
         // the domain's business, not the hand's.
@@ -394,7 +432,13 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
           w.narrative.events.push(`${o.name} sits where the design puts it — resize the parameters instead`);
           break;
         }
-        const cl = (v: number) => Math.max(-4, Math.min(4, +v.toFixed(3)));
+        const cl = (v: number) => isMetric(o) ? +v.toFixed(6) : Math.max(-4, Math.min(4, +v.toFixed(3)));
+        if (o.spatial?.relation) {
+          const at = formTransforms(w).get(o.id)?.position;
+          if (!at) break;
+          o.spatial = { version: 1, units: 'm', origin: at };
+          delete o.offset;
+        }
         if (o.parent && o.parent !== w.subjectId && o.attachOffset) {
           // attached — the drag slides it along its parent, it doesn't
           // leave the join. Structural membership is explicit, not
@@ -406,13 +450,15 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
           break;
         }
         const [ox, oy, oz] = o.offset ?? [0, 0, 0];
-        o.offset = [cl(ox + i.delta[0]), oy, cl(oz + i.delta[2])];
+        o.offset = [cl(ox + i.delta[0]), isMetric(o) ? cl(oy + i.delta[1]) : oy, cl(oz + i.delta[2])];
         delete o.placedOn;              // a floor drag lifts it off whatever it sat on
         bump(o);
         w.narrative.events.push(`moved ${o.name}`);
         break;
       }
       case 'resize-entity': {
+        if (i.factor !== undefined && (!Number.isFinite(i.factor) || i.factor <= 0)) break;
+        if (i.value !== undefined && !Number.isFinite(i.value)) break;
         const o = (i.id ? w.objects.find((x) => x.id === i.id) : null)
           ?? (i.match ? w.objects.find((x) => x.name === i.match || x.name.includes(i.match!) || i.match!.includes(x.name)) : null);
         if (!o) break;
@@ -433,6 +479,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         break;
       }
       case 'rotate-entity': {
+        if (!Number.isFinite(i.delta)) break;
         const o = (i.id ? w.objects.find((x) => x.id === i.id) : null)
           ?? (i.match ? w.objects.find((x) => x.name === i.match || x.name.includes(i.match!) || i.match!.includes(x.name)) : null);
         if (!o) break;
@@ -441,9 +488,9 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
           break;
         }
         // normalize to (-π, π] so the field stays small and hashable
-        let r = (o.rotateY ?? 0) + i.delta;
-        while (r > Math.PI) r -= 2 * Math.PI;
-        while (r <= -Math.PI) r += 2 * Math.PI;
+        let r = ((o.rotateY ?? 0) + i.delta) % (2 * Math.PI);
+        if (r > Math.PI) r -= 2 * Math.PI;
+        if (r <= -Math.PI) r += 2 * Math.PI;
         o.rotateY = +r.toFixed(4);
         bump(o);
         w.narrative.events.push(`turned ${o.name} ${Math.round(i.delta * 180 / Math.PI)}°`);
@@ -534,11 +581,14 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         // plant an assembly into a generated world — placement keys on
         // the ROOT id, which may be the subject itself (subjects have
         // no object row; their parts hang off subjectId)
-        const o = (i.id ? w.objects.find((x) => x.id === i.id) : null)
-          ?? (i.match ? w.objects.find((x) => x.name === i.match || x.name.includes(i.match!) || i.match!.includes(x.name)) : null)
-          ?? (w.subjectId ? { id: w.subjectId } as WorldObject : null);
+        const resolved = i.id !== undefined ? null : resolveObject(w, i.match ?? 'it', true);
+        const id = i.id ?? (resolved && 'id' in resolved ? resolved.id : undefined);
+        const o = id && id === w.subjectId ? { id, name: w.subject } : w.objects.find((x) => x.id === id);
         if (!o) { w.narrative.events.push('place — nothing to place'); break; }
-        const rootId = o.id === w.subjectId ? w.subjectId : topAncestor(w, o.id);
+        if (i.at.length !== 2 || !i.at.every(Number.isFinite) || (i.yaw !== undefined && !Number.isFinite(i.yaw))) {
+          w.narrative.events.push('place — coordinates and yaw must be finite'); break;
+        }
+        const rootId = o.id === w.subjectId ? o.id : topAncestor(w, o.id);
         w.placements ??= {};
         w.placements[rootId] = { x: i.at[0], z: i.at[1], yaw: i.yaw ?? 0 };
         bump(w.objects.find((x) => x.id === rootId));
@@ -546,10 +596,10 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         break;
       }
       case 'unplace-object': {
-        const o = (i.id ? w.objects.find((x) => x.id === i.id) : null)
-          ?? (i.match ? w.objects.find((x) => x.name === i.match || x.name.includes(i.match!) || i.match!.includes(x.name)) : null)
-          ?? (w.subjectId ? { id: w.subjectId } as WorldObject : null);
-        const rootId = o ? (o.id === w.subjectId ? w.subjectId : topAncestor(w, o.id)) : null;
+        const resolved = i.id !== undefined ? null : resolveObject(w, i.match ?? 'it', true);
+        const id = i.id ?? (resolved && 'id' in resolved ? resolved.id : undefined);
+        const o = id && id === w.subjectId ? { id, name: w.subject } : w.objects.find((x) => x.id === id);
+        const rootId = o ? (o.id === w.subjectId ? o.id : topAncestor(w, o.id)) : null;
         if (rootId && w.placements?.[rootId]) {
           delete w.placements[rootId];
           w.narrative.events.push(`${o!.name} is back in the scene`);
@@ -649,6 +699,11 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         break;
       }
       case 'use-material': {
+        if (i.id !== undefined) {
+          const o = w.objects.find((x) => x.id === i.id);
+          if (o && o.material !== i.material) { o.material = i.material; bump(o); }
+          break;
+        }
         // stated material command — write it onto the components it
         // belongs to. accents touch detail parts; "use X" restyles the
         // body (shell/structure), never the contents or the glazing;
@@ -684,6 +739,14 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         break;
       }
       case 'set-color': {
+        if (i.id !== undefined) {
+          const o = w.objects.find((x) => x.id === i.id);
+          if (o) {
+            o.descriptors = o.descriptors.filter((d) => !COLORS.has(d));
+            push(o.descriptors, i.color); bump(o);
+          }
+          break;
+        }
         const e = findEntity(w, i.match);
         const target = e?.kind === 'object'
           ? w.objects.find((o) => o.name === e.name)

@@ -353,6 +353,11 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
 
   const runCommand = (text: string) => {
     if (!text.trim()) return;
+    const execution = engine.executeCommand(text);
+    if (execution) {
+      sayResult(execution.caption, execution.changed, 6000);
+      return;
+    }
     const before = worldRef.current;
     // a generated world answers world-shaped commands first — the
     // object interpreter stays as the fallback for everything else
@@ -380,7 +385,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       // M10 — "drop it" releases the placed assembly above its seat;
       // Rapier settles it on the real terrain heightfield (labeled
       // rigid-body physics, not a recorded solver run)
-      if (/^(?:drop|let it fall|drop the)\b/i.test(text.trim())) {
+      if (/^(?:drop (?:it|the .+)|let it fall)$/i.test(text.trim()) && !/\b(?:here|there|on|at|inside|next to)\b/i.test(text)) {
         const wv = worldView();
         void wv?.dropPlaced().then((ok) => {
           sayResult(ok ? 'dropped — Rapier rigid body' : 'nothing to drop', false, 3200);
@@ -399,9 +404,9 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       }
       const wc = interpretWorldCommand(text, before, at ?? undefined);
       if (wc) {
-        if (!wc.ops.length) { toast(wc.caption, { tone: 'warn' }); return; }
+        if (wc.needsPoint || !wc.ops.length) { toast(wc.caption, { tone: 'warn' }); return; }
         const r = bus.apply(wc.ops, wc.caption);
-        sayResult(r.caption, true, 5200);
+        sayResult(r.caption, r.changed, 5200);
         return;
       }
     }

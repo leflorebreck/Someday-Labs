@@ -11,6 +11,9 @@ import type { Environment, Intent, WorldObject, WorldState } from './types';
 import { applyIntents } from './world';
 
 export type Op =
+  | { kind: 'begin-design'; subject: string }
+  | { kind: 'position-metric'; id: string; at?: [number, number, number]; relation?: NonNullable<WorldObject['spatial']>['relation'] }
+  | { kind: 'dimension-metric'; id: string; size: [number, number, number] }
   | { kind: 'transform-entity'; id: string; delta?: [number, number, number]; rotateY?: number; scale?: number }
   | { kind: 'set-param'; key: string; value: number }
   | { kind: 'duplicate-entity'; id: string; delta?: [number, number, number]; targetId?: string }
@@ -66,6 +69,9 @@ const nameOf = (w: WorldState, id: string) => w.objects.find((o) => o.id === id)
 
 export function opIntents(op: Op, world: WorldState): Intent[] {
   switch (op.kind) {
+    case 'begin-design': return world.subject ? [] : [{ type: 'imagine', subject: op.subject, kind: 'object' }];
+    case 'position-metric': return [{ type: 'position-metric', id: op.id, at: op.at, relation: op.relation }];
+    case 'dimension-metric': return [{ type: 'dimension-metric', id: op.id, size: op.size }];
     case 'transform-entity': {
       const out: Intent[] = [];
       // below the pointer's own click-vs-drag guard, a gesture is a
@@ -82,15 +88,14 @@ export function opIntents(op: Op, world: WorldState): Intent[] {
     case 'duplicate-entity':
       return [{ type: 'duplicate-entity', id: op.id, delta: op.delta, targetId: op.targetId }];
     case 'delete-entity':
-      return [{ type: 'remove-object', match: nameOf(world, op.id) }];
+      return [{ type: 'remove-object', id: op.id, match: nameOf(world, op.id) }];
     case 'add-entity': {
-      const { id: _id, ...rest } = op.object;
-      return [{ type: 'add-object', object: rest }];
+      return [{ type: 'add-object', object: op.object }];
     }
     case 'set-material': {
       const out: Intent[] = [];
-      if (op.material) out.push({ type: 'use-material', material: op.material, scope: 'all', match: nameOf(world, op.id) });
-      if (op.color) out.push({ type: 'set-color', match: nameOf(world, op.id), color: op.color });
+      if (op.material) out.push({ type: 'use-material', id: op.id, material: op.material, scope: 'all', match: nameOf(world, op.id) });
+      if (op.color) out.push({ type: 'set-color', id: op.id, match: nameOf(world, op.id), color: op.color });
       return out;
     }
     case 'set-environment':
@@ -143,10 +148,11 @@ export function opIntents(op: Op, world: WorldState): Intent[] {
 
 // ── structural diff — what the operation actually changed ────
 
-const TRANSFORM_FIELDS = ['offset', 'rotateY', 'sizeScale', 'parent', 'attachOffset', 'attachYaw'] as const;
+const TRANSFORM_FIELDS = ['offset', 'rotateY', 'sizeScale', 'parent', 'placedOn', 'attachOffset', 'attachYaw', 'spatial', 'form'] as const;
 
 export function diffWorlds(a: WorldState, b: WorldState): DiffEntry[] {
   const out: DiffEntry[] = [];
+  if (a.subject !== b.subject) out.push({ field: 'subject', before: a.subject, after: b.subject });
   const byId = new Map(a.objects.map((o) => [o.id, o]));
   const bIds = new Set(b.objects.map((o) => o.id));
   for (const o of b.objects) {
@@ -214,6 +220,8 @@ export function applyOp(world: WorldState, op: Op): OpResult {
 export function invertOp(world: WorldState, op: Op): Op[] {
   const obj = (id: string) => world.objects.find((o) => o.id === id);
   switch (op.kind) {
+    case 'begin-design': return [];
+    case 'position-metric': case 'dimension-metric': return []; // exact undo uses existing history
     case 'transform-entity': {
       if (!obj(op.id)) return [];
       const inv: Op = { kind: 'transform-entity', id: op.id };
@@ -310,6 +318,9 @@ export function diffCaption(diff: DiffEntry[]): string {
   const bits = diff.slice(0, 3).map((d) => {
     const who = d.entityName ?? d.entity ?? d.field.split('.')[0];
     if (d.field === 'objects') return d.after === 'added' ? `+${who}` : `−${who}`;
+    if (d.field === 'placedOn') return d.after ? `${who} placed on a surface` : `${who} lifted off its surface`;
+    if (d.field === 'form') return `${who} geometry updated`;
+    if (d.field === 'spatial') return `${who} placement updated`;
     const fmt = (v: unknown) => Array.isArray(v) ? v.map((n) => (+n).toFixed(2)).join(',') : v == null ? '—' : String(v);
     return `${who} ${d.field} ${fmt(d.before)} → ${fmt(d.after)}`;
   });

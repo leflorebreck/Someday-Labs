@@ -6,7 +6,7 @@
 // serializes through history, projects, and share links untouched.
 // ─────────────────────────────────────────────────────────────
 
-export const SCHEMA_VERSION = 1;
+export const SCHEMA_VERSION = 2;
 
 export interface WorldMeta {
   id: string;

@@ -10,7 +10,8 @@ import type { WorldState, Mode, Intent, FailureKind, RenderOperation, Representa
 import { interpret } from '../core/interpreter';
 import { semanticInterpret, activeInterpreterId } from '../core/semantic';
 import { applyIntents, emptyWorld, cloneWorld, restyleProductComponents } from '../core/world';
-import { opIntents, type Op } from '../core/ops';
+import { opIntents, diffWorlds, type Op } from '../core/ops';
+import { evaluateExecution, planOperations, planSpatialCommand, type ExecutionPlan, type ExecutionResult } from '../core/execution';
 import * as H from '../core/history';
 import type { VersionNode } from '../core/history';
 import { compilePrompt, represent } from '../generation/prompt';
@@ -519,6 +520,49 @@ export class ImagineEngine {
   }
 
   // ── observability ───────────────────────────────────────
+  /** Verified operations use the same gesture/history/render path as the hand.
+   * Each dependency commits only after pure validation and state verification. */
+  executePlan(plan: ExecutionPlan, replicate = true): ExecutionResult {
+    const before = this.working;
+    const preview = evaluateExecution(before, plan);
+    if (preview.result.changed) {
+      // one plan = one history step: convert each op against the
+      // evolving simulated state, then apply the batch in a single
+      // gesture so undo restores the whole operation at once
+      let sim = this.working;
+      const intents: Intent[] = [];
+      for (const op of preview.ops) {
+        const its = opIntents(op, sim);
+        intents.push(...its);
+        sim = applyIntents(sim, its);
+      }
+      if (intents.length) this.gesture(intents, plan.label);
+      if (replicate) this.broadcastOps(preview.ops, plan.label);
+    }
+    const actual = diffWorlds(before, this.working);
+    const result = { ...preview.result, changed: actual.length > 0, diff: actual,
+      changedObjects: [...new Set(actual.flatMap((d) => d.entity ? [d.entity] : []))] };
+    if (JSON.stringify(actual) !== JSON.stringify(preview.result.diff)) {
+      result.status = result.changed ? 'partially_succeeded' : 'failed';
+      result.caption = 'The applied state differs from the execution plan.';
+      result.validations.push({ step: 'commit', passed: false, detail: result.caption });
+    } else result.validations.push({ step: 'commit', passed: true, detail: 'Observed committed state matches the verified plan.' });
+    this.trace('execution', JSON.stringify(result));
+    return result;
+  }
+
+  executeOps(ops: Op | Op[], label = ''): ExecutionResult {
+    return this.executePlan(planOperations(Array.isArray(ops) ? ops : [ops], label));
+  }
+
+  executeCommand(text: string): ExecutionResult | null {
+    const plan = planSpatialCommand(text, this.working);
+    if (!plan) return null;
+    const result = this.executePlan(plan);
+    this.flashHint(result.caption, 6000);
+    return result;
+  }
+
   private trace(kind: string, detail: string) {
     this.traceLog.push({ t: Date.now(), kind, detail });
     if (this.traceLog.length > 300) this.traceLog.shift();
@@ -568,12 +612,18 @@ export class ImagineEngine {
     if (from) this.pushTalk(from.name, t, false);
     else {
       this.pushTalk(this.session?.me.name ?? 'You', t, true);
-      this.session?.say(t, this.history.headId);
     }
 
     // final: route through the semantic adapter chain (LLM if configured, rules always)
     this.inputQueue = this.inputQueue.then(async () => {
       if (seq !== this.inputSeq) return;
+      const plan = planSpatialCommand(t, this.working);
+      if (plan) {
+        const result = this.executePlan(plan, !from);
+        this.flashHint(result.caption, 6000);
+        return;
+      }
+      if (!from) this.session?.say(t, this.history.headId);
       this.interpreting = true;
       this.notify();
       this.trace('utterance', t);

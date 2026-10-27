@@ -11,6 +11,7 @@ import type { Season, TerrainCharacter, WeatherState, WorldSpec } from './worldm
 import { defaultSpec, validateSpec } from './worldmodel';
 import { prng, hashString } from './prng';
 import { parseChallenge, isChallengeClear } from './challenge';
+import { resolveObject } from './references';
 
 export interface WorldCommand {
   ops: Op[];
@@ -94,6 +95,23 @@ export function interpretWorldCommand(text: string, world: WorldState, at?: [num
   const t = text.toLowerCase().trim();
   if (!t) return null;
 
+  // Resolve placement before environmental words: a "snow globe" is an
+  // object, not a request for snow. Missing points never become the origin.
+  const place = /^(?:put|place|set|plant|drop|move)\s+(.+?)\s+(here|there|down|down here|at this spot|in the world|at\s+\(?\s*(-?\d+(?:\.\d+)?)\s*,\s*(-?\d+(?:\.\d+)?)\s*\)?)\s*[.!]?$/.exec(t);
+  if (place) {
+    const target = resolveObject(world, place[1], true);
+    if ('error' in target) return { ops: [], caption: target.error };
+    const point: [number, number] | undefined = place[3] !== undefined ? [+place[3], +place[4]] : at;
+    if (!point) return { ops: [], caption: 'Choose a terrain point first, or specify an (x, z) location in meters.', needsPoint: true };
+    if (point.length !== 2 || !point.every(Number.isFinite)) return { ops: [], caption: 'Placement coordinates must be finite meters.' };
+    return { ops: [{ kind: 'place-object', id: rootOf(world.objects, target.id), at: point }],
+      caption: `${target.name} placed` };
+  }
+  // Object edits must reach the object interpreter rather than weather,
+  // terrain, or time rules matching words inside the object's name.
+  if (/^(?:move|shift|slide|drag|nudge|relocate|put|place|set|rest|attach|mount|connect|rotate|resize|scale)\s/.test(t)
+    && !/^set (?:the )?(?:time|weather|season|climate)\b/.test(t)) return null;
+
   // surprise me — a whole new world, seed fresh
   if (/\bsurprise|random world|something else|new world\b/.test(t)) {
     const seed = Math.floor(prng(hashString(t) ^ Date.now())() * 1e9);
@@ -167,12 +185,15 @@ export function interpretWorldCommand(text: string, world: WorldState, at?: [num
   // positioned edits — "a lake here", "raise this"
   const pos = at ?? [0, 0] as [number, number];
   if (/\blake|pond\b/.test(t)) {
+    if (!at) return { ops: [], caption: 'Choose a terrain point for the lake first.', needsPoint: true };
     return { ops: [{ kind: 'water-edit', edit: { id: `w${hashString(t) % 1e6}`, kind: 'lake', center: pos, radius: 40 } }], caption: 'a lake', needsPoint: !at };
   }
   if (/\braise|lift|hill here|bump\b/.test(t)) {
+    if (!at) return { ops: [], caption: 'Choose a terrain point to raise first.', needsPoint: true };
     return { ops: [{ kind: 'sculpt-terrain', stroke: { id: `s${hashString(t) % 1e6}`, tool: 'raise', center: pos, radius: 30, strength: 12, falloff: 'smooth' } }], caption: 'raised the land', needsPoint: !at };
   }
   if (/\blower|dig|dip\b/.test(t)) {
+    if (!at) return { ops: [], caption: 'Choose a terrain point to lower first.', needsPoint: true };
     return { ops: [{ kind: 'sculpt-terrain', stroke: { id: `s${hashString(t) % 1e6}`, tool: 'lower', center: pos, radius: 30, strength: 12, falloff: 'smooth' } }], caption: 'lowered the land', needsPoint: !at };
   }
   if (/\bflatten|level\b/.test(t) && at) {
@@ -191,20 +212,6 @@ export function interpretWorldCommand(text: string, world: WorldState, at?: [num
     return { ops: [], caption: `no region named “${regenMatch[1]}”` };
   }
 
-  // place a built thing — "put the rocket here" / "set the chair
-  // down here". The assembly roots on the terrain at the look point.
-  const placeMatch = /\b(?:put|place|set|plant|drop)\s+(?:the\s+|my\s+|a\s+)?(\w[\w -]{0,28}?)\s+(?:here|there|down|at this spot|in the world)\b/.exec(t);
-  if (placeMatch && world.objects.length) {
-    // resolve by name; vague referents ("it") land on the subject —
-    // subjects have no object row, so pass subjectId as the root id
-    const named = world.objects.find((o) => o.name === placeMatch[1] || o.name.includes(placeMatch[1]) || placeMatch[1].includes(o.name));
-    const rootId = named ? rootOf(world.objects, named.id) : world.subjectId;
-    if (rootId) {
-      const caption = named?.name ?? world.objects.find((o) => o.id === rootId)?.name ?? 'subject';
-      return { ops: [{ kind: 'place-object', id: rootId, at: pos }], caption: `${caption} placed`, needsPoint: !at };
-    }
-    return { ops: [], caption: `nothing called “${placeMatch[1]}” to place` };
-  }
   const takeOut = /\b(?:take|pull|remove)\s+(?:the\s+|my\s+)?(\w[\w -]{0,28}?)\s+(?:out of the world|back out)\b/.exec(t);
   if (takeOut) {
     return { ops: [{ kind: 'unplace-object', match: takeOut[1] }], caption: `out of the world` };

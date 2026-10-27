@@ -40,6 +40,22 @@ export interface ComponentForm {
 }
 
 export interface WorldObject extends Entity {
+  /** Schema 2: form geometry and transform fields are in meters. Unknown
+   * legacy primitives retain display units until explicitly dimensioned.
+   * offset/rotateY/sizeScale remain the ONLY writable transform values. */
+  spatial?: {
+    version: 1;
+    units: 'm' | 'legacy-display';
+    /** Absolute base replaces form/layout positioning; offset remains a delta. */
+    origin?: [number, number, number];
+    relation?: {
+      kind: 'on' | 'inside' | 'left' | 'right' | 'front' | 'behind' | 'under';
+      targetId: string;
+      gap: number;
+    };
+    /** Provenance only, never applied again after migration. */
+    migratedDisplayScale?: number;
+  };
   form?: ComponentForm;
   inferred?: boolean;
   role?: 'shell' | 'structure' | 'surface' | 'detail' | 'soft' | 'transparent' | 'contents';
@@ -386,8 +402,10 @@ export type Intent =
   | { type: 'set-backdrop'; backdrop: string }
   | { type: 'set-interior'; interior: boolean }
   | { type: 'set-era'; era: string }
-  | { type: 'add-object'; object: Omit<WorldObject, 'id'> }
-  | { type: 'remove-object'; match: string }
+  | { type: 'add-object'; object: Omit<WorldObject, 'id'> & { id?: string } }
+  | { type: 'remove-object'; match: string; id?: string }
+  | { type: 'position-metric'; id: string; at?: [number, number, number]; relation?: NonNullable<WorldObject['spatial']>['relation'] }
+  | { type: 'dimension-metric'; id: string; size: [number, number, number] }
   | { type: 'add-character'; character: Omit<Character, 'id'> }
   | { type: 'add-people'; activity?: string; density?: WorldState['people']['density'] }
   | { type: 'set-lighting'; lighting: string }
@@ -420,8 +438,8 @@ export type Intent =
   | { type: 'combine'; indices: number[] }                // "combine one and three"
   | { type: 'compare' }                                   // "show me the differences"
   | { type: 'add-component'; name: string; material?: string; descriptors: string[] }  // product parts
-  | { type: 'set-color'; match: string; color: string }   // "make the cap silver"
-  | { type: 'use-material'; material: string; scope: 'all' | 'accents'; match?: string }  // "use brushed steel" / "walnut accents" / "the legs in walnut" — match targets one component
+  | { type: 'set-color'; match: string; color: string; id?: string }   // "make the cap silver"
+  | { type: 'use-material'; material: string; scope: 'all' | 'accents'; match?: string; id?: string }  // explicit ids never fall back to name matching
   | { type: 'invite'; name: string; role: Role }          // "bring my brother in"
   | { type: 'rehearse'; scenario: string }                // "walk me through opening night"
   | { type: 'set-perspective'; perspective: Perspective } // "from the customer's perspective"

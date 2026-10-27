@@ -7,15 +7,11 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { ImagineEngine, Snapshot } from '../state/engine';
-import { applyOp, diffCaption, diffWorlds, opIntents, type DiffEntry, type Op, type OpResult } from '../core/ops';
+import { applyOp, type Op, type OpResult } from '../core/ops';
 import type { WorldState } from '../core/types';
-import { applyIntents } from '../core/world';
+import type { ExecutionResult } from '../core/execution';
 
-export interface BusResult {
-  changed: boolean;
-  diff: DiffEntry[];
-  caption: string;
-}
+export type BusResult = ExecutionResult;
 
 export class CommandBus {
   private latest: WorldState | null = null;
@@ -27,17 +23,7 @@ export class CommandBus {
 
   /** apply ops through the canonical path — returns the real diff. */
   apply(ops: Op | Op[], label?: string): BusResult {
-    const list = Array.isArray(ops) ? ops : [ops];
-    if (!this.latest || !list.length) return { changed: false, diff: [], caption: 'no change' };
-    const before = this.latest;
-    // preview through the pure reducer for the diff — the intents
-    // then commit through the engine exactly once
-    const next = applyIntents(before, list.flatMap((o) => opIntents(o, before)));
-    const diff = diffWorlds(before, next);
-    if (!diff.length) return { changed: false, diff, caption: 'no change' };
-    this.engine.gesture(list.flatMap((o) => opIntents(o, before)), label ?? diffCaption(diff));
-    this.engine.broadcastOps(list, label ?? diffCaption(diff)); // peers apply the same op
-    return { changed: true, diff, caption: label ?? diffCaption(diff) };
+    return this.engine.executeOps(ops, label);
   }
 
   /** pure preview — for validation and the "what would this do" check. */

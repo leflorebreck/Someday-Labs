@@ -13,6 +13,8 @@
 import type { WorldState, WorldObject } from '../core/types';
 import { isRocketAssembly, isMarbleAssembly } from './strategy';
 import { marbleSurface, marbleLift, MARBLE_SNAP } from '../construct/marbleAssembly';
+import { formTransforms, formBounds, scaleOf, heightOf, widthOf } from '../core/formLayout';
+import { migrateWorld } from '../core/migrate';
 
 // ── the spec the renderer instantiates ───────────────────────
 export interface MaterialSpec {
@@ -91,6 +93,8 @@ export interface SceneSpec {
       explicit backdrop word ("make the sky crimson"). The renderer
       consumes it directly; it never enters canonical state. */
   sky: string;
+  /** Derived scene framing bounds; never a geometry normalization factor. */
+  framing?: { center: [number, number, number]; radius: number };
 }
 
 // ── vocabularies ─────────────────────────────────────────────
@@ -145,34 +149,10 @@ function materialOf(words: string[], fallback: MaterialSpec): MaterialSpec {
 }
 
 // descriptor vocabulary → uniform scale on the node
-function scaleOf(words: string[]): number {
-  let s = 1;
-  for (const w of words) {
-    if (/\b(tiny|little|small|smaller|miniature)\b/.test(w)) s *= 0.72;
-    if (/\b(big|large|larger|grand|huge)\b/.test(w)) s *= 1.3;
-  }
-  return s;
-}
 
 // "shorter"/"taller" change height, not footprint
-function heightOf(words: string[]): number {
-  let s = 1;
-  for (const w of words) {
-    if (/\b(short|shorter|squat|stubby|low|lower)\b/.test(w)) s *= 0.68;
-    if (/\b(tall|taller|slim|slender)\b/.test(w)) s *= 1.22;
-  }
-  return s;
-}
 
 // "longer"/"wider" stretch the footprint
-function widthOf(words: string[]): number {
-  let s = 1;
-  for (const w of words) {
-    if (/\b(long|longer|wide|wider|broad)\b/.test(w)) s *= 1.35;
-    if (/\b(narrow|narrower|thin|thinner)\b/.test(w)) s *= 0.7;
-  }
-  return s;
-}
 
 // "the back" / "against the wall" / "on the counter" → placement
 function positionOf(o: WorldObject, base: [number, number, number]): [number, number, number] {
@@ -193,34 +173,56 @@ const withOffset = (o: WorldObject, p: [number, number, number]): [number, numbe
   o.offset ? [p[0] + o.offset[0], p[1] + o.offset[1], p[2] + o.offset[2]] : p;
 const sizeOf = (o: WorldObject, words: string[]): number => scaleOf(words) * (o.sizeScale ?? 1);
 
-// a placed object rests on its target's top surface — canonical
-// placedOn → a derived height. Chains resolve in one pass; cycles
-// can't exist (the reducer refuses them).
-const topYOf = (n: SceneNode): number => {
-  let top = 0;
+// Vertical bounds of the local geometry, including part rotations. These are
+// conservative boxes for curved shapes, not a general collision solver.
+const localYBounds = (n: SceneNode): [number, number] => {
+  let bottom = Infinity, top = -Infinity;
   for (const p of n.parts) {
-    const py = p.offset?.[1] ?? 0;
-    const h = p.profile ? Math.max(...p.profile.map((pt) => pt[1]))
-      : p.shape === 'sphere' ? (p.radius ?? 0)
-      : Math.max((p.size?.[1] ?? 0) / 2, (p.height ?? 0) / 2 + (p.shape === 'capsule' ? (p.radius ?? 0) : 0));
-    top = Math.max(top, py + h);
+    const radius = p.radius ?? (p.shape === 'tube' ? 0.01 : p.shape === 'capsule' ? 0.2 : 0.3);
+    const half = p.size?.map((v) => v / 2) ?? [radius,
+      p.shape === 'sphere' ? radius : (p.height ?? 0.6) / 2 + (p.shape === 'capsule' ? radius : 0), radius];
+    const lo = half.map((v) => -v), hi = [...half];
+    if (p.profile?.length) {
+      const r = Math.max(...p.profile.map(([x]) => Math.abs(x)));
+      lo[0] = lo[2] = -r; hi[0] = hi[2] = r;
+      lo[1] = Math.min(...p.profile.map(([, y]) => y));
+      hi[1] = Math.max(...p.profile.map(([, y]) => y));
+    }
+    if (p.path?.length) for (let axis = 0; axis < 3; axis++) {
+      lo[axis] = Math.min(...p.path.map((v) => v[axis])) - radius;
+      hi[axis] = Math.max(...p.path.map((v) => v[axis])) + radius;
+    }
+    const [rx, ry, rz] = p.rotate ?? [0, 0, 0];
+    // Y row of Three's default XYZ Euler matrix.
+    const row = [Math.cos(rx) * Math.sin(rz) + Math.sin(rx) * Math.sin(ry) * Math.cos(rz),
+      Math.cos(rx) * Math.cos(rz) - Math.sin(rx) * Math.sin(ry) * Math.sin(rz),
+      -Math.sin(rx) * Math.cos(ry)];
+    let min = p.offset?.[1] ?? 0, max = min;
+    for (let axis = 0; axis < 3; axis++) {
+      min += Math.min(row[axis] * lo[axis], row[axis] * hi[axis]);
+      max += Math.max(row[axis] * lo[axis], row[axis] * hi[axis]);
+    }
+    bottom = Math.min(bottom, min); top = Math.max(top, max);
   }
-  return n.position[1] + top * n.scale * n.heightScale;
+  return n.parts.length ? [bottom * n.scale * n.heightScale, top * n.scale * n.heightScale] : [0, 0];
 };
+const topYOf = (n: SceneNode): number => n.position[1] + localYBounds(n)[1];
 const applyStacking = (nodes: SceneNode[], objects: WorldObject[]) => {
-  for (const n of nodes) {
+  const settled = new Set<string>(), visiting = new Set<string>();
+  const settle = (n: SceneNode) => {
+    if (settled.has(n.id) || visiting.has(n.id)) return;
+    visiting.add(n.id);
     const src = objects.find((o) => o.id === n.id && o.placedOn);
     const t = src ? nodes.find((x) => x.id === src.placedOn) : null;
-    if (!src || !t) continue;
-    // centered on the target's surface; a small deterministic spread
-    // keeps stacked things from occupying the same spot
-    const k = objects.indexOf(src);
-    n.position = [
-      t.position[0] + ((k % 3) - 1) * 0.12,
-      topYOf(t),
-      t.position[2] + ((Math.floor(k / 3) % 3) - 1) * 0.12,
-    ];
-  }
+    if (src && t && !visiting.has(t.id)) {
+      settle(t);
+      // Actual bottom contacts the target top, including centered geometry.
+      // No arbitrary index-based spread that moves the requested center.
+      n.position = [t.position[0], topYOf(t) - localYBounds(n)[0], t.position[2]];
+    }
+    visiting.delete(n.id); settled.add(n.id);
+  };
+  for (const n of nodes) settle(n);
 };
 
 // a node's rough half-extent on an axis — for face-flush attach and
@@ -781,60 +783,9 @@ function assemblyNodes(w: WorldState): SceneNode[] {
   const rocket = isRocketAssembly(w);
   const objects = w.objects.filter((o) => o.form);
   const rootWords = w.descriptors;
-  const rootScale: [number, number, number] = [widthOf(rootWords) * scaleOf(rootWords), heightOf(rootWords) * scaleOf(rootWords), scaleOf(rootWords)];
-  const transforms = new Map<string, { position: [number, number, number]; scale: [number, number, number] }>();
-  const resolve = (o: WorldObject, seen = new Set<string>()): { position: [number, number, number]; scale: [number, number, number] } => {
-    const hit = transforms.get(o.id); if (hit) return hit;
-    const f = o.form!;
-    seen.add(o.id);
-    const parent = objects.find((p) => p.id === o.parent && !seen.has(p.id));
-    const pt = parent ? resolve(parent, seen) : { position: [0, 0, 0], scale: rootScale };
-    const words = o.descriptors;
-    const local = [widthOf(words), heightOf(words), /\bthinner\b/.test(words.join(' ')) ? 0.72 : 1].map((v) => v * scaleOf(words));
-    const position = f.position.map((v, i) => pt.position[i] + (v + (f.anchor?.[i] ?? 0) * (parent?.form?.size[i] ?? 0)) * pt.scale[i]) as [number, number, number];
-    const result = { position, scale: local.map((v, i) => v * pt.scale[i]) as [number, number, number] };
-    if (parent && f.shape !== 'tube' && !(rocket && /^(stage|engine|tank|interstage)-\d+$|^nose$|^fins$/.test(o.name))) {
-      // model-inferred offsets drift — a component separated from its
-      // parent on exactly one axis is meant to sit ON that face, not hover.
-      // a rotated part's reach along an axis is its projected extent
-      const [rx, ry, rz] = f.rotation ?? [0, 0, 0];
-      const [cx, sx] = [Math.cos(rx), Math.sin(rx)];
-      const [cy, sy] = [Math.cos(ry), Math.sin(ry)];
-      const [cz, sz] = [Math.cos(rz), Math.sin(rz)];
-      const rot = [
-        [cy * cz, -cy * sz, sy],
-        [cx * sz + sx * sy * cz, cx * cz - sx * sy * sz, -sx * cy],
-        [sx * sz - cx * sy * cz, sx * cz + cx * sy * sz, cx * cy],
-      ];
-      const half = [0, 1, 2].map((i) => rot[i].reduce((s, m, j) => s + Math.abs(m) * f.size[j] / 2, 0));
-      // a tube parent's reach is its path bounding box, not the tube
-      // diameter — children attach at the path's ends and apex
-      const path = parent.form!.shape === 'tube' ? parent.form!.path : undefined;
-      let pc = pt.position;
-      let ph = parent.form!.size.map((v, i) => v / 2 * pt.scale[i]);
-      if (path && path.length) {
-        const lo = [0, 1, 2].map((i) => Math.min(...path.map((p) => p[i])));
-        const hi = [0, 1, 2].map((i) => Math.max(...path.map((p) => p[i])));
-        const r = parent.form!.size[0] / 2;
-        pc = [0, 1, 2].map((i) => pt.position[i] + (lo[i] + hi[i]) / 2 * pt.scale[i]) as [number, number, number];
-        ph = [0, 1, 2].map((i) => ((hi[i] - lo[i]) / 2 + r) * pt.scale[i]);
-      }
-      const gap = [0, 1, 2].map((i) =>
-        Math.abs(position[i] - pc[i]) - ph[i] - half[i] * result.scale[i]);
-      const separated = gap.filter((g) => g > 1e-4);
-      if (separated.length === 1) {
-        const i = gap.findIndex((g) => g > 1e-4);
-        position[i] += Math.sign(pc[i] - position[i]) * gap[i];
-      }
-    }
-    if (o.location && parent) {
-      if (/front/.test(o.location)) position[2] = pt.position[2] + (parent.form!.size[2] / 2 + f.size[2] / 2) * pt.scale[2];
-      if (/back/.test(o.location)) position[2] = pt.position[2] - (parent.form!.size[2] / 2 + f.size[2] / 2) * pt.scale[2];
-    }
-    transforms.set(o.id, result); return result;
-  };
+  const transforms = formTransforms(w);
   const nodes = objects.map((o): SceneNode => {
-    const f = o.form!, t = resolve(o);
+    const f = o.form!, t = transforms.get(o.id)!;
     const inherits = !['contents', 'transparent', 'soft'].includes(o.role ?? '');
     // a component with a stated material keeps it — global descriptors
     // ("add walnut accents", "understated") must not recolor every part
@@ -845,47 +796,12 @@ function assemblyNodes(w: WorldState): SceneNode[] {
     const mat = materialOf(words, { color: '#d6d2c9', roughness: 0.5 });
     const part: Part = { shape: f.shape, size: f.size, radius: f.size[0] / 2, height: f.size[1],
       profile: f.profile, path: f.path, bevel: f.bevel, rotate: f.rotation, name: o.name, material: mat };
-    return { id: o.id, name: o.name, parts: rocket ? rocketComponentParts(o, part) : [part], position: t.position, rotationY: o.rotateY ?? 0, scale: 1,
+    return { id: o.id, name: o.name, parts: rocket ? rocketComponentParts(o, part) : [part], position: t.position, rotationY: t.yaw, scale: 1,
       widthScale: t.scale[0], heightScale: t.scale[1], depthScale: t.scale[2], inferred: o.inferred };
   });
-  const corners = nodes.flatMap((n) => {
-    const f = objects.find((o) => o.id === n.id)!.form!;
-    const [rx, ry, rz] = f.rotation ?? [0, 0, 0];
-    // a tube's reach is its path, not its diameter box
-    const points = f.shape === 'tube' && f.path?.length
-      ? f.path.map((p) => [p[0], p[1], p[2]])
-      : [-1, 1].flatMap((a) => [-1, 1].flatMap((b) => [-1, 1].map((c) => [a * f.size[0] / 2, b * f.size[1] / 2, c * f.size[2] / 2])));
-    return points.map((p) => {
-      let [x, y, z] = p;
-      [y, z] = [y * Math.cos(rx) - z * Math.sin(rx), y * Math.sin(rx) + z * Math.cos(rx)];
-      [x, z] = [x * Math.cos(ry) + z * Math.sin(ry), -x * Math.sin(ry) + z * Math.cos(ry)];
-      [x, y] = [x * Math.cos(rz) - y * Math.sin(rz), x * Math.sin(rz) + y * Math.cos(rz)];
-      return [n.position[0] + x * n.widthScale, n.position[1] + y * n.heightScale, n.position[2] + z * (n.depthScale ?? 1)];
-    });
-  });
-  const lo = [0, 1, 2].map((i) => Math.min(...corners.map((p) => p[i])));
-  const hi = [0, 1, 2].map((i) => Math.max(...corners.map((p) => p[i])));
-  const span = Math.max(...objects.map((o) => {
-    const f = o.form!;
-    const reach = f.shape === 'tube' && f.path?.length
-      ? Math.max(...[0, 1, 2].map((i) => Math.max(...f.path!.map((p) => p[i])) - Math.min(...f.path!.map((p) => p[i]))), f.size[0])
-      : Math.max(...f.size);
-    return reach + 2 * Math.max(...f.position.map(Math.abs));
-  }), 0.01);
-  // the marble table opts OUT of normalization — its stored
-  // coordinates ARE the solver's; scaling them would divorce the
-  // render from the physics. A ~1.9 m slab needs no shrink anyway.
+  // Every assembly stays in physical meters. Fit the camera, never the model.
   const marble = isMarbleAssembly(w);
   const surf = marble ? marbleSurface(w) : null;
-  const scale = marble ? 1 : 1.8 / (rocket ? Math.max(...hi.map((v, i) => v - lo[i]), 0.01) : span);
-  for (const n of nodes) {
-    if (!marble) n.position = [(n.position[0] - (lo[0] + hi[0]) / 2) * scale, (n.position[1] - lo[1]) * scale, (n.position[2] - (lo[2] + hi[2]) / 2) * scale];
-    n.scale = scale;
-    // a drag offset is in scene space — applied after normalization
-    const src = objects.find((o) => o.id === n.id);
-    if (src?.offset) n.position = [n.position[0] + src.offset[0], n.position[1] + src.offset[1], n.position[2] + src.offset[2]];
-    if (src?.sizeScale) n.scale *= src.sizeScale;
-  }
   if (surf) for (const n of nodes) {
     const name = n.name ?? '';
     if (!MARBLE_SNAP.test(name) && !/^leg-\d+$/.test(name)) continue;
@@ -905,6 +821,7 @@ function assemblyNodes(w: WorldState): SceneNode[] {
 }
 
 export function buildScene(w: WorldState): SceneSpec {
+  w = migrateWorld(w);
   const mood = moodOf(w);
   const interior = !!w.environment.interior || w.subjectKind === 'business';
   const allWords = [...w.descriptors, ...w.lighting, ...w.style];
@@ -912,7 +829,7 @@ export function buildScene(w: WorldState): SceneSpec {
   const nodes: SceneNode[] = [];
   const isProduct = w.subjectKind === 'object' || w.representation === 'object' || !!w.product || isMarbleAssembly(w);
 
-  if (isProduct && w.objects.some((o) => o.form)) {
+  if (w.objects.some((o) => o.form)) {
     nodes.push(...assemblyNodes(w));
     // free objects in an assembly world are real entities too — a
     // user-added cushion, a tool left beside the product. Layout
@@ -938,13 +855,24 @@ export function buildScene(w: WorldState): SceneSpec {
       camera.position = [distance * 0.42, top / 2 + 0.3, distance * 0.91];
       camera.fov = 32;
     }
+    const bounds = w.objects.map((o) => formBounds(w, o.id)).filter((b) => b !== null);
+    const lo = [0, 1, 2].map((i) => Math.min(...bounds.map((b) => b.min[i])));
+    const hi = [0, 1, 2].map((i) => Math.max(...bounds.map((b) => b.max[i])));
+    const center = lo.map((v, i) => (v + hi[i]) / 2) as [number, number, number];
+    const radius = Math.max(0.05, Math.hypot(...hi.map((v, i) => (v - lo[i]) / 2)));
+    const direction = camera.position.map((v, i) => v - camera.target[i]);
+    const length = Math.hypot(...direction) || 1;
+    const close = /^(close|detail)$/.test(w.camera.shot ?? '');
+    const distance = radius / Math.sin(camera.fov * Math.PI / 360) * (close ? 0.6 : 1.15);
+    camera.target = center;
+    camera.position = center.map((v, i) => v + direction[i] / length * distance) as [number, number, number];
     const lights = lightsFor(mood, false, allWords);
     if (lab && mood === 'day') {
       lights[0] = { kind: 'key', color: '#f1f3f5', intensity: 2.4, position: [-3, 5, 3] };
       lights[1] = { kind: 'fill', color: '#c6d4df', intensity: 0.45, position: [3, 2, 1] };
       lights[2] = { kind: 'fill', color: '#e2edff', intensity: 1.6, position: [2, 3, -3] };
     }
-    return { nodes, ground, lights, camera, ambient: mood === 'night' ? 0.16 : lab ? 0.22 : 0.32, mood, sky: skyFor(w, ground, mood) };
+    return { nodes, ground, lights, camera, framing: { center, radius }, ambient: mood === 'night' ? 0.16 : lab ? 0.22 : 0.32, mood, sky: skyFor(w, ground, mood) };
   }
   if (isProduct) {
     // subject node — geometry chosen by name, material by words.

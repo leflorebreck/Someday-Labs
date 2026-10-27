@@ -1,5 +1,19 @@
 # Interactive World Engine — progress checklist
 
+## Current: execution, realism and universal operation
+
+- Initial failure reproduction and execution repairs — done; see `docs/EXECUTION_FOUNDATION.md`.
+- Metric spatial-state migration — done (ADR 0006 accepted; `schemaVersion: 2` applied immutably and idempotently at every load boundary incl. each history node; uncertain legacy geometry marked `legacy-display`; metric assemblies render at authored size — four meters renders four meters — with camera/shadow framing adapting to object scale instead of stage normalization).
+- Shared verified execution pipeline — done for the first vertical slice (`src/core/execution.ts` → `engine.executePlan`: typed ops, pre-commit verification, one plan = one history commit, honest `requires_input`/`unsupported` statuses; tests A create/edit/material + C relative placement all pass — on/under/left/right/front/behind/next-to/beside with explicit metric clearances, rotated reference frames, world-scale absolute coordinates, unclamped 20 m moves, containment envelopes with fidelity disclosure, cycle rejection, partial-failure preservation, undo/redo and portable reload).
+- Reference resolution — done (`src/core/references.ts`: unknown names refuse, ordinals select exact identities, ambiguous duplicates ask; placement requires a real point; invalid coordinates reject without mutation).
+- Six-scene photographic realism gate and measured performance budget — pending.
+- Phase B operation contract, vehicle/banana/aircraft packs — not started; gated on the realism gate and full `npm run verify`.
+
+The completed milestones below describe the earlier bounded programs. They do
+not certify the new Phase A or Phase B requirements.
+
+## Earlier shell milestones
+
 - M0 audit + baseline + dep decisions + parity map — done (`docs/imagine-audit.md`, `docs/screens/before/`, baseline: build 0, lint 0/0, 963 checks 0 fail)
 - M1 design tokens (`src/shell/tokens.css`) + component kit (`src/shell/kit.tsx`) — done
 - M1 app shell + routes (`/` `/play/:id` `/library` `/s/:payload` `/legacy`) — done

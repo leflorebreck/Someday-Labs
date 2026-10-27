@@ -498,6 +498,11 @@ function applyLights(T: THREE, spec: SceneSpec, scene: InstanceType<THREE['Scene
     } else {
       const d = new T.DirectionalLight(new T.Color(l.color), l.intensity);
       if (l.position) d.position.set(...l.position);
+      if (spec.framing) {
+        const { center, radius } = spec.framing;
+        d.position.multiplyScalar(Math.max(0.2, radius)).add(new T.Vector3(...center));
+        d.target.position.set(...center); scene.add(d.target);
+      }
       if (l.kind === 'key') {
         d.castShadow = true;
         d.shadow.mapSize.set(2048, 2048);
@@ -508,6 +513,13 @@ function applyLights(T: THREE, spec: SceneSpec, scene: InstanceType<THREE['Scene
         if (lab) {
           d.shadow.camera.left = -2.5; d.shadow.camera.right = 2.5;
           d.shadow.camera.top = 3; d.shadow.camera.bottom = -2;
+        }
+        if (spec.framing) {
+          const r = Math.max(0.1, spec.framing.radius) * 1.5;
+          d.shadow.camera.near = 0.01;
+          d.shadow.camera.far = Math.max(25, r * 20);
+          d.shadow.camera.left = d.shadow.camera.bottom = -r;
+          d.shadow.camera.right = d.shadow.camera.top = r;
         }
         d.shadow.bias = lab ? -0.00008 : -0.0006; d.shadow.normalBias = lab ? 0.002 : 0.025; d.shadow.radius = 6;
       }
@@ -567,7 +579,8 @@ function applyAtmosphere(T: THREE, spec: SceneSpec, scene: InstanceType<THREE['S
   const night = spec.mood === 'night';
   const sky = spec.sky ?? (night ? '#141311' : spec.ground === 'room' ? '#7d7468' : '#cfc9be');
   const bg = spec.sky ?? (night ? '#161513' : spec.ground === 'room' ? '#8a8074' : '#d3ccc0');
-  scene.fog = spec.ground === 'void' ? null : new T.Fog(new T.Color(sky), 9, 26);
+  const span = Math.max(1, spec.framing?.radius ?? 1);
+  scene.fog = spec.ground === 'void' ? null : new T.Fog(new T.Color(sky), 9 * span, 26 * span);
   scene.background = new T.Color(bg);
   // the room environment is the dominant illuminant — mood means
   // nothing unless it dims too ("make it nighttime" must read)
@@ -582,7 +595,7 @@ export async function buildAll(T: THREE, spec: SceneSpec, scene: InstanceType<TH
   const groups = await buildNodes(T, spec, scene);
   buildGround(T, spec.ground, spec, scene);
   applyLights(T, spec, scene);
-  const cam = new T.PerspectiveCamera(spec.camera.fov, 16 / 9, 0.05, 60);
+  const cam = new T.PerspectiveCamera(spec.camera.fov, 16 / 9, 0.01, Math.max(60, (spec.framing?.radius ?? 1) * 30));
   cam.position.set(...spec.camera.position);
   cam.lookAt(...spec.camera.target);
   return { cam, groups };
@@ -929,13 +942,14 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         }
       }
     };
-    const cam = new T.PerspectiveCamera(spec.camera.fov, (canvas.clientWidth || 800) / (canvas.clientHeight || 450), 0.05, 60);
+    const cam = new T.PerspectiveCamera(spec.camera.fov, (canvas.clientWidth || 800) / (canvas.clientHeight || 450), 0.01, Math.max(60, (spec.framing?.radius ?? 1) * 30));
     cam.position.set(...spec.camera.position);
     const controls = new OrbitControls(cam, canvas);
     controls.enableDamping = true; controls.dampingFactor = 0.08;
     controls.zoomToCursor = true;            // zoom lands where the eye is
     controls.enablePan = false;              // orbit + zoom, never lose the object
-    controls.minDistance = 0.9; controls.maxDistance = 14;
+    controls.minDistance = Math.max(0.03, (spec.framing?.radius ?? 1.8) * 0.1);
+    controls.maxDistance = Math.max(14, (spec.framing?.radius ?? 1) * 20);
     controls.maxPolarAngle = Math.PI * 0.52;
     controls.target.set(...spec.camera.target);
 
@@ -1261,6 +1275,10 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
           && spec.nodes.some((n) => n.name === 'stage-1' && next.objects.some((o) => o.id === n.id))
           && JSON.stringify(spec.camera) === JSON.stringify(nextSpec.camera);
         spec = nextSpec;
+        cam.far = Math.max(60, (spec.framing?.radius ?? 1) * 30);
+        cam.updateProjectionMatrix();
+        controls.minDistance = Math.max(0.03, (spec.framing?.radius ?? 1.8) * 0.1);
+        controls.maxDistance = Math.max(14, (spec.framing?.radius ?? 1) * 20);
         const prev = scene;
         const prevGroups = new Map<string, InstanceType<THREE['Object3D']>>();
         const prevLights = new Map<string, InstanceType<THREE['Light']>>();

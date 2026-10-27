@@ -181,16 +181,24 @@ rather than mutating an unrelated facet.
 Phase A gates still open: **the photographic realism gate is NOT passed.** A
 six-scene × wide/mid/macro capture suite now exists
 (`scripts/realism-shots.mts`, output under `docs/screens/realism/{before,after}/`)
-and three real defects were fixed against the before-captures: every grounded
-node now carries its own footprint-sized contact disc (previously only lone
-subjects), texture density now scales with each part's real span (~one tile
-per meter — a 7 cm leg no longer wears the bar's planks) with grain oriented
-along tall members, and marble roughness/color were retuned so highlight
-rolloff no longer clips the veins to flat white. The captures are still
-recognizably realtime renders, not photographs: procedural surfaces flatten
-at macro distance, walls and skies lack believable imperfection, and there is
-no ambient occlusion in crevices. The gate stays open until after-captures
-honestly compare against attributed real photographs.
+with three attributed public references under `docs/screens/realism/reference/`
+(DPLA Windsor dining chair; Wikimedia Commons marble countertop; Stanton Cafe
+& Bar, Brisbane). Defects fixed against the before-captures and references:
+
+- Every grounded node now carries a footprint-sized contact disc (previously
+  only lone subjects), and the live SpatialView renders through
+  EffectComposer → GTAO → OutputPass: real ambient occlusion at leg/floor
+  contact, seat junctions, and wall seams.
+- Texture density scales with each part's real span (~one tile per meter)
+  and grain runs along tall members; wood/marble/plaster gained bump and
+  roughness variation; marble regained cloudy tonal patches with branching
+  veins after retuned roughness stopped clipping them.
+
+Honest comparison against the references: geometry is still parametric
+primitives (no turned spindles, worn edges, or natural asymmetry), surfaces
+lack the references' micro-variation and subsurface depth, and lighting lacks
+real-world bounce complexity. **The gate stays open** — the renders are
+improved and verifiably grounded, but they do not read as photographs.
 
 Everything else in Phase A is verified: full `npm run verify`, 1,305 acceptance
 checks, shell-smoke, a11y, and every heavy journey — marble, loop, assembly,

@@ -47,11 +47,21 @@ function surfaceTex(T: THREE, kind: NonNullable<MaterialSpec['texture']>, base: 
   const rnd = () => (seed = (seed * 16807) % 2147483647) / 2147483647;
   ctx.fillStyle = shade(0); ctx.fillRect(0, 0, S, S);
   if (kind === 'marble') {
+    // real marble is cloudy first, veined second — broad tonal patches
+    // under everything, then sharper veins cutting through them
+    for (let p = 0; p < 7; p++) {
+      const px = rnd() * S, py = rnd() * S, pr = S * (0.14 + rnd() * 0.22);
+      const g = ctx.createRadialGradient(px, py, pr * 0.15, px, py, pr);
+      const dark = rnd() > 0.35;
+      g.addColorStop(0, dark ? 'rgba(148,146,140,0.20)' : 'rgba(255,255,252,0.16)');
+      g.addColorStop(1, 'rgba(148,146,140,0)');
+      ctx.fillStyle = g; ctx.beginPath(); ctx.arc(px, py, pr, 0, 7); ctx.fill();
+    }
     // veins wander across the face — long bezier runs, a few thick mains
-    for (let v = 0; v < 15; v++) {
-      const main = v < 4;
-      ctx.strokeStyle = `rgba(96,96,102,${main ? 0.24 + rnd() * 0.2 : 0.05 + rnd() * 0.12})`;
-      ctx.lineWidth = main ? 1.4 + rnd() * 1.4 : 0.5 + rnd() * 0.8;
+    for (let v = 0; v < 18; v++) {
+      const main = v < 5;
+      ctx.strokeStyle = `rgba(88,88,94,${main ? 0.38 + rnd() * 0.25 : 0.06 + rnd() * 0.14})`;
+      ctx.lineWidth = main ? 1.6 + rnd() * 1.6 : 0.5 + rnd() * 0.8;
       ctx.beginPath();
       let x = rnd() * S, y = rnd() * S;
       ctx.moveTo(x, y);
@@ -59,6 +69,12 @@ function surfaceTex(T: THREE, kind: NonNullable<MaterialSpec['texture']>, base: 
         const nx = x + (rnd() - 0.3) * S * 0.5, ny = y + (rnd() - 0.5) * S * 0.4;
         ctx.quadraticCurveTo(x + (rnd() - 0.5) * S * 0.4, y + (rnd() - 0.5) * S * 0.4, nx, ny);
         x = nx; y = ny;
+        // a main vein sometimes forks — the branching reads as mineral
+        if (main && rnd() > 0.6) {
+          ctx.moveTo(x, y);
+          ctx.lineTo(x + (rnd() - 0.5) * S * 0.25, y + (rnd() - 0.5) * S * 0.25);
+          ctx.moveTo(x, y);
+        }
       }
       ctx.stroke();
     }
@@ -149,6 +165,14 @@ function makeMaterial(T: THREE, m: MaterialSpec, texRepeat = 1, texVertical = fa
     if (['brushed', 'leather', 'fabric', 'grain'].includes(m.texture)) {
       mat.bumpMap = surfaceTex(T, m.texture, '#888888', texRepeat, texVertical);
       mat.bumpScale = m.texture === 'brushed' ? 0.00015 : 0.0006;
+    }
+    // micro-relief + roughness variation — the difference between a
+    // printed surface and a material that responds to light
+    if (['wood', 'marble', 'plaster'].includes(m.texture)) {
+      mat.bumpMap = surfaceTex(T, m.texture, '#888888', texRepeat, texVertical);
+      mat.bumpScale = m.texture === 'marble' ? 0.0002 : 0.0008;
+      // roughness varies with the surface — plaster stays matte
+      if (m.texture !== 'plaster') mat.roughnessMap = mat.bumpMap;
     }
     if (m.texture === 'brushed') { mat.anisotropy = 0.45; mat.anisotropyRotation = Math.PI / 2; }
     if (m.texture === 'fabric') { mat.sheen = 0.3; mat.sheenColor.set(m.color); mat.sheenRoughness = 0.8; }

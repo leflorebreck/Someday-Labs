@@ -740,6 +740,11 @@ export interface SpatialView {
   resetView(): void;
   /** swing the camera to frame one entity (current azimuth kept) */
   frameEntity(id: string): void;
+  /** photo mode — converge the bounded path tracer on the live
+      object scene (R1: real GI + soft shadows) when the renderer
+      supports it, else the raster frame (R0). Same contract as
+      WorldView.capturePhoto. Never mutates world state. */
+  capturePhoto(): Promise<{ url: string; tier: string; samples: number } | null>;
   dispose(): void;
 }
 
@@ -762,6 +767,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
   let livePick: ((nx: number, ny: number) => string | null) | null = null;
   let resetView: (() => void) | null = null;
   let frameEntity: ((id: string) => void) | null = null;
+  let photoFn: (() => Promise<{ url: string; tier: string; samples: number } | null>) | null = null;
   void (async () => {
     const T = await three();
     const { OrbitControls } = await import('three/examples/jsm/controls/OrbitControls.js');
@@ -1049,6 +1055,9 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     // quality tier — AO is the first thing to yield when the frame rate
     // sags; it returns when the budget recovers. measured, not guessed.
     let aoFrames = 0, aoClock = 0;
+    // a traced photo is converging — the raster loop stands down so it
+    // can't overwrite the traced frame mid-capture
+    let tracingPhoto = false;
 
     // ── direct manipulation — the hand catches entities. The drag
     // previews on the live groups only; the release is the caller's
@@ -1363,7 +1372,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       cameraLift = Math.max(latestPose && 'climb' in latestPose ? latestPose.climb : 0,
         latestGhost && 'climb' in latestGhost ? latestGhost.climb : 0) * POSE_LIFT;
       cam.position.y += cameraLift; controls.target.y += cameraLift;
-      controls.update(); composer.render();
+      controls.update(); if (!tracingPhoto) composer.render();
       aoFrames++; aoClock += now - prevT; prevT = now;
       if (aoFrames >= 120) {
         const fps = aoFrames / Math.max(1e-3, aoClock / 1000);
@@ -1488,6 +1497,34 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       swingCamera([pos.x, pos.y, pos.z], [center.x, center.y, center.z], cam.fov, 800);
     };
 
+    // photo mode — engage the bounded path tracer on the live scene:
+    // near-field meshes trace for real (GI bounce, soft shadows), the
+    // room/sky feed in through an env capture. While tracing, the
+    // raster loop stands down so it can't overwrite the traced frame;
+    // disengage puts every borrowed mesh back. Failure → honest R0.
+    photoFn = async () => {
+      if (tracingPhoto) return null;
+      tracingPhoto = true;                       // raster loop stands down immediately
+      const raster = () => { try { composer.render(); return { url: canvas.toDataURL('image/png'), tier: 'R0', samples: 1 }; } catch { return null; } };
+      try {
+        const { WorldTracer } = await import('./tracer');
+        const tracer = new WorldTracer(renderer, { nearRadius: Math.max(4, (spec.framing?.radius ?? 1) * 8), envRes: 512 });
+        if (tracer.cap !== 'ok') return raster();
+        const engaged = scene;                   // setWorld may swap `scene` mid-trace — putBack targets the scene we borrowed from
+        if (!await tracer.engage(engaged, cam)) return raster();
+        try {
+          const t0 = performance.now();
+          while (tracer.samples < 160 && performance.now() - t0 < 9000) {
+            tracer.render();
+            await new Promise((r) => requestAnimationFrame(r));
+          }
+          const url = canvas.toDataURL('image/png');
+          return { url, tier: 'R1', samples: tracer.samples };
+        } finally { tracer.disengage(engaged); }
+      } catch { return raster(); }
+      finally { tracingPhoto = false; }
+    };
+
     inner.setWorld(latest); // catch up if the world moved while three loaded
   })();
   return {
@@ -1502,6 +1539,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     cancelDrag: () => { cancelDrag?.(); },
     resetView: () => { resetView?.(); },
     frameEntity: (id: string) => { frameEntity?.(id); },
+    capturePhoto: () => photoFn ? photoFn() : Promise.resolve(canvas.toDataURL('image/png') ? { url: canvas.toDataURL('image/png'), tier: 'R0', samples: 1 } : null),
     dispose: () => { inner?.dispose(); inner = null; },
   };
 }

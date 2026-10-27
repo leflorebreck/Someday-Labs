@@ -359,6 +359,12 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       return;
     }
     const before = worldRef.current;
+    // photo mode — converged (R1 traced) or straight (R0 raster)
+    // capture of the live view. Works on generated worlds AND object
+    // scenes — the SpatialView owns the same capture contract now.
+    if (/\b(?:take|shoot|snap|capture)\b[^]*\b(?:photo|picture|shot|frame)\b|^\s*(?:photo|screenshot)\s*$/i.test(text.trim())) {
+      void takePhoto(); return;
+    }
     // a generated world answers world-shaped commands first — the
     // object interpreter stays as the fallback for everything else
     if (before?.generation) {
@@ -397,11 +403,6 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       const at = beRef.current
         ? (worldView()?.lookTarget() ?? (() => { const a = worldView()?.avatar(); return a ? [a.position[0], a.position[2]] as [number, number] : null; })())
         : lastHit.current;
-      // photo mode — a converged (R1) or straight (R0) capture of
-      // the live view, pinned as a Reality Frame in canonical state
-      if (/\b(?:take|shoot|snap|capture)\b[^]*\b(?:photo|picture|shot|frame)\b|^\s*(?:photo|screenshot)\s*$/i.test(text.trim())) {
-        void takePhoto(); return;
-      }
       const wc = interpretWorldCommand(text, before, at ?? undefined);
       if (wc) {
         if (wc.needsPoint || !wc.ops.length) { toast(wc.caption, { tone: 'warn' }); return; }
@@ -473,7 +474,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     const repId = engine.recordWorldPhoto(shot.tier === 'R1' ? 'world-pathtracer' : 'world-raster', shot.samples);
     bus.apply({ kind: 'set-reality', settings: { pinnedFrames: [...(world?.reality?.pinnedFrames ?? []).slice(-7), repId] } }, 'photo pinned');
     download(shot.url, `${title || 'imagine'}-${shot.tier.toLowerCase()}.png`);
-    sayResult(shot.tier === 'R1' ? `studio photo · ${shot.samples} traced samples` : 'photo saved · draft light');
+    sayResult(shot.tier === 'R1' ? `studio photo · ${Math.round(shot.samples)} traced samples` : 'photo saved · draft light');
   };
 
   const exportJson = () => {

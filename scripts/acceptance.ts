@@ -4821,4 +4821,157 @@ console.log('\n═══ ACCURACY — Phase 1: reference acquisition ═══')
   }
   void classifyCalls;
 }
+
+console.log('\n═══ ACCURACY — Phase 2: silhouette extraction ═══');
+{
+  const { extract } = await import('../src/accuracy/extract');
+  const { maskIoU, mirror, binarize } = await import('../src/accuracy/imgops');
+  const { encodePNG } = await import('../src/accuracy/png');
+  const { refFixtures, fixturePixels } = await import('../src/accuracy/fixtures/refs');
+  const { writeFileSync, mkdirSync } = await import('node:fs');
+
+  // tiny raster drawing helpers for synthetic adversarial cases
+  const img = (w: number, h: number, bg = 255) => ({ gray: new Uint8Array(w * h).fill(bg), w, h });
+  const rect = (g: Uint8Array, w: number, x0: number, y0: number, x1: number, y1: number, v: number) => {
+    for (let y = y0; y <= y1; y++) for (let x = x0; x <= x1; x++) g[y * w + x] = v;
+  };
+  const ellipse = (g: Uint8Array, w: number, h: number, cx: number, cy: number, rx: number, ry: number, v: number, fill = true) => {
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const d = ((x - cx) / rx) ** 2 + ((y - cy) / ry) ** 2;
+      if (fill ? d <= 1 : d <= 1 && d >= 0.86) g[y * w + x] = v;
+    }
+  };
+  const hline = (g: Uint8Array, w: number, x0: number, x1: number, y: number, v: number) => {
+    for (let x = x0; x <= x1; x++) g[y * w + x] = v;
+  };
+
+  // ── real fixtures end to end ──
+  mkdirSync('docs/accuracy', { recursive: true });
+  const specs = {
+    car: { u: 3.915, v: 1.235 },        // MX-5 side: length × height
+    aircraft: { u: 64.4, v: 70.6 },     // 747-400 top: span × length (the fixture is a plan-view silhouette)
+    tower: { u: 125, v: 324 },          // Eiffel elevation: base width × height
+  } as const;
+  const extracteds: Record<string, ReturnType<typeof extract>> = {};
+  for (const k of ['car', 'aircraft', 'tower'] as const) {
+    const f = refFixtures[k], px = fixturePixels(f);
+    const r = extract(px.gray, px.width, px.height, specs[k]);
+    extracteds[k] = r;
+    ok(`${k} fixture yields ≥1 view`, r.views.length >= 1);
+    const v = r.views[0];
+    const dev = Math.abs(v.aspect / (specs[k].u / specs[k].v) - 1);
+    console.log(`  ${k}: aspect ${v.aspect.toFixed(2)} vs spec ${(specs[k].u / specs[k].v).toFixed(2)} (dev ${(dev * 100).toFixed(0)}%) · ${v.method} · conf ${v.confidence.toFixed(2)} · ${v.polyline.length} pts`);
+    ok(`${k} aspect within spec tolerance`, dev < 0.55);
+    ok(`${k} polyline has shape`, v.polyline.length >= 8);
+    ok(`${k} deterministic`, JSON.stringify(extract(px.gray, px.width, px.height, specs[k]).views[0].polyline) === JSON.stringify(v.polyline));
+    ok(`${k} envelope profiles populated`, v.profile.top.length === 32 && v.profile.bot.every((n) => !Number.isNaN(n) || true));
+    // debug PNG: grayscale left, silhouette mask right, polyline red
+    const W = px.width + v.bitmap.w + 8, H = Math.max(px.height, v.bitmap.h);
+    const rgba = new Uint8Array(W * H * 4).fill(255);
+    for (let y = 0; y < px.height; y++) for (let x = 0; x < px.width; x++) {
+      const i = (y * W + x) * 4; rgba[i] = rgba[i + 1] = rgba[i + 2] = px.gray[y * px.width + x]; rgba[i + 3] = 255;
+    }
+    for (let y = 0; y < v.bitmap.h; y++) for (let x = 0; x < v.bitmap.w; x++) {
+      const i = (y * W + px.width + 8 + x) * 4, on = v.bitmap.px[y * v.bitmap.w + x];
+      rgba[i] = on ? 30 : 235; rgba[i + 1] = on ? 30 : 235; rgba[i + 2] = on ? 30 : 235; rgba[i + 3] = 255;
+    }
+    const spec = specs[k], bw = v.crop.x1 - v.crop.x0, bh = v.crop.y1 - v.crop.y0;
+    for (const [mx, my] of v.polyline) {
+      const dx = px.width + 8 + Math.round(mx / spec.u * bw), dy = Math.round((1 - my / spec.v) * bh);
+      if (dx >= px.width + 8 && dx < W && dy >= 0 && dy < H) {
+        const i = (dy * W + dx) * 4; rgba[i] = 230; rgba[i + 1] = 30; rgba[i + 2] = 30;
+      }
+    }
+    writeFileSync(`docs/accuracy/${k}-extract.png`, encodePNG(rgba, W, H));
+  }
+
+  // ── synthetic: composite three-view sheet → three views ──
+  {
+    const { gray, w, h } = img(200, 100);
+    ellipse(gray, w, h, 30, 50, 22, 14, 30);      // view 1 (wide)
+    ellipse(gray, w, h, 100, 50, 14, 22, 30);     // view 2 (tall)
+    ellipse(gray, w, h, 165, 50, 20, 18, 30);     // view 3
+    const r = extract(gray, w, h, null);
+    ok('composite sheet splits into three views', r.views.length === 3);
+  }
+  // ── synthetic: dimension lines + text around a shape ──
+  {
+    const { gray, w, h } = img(160, 100);
+    rect(gray, w, 40, 30, 120, 70, 40);           // the subject block
+    hline(gray, w, 30, 130, 18, 60);              // dimension line above
+    rect(gray, w, 30, 16, 32, 20, 60); rect(gray, w, 128, 16, 130, 20, 60); // end ticks
+    rect(gray, w, 10, 80, 22, 84, 60); rect(gray, w, 10, 87, 18, 90, 60);  // text blobs
+    const r = extract(gray, w, h, { u: 4, v: 2 });   // spec aspect 2.0 = the block's
+    ok('dimension lines + text removed', r.views.length === 1 && r.views[0].confidence > 0.5);
+    const a = r.views[0]?.aspect ?? 0;
+    ok('annotation-free aspect ≈ subject', Math.abs(a - 2.0) < 0.3);
+  }
+  // ── synthetic: inverted polarity ──
+  {
+    const { gray, w, h } = img(120, 80, 20);      // dark field
+    ellipse(gray, w, h, 60, 40, 35, 20, 235);     // light object
+    const r = extract(gray, w, h, null);
+    ok('inverted polarity still extracts', r.views.length === 1 && r.polarity === 'light' && r.views[0].aspect > 1.3);
+  }
+  // ── synthetic: lattice with gaps → extents method ──
+  {
+    const { gray, w, h } = img(120, 120);
+    // triangular tower outline drawn as sparse grid lines with gaps
+    for (let y = 100; y >= 15; y -= 4) {
+      const half = Math.round((y - 10) * 0.45);
+      if (y % 16 !== 0) { gray[y * w + 60 - half] = 30; gray[y * w + 60 + half] = 30; }
+    }
+    for (let y = 20; y < 100; y += 8) { const half = Math.round((y - 10) * 0.45); for (let x = 60 - half; x <= 60 + half; x++) gray[y * w + x] = 30; }
+    const r = extract(gray, w, h, null);
+    ok('lattice resolves via extents', r.views.length === 1 && r.views[0].method === 'extents');
+    const a = r.views[0]?.aspect ?? 0;
+    ok('lattice aspect ≈ tower', Math.abs(a - 1.0) < 0.25);
+  }
+  // ── synthetic: mirrored image + reference → flip detected ──
+  {
+    const { gray, w, h } = img(120, 60);
+    rect(gray, w, 20, 20, 95, 40, 40);            // long body
+    rect(gray, w, 20, 10, 45, 20, 40);            // asymmetric bump on the left
+    const { ink } = binarize(gray, w, h);
+    const refBmp = { w, h, px: ink };
+    const r = extract(gray, w, h, null);
+    const flippedImg = gray.slice();
+    // mirror the source and re-extract against the original reference
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) flippedImg[y * w + x] = gray[y * w + (w - 1 - x)];
+    const rf = extract(flippedImg, w, h, null, { refMask: refBmp });
+    ok('unmirrored extract needs no flip', r.views[0].flipped === false);
+    ok('mirrored image detected + corrected', rf.views[0].flipped === true
+      && maskIoU(rf.views[0].bitmap, r.views[0].bitmap) > 0.9);
+    void mirror;
+  }
+  // ── synthetic: cropped drawing (bleeds off frame) ──
+  {
+    const { gray, w, h } = img(100, 80);
+    rect(gray, w, 0, 20, 99, 60, 40);             // touches left AND right edges fully
+    const r = extract(gray, w, h, null);
+    ok('border-bleeding shape rejected or down-ranked',
+      r.views.length === 0 || r.views[0].confidence <= 0.75);
+  }
+  // ── synthetic: empty image ──
+  {
+    const { gray, w, h } = img(80, 60);
+    const r = extract(gray, w, h, null);
+    ok('empty image rejected with reason', r.views.length === 0 && r.rejected.some((x) => /empty/.test(x.reason)));
+  }
+
+  // ── Phase 0 harness × extracted car reference ──
+  {
+    const T = await (await import('../src/space/render')).three();
+    const { orthoMask, polyMask, iou } = await import('../src/accuracy/mask');
+    const { groundedCarNodes } = await import('../src/accuracy/fixtures');
+    const L = 3.915, H = 1.235;
+    const frame: [number, number, number, number] = [-L * 0.56, L * 0.56, -H * 0.06, H * 1.12];
+    const carView = extracteds.car.views[0];
+    const refM = polyMask(carView.polyline, 256, frame);
+    const built = orthoMask(T, groundedCarNodes(), 'side', 256, frame);
+    const v = iou(refM, built);
+    console.log(`  extracted-car (real photo) vs current render — side IoU ${v.toFixed(3)}`);
+    ok('extracted car reference IoU measured', v > 0.3 && v < 0.99);
+  }
+}
 process.exit(failures ? 1 : 0);

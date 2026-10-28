@@ -1,0 +1,266 @@
+// Image primitives for silhouette extraction — pure TypeScript on
+// typed arrays. No canvas, no DOM, no dependencies. Everything here
+// is deterministic.
+
+export interface Bitmap { w: number; h: number; px: Uint8Array }
+
+// ── binarization ─────────────────────────────────────────────
+
+/** Otsu threshold: maximize between-class variance over the 8-bit
+    histogram. */
+export function otsu(gray: Uint8Array): number {
+  const hist = new Float64Array(256);
+  for (const v of gray) hist[v]++;
+  const total = gray.length;
+  let sum = 0;
+  for (let i = 0; i < 256; i++) sum += i * hist[i];
+  let sumB = 0, wB = 0, best = -1, thresh = 128;
+  for (let t = 0; t < 256; t++) {
+    wB += hist[t];
+    if (wB === 0) continue;
+    const wF = total - wB;
+    if (wF === 0) break;
+    sumB += t * hist[t];
+    const mB = sumB / wB, mF = (sum - sumB) / wF;
+    const between = wB * wF * (mB - mF) * (mB - mF);
+    if (between > best) { best = between; thresh = t; }
+  }
+  return thresh;
+}
+
+/**
+ * Grayscale → ink mask. Threshold via Otsu; polarity from the border —
+ * a light page means dark ink, a dark field means a light subject.
+ * Falls back to the luminance mean when Otsu's split is degenerate
+ * (one class under 1% of pixels — near-flat scans).
+ */
+export function binarize(gray: Uint8Array, w: number, h: number): { ink: Uint8Array; thresh: number; polarity: 'dark' | 'light' } {
+  let t = otsu(gray);
+  const below = gray.reduce((n, v) => n + (v <= t ? 1 : 0), 0);
+  const frac = below / gray.length;
+  if (frac < 0.01 || frac > 0.99) {
+    let m = 0;
+    for (const v of gray) m += v;
+    t = m / gray.length;
+  }
+  // border luminance: the frame a drawing sits in says which side is paper
+  let bsum = 0, bn = 0;
+  for (let x = 0; x < w; x++) { bsum += gray[x] + gray[(h - 1) * w + x]; bn += 2; }
+  for (let y = 1; y < h - 1; y++) { bsum += gray[y * w] + gray[y * w + w - 1]; bn += 2; }
+  const darkInk = bsum / bn > t;
+  const ink = new Uint8Array(gray.length);
+  for (let i = 0; i < gray.length; i++) ink[i] = darkInk ? (gray[i] <= t ? 1 : 0) : (gray[i] > t ? 1 : 0);
+  return { ink, thresh: t, polarity: darkInk ? 'dark' : 'light' };
+}
+
+// ── connected components ─────────────────────────────────────
+
+export interface Comp { id: number; area: number; x0: number; y0: number; x1: number; y1: number }
+
+/** 8-connectivity labeling. Returns label map + per-component stats. */
+export function components(px: Uint8Array, w: number, h: number): { labels: Int32Array; comps: Comp[] } {
+  const labels = new Int32Array(px.length).fill(-1);
+  const comps: Comp[] = [];
+  const stack = new Int32Array(px.length);
+  for (let s = 0; s < px.length; s++) {
+    if (!px[s] || labels[s] >= 0) continue;
+    const id = comps.length;
+    let sp = 0, area = 0;
+    let x0 = w, x1 = -1, y0 = h, y1 = -1;
+    stack[sp++] = s; labels[s] = id;
+    while (sp) {
+      const i = stack[--sp], y = (i / w) | 0, x = i - y * w;
+      area++;
+      if (x < x0) x0 = x; if (x > x1) x1 = x;
+      if (y < y0) y0 = y; if (y > y1) y1 = y;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        if (!dx && !dy) continue;
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || nx >= w || ny < 0 || ny >= h) continue;
+        const j = ny * w + nx;
+        if (px[j] && labels[j] < 0) { labels[j] = id; stack[sp++] = j; }
+      }
+    }
+    comps.push({ id, area, x0, y0, x1, y1 });
+  }
+  return { labels, comps };
+}
+
+/** Keep only the requested component ids. */
+export function keepOnly(px: Uint8Array, labels: Int32Array, ids: Set<number>): Uint8Array {
+  const out = new Uint8Array(px.length);
+  for (let i = 0; i < px.length; i++) if (px[i] && ids.has(labels[i])) out[i] = 1;
+  return out;
+}
+
+// ── morphology ───────────────────────────────────────────────
+
+/** Binary dilation, r passes of 8-neighborhood spread. */
+export function dilate(px: Uint8Array, w: number, h: number, r = 1): Uint8Array {
+  let cur = px;
+  for (let k = 0; k < r; k++) {
+    const out = new Uint8Array(px.length);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (!cur[y * w + x]) continue;
+      for (let dy = -1; dy <= 1; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (nx >= 0 && nx < w && ny >= 0 && ny < h) out[ny * w + nx] = 1;
+      }
+    }
+    cur = out;
+  }
+  return cur;
+}
+
+/** Binary erosion, r passes. */
+export function erode(px: Uint8Array, w: number, h: number, r = 1): Uint8Array {
+  let cur = px;
+  for (let k = 0; k < r; k++) {
+    const out = new Uint8Array(px.length);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (!cur[y * w + x]) continue;
+      let all = true;
+      for (let dy = -1; dy <= 1 && all; dy++) for (let dx = -1; dx <= 1; dx++) {
+        const nx = x + dx, ny = y + dy;
+        if (nx < 0 || nx >= w || ny < 0 || ny >= h || !cur[ny * w + nx]) { all = false; break; }
+      }
+      if (all) out[y * w + x] = 1;
+    }
+    cur = out;
+  }
+  return cur;
+}
+
+/** Closing: dilate then erode — seals gaps ≤ 2r without growing bounds. */
+export const close = (px: Uint8Array, w: number, h: number, r: number) => erode(dilate(px, w, h, r), w, h, r);
+
+// ── fills ────────────────────────────────────────────────────
+
+/** Flood fill on `free` pixels (free[i] truthy) starting from every
+    border free pixel. Returns the reachability mask. */
+export function borderFlood(free: Uint8Array, w: number, h: number): Uint8Array {
+  const reach = new Uint8Array(free.length);
+  const stack: number[] = [];
+  const push = (i: number) => { if (free[i] && !reach[i]) { reach[i] = 1; stack.push(i); } };
+  for (let x = 0; x < w; x++) { push(x); push((h - 1) * w + x); }
+  for (let y = 0; y < h; y++) { push(y * w); push(y * w + w - 1); }
+  while (stack.length) {
+    const i = stack.pop()!, y = (i / w) | 0, x = i - y * w;
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1]] as const) {
+      const nx = x + dx, ny = y + dy;
+      if (nx >= 0 && nx < w && ny >= 0 && ny < h) push(ny * w + nx);
+    }
+  }
+  return reach;
+}
+
+/** Ink mask → solid silhouette: everything the exterior flood can't
+    reach (ink + enclosed holes), restricted to the largest component. */
+export function fillSilhouette(ink: Uint8Array, w: number, h: number, closeR = 2): Uint8Array {
+  const sealed = close(ink, w, h, closeR);
+  const free = sealed.map((v) => (v ? 0 : 1));
+  const reach = borderFlood(free, w, h);
+  const solid = reach.map((v) => (v ? 0 : 1));   // ink + enclosed = unreachable
+  const { labels, comps } = components(solid, w, h);
+  if (!comps.length) return solid;
+  const big = comps.reduce((a, b) => (b.area > a.area ? b : a));
+  return keepOnly(solid, labels, new Set([big.id]));
+}
+
+// ── extents ──────────────────────────────────────────────────
+
+export interface Extents {
+  top: Int32Array; bot: Int32Array;       // per column x → first/last ink row (−1 = none)
+  left: Int32Array; right: Int32Array;    // per row y → first/last ink col
+}
+
+/** Row/column ink extents — robust for lattices and open line work
+    where flood-fill methods see mostly gaps. */
+export function extents(px: Uint8Array, w: number, h: number): Extents {
+  const top = new Int32Array(w).fill(-1), bot = new Int32Array(w).fill(-1);
+  const left = new Int32Array(h).fill(-1), right = new Int32Array(h).fill(-1);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!px[y * w + x]) continue;
+    if (top[x] < 0) top[x] = y;
+    bot[x] = y;
+    if (left[y] < 0) left[y] = x;
+    right[y] = x;
+  }
+  return { top, bot, left, right };
+}
+
+/** Rebuild a silhouette from column extents: fill [top[x], bot[x]]. */
+export function extentsMask(ex: Extents, w: number, h: number): Uint8Array {
+  const out = new Uint8Array(w * h);
+  for (let x = 0; x < w; x++) {
+    if (ex.top[x] < 0) continue;
+    for (let y = ex.top[x]; y <= ex.bot[x]; y++) out[y * w + x] = 1;
+  }
+  return out;
+}
+
+// ── geometry helpers ─────────────────────────────────────────
+
+export function bboxOf(px: Uint8Array, w: number, h: number): { x0: number; y0: number; x1: number; y1: number } | null {
+  let x0 = w, x1 = -1, y0 = h, y1 = -1;
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (!px[y * w + x]) continue;
+    if (x < x0) x0 = x; if (x > x1) x1 = x;
+    if (y < y0) y0 = y; if (y > y1) y1 = y;
+  }
+  return x1 < 0 ? null : { x0, y0, x1, y1 };
+}
+
+export function crop(px: Uint8Array, w: number, x0: number, y0: number, cw: number, ch: number): Uint8Array {
+  const out = new Uint8Array(cw * ch);
+  for (let y = 0; y < ch; y++) for (let x = 0; x < cw; x++) out[y * cw + x] = px[(y0 + y) * w + x0 + x];
+  return out;
+}
+
+/** Mirror horizontally — the orientation the drawing chose is never
+    assumed; callers compare IoU and keep the better. */
+export function mirror(px: Uint8Array, w: number, h: number): Uint8Array {
+  const out = new Uint8Array(px.length);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) out[y * w + (w - 1 - x)] = px[y * w + x];
+  return out;
+}
+
+/** Resample to 64×64 then IoU — size-independent comparison used for
+    flip decisions and quick plausibility checks. */
+export function maskIoU(a: Bitmap, b: Bitmap): number {
+  const N = 64;
+  const at = (m: Bitmap, x: number, y: number) => m.px[Math.min(m.h - 1, y) * m.w + Math.min(m.w - 1, x)] ? 1 : 0;
+  let inter = 0, union = 0;
+  for (let y = 0; y < N; y++) for (let x = 0; x < N; x++) {
+    const ax = Math.floor(x * a.w / N), ay = Math.floor(y * a.h / N);
+    const bx = Math.floor(x * b.w / N), by = Math.floor(y * b.h / N);
+    const av = at(a, ax, ay), bv = at(b, bx, by);
+    if (av && bv) inter++;
+    if (av || bv) union++;
+  }
+  return union ? inter / union : 0;
+}
+
+/** Douglas-Peucker simplification, tolerance in pixels. */
+export function simplify(pts: [number, number][], tol: number): [number, number][] {
+  if (pts.length < 3) return pts.slice();
+  const keep = new Uint8Array(pts.length);
+  keep[0] = keep[pts.length - 1] = 1;
+  const stack: [number, number][] = [[0, pts.length - 1]];
+  while (stack.length) {
+    const [a, b] = stack.pop()!;
+    let dmax = 0, idx = -1;
+    const [ax, ay] = pts[a], [bx, by] = pts[b];
+    const len = Math.hypot(bx - ax, by - ay);
+    for (let i = a + 1; i < b; i++) {
+      // a closed contour's endpoints often coincide — a zero-length
+      // chord must measure distance to the point, not the (empty) line
+      const d = len < 1e-9
+        ? Math.hypot(pts[i][0] - ax, pts[i][1] - ay)
+        : Math.abs((by - ay) * pts[i][0] - (bx - ax) * pts[i][1] + bx * ay - by * ax) / len;
+      if (d > dmax) { dmax = d; idx = i; }
+    }
+    if (dmax > tol && idx > 0) { keep[idx] = 1; stack.push([a, idx], [idx, b]); }
+  }
+  return pts.filter((_, i) => keep[i]);
+}

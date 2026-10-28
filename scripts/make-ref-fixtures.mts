@@ -50,7 +50,7 @@ for (const pick of PICKS) {
     const im = new Image();
     im.crossOrigin = 'anonymous';
     await new Promise((res, rej) => { im.onload = res; im.onerror = rej; im.src = src; });
-    const s = Math.min(1, 128 / Math.max(im.naturalWidth, im.naturalHeight));
+    const s = Math.min(1, 320 / Math.max(im.naturalWidth, im.naturalHeight));
     const w = Math.max(8, Math.round(im.naturalWidth * s)), h = Math.max(8, Math.round(im.naturalHeight * s));
     const c = document.createElement('canvas'); c.width = w; c.height = h;
     const ctx = c.getContext('2d')!;
@@ -78,8 +78,8 @@ export const ${pick.name}Ref = {
   gray: ${JSON.stringify(gray.data)},
 };
 `;
-  writeFileSync(new URL(`../src/accuracy/fixtures/refs/${pick.name}.ts`, import.meta.url), out);
+  writeFileSync(new URL(`../src/accuracy/fixtures/img/${pick.name}.ts`, import.meta.url), out);
   console.log(`✓ ${pick.name}: ${pick.file} — ${license} — ${gray.w}×${gray.h} gray`);
 }
 await browser.close();
-console.log('fixtures written to src/accuracy/fixtures/refs/');
+console.log('fixtures written to src/accuracy/fixtures/img/');

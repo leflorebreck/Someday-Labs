@@ -587,7 +587,7 @@ export class ImagineEngine {
       g.mode = 'free'; // never ground this session again silently
       this.executeOps([{ kind: 'set-grounding', grounding: g }], `grounding · ${query}`);
       this.interpreting = false;
-      this.flashHint(g.notices[0] ?? 'Nothing published found — imagining freely.', 6000);
+      this.flashHint(g.notices.slice(0, 2).join(' — ') || 'Nothing published found — imagining freely.', 8000);
       return false;
     }
     const ops: Op[] = [{ kind: 'set-grounding', grounding: g }];

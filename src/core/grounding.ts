@@ -192,6 +192,7 @@ export interface GroundResolution {
   candidates: Grounding['candidates'];
   sources: (GroundSource & { data: unknown })[];
   entity?: { id: string; label: string };
+  errors?: string[];
 }
 
 /** Test seam: set to bypass HTTP in node/browser tests. */
@@ -199,13 +200,19 @@ export async function resolveGrounding(query: string): Promise<GroundResolution>
   const hook = (globalThis as { __IMAGINE_GROUND_RESOLVE__?: (q: string) => Promise<GroundResolution> }).__IMAGINE_GROUND_RESOLVE__;
   if (hook) return hook(query);
   if (typeof fetch !== 'function' || typeof window === 'undefined')
-    return { status: 'unavailable', query, candidates: [], sources: [] };
-  const r = await fetch('/api/imagine/ground', {
-    method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query }),
-    signal: AbortSignal.timeout(45000),
-  });
-  if (!r.ok) return { status: 'unavailable', query, candidates: [], sources: [] };
-  return r.json();
+    return { status: 'unavailable', query, candidates: [], sources: [], errors: ['no fetch/window — node context'] };
+  try {
+    const r = await fetch('/api/imagine/ground', {
+      method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query }),
+      signal: AbortSignal.timeout(45000),
+    });
+    if (r.status === 404)
+      return { status: 'unavailable', query, candidates: [], sources: [], errors: ['POST /api/imagine/ground → 404 — the dev server predates grounded creation. Restart it (npm run dev).'] };
+    if (!r.ok) return { status: 'unavailable', query, candidates: [], sources: [], errors: [`ground endpoint HTTP ${r.status}`] };
+    return r.json();
+  } catch (e) {
+    return { status: 'unavailable', query, candidates: [], sources: [], errors: [`ground endpoint unreachable: ${(e as Error).message}`] };
+  }
 }
 
 interface WikidataClaim { mainsnak?: { datavalue?: { value?: { amount?: string; unit?: string } } } }
@@ -245,6 +252,7 @@ export function extractSpec(res: GroundResolution): Grounding {
     g.notices.push(res.status === 'not_found'
       ? `No published specification found for “${res.query}”. Falling back to free imagination.`
       : 'Retrieval is unavailable right now — nothing was invented. Try again or imagine freely.');
+    for (const e of res.errors ?? []) g.notices.push(`  ${e}`);
     return g;
   }
   const raw = new Map(res.sources.map((s) => [s.id, s.data]));

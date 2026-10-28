@@ -24,6 +24,8 @@ export interface GroundResolution {
   // source rows mirror GroundSource; `data` is the raw upstream payload
   sources: { id: string; url: string; title: string; retrievedAt: string; license: string; attribution: string; role: 'manufacturer' | 'structured' | 'reference'; data: unknown }[];
   entity?: { id: string; label: string };
+  /** honest diagnostics: which upstream failed and how */
+  errors?: string[];
 }
 
 // Wikimedia's policy wants a descriptive UA with contact, and its
@@ -35,13 +37,21 @@ const TOTAL_MS = 38000;
 let upstreamChain = Promise.resolve();
 async function fetchJson(url: string, timeout = BUDGET_MS): Promise<unknown> {
   const task = upstreamChain.then(async () => {
-    for (let attempt = 0; attempt < 2; attempt++) {
-      const r = await fetch(url, { headers: { ...UA, accept: 'application/json' }, signal: AbortSignal.timeout(timeout) });
-      if (r.status === 429) { await new Promise((s) => setTimeout(s, 3000 * (attempt + 1))); continue }
-      if (!r.ok) throw new Error(`upstream ${r.status}`);
-      return r.json();
+    let last = 'upstream error';
+    for (let attempt = 0; attempt < 3; attempt++) {
+      const host = new URL(url).hostname;
+      try {
+        const r = await fetch(url, { headers: { ...UA, accept: 'application/json' }, signal: AbortSignal.timeout(timeout) });
+        if (r.status === 429) { last = `${host} rate-limited (429)`; await new Promise((s) => setTimeout(s, 4000 * (attempt + 1))); continue }
+        if (!r.ok) { last = `${host} HTTP ${r.status}`; throw new Error(last) }
+        return r.json();
+      } catch (e) {
+        last = e instanceof Error && e.name === 'TimeoutError' || /timed? ?out/i.test(String(e)) ? `${host} timed out` : (e as Error).message?.includes('upstream') ? last : `${host}: ${(e as Error).message}`;
+        if (attempt === 2) throw new Error(last);
+        await new Promise((s) => setTimeout(s, 1500));
+      }
     }
-    throw new Error('upstream rate limited');
+    throw new Error(last);
   });
   upstreamChain = task.then(() => {}, () => {});
   return task;
@@ -175,26 +185,29 @@ export async function resolveGrounded(query: string): Promise<GroundResolution> 
 
 async function resolveGroundedUncached(query: string): Promise<GroundResolution> {
   const t0 = Date.now();
+  const errors: string[] = [];
   const variants = [query];
   const stripped = query.replace(/\b(19|20)\d{2}\b/g, '').replace(/\s{2,}/g, ' ').trim();
   if (stripped && stripped !== query) variants.push(stripped);
-  let sawFailure = false;
   for (const q of variants) {
     if (Date.now() - t0 > TOTAL_MS) break;
     // Wikidata and Wikipedia race per variant — either may hold the spec
     const [wd, wp] = await Promise.allSettled([resolveWikidata(q), resolveWikipedia(q)]);
     if (wd.status === 'fulfilled' && wd.value) return wd.value;
     if (wp.status === 'fulfilled' && wp.value) return wp.value;
-    sawFailure ||= wd.status === 'rejected' || wp.status === 'rejected';
+    if (wd.status === 'rejected') errors.push(`wikidata: ${(wd.reason as Error).message}`);
+    if (wp.status === 'rejected') errors.push(`wikipedia: ${(wp.reason as Error).message}`);
   }
-  if (Date.now() - t0 > TOTAL_MS) return { status: 'unavailable', query, candidates: [], sources: [] };
+  if (Date.now() - t0 > TOTAL_MS)
+    return { status: 'unavailable', query, candidates: [], sources: [], errors: [...errors, 'resolve exceeded the 38 s budget'] };
   try {
     const block = await resolveBlock(stripped || query);
     if (block) return block;
-  } catch {
-    return { status: 'unavailable', query, candidates: [], sources: [] };
+  } catch (e) {
+    errors.push(`openstreetmap: ${(e as Error).message}`);
+    return { status: 'unavailable', query, candidates: [], sources: [], errors };
   }
-  return { status: sawFailure ? 'unavailable' : 'not_found', query, candidates: [], sources: [] };
+  return { status: errors.length ? 'unavailable' : 'not_found', query, candidates: [], sources: [], errors };
 }
 
 export async function groundResponse(body: { query?: string }): Promise<{ status: number; body: unknown }> {

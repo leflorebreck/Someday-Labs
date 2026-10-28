@@ -7,7 +7,8 @@ import { useEffect, useRef, useState } from 'react';
 import { Link } from './router';
 import { useRoute } from './route';
 import { WORLD_PRESETS } from '../world/presets';
-import { listProjects } from '../state/projects';
+import { listProjects, projectToHistory, saveProject } from '../state/projects';
+import { toast } from './toast';
 
 const PROMPTS = [
   'a coastal mountain valley at golden hour',
@@ -21,12 +22,27 @@ const PROMPTS = [
 // no-op — pick a real world seed instead
 const surpriseWorld = () => WORLD_PRESETS[Math.floor(Math.random() * WORLD_PRESETS.length)].id;
 
-// object experiences — every prior M5 door stays reachable
-const OBJECTS = [
+// curated lanes — every card is a real starting point: the prompt
+// or preset runs the actual pipeline, nothing is a mock
+const MACHINES = [
   { label: 'Tower Topple', idea: 'build me a block tower I can knock down', note: 'find the push that does it' },
   { label: 'Ball-to-Basket', idea: 'a machine that launches a ball into a basket', note: 'dial the shot in' },
   { label: 'Marble Run', idea: 'a marble run', note: 'playable physics' },
   { label: 'Rocket Lab', idea: 'a reusable two-stage rocket designed to reach 30 km', note: 'staged flight' },
+];
+
+const PRODUCTS = [
+  { label: 'Sparkling Water', idea: 'a premium sparkling water brand', note: 'label, cap, counter, photo' },
+  { label: 'MX-5, real specs', idea: 'a 2024 Mazda MX-5 to real specs', note: 'grounded — retrieved data' },
+  { label: 'Dining Chair', idea: 'a wooden dining chair', note: 'tilt it, tip it, compare' },
+  { label: 'Rally Car', idea: 'a rally car', note: 'lap it, tune it' },
+];
+
+const PLACES = [
+  { label: 'Cliffside Museum', idea: 'a cliffside museum at golden hour', note: 'interior + grounds' },
+  { label: 'A City Block', idea: 'ground the city block at 1 Infinite Loop', note: 'real OSM footprints' },
+  { label: 'Corner Café', idea: 'a small café with a marble bar and a round table', note: 'walk in' },
+  { label: 'Night Market', idea: 'a rainy port town under neon', note: 'weather + light' },
 ];
 
 export function Home() {
@@ -74,7 +90,7 @@ export function Home() {
       </div>
 
       <div className="home-lanes">
-        <h2 className="lane-title">Start a world</h2>
+        <h2 className="lane-title">Other worlds</h2>
         <div className="card-grid">
           {WORLD_PRESETS.map((p) => (
             <button key={p.id} className="card world-card" onClick={() => goWorld(p.id)}>
@@ -89,22 +105,52 @@ export function Home() {
           <h2 className="lane-title">Your worlds</h2>
           <div className="card-grid">
             {worlds.slice(0, 8).map((p) => (
-              <button key={p.id} className="card" onClick={() => navigate(`/play/${p.id}`)}>
-                <div className="thumb">
-                  {p.frame ? <img src={p.frame} alt="" /> : <span>{p.world.generation ? '◈' : '◇'}</span>}
-                </div>
-                <strong>{p.name}</strong>
-                <small>{p.world.generation ? p.world.generation.spec?.setting ?? 'a world' : 'an object scene'}</small>
-              </button>
+              <div key={p.id} className="card saved-card">
+                <button className="saved-open" onClick={() => navigate(`/play/${p.id}`)}>
+                  <div className="thumb">
+                    {p.frame ? <img src={p.frame} alt="" /> : <span>{p.world.generation ? '◈' : '◇'}</span>}
+                  </div>
+                  <strong>{p.name}</strong>
+                  <small>{p.world.generation ? p.world.generation.spec?.setting ?? 'a world' : 'an object scene'}</small>
+                </button>
+                <button className="saved-branch" aria-label={`Branch ${p.name} into a copy`}
+                  onClick={() => {
+                    const copy = saveProject(`${p.name} — branch`, projectToHistory(p), p.world);
+                    if (copy) { toast(`Branched “${p.name}”`); navigate(`/play/${copy.id}`); }
+                    else toast('Could not branch — storage may be full', { tone: 'warn' });
+                  }}>⑂ branch</button>
+              </div>
             ))}
           </div>
         </>}
 
-        <h2 className="lane-title">Still here — object play</h2>
+        <h2 className="lane-title">Impossible machines</h2>
         <div className="card-grid">
-          {OBJECTS.map((c) => (
+          {MACHINES.map((c) => (
             <button key={c.label} className="card" onClick={() => go(c.idea)}>
               <div className="thumb"><span>✦</span></div>
+              <strong>{c.label}</strong>
+              <small>{c.note}</small>
+            </button>
+          ))}
+        </div>
+
+        <h2 className="lane-title">Product concepts</h2>
+        <div className="card-grid">
+          {PRODUCTS.map((c) => (
+            <button key={c.label} className="card" onClick={() => go(c.idea)}>
+              <div className="thumb"><span>◆</span></div>
+              <strong>{c.label}</strong>
+              <small>{c.note}</small>
+            </button>
+          ))}
+        </div>
+
+        <h2 className="lane-title">Future architecture</h2>
+        <div className="card-grid">
+          {PLACES.map((c) => (
+            <button key={c.label} className="card" onClick={() => go(c.idea)}>
+              <div className="thumb"><span>◈</span></div>
               <strong>{c.label}</strong>
               <small>{c.note}</small>
             </button>

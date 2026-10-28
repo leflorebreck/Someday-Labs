@@ -60,6 +60,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'err'>('idle');
   const [tool, setTool] = useState<'select' | 'rotate' | 'duplicate' | 'raise' | 'lower' | 'lake' | 'region'>('select');
   const [details, setDetails] = useState(false);
+  const [keys, setKeys] = useState(false);
   const [outline, setOutline] = useState(true);
   const [chrome, setChrome] = useState(true);
   const [cmdResult, setCmdResult] = useState<{ text: string; undoable: boolean } | null>(null);
@@ -185,6 +186,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       // Be mode owns WASD/space/F — only Esc (leave) and Tab reach the shell
       if (beRef.current) { if (e.key === 'Escape') leaveWorld(); return; }
       if (e.key === 'Escape') engine.selectEntity(null);
+      if (e.key === '?') setKeys((k) => !k);
       if (e.key === 'v') setTool('select');
       if (e.key === 'r') setTool('rotate');
       if (e.key === 'f' && snap?.selectedId) viewRef.current?.frameEntity(snap.selectedId);
@@ -748,6 +750,25 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
               ))}
             </div>
           )}
+          {/* atmosphere — object scenes get the same real ops the
+              voice path uses; worlds carry these in WorldBar */}
+          {!selObj && !isWorld && world && (
+            <div className="insp-sec">
+              <h4>Atmosphere</h4>
+              <div className="seg" role="group" aria-label="Time of day">
+                {([['midday', 'day'], ['golden-hour', 'golden'], ['night', 'night']] as const).map(([v, l]) => (
+                  <button key={v} className={world.environment?.timeOfDay === v ? 'on' : ''}
+                    onClick={() => bus.apply({ kind: 'set-environment', field: 'time', value: v }, `${l} light`)}>{l}</button>
+                ))}
+              </div>
+              <div className="seg" role="group" aria-label="Weather" style={{ marginTop: 6 }}>
+                {(['clear', 'overcast', 'rain'] as const).map((v) => (
+                  <button key={v} className={(world.environment?.weather ?? 'clear') === v ? 'on' : ''}
+                    onClick={() => bus.apply({ kind: 'set-environment', field: 'weather', value: v }, `${v} skies`)}>{v}</button>
+                ))}
+              </div>
+            </div>
+          )}
         </div>}
 
         {/* command bar */}
@@ -836,6 +857,27 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
           </div>
           {readOnly && <Chip tone="warn">read-only shared view</Chip>}
         </Drawer>
+
+        {/* shortcuts — every row is a real binding above */}
+        {keys && (
+          <div className="glass keysheet" role="dialog" aria-label="Keyboard shortcuts">
+            <div className="keysheet-head"><strong>Shortcuts</strong>
+              <button className="btn icon" aria-label="Close" onClick={() => setKeys(false)}><I.IClose /></button></div>
+            <div className="keysheet-grid">
+              <kbd>/ or ⌘K</kbd><span>command bar</span>
+              <kbd>Tab</kbd><span>hide the interface</span>
+              <kbd>⌘Z ⇧⌘Z</kbd><span>undo · redo</span>
+              <kbd>Esc</kbd><span>deselect{isWorld ? ' · leave the world' : ''}</span>
+              <kbd>V R D</kbd><span>select · rotate · duplicate tools</span>
+              <kbd>F / 0</kbd><span>focus selection · reset view</span>
+              <kbd>⌫</kbd><span>delete selection</span>
+              <kbd>Space</kbd><span>play / pause a recorded run</span>
+              <kbd>drag</kbd><span>move · ⌥ copy · ⇧ turn</span>
+              <kbd>?</kbd><span>this panel</span>
+            </div>
+            {isWorld && <p className="keysheet-note">Inside the world: WASD move · Space jump · Shift run · F fly · drag to look · Esc leaves</p>}
+          </div>
+        )}
       </>}
 
       {/* present mode — only this affordance survives; Tab or click returns */}

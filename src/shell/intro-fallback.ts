@@ -1,7 +1,7 @@
-// INTRO FALLBACK — the same sky city painted in 2D canvas. Used
-// when WebGL is unavailable, the device is low-power, or the user
-// asked to save data. Layered parallax: sky, horizon glow, three
-// tower depths, cloud sea. Everything procedural, seeded once.
+// INTRO FALLBACK — the Someday sky city painted in 2D canvas for
+// no-WebGL, low-power, or save-data clients. Same composition as
+// the WebGL scene: the Spire over a warm horizon, lit city below,
+// cloud deck, drifting craft. Seeded once, layered parallax.
 
 export interface IntroScene {
   setProgress(p: number): void;
@@ -16,7 +16,7 @@ const seed = (n: number) => {
   return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296);
 };
 
-interface Tower { x: number; w: number; h: number; lit: number[] }
+interface Tower { x: number; w: number; h: number; lit: number[]; cool: boolean }
 
 export function createIntroFallback(canvas: HTMLCanvasElement, opts: { reduced: boolean }): IntroScene {
   const ctx = canvas.getContext('2d');
@@ -27,23 +27,22 @@ export function createIntroFallback(canvas: HTMLCanvasElement, opts: { reduced: 
   let t = 0;
 
   const rnd = seed(20260613);
-  // three depth bands of towers, window lights sampled once
+  // radial city bands around the spire — two depths for parallax
   const bands: { par: number; towers: Tower[]; alpha: number }[] = [
-    { par: 0.25, alpha: 0.35, towers: [] },
-    { par: 0.5, alpha: 0.6, towers: [] },
-    { par: 0.85, alpha: 0.95, towers: [] },
+    { par: 0.3, alpha: 0.4, towers: [] },
+    { par: 0.62, alpha: 0.72, towers: [] },
   ];
   for (const b of bands) {
-    for (let i = 0; i < 26; i++) {
-      const w = 0.012 + rnd() * 0.035;
-      const h = 0.10 + rnd() * 0.34;
+    for (let i = 0; i < 30; i++) {
+      const w = 0.012 + rnd() * 0.034;
+      const h = 0.08 + rnd() * 0.3;
       const lit: number[] = [];
       for (let k = 0; k < 14; k++) lit.push(rnd());
-      b.towers.push({ x: rnd(), w, h, lit });
+      b.towers.push({ x: rnd(), w, h, lit, cool: rnd() < 0.3 });
     }
   }
-  const clouds = Array.from({ length: 18 }, () => ({ x: rnd(), y: 0.62 + rnd() * 0.3, r: 0.08 + rnd() * 0.22, s: 0.002 + rnd() * 0.006, a: 0.25 + rnd() * 0.4 }));
-  const craft = Array.from({ length: 7 }, () => ({ x: rnd(), y: 0.16 + rnd() * 0.3, v: 0.008 + rnd() * 0.02 }));
+  const clouds = Array.from({ length: 16 }, () => ({ x: rnd(), y: 0.6 + rnd() * 0.34, r: 0.1 + rnd() * 0.24, s: 0.002 + rnd() * 0.006, a: 0.3 + rnd() * 0.4 }));
+  const craft = Array.from({ length: 8 }, () => ({ x: rnd(), y: 0.12 + rnd() * 0.4, v: 0.008 + rnd() * 0.02, warm: rnd() < 0.35 }));
 
   const draw = () => {
     const w = canvas.width, h = canvas.height;
@@ -53,81 +52,139 @@ export function createIntroFallback(canvas: HTMLCanvasElement, opts: { reduced: 
     ctx.save();
     if (blur > 0.4) ctx.filter = `blur(${blur.toFixed(1)}px)`;
 
-    // sky — dusk-to-cosmos gradient
+    const hz = h * 0.68;
+    const spX = w * 0.58; // the spire sits right of center — authored frame
+
+    // sky — midnight → violet → warm horizon
     const sky = ctx.createLinearGradient(0, 0, 0, h);
-    sky.addColorStop(0, '#04060d');
-    sky.addColorStop(0.45, '#0a1226');
-    sky.addColorStop(0.72, '#1b2a4a');
-    sky.addColorStop(0.82, '#3a3f66');
-    sky.addColorStop(1, '#0a0c14');
+    sky.addColorStop(0, '#020410');
+    sky.addColorStop(0.42, '#0a1140');
+    sky.addColorStop(0.62, '#2a1e58');
+    sky.addColorStop(0.78, '#6a3670');
+    sky.addColorStop(0.9, '#e8784a');
+    sky.addColorStop(1, '#0a0c18');
     ctx.fillStyle = sky;
     ctx.fillRect(0, 0, w, h);
 
     // stars
     const sr = seed(77);
-    ctx.fillStyle = 'rgba(220,230,255,0.7)';
-    for (let i = 0; i < 90; i++) {
-      const x = sr() * w, y = sr() * h * 0.5;
-      ctx.globalAlpha = (0.15 + sr() * 0.5) * (0.4 + 0.6 * reveal);
-      ctx.fillRect(x, y, 1.4, 1.4);
+    ctx.fillStyle = 'rgba(220,230,255,0.8)';
+    for (let i = 0; i < 110; i++) {
+      const x = sr() * w, y = sr() * h * 0.45;
+      ctx.globalAlpha = (0.15 + sr() * 0.5) * (0.3 + 0.7 * reveal);
+      ctx.fillRect(x, y, 1.3, 1.3);
     }
     ctx.globalAlpha = 1;
 
-    // luminous horizon
-    const hz = h * 0.66;
-    const glow = ctx.createRadialGradient(w / 2, hz, 10, w / 2, hz, w * 0.55);
-    glow.addColorStop(0, `rgba(140,170,255,${0.35 * reveal})`);
-    glow.addColorStop(0.4, `rgba(90,120,220,${0.16 * reveal})`);
+    // the warm sun glow behind the spire
+    const sunX = spX - w * 0.1;
+    const glow = ctx.createRadialGradient(sunX, hz, 8, sunX, hz, w * 0.42);
+    glow.addColorStop(0, `rgba(255,220,160,${0.75 * reveal})`);
+    glow.addColorStop(0.3, `rgba(232,120,74,${0.32 * reveal})`);
+    glow.addColorStop(0.7, `rgba(160,80,140,${0.12 * reveal})`);
     glow.addColorStop(1, 'rgba(0,0,0,0)');
     ctx.fillStyle = glow;
     ctx.fillRect(0, 0, w, h);
 
-    // towers — three parallax bands, scroll shifts them laterally
+    // city grid — converging lit avenue strokes
+    ctx.globalAlpha = 0.5 * reveal;
+    for (let a = 0; a < 14; a++) {
+      const ang = -0.35 + (a / 13) * 1.35;
+      ctx.strokeStyle = `rgba(140,180,255,${0.35 + 0.3 * ((a * 7) % 3) / 2})`;
+      ctx.lineWidth = a % 3 === 0 ? 2.2 : 1;
+      ctx.beginPath();
+      ctx.moveTo(spX, hz);
+      ctx.lineTo(spX + Math.cos(ang + Math.PI / 2) * w * 0.9, hz + Math.sin(ang + Math.PI / 2) * h * 0.6);
+      ctx.stroke();
+    }
+    ctx.globalAlpha = 1;
+
+    // towers — parallax bands below the horizon line
     for (const b of bands) {
-      const shift = progress * b.par * w * 0.9 + Math.sin(t * 0.03) * 6 * b.par;
+      const shift = progress * b.par * w * 0.7;
       ctx.globalAlpha = b.alpha * reveal;
       for (const tw of b.towers) {
-        const x = ((tw.x * w * 1.6 - shift) % (w * 1.6) + w * 1.6) % (w * 1.6) - w * 0.3;
+        const x = ((tw.x * w * 1.5 - shift) % (w * 1.5) + w * 1.5) % (w * 1.5) - w * 0.25;
         const bw = tw.w * w, bh = tw.h * h;
         const top = hz - bh;
-        ctx.fillStyle = '#0d1424';
+        ctx.fillStyle = tw.cool ? '#16223c' : '#141c30';
         ctx.fillRect(x, top, bw, bh);
-        // window lights
-        ctx.fillStyle = '#ffd98a';
+        ctx.fillStyle = tw.cool ? '#9fd4ff' : '#ffd98a';
         for (let k = 0; k < tw.lit.length; k++) {
           const l = tw.lit[k];
           if (l < 0.5) continue;
-          const wx = x + ((l * 13) % 1) * (bw - 3) + 1;
-          const wy = top + ((l * 29) % 1) * (bh - 4) + 1;
           ctx.globalAlpha = b.alpha * reveal * (0.35 + 0.45 * ((k * 7) % 3) / 2);
-          ctx.fillRect(wx, wy, 1.6, 2.4);
+          ctx.fillRect(x + ((l * 13) % 1) * (bw - 3) + 1, top + ((l * 29) % 1) * (bh - 4) + 1, 1.6, 2.4);
         }
       }
     }
     ctx.globalAlpha = 1;
 
-    // flying vehicles — tiny lit dashes drifting along
+    // THE SPIRE — dark faceted silhouette, cyan edge, light beam
+    const spTop = h * 0.06, spBase = hz + h * 0.08;
+    const spW = w * 0.055;
+    ctx.globalAlpha = reveal;
+    ctx.fillStyle = '#0c1424';
+    ctx.beginPath();
+    ctx.moveTo(spX - spW, spBase);
+    ctx.lineTo(spX - spW * 0.16, spTop + h * 0.12);
+    ctx.lineTo(spX, spTop + h * 0.11);
+    ctx.lineTo(spX + spW * 0.16, spTop + h * 0.12);
+    ctx.lineTo(spX + spW, spBase);
+    ctx.closePath();
+    ctx.fill();
+    // needle
+    ctx.fillRect(spX - 1.5, spTop, 3, h * 0.12);
+    // cyan edges
+    ctx.strokeStyle = `rgba(89,240,255,${0.6 * reveal})`;
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(spX - spW, spBase); ctx.lineTo(spX - spW * 0.16, spTop + h * 0.12);
+    ctx.moveTo(spX + spW, spBase); ctx.lineTo(spX + spW * 0.16, spTop + h * 0.12);
+    ctx.stroke();
+    // beam + tip glow
+    const beam = ctx.createLinearGradient(0, 0, 0, spTop + h * 0.12);
+    beam.addColorStop(0, 'rgba(157,244,255,0)');
+    beam.addColorStop(1, `rgba(157,244,255,${0.5 * reveal})`);
+    ctx.fillStyle = beam;
+    ctx.fillRect(spX - w * 0.012, 0, w * 0.024, spTop + h * 0.12);
+    const tip = ctx.createRadialGradient(spX, spTop + h * 0.11, 2, spX, spTop + h * 0.11, w * 0.03);
+    tip.addColorStop(0, `rgba(216,251,255,${0.9 * reveal})`);
+    tip.addColorStop(1, 'rgba(157,244,255,0)');
+    ctx.fillStyle = tip;
+    ctx.fillRect(spX - w * 0.03, spTop + h * 0.08, w * 0.06, h * 0.07);
+    // violet orbit ring
+    ctx.strokeStyle = `rgba(138,92,240,${0.5 * reveal})`;
+    ctx.lineWidth = 2;
+    ctx.beginPath();
+    ctx.ellipse(spX, hz - h * 0.14, spW * 1.9, h * 0.018, -0.08, 0, Math.PI * 2);
+    ctx.stroke();
+    ctx.globalAlpha = 1;
+
+    // craft — lit dashes with short trails
     for (const c of craft) {
       const x = ((c.x + t * c.v) % 1.2 - 0.1) * w;
       const y = c.y * h;
-      ctx.strokeStyle = `rgba(170,200,255,${0.5 * reveal})`;
-      ctx.lineWidth = 1.4;
-      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 7, y); ctx.stroke();
+      ctx.strokeStyle = c.warm ? `rgba(255,217,160,${0.7 * reveal})` : `rgba(159,212,255,${0.7 * reveal})`;
+      ctx.lineWidth = 1.6;
+      ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x + 9, y); ctx.stroke();
+      ctx.strokeStyle = `rgba(111,196,255,${0.25 * reveal})`;
+      ctx.lineWidth = 1;
+      ctx.beginPath(); ctx.moveTo(x - 12, y); ctx.lineTo(x, y); ctx.stroke();
     }
 
-    // cloud sea — soft radial blobs, slow drift, deeper in front
+    // cloud deck
     for (const c of clouds) {
       const x = ((c.x + t * c.s) % 1.3 - 0.15) * w;
       const y = c.y * h;
       const r = c.r * w;
       const g = ctx.createRadialGradient(x, y, r * 0.1, x, y, r);
-      g.addColorStop(0, `rgba(60,74,110,${c.a * reveal})`);
-      g.addColorStop(1, 'rgba(60,74,110,0)');
+      g.addColorStop(0, `rgba(110,130,190,${c.a * reveal})`);
+      g.addColorStop(1, 'rgba(110,130,190,0)');
       ctx.fillStyle = g;
       ctx.fillRect(x - r, y - r, r * 2, r * 2);
     }
 
-    // darkness overlay resolves with reveal
     if (reveal < 1) {
       ctx.fillStyle = `rgba(3,4,8,${(1 - reveal) * 0.92})`;
       ctx.fillRect(0, 0, w, h);

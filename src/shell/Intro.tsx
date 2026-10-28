@@ -237,6 +237,7 @@ export function Intro({ onDone }: { onDone: () => void }) {
         </div>
       )}
       <div className="intro-veil" aria-hidden="true" />
+      <div className="intro-fringe" aria-hidden="true" />
       <div className="intro-scan" aria-hidden="true" />
 
       {/* Stage 3 — the promise + doorways (mounted only in world
@@ -245,8 +246,8 @@ export function Intro({ onDone }: { onDone: () => void }) {
       <div className="intro-doors" ref={doorsRef}>
         <div className="intro-promise">
           <h1 className="intro-wordmark">someday<i>.</i></h1>
-          <p className="intro-line">Your ideas don’t have to stay ideas.</p>
-          <p className="intro-line sub">Create worlds. Build products. Explore possibilities.</p>
+          <p className="intro-line">Make it real.</p>
+          <p className="intro-line sub">Step into the things you imagine.</p>
         </div>
         <div className="intro-actions">
           <button className="intro-cta primary" onClick={() => navigate('/play')}>

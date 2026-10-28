@@ -1,28 +1,29 @@
-// INTRO WORLD — the original sky city: towers above a cloud sea,
-// floating islands, distant craft on drift paths, luminous horizon.
-// All geometry is instanced (each group = 1 draw call); windows are
-// a procedural canvas emissive map. ~30 draw calls total, no
-// postprocessing — glow comes from additive sprites.
+// INTRO WORLD — the Someday sky city. One authored landmark: the
+// Spire, a crystalline monolith through the cloud deck, edge-lit
+// cyan, ringed by slow orbit platforms against a warm horizon.
+// The city organizes radially around it; craft drift on lit lanes.
+// Everything instanced — ~35 draw calls, no postprocessing.
 
 import type { THREE } from '../space/render';
 import type { IntroScene } from './intro-fallback';
 
 const rnd = (() => { let s = 9377; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })();
 
-function windowTexture(T: THREE, w = 64, h = 128): InstanceType<THREE['CanvasTexture']> {
+function windowTexture(T: THREE, warm: number, w = 64, h = 128): InstanceType<THREE['CanvasTexture']> {
   const c = document.createElement('canvas');
   c.width = w; c.height = h;
   const g = c.getContext('2d')!;
   g.fillStyle = '#000';
   g.fillRect(0, 0, w, h);
   const r = (() => { let s = 4242; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })();
-  for (let y = 6; y < h - 4; y += 7) {
-    for (let x = 4; x < w - 4; x += 6) {
-      if (r() < 0.42) {
-        const warm = r() < 0.7;
-        g.fillStyle = warm ? `rgba(255,${200 + (r() * 40) | 0},140,${0.5 + r() * 0.5})`
-                           : `rgba(160,200,255,${0.35 + r() * 0.5})`;
-        g.fillRect(x, y, 3, 4);
+  for (let y = 5; y < h - 5; y += 10) {
+    for (let x = 4; x < w - 4; x += 7) {
+      if (r() < 0.38) {
+        const p = r();
+        g.fillStyle = p < warm
+          ? `rgba(255,${196 + (r() * 44) | 0},${130 + (r() * 40) | 0},${0.5 + r() * 0.5})`
+          : `rgba(${120 + (r() * 60) | 0},${200 + (r() * 40) | 0},255,${0.4 + r() * 0.5})`;
+        g.fillRect(x, y, 4, 6);
       }
     }
   }
@@ -31,17 +32,86 @@ function windowTexture(T: THREE, w = 64, h = 128): InstanceType<THREE['CanvasTex
   return tex;
 }
 
-function cloudSprite(T: THREE): InstanceType<THREE['CanvasTexture']> {
+function softSprite(T: THREE, r0: number, a0: number, r1: number, a1: number): InstanceType<THREE['CanvasTexture']> {
   const c = document.createElement('canvas');
   c.width = c.height = 128;
   const g = c.getContext('2d')!;
-  const grad = g.createRadialGradient(64, 64, 8, 64, 64, 62);
-  grad.addColorStop(0, 'rgba(120,140,190,0.5)');
-  grad.addColorStop(0.55, 'rgba(90,110,160,0.22)');
-  grad.addColorStop(1, 'rgba(90,110,160,0)');
+  const grad = g.createRadialGradient(64, 64, 4, 64, 64, 62);
+  grad.addColorStop(0, `rgba(255,255,255,${a0})`);
+  grad.addColorStop(r0, `rgba(230,235,255,${a1})`);
+  grad.addColorStop(r1, 'rgba(230,235,255,0)');
   g.fillStyle = grad;
   g.fillRect(0, 0, 128, 128);
   return new T.CanvasTexture(c);
+}
+
+// city street grid — radial avenues + ring roads, luminous on dark
+function gridTexture(T: THREE): InstanceType<THREE['CanvasTexture']> {
+  const S = 1024;
+  const c = document.createElement('canvas');
+  c.width = c.height = S;
+  const g = c.getContext('2d')!;
+  g.fillStyle = '#000';
+  g.fillRect(0, 0, S, S);
+  const r = (() => { let s = 5150; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })();
+  g.translate(S / 2, S / 2);
+  // ring roads
+  for (let i = 1; i <= 6; i++) {
+    g.strokeStyle = `rgba(${90 + i * 14},${140 + i * 12},255,${0.55 - i * 0.06})`;
+    g.lineWidth = i % 2 ? 3.4 : 1.6;
+    g.beginPath(); g.arc(0, 0, i * 76 + r() * 14, 0, Math.PI * 2); g.stroke();
+  }
+  // radial avenues — brightest near center, dashes read as traffic lanes
+  for (let a = 0; a < 14; a++) {
+    const ang = (a / 14) * Math.PI * 2 + r() * 0.12;
+    g.strokeStyle = `rgba(140,180,255,${0.5 + r() * 0.25})`;
+    g.lineWidth = a % 3 === 0 ? 3.2 : 1.4;
+    g.setLineDash([10 + r() * 8, 7 + r() * 6]);
+    g.beginPath();
+    g.moveTo(Math.cos(ang) * 30, Math.sin(ang) * 30);
+    g.lineTo(Math.cos(ang) * 500, Math.sin(ang) * 500);
+    g.stroke();
+  }
+  g.setLineDash([]);
+  const tex = new T.CanvasTexture(c);
+  tex.colorSpace = T.SRGBColorSpace;
+  return tex;
+}
+
+// equirect sky for reflections + the dome itself
+function skyCanvas(): HTMLCanvasElement {
+  const c = document.createElement('canvas');
+  c.width = 1024; c.height = 512;
+  const g = c.getContext('2d')!;
+  const grad = g.createLinearGradient(0, 0, 0, 512);
+  grad.addColorStop(0, '#020410');      // zenith — deep midnight
+  grad.addColorStop(0.42, '#0a1140');   // upper night blue
+  grad.addColorStop(0.62, '#2a1e58');   // violet band
+  grad.addColorStop(0.78, '#6a3670');   // magenta edge
+  grad.addColorStop(0.86, '#e8784a');   // warm horizon fire
+  grad.addColorStop(0.94, '#ffd9a0');   // luminous line
+  grad.addColorStop(1, '#0a0c18');      // below horizon
+  g.fillStyle = grad; g.fillRect(0, 0, 1024, 512);
+  const r = (() => { let s = 31; return () => ((s = (s * 1664525 + 1013904223) >>> 0) / 4294967296); })();
+  // nebula — faint violet/cyan patches so the upper sky has texture
+  for (let i = 0; i < 14; i++) {
+    const x = r() * 1024, y = 40 + r() * 220, rad = 60 + r() * 160;
+    const nb = g.createRadialGradient(x, y, 0, x, y, rad);
+    const cyan = r() < 0.45;
+    nb.addColorStop(0, cyan ? 'rgba(70,150,235,.16)' : 'rgba(150,90,235,.16)');
+    nb.addColorStop(1, 'rgba(0,0,0,0)');
+    g.fillStyle = nb;
+    g.fillRect(x - rad, y - rad, rad * 2, rad * 2);
+  }
+  // stars — only above the horizon band
+  g.fillStyle = 'rgba(255,255,255,.8)';
+  for (let i = 0; i < 380; i++) {
+    const x = r() * 1024, y = r() * 300, a = 0.15 + r() * 0.6;
+    g.globalAlpha = a;
+    g.fillRect(x, y, r() < 0.12 ? 2 : 1, 1);
+  }
+  g.globalAlpha = 1;
+  return c;
 }
 
 export async function createIntroWorld(T: THREE, canvas: HTMLCanvasElement,
@@ -52,156 +122,274 @@ export async function createIntroWorld(T: THREE, canvas: HTMLCanvasElement,
   renderer.outputColorSpace = T.SRGBColorSpace;
 
   const scene = new T.Scene();
-  scene.fog = new T.FogExp2(0x0a1226, 0.0042);
+  scene.fog = new T.FogExp2(0x131c46, 0.0035);
 
-  // gradient sky dome — vertex colors on an inverted sphere
+  // sky — the same painted gradient is the dome AND the env map
+  const skyC = skyCanvas();
+  const skyTex = new T.CanvasTexture(skyC);
+  skyTex.mapping = T.EquirectangularReflectionMapping;
+  skyTex.colorSpace = T.SRGBColorSpace;
+  scene.background = skyTex;
+  scene.environment = skyTex;
+  scene.backgroundIntensity = 0.9;
+  scene.environmentIntensity = 0.7;
+
+  scene.add(new T.HemisphereLight(0x4a5aa8, 0x0a0d1a, 0.55));
+  const key = new T.DirectionalLight(0xffb36a, 1.5); // the warm horizon sun
+  key.position.set(-140, 30, -420);
+  scene.add(key);
+  const rim = new T.DirectionalLight(0x59d8ff, 0.5); // cool cyan fill from behind camera
+  rim.position.set(80, 120, 180);
+  scene.add(rim);
+
+  // ── THE SPIRE — the landmark. faceted monolith through the cloud deck ──
+  const spirePos = new T.Vector3(0, 0, -170);
   {
-    const g = new T.SphereGeometry(900, 24, 16);
-    const pos = g.getAttribute('position');
-    const colors = new Float32Array(pos.count * 3);
-    const top = new T.Color(0x03050c), mid = new T.Color(0x14224a), low = new T.Color(0x2c3560);
-    const tmp = new T.Color();
-    for (let i = 0; i < pos.count; i++) {
-      const y = pos.getY(i) / 900; // -1..1
-      if (y > 0) tmp.lerpColors(mid, top, Math.min(1, y * 1.4));
-      else tmp.lerpColors(mid, low, Math.min(1, -y * 1.6));
-      colors[i * 3] = tmp.r; colors[i * 3 + 1] = tmp.g; colors[i * 3 + 2] = tmp.b;
-    }
-    g.setAttribute('color', new T.BufferAttribute(colors, 3));
-    const m = new T.MeshBasicMaterial({ vertexColors: true, side: T.BackSide, fog: false, depthWrite: false });
-    const sky = new T.Mesh(g, m);
-    sky.renderOrder = -10;
-    scene.add(sky);
+    const shaft = new T.Mesh(
+      new T.CylinderGeometry(2.2, 26, 190, 6, 1),
+      new T.MeshPhysicalMaterial({
+        color: 0x101828, roughness: 0.22, metalness: 0.85,
+        emissive: 0x0a2a3a, emissiveIntensity: 0.35, flatShading: true,
+      }),
+    );
+    shaft.position.copy(spirePos).setY(38);
+    scene.add(shaft);
+
+    const needle = new T.Mesh(
+      new T.CylinderGeometry(0.3, 2.2, 60, 6, 1),
+      new T.MeshPhysicalMaterial({
+        color: 0x14202f, roughness: 0.18, metalness: 0.9,
+        emissive: 0x114455, emissiveIntensity: 0.6, flatShading: true,
+      }),
+    );
+    needle.position.copy(spirePos).setY(163);
+    scene.add(needle);
+
+    // cyan edge-light on the facets — the signature silhouette
+    const edges = new T.LineSegments(
+      new T.EdgesGeometry(shaft.geometry, 24),
+      new T.LineBasicMaterial({ color: 0x59f0ff, transparent: true, opacity: 0.55 }),
+    );
+    edges.position.copy(shaft.position);
+    scene.add(edges);
+    const needleEdges = new T.LineSegments(
+      new T.EdgesGeometry(needle.geometry, 24),
+      new T.LineBasicMaterial({ color: 0x8ff4ff, transparent: true, opacity: 0.7 }),
+    );
+    needleEdges.position.copy(needle.position);
+    scene.add(needleEdges);
+
+    // the beam — a vertical column of light from the needle tip
+    const beamTex = softSprite(T, 0.35, 0.9, 0.95, 0.4);
+    const beam = new T.Sprite(new T.SpriteMaterial({
+      map: beamTex, color: 0x9df4ff, transparent: true, opacity: 0.85,
+      blending: T.AdditiveBlending, depthWrite: false,
+    }));
+    beam.position.copy(spirePos).setY(290);
+    beam.scale.set(26, 240, 1);
+    scene.add(beam);
+    const tip = new T.Sprite(new T.SpriteMaterial({
+      map: beamTex, color: 0xd8fbff, transparent: true, opacity: 0.95,
+      blending: T.AdditiveBlending, depthWrite: false,
+    }));
+    tip.position.copy(spirePos).setY(196);
+    tip.scale.set(30, 30, 1);
+    scene.add(tip);
   }
 
-  scene.add(new T.HemisphereLight(0x44507a, 0x0c0f18, 0.9));
-  const sun = new T.DirectionalLight(0x8fa4e0, 0.8);
-  sun.position.set(-120, 90, -60);
-  scene.add(sun);
+  // orbit platforms — a violet ring + slow-circling slabs
+  const orbit = new T.Group();
+  orbit.position.copy(spirePos).setY(95);
+  {
+    const ring = new T.Mesh(
+      new T.TorusGeometry(74, 0.9, 6, 96),
+      new T.MeshBasicMaterial({ color: 0x8a5cf0, transparent: true, opacity: 0.5, fog: false }),
+    );
+    ring.rotation.x = Math.PI / 2 - 0.16;
+    orbit.add(ring);
+  }
+  const PLAT_N = 9;
+  const plats = new T.InstancedMesh(
+    new T.CylinderGeometry(7, 9, 1.6, 8),
+    new T.MeshStandardMaterial({ color: 0x1c2a44, roughness: 0.5, metalness: 0.6, emissive: 0x59d8ff, emissiveIntensity: 0.35 }),
+    PLAT_N,
+  );
+  orbit.add(plats);
+  scene.add(orbit);
 
-  // ── towers — one instanced mesh, emissive window texture ──
-  const TOWER_N = 130;
+  // ── city — radial clusters around the spire, warm + cyan districts ──
+  const TOWER_N = 150;
   const towerGeo = new T.BoxGeometry(1, 1, 1);
-  towerGeo.translate(0, 0.5, 0); // base at y=0 for easy scaling
-  const towerMat = new T.MeshStandardMaterial({
-    color: 0x111a2e, roughness: 0.75, metalness: 0.25,
-    emissive: 0xffffff, emissiveMap: windowTexture(T), emissiveIntensity: 0.85,
+  towerGeo.translate(0, 0.5, 0);
+  const warmMat = new T.MeshStandardMaterial({
+    color: 0x1a2338, roughness: 0.35, metalness: 0.55,
+    emissive: 0xffffff, emissiveMap: windowTexture(T, 0.75), emissiveIntensity: 0.9,
   });
-  const towers = new T.InstancedMesh(towerGeo, towerMat, TOWER_N);
+  const coolMat = new T.MeshStandardMaterial({
+    color: 0x18243e, roughness: 0.3, metalness: 0.6,
+    emissive: 0xffffff, emissiveMap: windowTexture(T, 0.3), emissiveIntensity: 0.85,
+  });
+  const warmTowers = new T.InstancedMesh(towerGeo, warmMat, TOWER_N);
+  const coolTowers = new T.InstancedMesh(towerGeo, coolMat, TOWER_N);
   const m4 = new T.Matrix4(), q = new T.Quaternion(), v = new T.Vector3(), s3 = new T.Vector3();
-  const clusterCenters: [number, number][] = [];
-  for (let i = 0; i < 7; i++) {
-    const a = (i / 7) * Math.PI * 2 + rnd() * 0.5;
-    const d = 55 + rnd() * 120;
-    clusterCenters.push([Math.cos(a) * d, Math.sin(a) * d - 40]);
-  }
   const towerCols: { x: number; z: number; r: number; y0: number; y1: number }[] = [];
-  for (let i = 0; i < TOWER_N; i++) {
-    const [cx, cz] = clusterCenters[i % clusterCenters.length];
-    const h = 14 + rnd() * rnd() * 90;
-    const w = 4 + rnd() * 10;
-    v.set(cx + (rnd() - 0.5) * 46, -38 - rnd() * 10, cz + (rnd() - 0.5) * 46);
-    q.setFromAxisAngle(new T.Vector3(0, 1, 0), rnd() * Math.PI);
+  let wi = 0, ci = 0;
+  for (let i = 0; i < TOWER_N * 2; i++) {
+    // radial layout — ring bands at increasing radius around the spire
+    const band = i % 4;
+    const a = rnd() * Math.PI * 2;
+    const d = 55 + band * 42 + rnd() * 34;
+    const h = 12 + rnd() * rnd() * (band === 0 ? 110 : 70);
+    const w = 4 + rnd() * 9;
+    v.set(spirePos.x + Math.cos(a) * d, -42 - rnd() * 8, spirePos.z + Math.sin(a) * d);
+    q.setFromAxisAngle(new T.Vector3(0, 1, 0), -a + (rnd() - 0.5) * 0.4);
     s3.set(w, h, w * (0.7 + rnd() * 0.6));
     m4.compose(v, q, s3);
-    towers.setMatrixAt(i, m4);
-    towers.setColorAt(i, new T.Color().setHSL(0.6 + rnd() * 0.05, 0.25, 0.35 + rnd() * 0.3));
+    const cool = i % 3 === 2;
+    (cool ? coolTowers : warmTowers).setMatrixAt(cool ? ci++ : wi++, m4);
     towerCols.push({ x: v.x, z: v.z, r: Math.max(s3.x, s3.z) * 0.8 + 10, y0: v.y, y1: v.y + h });
   }
-  towers.instanceMatrix.needsUpdate = true;
-  scene.add(towers);
+  warmTowers.count = wi; coolTowers.count = ci;
+  scene.add(warmTowers, coolTowers);
 
-  // beacon lights on the tallest towers — additive instanced quads
-  const beaconTex = cloudSprite(T);
+  // the luminous street grid beneath the towers
+  const grid = new T.Mesh(
+    new T.CircleGeometry(430, 48),
+    new T.MeshBasicMaterial({ map: gridTexture(T), transparent: true, opacity: 0.8, blending: T.AdditiveBlending, depthWrite: false, fog: false }),
+  );
+  grid.rotation.x = -Math.PI / 2;
+  grid.position.set(spirePos.x, -47, spirePos.z);
+  scene.add(grid);
+
+  // magenta beacons on the tallest towers
   const beacons = new T.InstancedMesh(
     new T.PlaneGeometry(3, 3),
-    new T.MeshBasicMaterial({ map: beaconTex, color: 0xff5a4a, transparent: true, blending: T.AdditiveBlending, depthWrite: false }),
-    18,
+    new T.MeshBasicMaterial({ map: softSprite(T, 0.3, 0.9, 0.9, 0.5), color: 0xff4fa8, transparent: true, blending: T.AdditiveBlending, depthWrite: false }),
+    16,
   );
-  for (let i = 0; i < 18; i++) {
-    const [cx, cz] = clusterCenters[i % clusterCenters.length];
-    m4.makeTranslation(cx, 55 + rnd() * 60, cz);
-    beacons.setMatrixAt(i, m4);
-  }
-  beacons.instanceMatrix.needsUpdate = true;
+  const tall = towerCols.filter((c) => c.y1 > 40).slice(0, 16);
+  tall.forEach((c, i) => { m4.makeTranslation(c.x, c.y1 + 2, c.z); beacons.setMatrixAt(i, m4); });
+  beacons.count = tall.length;
   scene.add(beacons);
 
-  // ── floating islands + their structures ──
-  const ISLE_N = 14;
-  const isleGeo = new T.DodecahedronGeometry(1, 1);
-  isleGeo.scale(1, 0.55, 1);
+  // ── floating isles — rocky flat-shaded masses, warm-lit beneath ──
+  const ISLE_N = 9;
+  const isleGeo = new T.DodecahedronGeometry(1, 0);
+  isleGeo.scale(1, 0.72, 1);
+  isleGeo.computeVertexNormals();
   const isles = new T.InstancedMesh(isleGeo,
-    new T.MeshStandardMaterial({ color: 0x2a3350, roughness: 0.9 }), ISLE_N);
+    new T.MeshStandardMaterial({ color: 0x323a58, roughness: 0.8, metalness: 0.2, flatShading: true, emissive: 0x4a2a10, emissiveIntensity: 0.3 }), ISLE_N);
   const isleTops: [number, number, number, number][] = [];
   for (let i = 0; i < ISLE_N; i++) {
-    const a = rnd() * Math.PI * 2, d = 40 + rnd() * 160;
-    const r = 6 + rnd() * 16;
-    v.set(Math.cos(a) * d, -12 + rnd() * 55, Math.sin(a) * d - 30);
-    s3.set(r, r, r); q.identity();
+    const a = rnd() * Math.PI * 2, d = 130 + rnd() * 240;
+    const r = 7 + rnd() * 13;
+    v.set(Math.cos(a) * d, 6 + rnd() * 70, -140 + Math.sin(a) * d);
+    s3.set(r, r * 0.85, r); q.setFromAxisAngle(new T.Vector3(0, 1, 0), rnd() * Math.PI);
     m4.compose(v, q, s3);
     isles.setMatrixAt(i, m4);
-    isleTops.push([v.x, v.y + r * 0.42, v.z, r]);
+    isleTops.push([v.x, v.y + r * 0.6, v.z, r]);
   }
   scene.add(isles);
+  // underglow — the horizon light catching each isle's underside.
+  // billboards: an underside glow must face the camera to be seen
+  const glowTex = softSprite(T, 0.3, 0.8, 0.9, 0.35);
+  isleTops.forEach(([ix, iy, iz, ir]) => {
+    const g = new T.Sprite(new T.SpriteMaterial({
+      map: glowTex, color: 0xff9a5c, transparent: true, opacity: 0.45,
+      blending: T.AdditiveBlending, depthWrite: false,
+    }));
+    g.position.set(ix, iy - ir * 0.9, iz);
+    g.scale.set(ir * 2.4, ir * 1.1, 1);
+    scene.add(g);
+  });
 
-  const STRUCT_N = 42;
-  const structs = new T.InstancedMesh(
-    new T.CylinderGeometry(0.5, 0.7, 1, 6),
-    new T.MeshStandardMaterial({ color: 0x39435f, roughness: 0.7, emissive: 0xffc890, emissiveMap: windowTexture(T), emissiveIntensity: 0.5 }),
-    STRUCT_N,
+  const crowns = new T.InstancedMesh(
+    new T.CylinderGeometry(0.5, 0.8, 1, 6),
+    new T.MeshStandardMaterial({ color: 0x39435f, roughness: 0.55, metalness: 0.5, emissive: 0xffc890, emissiveMap: windowTexture(T, 0.8), emissiveIntensity: 0.7 }),
+    30,
   );
-  for (let i = 0; i < STRUCT_N; i++) {
+  for (let i = 0; i < 30; i++) {
     const [ix, iy, iz, ir] = isleTops[i % isleTops.length];
-    const h = 2 + rnd() * 7, r = 0.7 + rnd() * 1.4;
-    v.set(ix + (rnd() - 0.5) * ir * 0.9, iy + h / 2, iz + (rnd() - 0.5) * ir * 0.9);
+    const h = 2.5 + rnd() * 9, r = 0.8 + rnd() * 1.6;
+    v.set(ix + (rnd() - 0.5) * ir * 0.8, iy + h / 2, iz + (rnd() - 0.5) * ir * 0.8);
     s3.set(r, h, r); q.identity();
     m4.compose(v, q, s3);
-    structs.setMatrixAt(i, m4);
+    crowns.setMatrixAt(i, m4);
   }
-  scene.add(structs);
+  scene.add(crowns);
 
-  // ── cloud sea — a dozen big soft sprites + a floor sheet ──
-  const cloudTex = cloudSprite(T);
-  const cloudMat = new T.SpriteMaterial({ map: cloudTex, color: 0x9fb4e8, transparent: true, opacity: 0.55, depthWrite: false });
+  // ── cloud deck — two drifting depths around and below the city ──
+  const cloudTex = softSprite(T, 0.4, 0.55, 0.9, 0.2);
   const clouds: InstanceType<THREE['Sprite']>[] = [];
-  for (let i = 0; i < 16; i++) {
-    const s = new T.Sprite(cloudMat);
-    const a = rnd() * Math.PI * 2, d = 30 + rnd() * 240;
-    s.position.set(Math.cos(a) * d, -34 + rnd() * 10, Math.sin(a) * d);
-    const sc = 90 + rnd() * 160;
-    s.scale.set(sc, sc * 0.42, 1);
+  for (let i = 0; i < 26; i++) {
+    const near = i < 9;
+    const s = new T.Sprite(new T.SpriteMaterial({
+      map: cloudTex, transparent: true, depthWrite: false,
+      color: near ? 0x8fa4d8 : 0x55679c,
+      opacity: near ? 0.5 : 0.38,
+    }));
+    const a = rnd() * Math.PI * 2, d = near ? 60 + rnd() * 160 : 180 + rnd() * 320;
+    s.position.set(Math.cos(a) * d, near ? -30 + rnd() * 26 : -44 + rnd() * 14, Math.sin(a) * d - 80);
+    const sc = near ? 110 + rnd() * 150 : 180 + rnd() * 240;
+    s.scale.set(sc, sc * 0.34, 1);
+    s.userData.drift = 0.4 + rnd() * 1.1;
     scene.add(s); clouds.push(s);
   }
 
-  // ── horizon glow ──
-  const glow = new T.Sprite(new T.SpriteMaterial({ map: cloudTex, color: 0x6f86d8, transparent: true, opacity: 0.8, blending: T.AdditiveBlending, depthWrite: false }));
-  glow.position.set(0, -30, -420);
-  glow.scale.set(760, 190, 1);
-  scene.add(glow);
+  // horizon — a wide luminous band, plus the warm focal sun
+  const haze = new T.Sprite(new T.SpriteMaterial({
+    map: softSprite(T, 0.5, 0.7, 0.95, 0.3), color: 0xff9a6a,
+    transparent: true, opacity: 0.55, blending: T.AdditiveBlending, depthWrite: false, fog: false,
+  }));
+  haze.position.set(0, -26, -700);
+  haze.scale.set(1600, 190, 1);
+  scene.add(haze);
+  const sun = new T.Sprite(new T.SpriteMaterial({
+    map: softSprite(T, 0.3, 1, 0.85, 0.55), color: 0xffc98a,
+    transparent: true, opacity: 0.95, blending: T.AdditiveBlending, depthWrite: false, fog: false,
+  }));
+  sun.position.set(-90, -18, -640);
+  sun.scale.set(700, 380, 1);
+  scene.add(sun);
+  const sunCore = new T.Sprite(new T.SpriteMaterial({
+    map: softSprite(T, 0.2, 1, 0.7, 0.6), color: 0xfff1d8,
+    transparent: true, opacity: 0.9, blending: T.AdditiveBlending, depthWrite: false, fog: false,
+  }));
+  sunCore.position.set(-90, -10, -640);
+  sunCore.scale.set(220, 160, 1);
+  scene.add(sunCore);
 
-  // ── distant craft — instanced lit slivers on drift paths ──
-  const CRAFT_N = 26;
+  // ── craft — lit slivers + short additive trails on lane paths ──
+  const CRAFT_N = 30;
   const craft = new T.InstancedMesh(
-    new T.BoxGeometry(2.4, 0.25, 0.6),
-    new T.MeshBasicMaterial({ color: 0xaac8ff }),
+    new T.BoxGeometry(2.6, 0.3, 0.7),
+    new T.MeshBasicMaterial({ color: 0xcfe4ff }),
     CRAFT_N,
   );
-  const craftPath = Array.from({ length: CRAFT_N }, () => ({
-    r: 60 + rnd() * 200, h: -5 + rnd() * 70, ph: rnd() * Math.PI * 2, sp: (0.008 + rnd() * 0.02) * (rnd() < 0.5 ? 1 : -1),
-    cx: (rnd() - 0.5) * 120, cz: -40 - rnd() * 160,
+  const trails = new T.InstancedMesh(
+    new T.PlaneGeometry(9, 0.5),
+    new T.MeshBasicMaterial({ color: 0x6fc4ff, transparent: true, opacity: 0.4, blending: T.AdditiveBlending, depthWrite: false, side: T.DoubleSide }),
+    CRAFT_N,
+  );
+  const craftPath = Array.from({ length: CRAFT_N }, (_, i) => ({
+    r: 70 + rnd() * 240, h: -6 + rnd() * 90, ph: rnd() * Math.PI * 2,
+    sp: (0.010 + rnd() * 0.022) * (i % 2 ? 1 : -1),
+    cx: spirePos.x + (rnd() - 0.5) * 80, cz: spirePos.z + (rnd() - 0.5) * 80,
+    warm: rnd() < 0.35,
   }));
-  scene.add(craft);
+  craftPath.forEach((c, i) => {
+    craft.setColorAt(i, new T.Color(c.warm ? 0xffd9a0 : 0x9fd4ff));
+  });
+  scene.add(craft, trails);
 
-  // ── camera — gentle drift; scroll rides a spline through the city ──
-  const camera = new T.PerspectiveCamera(60, 1, 0.1, 1200);
-  // keep the fly-through clear of the seeded towers + islands: nudge
-  // control points, then re-check samples along the curve itself
+  // ── camera — the hero frame is the spire against the horizon ──
+  const camera = new T.PerspectiveCamera(60, 1, 0.1, 1400);
   const splinePts = [
-    new T.Vector3(0, 16, 140),
-    new T.Vector3(-60, 30, 40),
-    new T.Vector3(-90, 40, -70),
-    new T.Vector3(0, 55, -150),
-    new T.Vector3(110, 66, -60),
+    new T.Vector3(150, 34, 150),
+    new T.Vector3(-170, 40, 60),
+    new T.Vector3(-230, 55, -120),
+    new T.Vector3(-40, 80, -330),
+    new T.Vector3(190, 95, -260),
   ];
   const isleObs = isleTops.map(([x, y, z, r]) => ({ x, y, z, r: r + 16 }));
   const hit = (x: number, y: number, z: number) => {
@@ -217,7 +405,6 @@ export async function createIntroWorld(T: THREE, canvas: HTMLCanvasElement,
     return null;
   };
   const spline = new T.CatmullRomCurve3(splinePts);
-  // iterate until no sampled point collides (deterministic layout → converges)
   for (let iter = 0; iter < 14; iter++) {
     spline.updateArcLengths();
     let violations = 0;
@@ -226,7 +413,6 @@ export async function createIntroWorld(T: THREE, canvas: HTMLCanvasElement,
       const c = hit(s.x, s.y, s.z);
       if (!c) continue;
       violations++;
-      // carry the correction onto the nearest control point
       let best = 0, bd = Infinity;
       splinePts.forEach((cp, j) => { const d = cp.distanceTo(s); if (d < bd) { bd = d; best = j; } });
       splinePts[best].x += c.dx * (c.push + 4);
@@ -236,13 +422,15 @@ export async function createIntroWorld(T: THREE, canvas: HTMLCanvasElement,
     if (!violations) break;
     if (iter === 13) console.warn('[intro] camera path still near geometry:', violations);
   }
-  for (const p of splinePts) p.y = Math.max(14, Math.min(90, p.y));
+  for (const p of splinePts) p.y = Math.max(16, Math.min(100, p.y));
+
+  // the look target orbits the spire — always the focal point
   const look = new T.CatmullRomCurve3([
-    new T.Vector3(0, 0, 0),
-    new T.Vector3(-60, 10, -80),
-    new T.Vector3(0, 20, -160),
-    new T.Vector3(80, 30, -80),
-    new T.Vector3(0, -20, 60),
+    new T.Vector3(spirePos.x, 60, spirePos.z),
+    new T.Vector3(spirePos.x - 30, 90, spirePos.z),
+    new T.Vector3(spirePos.x, 120, spirePos.z),
+    new T.Vector3(spirePos.x + 40, 80, spirePos.z),
+    new T.Vector3(spirePos.x, 40, spirePos.z + 60),
   ]);
 
   let progress = 0, reveal = 0, t = 0, dead = false, raf = 0;
@@ -259,34 +447,50 @@ export async function createIntroWorld(T: THREE, canvas: HTMLCanvasElement,
 
   const render = () => {
     t += 1 / 60;
-    // camera — spline position + slow breathing drift
     const p = opts.mobile || opts.reduced ? 0 : progress;
     const pos = spline.getPointAt(Math.min(1, Math.max(0, p)));
     const tgt = look.getPointAt(Math.min(1, Math.max(0, p * 0.92)));
     const drift = opts.reduced ? 0 : 1;
     camera.position.set(
-      pos.x + Math.sin(t * 0.14) * 2.4 * drift,
-      pos.y + Math.sin(t * 0.11 + 2) * 1.6 * drift,
-      pos.z + Math.cos(t * 0.09) * 2 * drift,
+      pos.x + Math.sin(t * 0.14) * 2.6 * drift,
+      pos.y + Math.sin(t * 0.11 + 2) * 1.8 * drift,
+      pos.z + Math.cos(t * 0.09) * 2.2 * drift,
     );
     camera.lookAt(tgt);
 
-    // craft drift along their circles
+    // the world breathes — orbit platforms, drifting craft + clouds
+    orbit.rotation.y = t * 0.05;
+    for (let i = 0; i < PLAT_N; i++) {
+      const a = (i / PLAT_N) * Math.PI * 2;
+      const bob = Math.sin(t * 0.4 + i * 1.7) * 1.4;
+      m4.makeTranslation(Math.cos(a) * 74, bob, Math.sin(a) * 74);
+      plats.setMatrixAt(i, m4);
+    }
+    plats.instanceMatrix.needsUpdate = true;
+
     for (let i = 0; i < CRAFT_N; i++) {
       const c = craftPath[i];
       const a = c.ph + t * c.sp;
-      v.set(c.cx + Math.cos(a) * c.r, c.h + Math.sin(t * 0.3 + i) * 1.2, c.cz + Math.sin(a) * c.r);
+      v.set(c.cx + Math.cos(a) * c.r, c.h + Math.sin(t * 0.3 + i) * 1.6, c.cz + Math.sin(a) * c.r);
       q.setFromAxisAngle(new T.Vector3(0, 1, 0), -a + Math.PI / 2);
       s3.set(1, 1, 1);
       m4.compose(v, q, s3);
       craft.setMatrixAt(i, m4);
+      v.x -= Math.sin(-a + Math.PI / 2) * 5.5; v.z -= Math.cos(-a + Math.PI / 2) * 5.5;
+      m4.compose(v, q, s3);
+      trails.setMatrixAt(i, m4);
     }
     craft.instanceMatrix.needsUpdate = true;
+    trails.instanceMatrix.needsUpdate = true;
 
-    // reveal — exposure + fog settle together
+    for (const s of clouds) {
+      s.position.x += Math.sin(t * 0.02 + s.position.y) * s.userData.drift * 0.02;
+    }
+
     const r = Math.min(1, reveal);
     renderer.toneMappingExposure = 0.15 + r * 0.9;
-    (scene.fog as InstanceType<THREE['FogExp2']>).density = 0.009 - r * 0.0048;
+    (scene.fog as InstanceType<THREE['FogExp2']>).density = 0.0085 - r * 0.005;
+    scene.backgroundIntensity = 0.12 + r * 0.78;
 
     renderer.render(scene, camera);
   };

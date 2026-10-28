@@ -5,7 +5,8 @@
 // rejected with a reason, never guessed into silhouettes.
 import {
   binarize, components, keepOnly, dilate, fillSilhouette, extents, extentsMask,
-  bboxOf, crop, mirror, maskIoU, simplify, type Bitmap,
+  bboxOf, crop, mirror, maskIoU, simplify, trimBaseStroke, stripShadowBand,
+  type Bitmap,
 } from './imgops';
 
 export const CFG = {
@@ -19,7 +20,7 @@ export const CFG = {
   minInkFrac: 0.06,          // below this the crop is too sparse to trust
   fillLo: 0.18, fillHi: 0.98,// plausible filled/bbox — outside → extents method
   aspectReject: 0.55,        // |measured/spec − 1| beyond → reject
-  aspectWarn: 0.22,          // beyond → down-rank
+  aspectMismatch: 0.15,      // beyond → flag referenceSpecMismatch, down-weight, never stretch
   borderWarn: 0.25,          // silhouette touching the crop edge over this fraction
   borderReject: 0.7,         // …across most of its extent → reject
   minViewPx: 10,             // a view must span at least this many px each way
@@ -36,6 +37,10 @@ export interface ExtractedView {
   flipped: boolean;
   confidence: number;
   aspect: number;
+  /** aspect deviated >15% from spec — reference disagrees, down-weight, never stretched */
+  specMismatch?: boolean;
+  /** frame artifacts removed before measurement (drawn ground lines, caption tails, photo shadow) */
+  artifacts?: string[];
 }
 
 export interface ExtractionResult {
@@ -57,7 +62,7 @@ export interface ExtractSpec { u: number; v: number }   // real meters for this 
 export function extract(
   gray: Uint8Array, w: number, h: number,
   spec: ExtractSpec | null = null,
-  opts: { refMask?: Bitmap; cfg?: Partial<typeof CFG> } = {},
+  opts: { refMask?: Bitmap; cfg?: Partial<typeof CFG>; kind?: 'drawing' | 'photo' } = {},
 ): ExtractionResult {
   const C = { ...CFG, ...opts.cfg };
   const rejected: ExtractionResult['rejected'] = [];
@@ -141,6 +146,19 @@ export function extract(
         sil = keepOnly(sil, eComps.labels, new Set([big.id]));
       }
     }
+    // frame artifacts: photo ground shadows under the subject, then
+    // drawn ground-line strokes / caption tails (verified on the Eiffel
+    // fixture — a baseline rule 30% wider than the legs inflated the
+    // measured aspect to 0.52; the legs alone match the 0.39 spec)
+    const artifacts: string[] = [];
+    if (opts.kind === 'photo') {
+      const st = stripShadowBand(sil, cw, ch);
+      if (st.trimmed) { sil = st.px; artifacts.push('shadow-band'); }
+    }
+    {
+      const tr = trimBaseStroke(sil, cw, ch);
+      if (tr.trimmed) { sil = tr.px; artifacts.push('base-stroke'); }
+    }
     const sbb = bboxOf(sil, cw, ch);
     if (!sbb) { rejected.push({ reason: 'empty silhouette', crop: { x0, y0, x1, y1 } }); continue; }
 
@@ -161,8 +179,11 @@ export function extract(
     for (let x = sbb.x1; x >= sbb.x0; x--) if (ex.bot[x] >= 0) raw.push([x - sbb.x0, ex.bot[x] - sbb.y0]);
     const tol = Math.max(bw, bh) * C.simplifyTolFrac;
     const simplified = simplify(raw, tol);
-    const su = spec ? spec.u / bw : 1, sv = spec ? spec.v / bh : 1;
-    const polyline = simplified.map(([px2, py2]): [number, number] => [px2 * su, (bh - 1 - py2) * sv]);
+    // Uniform scale anchored on u — never stretch an axis to fit the
+    // spec. If the silhouette's aspect disagrees with the spec it keeps
+    // its measured shape and the mismatch is reported, not hidden.
+    const s = spec ? spec.u / bw : 1;
+    const polyline = simplified.map(([px2, py2]): [number, number] => [px2 * s, (bh - 1 - py2) * s]);
 
     const profile = { top: [] as number[], bot: [] as number[], left: [] as number[], right: [] as number[] };
     for (let i = 0; i < C.envSamples; i++) {
@@ -176,10 +197,11 @@ export function extract(
 
     // ── 7. sanity + confidence ──
     let confidence = 1;
+    let specMismatch = false;
     if (spec) {
       const dev = Math.abs(aspect / (spec.u / spec.v) - 1);
       if (dev > C.aspectReject) { rejected.push({ reason: `aspect ${aspect.toFixed(2)} vs spec ${(spec.u / spec.v).toFixed(2)}`, crop: { x0, y0, x1, y1 } }); continue; }
-      if (dev > C.aspectWarn) confidence -= 0.3;
+      if (dev > C.aspectMismatch) { specMismatch = true; confidence *= 0.7; }
     }
     // border contact: silhouette pixels on the crop's own edge
     let edge = 0;
@@ -189,7 +211,9 @@ export function extract(
     if (contact > C.borderReject) { rejected.push({ reason: 'silhouette bleeds off the frame', crop: { x0, y0, x1, y1 } }); continue; }
     if (contact > C.borderWarn) confidence -= 0.25;
     if (method === 'extents') confidence -= 0.1;
-    views.push({ crop: { x0, y0, x1, y1 }, bitmap: { w: cw, h: ch, px: sil }, polyline, profile, method, flipped, confidence: Math.max(0, confidence), aspect });
+    // photos carry perspective, shadows, reflections — cap below drawings
+    if (opts.kind === 'photo') confidence = Math.min(confidence, 0.8);
+    views.push({ crop: { x0, y0, x1, y1 }, bitmap: { w: cw, h: ch, px: sil }, polyline, profile, method, flipped, confidence: Math.max(0, confidence), aspect, specMismatch, artifacts: artifacts.length ? artifacts : undefined });
   }
   return { views, rejected, polarity, inkFrac };
 }

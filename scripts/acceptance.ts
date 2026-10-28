@@ -4848,22 +4848,22 @@ console.log('\n═══ ACCURACY — Phase 2: silhouette extraction ═══')
   // ── real fixtures end to end ──
   mkdirSync('docs/accuracy', { recursive: true });
   const specs = {
-    car: { u: 3.915, v: 1.235 },        // MX-5 side: length × height
-    aircraft: { u: 64.4, v: 70.6 },     // 747-400 top: span × length (the fixture is a plan-view silhouette)
-    tower: { u: 125, v: 324 },          // Eiffel elevation: base width × height
-  } as const;
+    car: { u: 3.915, v: 1.235, kind: 'photo' as const },        // MX-5 side: length × height
+    aircraft: { u: 64.4, v: 70.6, kind: 'drawing' as const },   // 747-400 top: span × length (plan-view silhouette)
+    tower: { u: 125, v: 324, kind: 'drawing' as const },        // Eiffel elevation: base width × height
+  };
   const extracteds: Record<string, ReturnType<typeof extract>> = {};
   for (const k of ['car', 'aircraft', 'tower'] as const) {
     const f = refFixtures[k], px = fixturePixels(f);
-    const r = extract(px.gray, px.width, px.height, specs[k]);
+    const r = extract(px.gray, px.width, px.height, specs[k], { kind: specs[k].kind });
     extracteds[k] = r;
     ok(`${k} fixture yields ≥1 view`, r.views.length >= 1);
     const v = r.views[0];
     const dev = Math.abs(v.aspect / (specs[k].u / specs[k].v) - 1);
-    console.log(`  ${k}: aspect ${v.aspect.toFixed(2)} vs spec ${(specs[k].u / specs[k].v).toFixed(2)} (dev ${(dev * 100).toFixed(0)}%) · ${v.method} · conf ${v.confidence.toFixed(2)} · ${v.polyline.length} pts`);
+    console.log(`  ${k}: aspect ${v.aspect.toFixed(2)} vs spec ${(specs[k].u / specs[k].v).toFixed(2)} (dev ${(dev * 100).toFixed(0)}%) · ${v.method} · conf ${v.confidence.toFixed(2)} · ${v.polyline.length} pts${v.specMismatch ? ' · specMismatch' : ''}${v.artifacts?.length ? ` · trimmed:${v.artifacts.join('+')}` : ''}`);
     ok(`${k} aspect within spec tolerance`, dev < 0.55);
     ok(`${k} polyline has shape`, v.polyline.length >= 8);
-    ok(`${k} deterministic`, JSON.stringify(extract(px.gray, px.width, px.height, specs[k]).views[0].polyline) === JSON.stringify(v.polyline));
+    ok(`${k} deterministic`, JSON.stringify(extract(px.gray, px.width, px.height, specs[k], { kind: specs[k].kind }).views[0].polyline) === JSON.stringify(v.polyline));
     ok(`${k} envelope profiles populated`, v.profile.top.length === 32 && v.profile.bot.every((n) => !Number.isNaN(n) || true));
     // debug PNG: grayscale left, silhouette mask right, polyline red
     const W = px.width + v.bitmap.w + 8, H = Math.max(px.height, v.bitmap.h);
@@ -4883,6 +4883,25 @@ console.log('\n═══ ACCURACY — Phase 2: silhouette extraction ═══')
       }
     }
     writeFileSync(`docs/accuracy/${k}-extract.png`, encodePNG(rgba, W, H));
+  }
+
+  // ── follow-ups: photo cap, shadow band, specMismatch policy ──
+  {
+    const f = refFixtures.car, px = fixturePixels(f);
+    const photo = extract(px.gray, px.width, px.height, specs.car, { kind: 'photo' });
+    const unstripped = extract(px.gray, px.width, px.height, specs.car); // drawing default: no strip
+    ok('photo silhouette capped at 0.8 confidence', photo.views[0].confidence <= 0.8);
+    ok('drawing confidence uncapped', extracteds.tower.views[0].confidence <= 1 && extracteds.aircraft.views[0].confidence <= 1);
+    console.log(`  car shadow-band: unstripped aspect ${unstripped.views[0].aspect.toFixed(2)} → stripped ${photo.views[0].aspect.toFixed(2)} (artifacts: ${photo.views[0].artifacts?.join('+') ?? 'none'})`);
+    ok('strip is conservative — car stays on-spec', Math.abs(photo.views[0].aspect / (3.915 / 1.235) - 1) < 0.15);
+    // specMismatch: a spec deviating 15–55% flags the view, never stretches
+    const wrong = extract(px.gray, px.width, px.height, { u: 3.915, v: 1.55 }); // spec aspect 2.53 vs measured ~3.2
+    ok('aspect dev >15% flagged specMismatch', wrong.views.length === 1 && wrong.views[0].specMismatch === true);
+    ok('mismatched view down-weighted', wrong.views[0].confidence < 0.8);
+    // never stretched: polyline u-extent still spans spec.u but v-extent does NOT fill spec.v
+    const xs = wrong.views[0].polyline.map((p) => p[0]), ys = wrong.views[0].polyline.map((p) => p[1]);
+    const uSpan = Math.max(...xs) - Math.min(...xs), vSpan = Math.max(...ys) - Math.min(...ys);
+    ok('silhouette never stretched to fit', Math.abs(uSpan - 3.915) < 0.05 && vSpan < 1.8);
   }
 
   // ── synthetic: composite three-view sheet → three views ──

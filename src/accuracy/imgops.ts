@@ -241,6 +241,92 @@ export function maskIoU(a: Bitmap, b: Bitmap): number {
   return union ? inter / union : 0;
 }
 
+/**
+ * Frame artifacts: a drawn ground/baseline stroke at the silhouette's
+ * bottom edge (spans markedly wider than the structure above it) and
+ * thin caption tails below the mass. Returns the mask minus those rows.
+ * Honest cleanup — the tower's legs stay; the ruled line under them goes.
+ */
+export function trimBaseStroke(sil: Uint8Array, w: number, h: number): { px: Uint8Array; trimmed: boolean } {
+  const out = sil.slice();
+  const rowSpan = (y: number) => {
+    let x0 = -1, x1 = -1;
+    for (let x = 0; x < w; x++) if (out[y * w + x]) { if (x0 < 0) x0 = x; x1 = x; }
+    return x0 < 0 ? 0 : x1 - x0 + 1;
+  };
+  const clearRow = (y: number) => { for (let x = 0; x < w; x++) out[y * w + x] = 0; };
+  let maxSpan = 0;
+  for (let y = 0; y < h; y++) maxSpan = Math.max(maxSpan, rowSpan(y));
+  if (!maxSpan) return { px: out, trimmed: false };
+  let trimmed = false;
+  // caption tail: a skinny run below the mass is annotation ONLY if it
+  // drops abruptly — a tapering cone (747 tail) also ends in 1-px rows.
+  const tailTrim = () => {
+    let y = h - 1;
+    while (y >= 0 && rowSpan(y) === 0) y--;
+    const tailStart = y + 1;
+    let run = 0;
+    while (y >= 0 && rowSpan(y) < Math.max(2, maxSpan * 0.15)) { run++; y--; }
+    if (run > 0 && y >= 0 && rowSpan(y) > maxSpan * 0.3) {
+      for (let k = tailStart - 1; k > y; k--) clearRow(k);
+      trimmed = true;
+    }
+  };
+  tailTrim();
+  // baseline stroke: bottom rows whose ink extremes reach past the
+  // structure's own L/R extremes (a ruled ground line under the legs —
+  // verified on the Eiffel fixture: the legs end at x28–103, the drawn
+  // baseline reaches x4). ≤5 rows eaten, never a tapering cone.
+  let yb = h - 1;
+  while (yb >= 0 && rowSpan(yb) === 0) yb--;
+  if (yb > 30) {
+    let L = w, R = -1;
+    for (let y = Math.max(0, yb - 24); y <= yb - 5; y++)
+      for (let x = 0; x < w; x++) if (out[y * w + x]) { L = Math.min(L, x); R = Math.max(R, x); }
+    if (R > L) {
+      const tol = Math.max(3, (R - L) * 0.12);
+      let y = yb, removed = 0;
+      while (y > yb - 24 && removed < 5) {
+        let x0 = -1, x1 = -1;
+        for (let x = 0; x < w; x++) if (out[y * w + x]) { if (x0 < 0) x0 = x; x1 = x; }
+        if (x0 < 0) { y--; continue; }
+        if (x0 < L - tol || x1 > R + tol) { clearRow(y); removed++; trimmed = true; y--; }
+        else break;
+      }
+    }
+  }
+  return { px: out, trimmed };
+}
+
+/** Ground-contact shadow: in a photo, the asphalt shadow under the
+    subject binarizes as sparse-but-wide ink in the bottom band. Strip
+    rows that are wide (>60% of max span) yet sparse (<50% filled) or
+    thin tails (<8%), within the bottom fifth — keeps dense rows (the
+    object's real contact line) and narrow blobs (wheels, feet). */
+export function stripShadowBand(sil: Uint8Array, w: number, h: number): { px: Uint8Array; trimmed: boolean } {
+  const out = sil.slice();
+  const rowSpan = (y: number) => {
+    let x0 = -1, x1 = -1;
+    for (let x = 0; x < w; x++) if (out[y * w + x]) { if (x0 < 0) x0 = x; x1 = x; }
+    return x0 < 0 ? 0 : x1 - x0 + 1;
+  };
+  let maxSpan = 0;
+  for (let y = 0; y < h; y++) maxSpan = Math.max(maxSpan, rowSpan(y));
+  if (!maxSpan) return { px: out, trimmed: false };
+  let trimmed = false;
+  const bandTop = Math.floor(h * 0.8);
+  for (let y = h - 1; y >= bandTop; y--) {
+    const span = rowSpan(y);
+    if (span === 0) continue;
+    const fill = (() => { let n = 0; for (let x = 0; x < w; x++) n += out[y * w + x]; return n; })();
+    if ((span > maxSpan * 0.6 && fill < span * 0.5) || span < maxSpan * 0.08) {
+      for (let x = 0; x < w; x++) out[y * w + x] = 0;
+      trimmed = true;
+    }
+  }
+  return { px: out, trimmed };
+}
+
 /** Douglas-Peucker simplification, tolerance in pixels. */
 export function simplify(pts: [number, number][], tol: number): [number, number][] {
   if (pts.length < 3) return pts.slice();

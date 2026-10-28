@@ -95,12 +95,32 @@ exact. The existing ≤1 % verification holds against *rendered* geometry.
 
 | Fixture | Spec aspect | Extracted | Method | Conf | Notes |
 |---|---:|---:|---|---:|---|
-| car (MX-5 photo, CC0) | 3.17 | 3.19 | fill | 1.00 | 1% dev — clean side photo |
+| car (MX-5 photo, CC0) | 3.17 | 3.26 | fill | 0.80 | 3% dev — photo confidence capped at 0.8 |
 | aircraft (747 silhouette, CC BY-SA) | 0.91 | 0.92 | extents | 0.90 | top/plan view: span × length |
-| tower (Eiffel elevation, CC BY) | 0.39 | 0.52 | fill | 0.70 | 30% dev — the 1887 drawing's proportions vs built spec; honestly down-ranked |
+| tower (Eiffel elevation, CC BY) | 0.39 | 0.40 | fill | 1.00 | 4% dev after frame-artifact removal |
+
+**Eiffel aspect diagnosis (verified, not assumed).** The 0.52-vs-0.39
+deviation came from the mask, not the drawing: a ruled ground line under
+the legs (bottom row spans x4–92 while the structure ends at x28–103)
+plus a 1-px caption tail inflated the bbox to 103×200. The tower's own
+legs span ≤82 px → legs-only aspect 0.40, matching the 0.386 spec.
+`trimBaseStroke` removes bottom rows whose ink extremes reach past the
+structure's own extremes (≤5 rows, never a tapering cone — the 747's
+tail cone survives untouched) and reports the trim in `artifacts`.
+
+**Policies added (Phase 2 follow-ups).**
+- `specMismatch`: aspect deviating >15% from spec flags the view and
+  down-weights confidence (×0.7). The silhouette is scaled uniformly on
+  the u axis — never stretched to fit the spec box.
+- Photo-derived silhouettes cap confidence at 0.8 (perspective, shadows,
+  reflections); drawings keep the full scale.
+- `stripShadowBand` removes the photo ground-contact shadow (wide but
+  sparse bottom rows) before extraction. On the MX-5 fixture: aspect
+  unchanged (3.26 → 3.26, both on-spec), reference IoU vs current render
+  moved **0.378 → 0.386**.
 
 **Real-photo reference IoU**: extracted car silhouette vs the current
-grounded car render — **0.378** side IoU (256², shared spec frame).
+grounded car render — **0.386** side IoU (256², shared spec frame).
 Compare the Phase 0 hand-drawn-outline baseline of 0.573: against a real
 photograph the template scores *worse* than the friendly reference
 suggested. This is the number later phases must beat.

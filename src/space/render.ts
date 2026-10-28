@@ -200,7 +200,9 @@ function makeMaterial(T: THREE, m: MaterialSpec, texRepeat = 1, texVertical = fa
   return mat;
 }
 
-function makeMesh(T: THREE, p: Part): InstanceType<THREE['Mesh']> {
+/** Geometry for a part — separated from materials so headless
+    consumers (accuracy masks, analysis) need no DOM. */
+export function geometryOf(T: THREE, p: Part): import('three').BufferGeometry {
   let g: import('three').BufferGeometry;
   switch (p.shape) {
     case 'silhouette': {
@@ -256,6 +258,11 @@ function makeMesh(T: THREE, p: Part): InstanceType<THREE['Mesh']> {
       g = r > 0.004 ? new T.RoundedBoxGeometry(bw, bh, bd, 3, r) : new T.BoxGeometry(bw, bh, bd);
     }
   }
+  return g;
+}
+
+export function makeMesh(T: THREE, p: Part): InstanceType<THREE['Mesh']> {
+  let g = geometryOf(T, p);
   // editable surface text — canonical label content drawn honestly
   // onto a canvas decal; the words are the object's, the pixels are ink
   if (p.text?.content) {

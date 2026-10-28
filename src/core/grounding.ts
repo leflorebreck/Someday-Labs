@@ -167,8 +167,11 @@ export function groundedObjects(g: Grounding): WorldObject[] {
   // wheel arches — normalized-space ellipses that become circular in world
   const arch = (cx: number): [number, number][] => {
     // open through the sill with a clean margin — a shallow dip gives
-    // tangential crossings that shade as slivers
-    const pts: [number, number][] = [], ry = wheelD * 0.63 / h, rx = wheelD * 0.6 / l, cy = wheelD * 0.44 / h;
+    // tangential crossings that shade as slivers. The hole floor stays
+    // bevel+margin above ground: the bevel ring expands the hole downward
+    // and would otherwise hang geometry below the floor plane
+    const pts: [number, number][] = [], ry = wheelD * 0.53 / h, rx = wheelD * 0.6 / l,
+      cy = (body.form!.bevel! + 0.02) / h + ry;
     for (let i = 0; i <= 20; i++) { const t = i / 20 * Math.PI * 2; pts.push([cx + rx * Math.cos(t), cy + ry * Math.sin(t)]) }
     return pts;
   };

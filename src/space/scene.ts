@@ -804,7 +804,7 @@ function rocketComponentParts(o: WorldObject, part: Part): Part[] {
   return [part, ...bands];
 }
 
-function assemblyNodes(w: WorldState): SceneNode[] {
+export function assemblyNodes(w: WorldState): SceneNode[] {
   const rocket = isRocketAssembly(w);
   const objects = w.objects.filter((o) => o.form);
   const rootWords = w.descriptors;

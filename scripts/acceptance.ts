@@ -4639,4 +4639,58 @@ console.log('\n═══ GROUNDED CREATION — Section 8.8 ═══');
   ok('override resolves conflict → build verifies', verifyGrounding(wF, wF.grounding!).every((c) => c.passed));
 }
 
+console.log('\n═══ ACCURACY — reference-driven construction, Phase 0 ═══');
+{
+  const T = await (await import('../src/space/render')).three();
+  const { orthoMask, polyMask, iou, measuredSize, coverage } = await import('../src/accuracy/mask');
+  const { syntheticNodes, syntheticRefs, carRefProfile, groundedCarNodes, specBoxNodes, carResolution, RECONSTRUCTION_TARGET } = await import('../src/accuracy/fixtures');
+
+  // masks render deterministically and self-agree
+  const syn = syntheticNodes();
+  const s1 = orthoMask(T, syn, 'side', 256), s2 = orthoMask(T, syn, 'side', 256);
+  ok('ortho mask is deterministic', s1.px.every((b, i) => b === s2.px[i]));
+  ok('mask has sane coverage', coverage(s1) > 0.08 && coverage(s1) < 0.95);
+  ok('iou self = 1', iou(s1, s2) === 1);
+
+  // disjoint shapes score low, measured size reads meters
+  const boxM = orthoMask(T, specBoxNodes(4, 1.4, 1.6), 'side', 256, s1.frame);
+  ok('iou of a different shape is low', iou(s1, boxM) < 0.75);
+  const [mw, mh] = measuredSize(boxM);
+  ok('measured size reads meters', Math.abs(mw - 4) < 0.1 && Math.abs(mh - 1.6) < 0.1);
+
+  // synthetic reference set — the Phase 4 reconstruction contract
+  const refs = syntheticRefs(T);
+  ok('synthetic refs render all three views',
+    (['side', 'front', 'top'] as const).every((v) => coverage(refs[v]) > 0.04));
+  // contract feasibility: scoring the fixture's own geometry against its
+  // reference masks must clear the Phase 4 target — if the harness ceiling
+  // were below it, the contract could never be satisfied
+  {
+    const views = ['side', 'front', 'top'] as const;
+    const synIoU = views.map((v) => iou(refs[v], orthoMask(T, syn, v, 256, refs[v].frame)));
+    const mean = synIoU.reduce((a, b) => a + b, 0) / views.length;
+    console.log(`  synthetic self-reconstruction IoU — ${views.map((v, i) => `${v} ${synIoU[i].toFixed(3)}`).join(' · ')} (mean ${mean.toFixed(3)})`);
+    ok(`reconstruction target ${RECONSTRUCTION_TARGET} is reachable`, mean >= RECONSTRUCTION_TARGET);
+  }
+
+  // baseline: existing car template and T0 box against the reference outline
+  const L = 3.915, W = 1.73, H = 1.235;
+  const frame: [number, number, number, number] = [-L * 0.56, L * 0.56, -H * 0.06, H * 1.12];
+  const ref = polyMask(carRefProfile(L, H), 256, frame);
+  ok('reference outline has sane coverage', coverage(ref) > 0.1);
+  const carIoU = iou(ref, orthoMask(T, groundedCarNodes(), 'side', 256, frame));
+  const boxIoU = iou(ref, orthoMask(T, specBoxNodes(L, W, H), 'side', 256, frame));
+  console.log(`  baseline side IoU — car template: ${carIoU.toFixed(3)} · spec box: ${boxIoU.toFixed(3)}`);
+  // honest finding, asserted as recorded truth, not wished away: against a
+  // smooth blob reference the filled envelope box scores at parity with the
+  // shaped template — silhouette IoU alone rewards bbox fullness, which is
+  // exactly why later phases fit against ALL THREE views
+  ok('baseline recorded honestly', carIoU > 0.4 && carIoU < 0.95 && boxIoU > 0.3 && boxIoU < 0.9);
+
+  // grounded build satisfies the existing 1% dimension check through masks
+  const built = orthoMask(T, groundedCarNodes(carResolution()), 'side', 256, frame);
+  const [bl, bh] = measuredSize(built);
+  ok('built dims within 1% via masks', Math.abs(bl - L) <= L * 0.011 && Math.abs(bh - H) <= H * 0.011);
+}
+
 process.exit(failures ? 1 : 0);

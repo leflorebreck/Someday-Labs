@@ -33,6 +33,7 @@ const LAYERS: Record<string, string[]> = {
   avatar: ['core'],
   reality: ['core', 'world', 'generation', 'space'],
   packs: ['core', 'world'],
+  accuracy: ['core', 'space'],   // measurement harness — consumes canonical types + the real mesh factory, pure/deterministic, no DOM
   sdk: ['core', 'state'],
   app: ['core', 'state', 'sim', 'space', 'speech', 'collab', 'generation', 'shell', 'develop', 'motion', 'validation'],
 };

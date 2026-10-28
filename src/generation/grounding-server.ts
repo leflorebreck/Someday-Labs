@@ -26,14 +26,29 @@ export interface GroundResolution {
   entity?: { id: string; label: string };
 }
 
-const UA = { 'user-agent': 'Imagine-grounded-creation/1.0 (local development; contact: none)' };
-const BUDGET_MS = 15000;
+// Wikimedia's policy wants a descriptive UA with contact, and its
+// rate limits want serialized, cached calls — honor both.
+const UA = { 'user-agent': 'ImagineWorldEngine/1.0 (grounded-creation; local dev; https://devin.ai)' };
+const BUDGET_MS = 12000;
+const TOTAL_MS = 38000;
 
+let upstreamChain = Promise.resolve();
 async function fetchJson(url: string, timeout = BUDGET_MS): Promise<unknown> {
-  const r = await fetch(url, { headers: { ...UA, accept: 'application/json' }, signal: AbortSignal.timeout(timeout) });
-  if (!r.ok) throw new Error(`upstream ${r.status}`);
-  return r.json();
+  const task = upstreamChain.then(async () => {
+    for (let attempt = 0; attempt < 2; attempt++) {
+      const r = await fetch(url, { headers: { ...UA, accept: 'application/json' }, signal: AbortSignal.timeout(timeout) });
+      if (r.status === 429) { await new Promise((s) => setTimeout(s, 3000 * (attempt + 1))); continue }
+      if (!r.ok) throw new Error(`upstream ${r.status}`);
+      return r.json();
+    }
+    throw new Error('upstream rate limited');
+  });
+  upstreamChain = task.then(() => {}, () => {});
+  return task;
 }
+
+const cache = new Map<string, { t: number; res: GroundResolution }>();
+const CACHE_MS = 15 * 60 * 1000;
 
 function src(id: string, url: string, title: string, license: string, attribution: string,
   role: 'manufacturer' | 'structured' | 'reference', data: unknown) {
@@ -57,21 +72,39 @@ async function resolveWikidata(query: string): Promise<GroundResolution | null> 
     return { status: 'ambiguous', query, candidates, sources: [src('wikidata-search', search, 'Wikidata search', 'CC0', 'Wikidata contributors', 'structured', { hits: candidates })] };
   }
   const entityUrl = `https://www.wikidata.org/wiki/Special:EntityData/${pick.id}.json`;
-  const entity = await fetchJson(entityUrl) as { entities?: Record<string, { claims?: Record<string, unknown> }> };
-  const claims = entity.entities?.[pick.id]?.claims ?? {};
+  const entity = await fetchJson(entityUrl) as { entities?: Record<string, { claims?: Record<string, unknown>; sitelinks?: Record<string, { title: string }> }> };
+  const ent = entity.entities?.[pick.id];
+  const claims = ent?.claims ?? {};
   const desc = `${pick.description ?? ''}`;
-  const isCar = /car model|automobile|vehicle/i.test(desc) || !!claims.P176; // P176 = manufacturer
+  // P176 alone means "has a manufacturer" (aircraft have one too) —
+  // the description or the infobox must say car.
+  const isCar = /car model|automobile|sports car|city car/i.test(desc);
   const hasDims = !!(claims.P2043 && claims.P2049); // length + width
-  const kind = isCar && hasDims ? 'car' : hasDims ? 'object' : null;
-  if (!kind) return null; // resolved identity but nothing dimensional to build from — try geo path
-  return {
-    status: 'resolved', query, kind, candidates: [candidates[0]],
-    entity: { id: pick.id, label: pick.label },
-    sources: [
-      src('wikidata-search', search, 'Wikidata entity search', 'CC0', 'Wikidata contributors', 'structured', { hits: candidates }),
-      src(`wikidata-${pick.id}`, entityUrl, `Wikidata: ${pick.label}`, 'CC0', 'Wikidata contributors', 'structured', { claims }),
-    ],
-  };
+  const sources = [
+    src('wikidata-search', search, 'Wikidata entity search', 'CC0', 'Wikidata contributors', 'structured', { hits: candidates }),
+    src(`wikidata-${pick.id}`, entityUrl, `Wikidata: ${pick.label}`, 'CC0', 'Wikidata contributors', 'structured', { claims }),
+  ];
+  if (hasDims) {
+    return {
+      status: 'resolved', query, kind: isCar ? 'car' : 'object', candidates: [candidates[0]],
+      entity: { id: pick.id, label: pick.label }, sources,
+    };
+  }
+  // Resolved identity, no dimensions on the item — its Wikipedia
+  // article (sitelink) usually carries the dimensional infobox.
+  const sitelink = ent?.sitelinks?.enwiki?.title;
+  if (sitelink) {
+    const wp = await wikitextFor(sitelink).catch(() => null);
+    if (wp && HAS_DIMS.test(wp.wikitext)) {
+      sources.push(src(`enwiki-${sitelink}`, wp.url, `Wikipedia: ${sitelink}`, 'CC BY-SA 4.0', 'Wikipedia contributors', 'reference', { wikitext: wp.wikitext.slice(0, 80000) }));
+      return {
+        status: 'resolved', query, kind: isCar || /Infobox automobile/i.test(wp.wikitext) ? 'car' : 'object',
+        candidates: [candidates[0]],
+        entity: { id: `enwiki:${sitelink}`, label: sitelink }, sources,
+      };
+    }
+  }
+  return null;
 }
 
 /** Place query → geocode (Nominatim) → nearby buildings (Overpass). */
@@ -82,8 +115,9 @@ async function resolveBlock(query: string): Promise<GroundResolution | null> {
   const [lat, lon] = [parseFloat(geo[0].lat), parseFloat(geo[0].lon)];
   const queryOsm = `[out:json][timeout:10];way["building"](around:60,${lat},${lon});out tags geom 40;`;
   const overUrl = `https://overpass-api.de/api/interpreter?data=${encodeURIComponent(queryOsm)}`;
-  const osm = await fetchJson(overUrl) as { elements?: { id: number; tags?: Record<string, string>; geometry?: { lat: number; lon: number }[] }[] };
-  const ways = (osm.elements ?? []).filter((e) => e.geometry && e.geometry.length >= 4);
+  // an overpass hiccup is a miss, not an outage — footprints are enrichment
+  const osm = await fetchJson(overUrl).catch(() => null) as { elements?: { id: number; tags?: Record<string, string>; geometry?: { lat: number; lon: number }[] }[] } | null;
+  const ways = (osm?.elements ?? []).filter((e) => e.geometry && e.geometry.length >= 4);
   if (!ways.length) return null;
   return {
     status: 'resolved', query, kind: 'block', candidates: [{ id: `block-${lat.toFixed(5)}-${lon.toFixed(5)}`, label: `buildings near ${geo[0].display_name.split(',')[0]}`, description: `${ways.length} building footprints within 60 m` }],
@@ -95,7 +129,14 @@ async function resolveBlock(query: string): Promise<GroundResolution | null> {
   };
 }
 
-const HAS_DIMS = /^\|\s*(?:length|width|height)\s*=\s*\S/im;
+const HAS_DIMS = /^\|\s*(?:length|width|height|diameter|elevation|height_\w+)\s*=\s*\S/im;
+
+async function wikitextFor(title: string): Promise<{ url: string; wikitext: string } | null> {
+  const pageUrl = `https://en.wikipedia.org/w/api.php?action=parse&page=${encodeURIComponent(title)}&prop=wikitext&format=json&redirects=1`;
+  const page = await fetchJson(pageUrl) as { parse?: { wikitext?: { '*'?: string } } };
+  const wikitext = page.parse?.wikitext?.['*'];
+  return wikitext ? { url: pageUrl, wikitext } : null;
+}
 
 /**
  * Wikipedia infobox — the pragmatic spec source for real products.
@@ -111,13 +152,11 @@ async function resolveWikipedia(query: string): Promise<GroundResolution | null>
   if (!titles.length) return null;
   const sources = [src('enwiki-search', osUrl, 'Wikipedia search', 'CC BY-SA 4.0', 'Wikipedia contributors', 'reference', { titles })];
   for (const title of titles.slice(0, 3)) {
-    const pageUrl = `https://en.wikipedia.org/w/api.php?action=parse&page=${encodeURIComponent(title)}&prop=wikitext&format=json&redirects=1`;
-    const page = await fetchJson(pageUrl) as { parse?: { wikitext?: { '*'?: string } } };
-    const wikitext = page.parse?.wikitext?.['*'];
-    if (!wikitext || !/\{\{\s*Infobox/i.test(wikitext) || !HAS_DIMS.test(wikitext)) continue;
-    sources.push(src(`enwiki-${title}`, pageUrl, `Wikipedia: ${title}`, 'CC BY-SA 4.0', 'Wikipedia contributors', 'reference', { wikitext: wikitext.slice(0, 80000) }));
+    const wp = await wikitextFor(title).catch(() => null);
+    if (!wp || !/\{\{\s*Infobox/i.test(wp.wikitext) || !HAS_DIMS.test(wp.wikitext)) continue;
+    sources.push(src(`enwiki-${title}`, wp.url, `Wikipedia: ${title}`, 'CC BY-SA 4.0', 'Wikipedia contributors', 'reference', { wikitext: wp.wikitext.slice(0, 80000) }));
     return {
-      status: 'resolved', query, kind: /Infobox automobile/i.test(wikitext) ? 'car' : 'object',
+      status: 'resolved', query, kind: /Infobox automobile/i.test(wp.wikitext) ? 'car' : 'object',
       candidates: titles.map((t) => ({ id: `enwiki:${t}`, label: t, description: 'Wikipedia article' })),
       entity: { id: `enwiki:${title}`, label: title },
       sources,
@@ -127,26 +166,35 @@ async function resolveWikipedia(query: string): Promise<GroundResolution | null>
 }
 
 export async function resolveGrounded(query: string): Promise<GroundResolution> {
+  const cached = cache.get(query.toLowerCase());
+  if (cached && Date.now() - cached.t < CACHE_MS) return cached.res;
+  const res = await resolveGroundedUncached(query);
+  cache.set(query.toLowerCase(), { t: Date.now(), res });
+  return res;
+}
+
+async function resolveGroundedUncached(query: string): Promise<GroundResolution> {
+  const t0 = Date.now();
   const variants = [query];
   const stripped = query.replace(/\b(19|20)\d{2}\b/g, '').replace(/\s{2,}/g, ' ').trim();
   if (stripped && stripped !== query) variants.push(stripped);
+  let sawFailure = false;
   for (const q of variants) {
-    try {
-      const product = await resolveWikidata(q);
-      if (product) return product;
-    } catch { /* fall through */ }
-    try {
-      const wiki = await resolveWikipedia(q);
-      if (wiki) return wiki;
-    } catch { /* fall through to geo path */ }
+    if (Date.now() - t0 > TOTAL_MS) break;
+    // Wikidata and Wikipedia race per variant — either may hold the spec
+    const [wd, wp] = await Promise.allSettled([resolveWikidata(q), resolveWikipedia(q)]);
+    if (wd.status === 'fulfilled' && wd.value) return wd.value;
+    if (wp.status === 'fulfilled' && wp.value) return wp.value;
+    sawFailure ||= wd.status === 'rejected' || wp.status === 'rejected';
   }
+  if (Date.now() - t0 > TOTAL_MS) return { status: 'unavailable', query, candidates: [], sources: [] };
   try {
     const block = await resolveBlock(stripped || query);
     if (block) return block;
   } catch {
     return { status: 'unavailable', query, candidates: [], sources: [] };
   }
-  return { status: 'not_found', query, candidates: [], sources: [] };
+  return { status: sawFailure ? 'unavailable' : 'not_found', query, candidates: [], sources: [] };
 }
 
 export async function groundResponse(body: { query?: string }): Promise<{ status: number; body: unknown }> {

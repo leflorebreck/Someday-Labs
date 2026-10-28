@@ -53,6 +53,19 @@ await page.screenshot({ path: '/tmp/imagine-ground-car.png' });
 const objects = await page.evaluate('(window.__imagine.engine["working"]?.objects ?? []).length');
 ok('grounded objects materialized', objects >= 4);
 
+// ── the mechanism works with anything — a landmark, not a car ─
+await page.locator('.command input').fill('start over');
+await page.locator('.command input').press('Enter');
+await page.waitForTimeout(800);
+await page.locator('.command input').fill('the Eiffel Tower to real specs');
+await page.locator('.command input').press('Enter');
+await page.waitForTimeout(30000);
+const ge = await page.evaluate('window.__imagine.engine["working"]?.grounding');
+console.log('  landmark:', ge?.entity?.label, '| status:', ge?.status, '| kind:', ge?.entity?.kind);
+ok('named object resolved to a spec', !!ge && ge.mode === 'grounded' && ge.entity.kind === 'object');
+ok('sourced properties present', (ge?.properties ?? []).some((p: { origin: string }) => p.origin === 'sourced'));
+ok('status is honest', ['built', 'needs_input', 'not_found', 'unavailable'].includes(ge?.status));
+
 // ── unknown entity → honest notice, free fallback ───────────
 await page.locator('.command input').fill('start over');
 await page.locator('.command input').press('Enter');

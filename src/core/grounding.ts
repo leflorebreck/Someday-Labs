@@ -202,7 +202,7 @@ export async function resolveGrounding(query: string): Promise<GroundResolution>
     return { status: 'unavailable', query, candidates: [], sources: [] };
   const r = await fetch('/api/imagine/ground', {
     method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ query }),
-    signal: AbortSignal.timeout(20000),
+    signal: AbortSignal.timeout(45000),
   });
   if (!r.ok) return { status: 'unavailable', query, candidates: [], sources: [] };
   return r.json();
@@ -277,65 +277,102 @@ export function extractSpec(res: GroundResolution): Grounding {
   // Wikipedia infoboxes (CC BY-SA) and Wikidata claims (CC0) alike.
   const facts = new Map<string, GroundFact[]>();
   const fact = (key: string, f: GroundFact) => facts.set(key, [...(facts.get(key) ?? []), f]);
+  const labels = new Map<string, string>();
+  const keyUnits = new Map<string, string>();
+  const CANON: Record<string, string> = { length: 'length', width: 'width', height: 'height', wheelbase: 'wheelbase',
+    weight: 'mass', 'kerb weight': 'mass', 'curb weight': 'mass', diameter: 'diameter', power: 'power', 'top speed': 'topSpeed' };
+  // unit token → [canonical unit, factor]
+  const UNITS: Record<string, [string, number]> = {
+    mm: ['m', .001], cm: ['m', .01], m: ['m', 1], km: ['m', 1000], in: ['m', .0254], ft: ['m', .3048],
+    kg: ['kg', 1], g: ['kg', .001], lb: ['kg', .45359237], t: ['kg', 1000],
+    'km/h': ['km/h', 1], mph: ['km/h', 1.609344], 'm/s': ['km/h', 3.6], kn: ['km/h', 1.852],
+    kw: ['kW', 1], hp: ['kW', .7457], ps: ['kW', .7355], w: ['kW', .001],
+    l: ['L', 1], ml: ['L', .001], cc: ['L', .001], s: ['s', 1], min: ['s', 60],
+  };
+  /** Parse one infobox value into measured facts (any recognized unit). */
+  const parseValue = (param: string, raw: string, sourceId: string) => {
+    const key = CANON[param.toLowerCase()] ?? `ib.${param.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/(^-|-$)/g, '')}`;
+    labels.set(key, param.toLowerCase());
+    const convs = [...raw.matchAll(/\{\{(?:convert|cvt)\s*\|([^}]*)\}\}/gi)];
+    const unitRe = Object.keys(UNITS).sort((a, b) => b.length - a.length).join('|');
+    const seen = new Set<string>();
+    const push = (nums: number[], unitToken: string, range: boolean) => {
+      const c = UNITS[unitToken.toLowerCase()];
+      if (!c || !nums.length) return;
+      keyUnits.set(key, c[0]);
+      const value = +(nums.length > 1 ? (nums[0] + nums[nums.length - 1]) / 2 * c[1] : nums[0] * c[1]).toFixed(4);
+      const tag = `${key}:${value}`;
+      if (seen.has(tag)) return;
+      seen.add(tag);
+      fact(key, { value, sourceId,
+        evidence: `${param} = ${raw.trim().slice(0, 80)}${range ? ` (range ${nums.join('–')})` : ''}`, confidence: 0.8 });
+    };
+    if (convs.length) {
+      for (const conv of convs) {
+        const args = conv[1].split('|').map((a) => a.trim());
+        const all = args.filter((a) => /^[\d.,]+$/.test(a)).map((a) => parseFloat(a.replace(/,/g, '')));
+        const range = args.some((a) => /^(to|-|–|and)$/i.test(a));
+        // {{convert|3915|mm|in|abbr=on|1}} — trailing numbers are
+        // precision flags, not range endpoints
+        push(range ? [all[0], all[1] ?? all[0]] : all.slice(0, 1),
+          args.find((a) => new RegExp(`^(${unitRe})$`, 'i').test(a)) ?? '', range);
+      }
+    } else {
+      const txt = raw.replace(/,/g, '');
+      const r = new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(?:-|–|to)\\s*(\\d+(?:\\.\\d+)?)\\s*(${unitRe})\\b`, 'i').exec(txt);
+      if (r) push([+r[1], +r[2]], r[3], true);
+      else {
+        const single = new RegExp(`(\\d+(?:\\.\\d+)?)\\s*(${unitRe})\\b`, 'i').exec(txt);
+        if (single) push([+single[1]], single[2], false);
+      }
+    }
+    return key;
+  };
 
   for (const s of res.sources.filter((s) => s.id.startsWith('enwiki-'))) {
     const wt = (s.data as { wikitext?: string })?.wikitext ?? '';
-    for (const [re, key] of [
+    // canonical fields first (weight spans multi-line template lists)
+    for (const [re, param] of [
       [/^\|\s*length\s*=\s*(.+)$/im, 'length'],
       [/^\|\s*width\s*=\s*(.+)$/im, 'width'],
       [/^\|\s*height\s*=\s*(.+)$/im, 'height'],
       [/^\|\s*wheelbase\s*=\s*(.+)$/im, 'wheelbase'],
-      [/^\|\s*(?:kerb|curb)?\s*weight\s*=\s*([\s\S]{1,300}?)(?=\n\||$)/im, 'mass'],
+      [/^\|\s*(?:kerb|curb)?\s*weight\s*=\s*([\s\S]{1,2000}?)(?=\n\|)/im, 'weight'],
     ] as const) {
-      const raw = re.exec(wt)?.[1]; if (!raw) continue;
-      const convs = [...raw.matchAll(/\{\{(?:convert|cvt)\s*\|([^}]*)\}\}/gi)];
-      const conv2: Record<string, [string, number]> = { mm: ['m', .001], cm: ['m', .01], m: ['m', 1], kg: ['kg', 1], lb: ['kg', .45359237], in: ['m', .0254], ft: ['m', .3048] };
-      const seen = new Set<number>();
-      const push = (nums: number[], unitToken: string, range: boolean) => {
-        const c = conv2[unitToken.toLowerCase()];
-        if (!c || !nums.length) return;
-        const value = +(nums.length > 1 ? (nums[0] + nums[nums.length - 1]) / 2 * c[1] : nums[0] * c[1]).toFixed(4);
-        if (seen.has(value)) return;
-        seen.add(value);
-        fact(key, { value, sourceId: s.id,
-          evidence: `${key} = ${raw.trim().slice(0, 80)}${range ? ` (range ${nums.join('–')})` : ''}`, confidence: 0.8 });
-      };
-      if (convs.length) {
-        for (const conv of convs) {
-          const args = conv[1].split('|').map((a) => a.trim());
-          const all = args.filter((a) => /^[\d.,]+$/.test(a)).map((a) => parseFloat(a.replace(/,/g, '')));
-          const range = args.some((a) => /^(to|-|–|and)$/i.test(a));
-          // {{convert|3915|mm|in|abbr=on|1}} — trailing numbers are
-          // precision flags, not range endpoints
-          push(range ? [all[0], all[1] ?? all[0]] : all.slice(0, 1),
-            args.find((a) => /^(mm|cm|m|kg|lb|in|ft)$/i.test(a)) ?? '', range);
-        }
-      } else {
-        const txt = raw.replace(/,/g, '');
-        const r = /(\d+(?:\.\d+)?)\s*(?:-|–|to)\s*(\d+(?:\.\d+)?)/.exec(txt);
-        push(r ? [+r[1], +r[2]] : [parseFloat(txt.match(/\d+(?:\.\d+)?/)?.[0] ?? '')].filter(Number.isFinite),
-          /\b(mm|cm|kg|lb|ft|in|m)\b/i.exec(txt)?.[1] ?? '', !!r);
-      }
+      const raw = re.exec(wt)?.[1]; if (raw) parseValue(param, raw, s.id);
+    }
+    // every other infobox field with explicit units — the mechanism
+    // works with anything, not a fixed schema
+    for (const m of wt.matchAll(/^\|\s*([a-z][a-z0-9_ -]{1,40}?)\s*=\s*(.+)$/gim)) {
+      const param = m[1].trim(), raw = m[2];
+      if (CANON[param.toLowerCase()] || /^(row|col)?span|image|caption|alt|name|aka|logo|badge|url|website|ref/.test(param.toLowerCase())) continue;
+      if (/\{\{(?:convert|cvt)\s*\|/i.test(raw) || new RegExp(`\\d\\s*(${Object.keys(UNITS).join('|')})\\b`, 'i').test(raw))
+        parseValue(param, raw, s.id);
     }
   }
 
   const wd = res.sources.find((s) => s.id.startsWith('wikidata-') && s.id !== 'wikidata-search');
   const claims = ((raw.get(wd?.id ?? '') as { claims?: Record<string, WikidataClaim[]> })?.claims ?? {});
-  for (const [prop, spec] of Object.entries(WIKIDATA_METRIC)) {
-    for (const f of (claims[prop] ?? []).flatMap((c) => {
+  for (const [prop, cl] of Object.entries(claims)) {
+    const key = WIKIDATA_METRIC[prop]?.key ?? `wd.${prop}`;
+    for (const f of (cl ?? []).flatMap((c) => {
       const v = c.mainsnak?.datavalue?.value;
       const conv = v?.unit ? WIKIDATA_UNIT[v.unit] : (prop === 'P2067' ? WIKIDATA_UNIT['http://www.wikidata.org/entity/Q11570'] : prop === 'P2109' ? WIKIDATA_UNIT['http://www.wikidata.org/entity/Q723'] : undefined);
       const n = parseFloat(v?.amount ?? '');
+      if (conv && Number.isFinite(n)) keyUnits.set(key, conv.unit);
       return conv && Number.isFinite(n)
         ? [{ value: n * conv.factor, sourceId: wd!.id, evidence: `${prop} ${n} ${v?.unit?.split('/').pop() ?? 'm'}`, confidence: 0.85 }]
         : [];
-    })) fact(spec.key, f);
+    })) fact(key, f);
+    if (WIKIDATA_METRIC[prop]) labels.set(key, WIKIDATA_METRIC[prop].label);
+    else labels.set(key, prop);
   }
   const SPEC: Record<string, { label: string; unit: string; required?: boolean }> = {
     length: { label: 'length', unit: 'm', required: true },
     width: { label: 'width', unit: 'm', required: true },
     height: { label: 'height', unit: 'm', required: true },
     wheelbase: { label: 'wheelbase', unit: 'm' },
+    diameter: { label: 'diameter', unit: 'm' },
     mass: { label: 'kerb mass', unit: 'kg' },
     power: { label: 'power', unit: 'kW' },
     topSpeed: { label: 'top speed', unit: 'km/h' },
@@ -345,6 +382,33 @@ export function extractSpec(res: GroundResolution): Grounding {
     if (fs.length) g.properties.push(reconcileProperty(
       { key, label: spec.label, unit: spec.unit, value: null, origin: 'assumed', confidence: 0, evidence: [], note: '', required: spec.required, tolerance: 0.01 }, fs));
     else if (spec.required) g.properties.push(missingProperty(key, spec.label, spec.unit, true));
+  }
+  // everything else the sources carried — explicit units only
+  const extra = [...facts.keys()].filter((k) => !SPEC[k] && keyUnits.get(k)).slice(0, 40);
+  for (const key of extra) {
+    const fs = facts.get(key)!;
+    g.properties.push(reconcileProperty(
+      { key, label: labels.get(key) ?? key, unit: keyUnits.get(key) ?? '', value: null, origin: 'assumed', confidence: 0, evidence: [], note: '', tolerance: 0.01 }, fs));
+  }
+  // partial dimensional coverage: derive missing axes honestly rather
+  // than blocking — labeled derived, low confidence, user-overridable
+  if (['car', 'object'].includes(res.kind ?? 'object')) {
+    const dims = ['length', 'width', 'height'];
+    const get = (k: string) => g.properties.find((p) => p.key === k);
+    const have = dims.filter((k) => get(k)?.value !== null && get(k)?.value !== undefined);
+    if (have.length && have.length < 3) {
+      const ref = get(have[0])!;
+      for (const k of dims.filter((k) => !have.includes(k))) {
+        const p = get(k);
+        if (!p || p.value !== null) continue;
+        const factor = k === 'height' ? 0.3 : k === 'width' ? 0.45 : 0.8;
+        Object.assign(p, {
+          value: +((ref.value as number) * factor).toFixed(3), origin: 'derived', confidence: 0.35,
+          evidence: ref.evidence.map((e) => ({ ...e, evidence: `${e.evidence} → inferred ${k}` })),
+          note: `No source publishes ${k} — estimated as a proportion of ${ref.label}. Flagged derived, not sourced.`,
+        });
+      }
+    }
   }
   g.status = readiness(g);
   if (g.status === 'needs_input')

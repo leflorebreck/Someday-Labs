@@ -4556,6 +4556,17 @@ console.log('\n═══ GROUNDED CREATION — Section 8.8 ═══');
   ok('objects carry property provenance keys', cs.world.objects.filter((o: any) => o.groundingKeys?.length).length === g.ownedIds.length);
   ok('shape is honestly flagged assumed', cs.world.objects.some((o: any) => /assumed/.test(o.name)));
 
+  // visual identity — silhouette body with wheel-arch cutouts, wheels on the real wheelbase
+  const bodyForm = cs.world.objects.find((o: any) => /body/.test(o.name))?.form;
+  ok('body is a silhouette, not a box', bodyForm?.shape === 'silhouette' && (bodyForm.profile?.length ?? 0) >= 6);
+  ok('wheel-arch cutouts cut through the profile', (bodyForm?.profileHoles?.length ?? 0) === 2
+    && bodyForm.profileHoles.every((h: [number, number][]) => h.length >= 8));
+  const tires = cs.world.objects.filter((o: any) => /^tire /.test(o.name));
+  const specWb = g.properties.find((p: any) => p.key === 'wheelbase' && typeof p.value === 'number')?.value as number | undefined;
+  const wb = specWb ?? carLen * 0.59;   // falls back to the same derived fraction the builder uses
+  ok('wheels sit on the wheelbase', tires.length === 4
+    && Math.abs(Math.max(...tires.map((t2: any) => t2.form.position[0])) - Math.min(...tires.map((t2: any) => t2.form.position[0])) - wb) < 0.01);
+
   // override + re-grounding preserves user values
   const g2 = overrideGrounding(g, 'length', 4.0);
   ok('override labeled assumed', g2.properties.find((p: any) => p.key === 'length')?.overridden === true);

@@ -33,7 +33,7 @@ export interface MaterialSpec {
   emissiveIntensity?: number;
 }
 
-export type Shape = 'box' | 'cylinder' | 'sphere' | 'capsule' | 'lathe' | 'plane' | 'cone' | 'glb' | 'tube' | 'ring' | 'fin' | 'extrusion';
+export type Shape = 'box' | 'cylinder' | 'sphere' | 'capsule' | 'lathe' | 'plane' | 'cone' | 'glb' | 'tube' | 'ring' | 'fin' | 'extrusion' | 'silhouette';
 
 export interface Part {
   shape: Shape;
@@ -42,6 +42,7 @@ export interface Part {
   /** profile points for 'lathe' — [radius, y] pairs bottom→top */
   profile?: [number, number][];
   size?: [number, number, number];       // box: w/h/d
+  profileHoles?: [number, number][][];   // silhouette: arch/window cutouts
   radius?: number; height?: number;      // cylinder/sphere/capsule/cone
   offset?: [number, number, number];     // local offset within the node
   rotate?: [number, number, number];     // euler rotation within the node
@@ -819,7 +820,7 @@ function assemblyNodes(w: WorldState): SceneNode[] {
     const words = [o.material ?? '', ...global, ...o.descriptors];
     const mat = materialOf(words, { color: '#d6d2c9', roughness: 0.5 });
     const part: Part = { shape: f.shape, size: f.size, radius: f.size[0] / 2, height: f.size[1],
-      profile: f.profile, path: f.path, bevel: f.bevel, rotate: f.rotation, name: o.name, material: mat };
+      profile: f.profile, profileHoles: f.profileHoles, path: f.path, bevel: f.bevel, rotate: f.rotation, name: o.name, material: mat };
     return { id: o.id, name: o.name, parts: rocket ? rocketComponentParts(o, part) : [part], position: t.position, rotationY: t.yaw, scale: 1,
       widthScale: t.scale[0], heightScale: t.scale[1], depthScale: t.scale[2], inferred: o.inferred };
   });

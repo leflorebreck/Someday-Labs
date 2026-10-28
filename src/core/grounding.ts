@@ -143,17 +143,40 @@ export function groundedObjects(g: Grounding): WorldObject[] {
   const [l, h, w] = ['length', 'height', 'width'].map((k) => value(k) as number);
   if (![l, h, w].every((n) => Number.isFinite(n) && n > 0)) throw new Error('Length, width and height are required.');
   if (g.entity.kind !== 'car') return [object('body', g.entity.label, [l, h, w], [0, h / 2, 0])];
-  // The envelope is factual; proportions, bodywork and finish are an
-  // explicitly recorded template assumption, not manufacturer CAD.
-  const body = object('body', `${g.entity.label} car body`, [l, h * 0.4, w * 0.86], [0, h * 0.5, 0]);
-  const roof = object('cabin', 'cabin (assumed shape)', [l * 0.48, h * 0.38, w * 0.72], [0, h * 0.81, 0], 'glass');
-  const wheels = [-1, 1].flatMap((x) => [-1, 1].map((z) => {
-    const o = object(`wheel-${x}-${z}`, `wheel ${x},${z} (assumed size)`,
-      [h * 0.32, w * 0.12, h * 0.32], [x * l * 0.32, h * 0.16, z * w * 0.44], 'rubber');
-    o.form!.shape = 'cylinder'; o.form!.rotation = [Math.PI / 2, 0, 0];
-    return o;
+  // The envelope is factual (length/width/height, wheelbase when sourced);
+  // the bodywork is a generic low-car silhouette inside it — honestly
+  // flagged assumed, not manufacturer CAD.
+  const wb = (g.properties.find((p) => p.key === 'wheelbase' && typeof p.value === 'number')?.value as number | undefined) ?? l * 0.59;
+  const wheelD = h * 0.52, wheelW = wheelD * 0.33;
+  const track = w - wheelW;          // tire outer faces flush with the spec width
+  const bodyW = w * 0.84;            // body sits inboard of the wheels, like a real car
+  // side profile, envelope fractions: x = -0.5 nose → +0.5 tail, y = fraction of height
+  const lower: [number, number][] = [
+    [-0.50, 0.30], [-0.46, 0.20], [-0.34, 0.15], [-0.05, 0.14], [0.28, 0.15], [0.42, 0.20],
+    [0.50, 0.30], [0.50, 0.42], [0.44, 0.50], [0.30, 0.56], [0.05, 0.58], [-0.22, 0.56], [-0.40, 0.50], [-0.50, 0.40]];
+  const glass: [number, number][] = [
+    [0.02, 0.52], [0.30, 0.52], [0.34, 0.56], [0.28, 0.86], [0.20, 0.97], [0.02, 1.0], [-0.10, 0.94], [-0.04, 0.60]];
+  const body = object('body', `${g.entity.label} body (assumed shape)`, [l, h, bodyW], [0, h / 2, 0], 'navy paint');
+  body.form!.shape = 'silhouette'; body.form!.profile = lower; body.form!.bevel = Math.min(w, h) * 0.06;
+  // wheel arches — normalized-space ellipses that become circular in world
+  const arch = (cx: number): [number, number][] => {
+    const pts: [number, number][] = [], ry = wheelD * 0.56 / h, rx = wheelD * 0.56 / l;
+    for (let i = 0; i <= 20; i++) { const t = i / 20 * Math.PI * 2; pts.push([cx + rx * Math.cos(t), wheelD / (2 * h) + ry * Math.sin(t)]) }
+    return pts;
+  };
+  body.form!.profileHoles = [arch(-wb / (2 * l)), arch(wb / (2 * l))];
+  const cabin = object('cabin', 'greenhouse (assumed shape)', [l, h, bodyW * 0.86], [0, h / 2, 0], 'glass');
+  cabin.form!.shape = 'silhouette'; cabin.form!.profile = glass; cabin.form!.bevel = w * 0.02;
+  const wheels = [-1, 1].flatMap((x) => [-1, 1].flatMap((z) => {
+    const tire = object(`tire-${x}-${z}`, `tire ${x},${z} (assumed size)`,
+      [wheelD, wheelW, wheelD], [x * wb / 2, wheelD / 2, z * track / 2], 'rubber');
+    tire.form!.shape = 'cylinder'; tire.form!.rotation = [Math.PI / 2, 0, 0];
+    const rim = object(`rim-${x}-${z}`, `rim ${x},${z} (assumed size)`,
+      [wheelD * 0.55, wheelW * 1.02, wheelD * 0.55], [x * wb / 2, wheelD / 2, z * track / 2], 'brushed steel');
+    rim.form!.shape = 'cylinder'; rim.form!.rotation = [Math.PI / 2, 0, 0];
+    return [tire, rim];
   }));
-  return [body, roof, ...wheels];
+  return [body, cabin, ...wheels];
 }
 
 export function verifyGrounding(w: WorldState, g: Grounding): NonNullable<Grounding['verification']> {

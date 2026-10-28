@@ -203,6 +203,21 @@ function makeMaterial(T: THREE, m: MaterialSpec, texRepeat = 1, texVertical = fa
 function makeMesh(T: THREE, p: Part): InstanceType<THREE['Mesh']> {
   let g: import('three').BufferGeometry;
   switch (p.shape) {
+    case 'silhouette': {
+      // side profile in envelope fractions (x ±0.5 of length, y 0..1 of
+      // height) extruded through the width — the car's outline, honestly
+      // derived from spec dims rather than copied CAD
+      const [L, H, W] = p.size ?? [1, 1, 1];
+      const pts = (p.profile ?? [[-.5, .2], [.5, .2], [.5, .6], [-.5, .6]]).map(([x, y]) => new T.Vector2(x * L, y * H));
+      const silhouette = new T.Shape(pts);
+      for (const hole of p.profileHoles ?? [])
+        silhouette.holes.push(new T.Path(hole.map(([x, y]) => new T.Vector2(x * L, y * H))));
+      const bevel = Math.min(p.bevel ?? 0.015, W / 4);
+      g = new T.ExtrudeGeometry(silhouette, { depth: W - bevel * 2, bevelEnabled: bevel > 0.001,
+        bevelSize: bevel, bevelThickness: bevel, bevelSegments: 2, steps: 1 });
+      g.translate(0, -H / 2, -(W - bevel * 2) / 2 + bevel);
+      break;
+    }
     case 'extrusion': {
       const outline = new T.Shape((p.profile ?? []).map(([x, z]) => new T.Vector2(x, -z)));
       const h = p.size?.[1] ?? 1;

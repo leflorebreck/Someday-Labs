@@ -18,7 +18,7 @@ export function ShareView({ payload }: { payload: string }) {
       <div className="home" style={{ alignItems: 'center', justifyContent: 'center', display: 'flex' }}>
         <Empty title="That link didn't survive the trip"
           hint="It may be truncated — ask for a fresh link or the exported file."
-          action={<Btn variant="primary" onClick={() => navigate('/')}>Back to Imagine</Btn>} />
+          action={<Btn variant="primary" onClick={() => navigate('/')}>Back to Someday</Btn>} />
       </div>
     );
   }
@@ -32,7 +32,7 @@ export function ShareView({ payload }: { payload: string }) {
 
   return (
     <div className="home" style={{ alignItems: 'center', justifyContent: 'center', display: 'flex', flexDirection: 'column', gap: 16 }}>
-      <Link to="/" style={{ fontStyle: 'italic', fontFamily: 'var(--font-serif)', fontSize: 20 }}>imagine</Link>
+      <Link to="/" className="wordmark" style={{ fontSize: 20 }}>someday<span className="wordmark-dot">.</span></Link>
       <h1 style={{ fontSize: 28, fontWeight: 600, margin: 0 }}>{data.t || 'a shared world'}</h1>
       <p style={{ color: 'var(--fg-1)', maxWidth: 420, textAlign: 'center' }}>
         Someone shared this world with you — {data.w.objects.length} objects

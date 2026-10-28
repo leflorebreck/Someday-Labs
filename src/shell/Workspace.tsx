@@ -529,7 +529,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         {/* top-left: brand + title + save state */}
         <div className="chrome chrome-tl">
           <div className="glass title-chip">
-            <Link to="/" className="btn icon" aria-label="Home"><I.IBack /></Link>
+            <Link to="/" className="wordmark" aria-label="Someday — back home">someday<span className="wordmark-dot">.</span></Link>
             <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Project title"
               onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
             <span className={`save-status ${saveState === 'err' ? 'err' : ''}`}>
@@ -548,6 +548,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
             <Btn variant="icon" tip="Share & export" active={!!shareLink} onClick={() => shareLink ? setShareLink(null) : share()} aria="Share and export"><I.IShare /></Btn>
             <Btn variant="icon" tip="Together" active={together || !!snap?.collab} onClick={() => setTogether((t) => !t)} aria="Together"><I.IPeers /></Btn>
             <Btn variant="icon" tip="Details" active={details} onClick={() => setDetails((d) => !d)} aria="Details"><I.IDetails /></Btn>
+            <Btn variant="icon" tip="Present — hides the interface" kbd="Tab" onClick={() => setChrome(false)} aria="Present"><I.IFrame /></Btn>
           </div>
           {shareLink && <div className="glass sharepop" role="dialog" aria-label="Share and export">
             <div className="sharepop-head"><strong>Share a copy</strong>
@@ -754,8 +755,12 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
           {cmdResult && <div className="command-result"><Chip tone="spark">{cmdResult.text} {cmdResult.undoable && <button onClick={() => engine.undo()} style={{ color: 'var(--spark-b)', fontWeight: 600 }}>Undo</button>}</Chip></div>}
           <div className="glass command-inner">
             <I.ICommand />
-            <input ref={cmdRef} placeholder="Tell Imagine what to change…" aria-label="Command"
+            <input ref={cmdRef} placeholder="Tell Someday what to change…" aria-label="Command"
               onKeyDown={(e) => { if (e.key === 'Enter') { runCommand((e.target as HTMLInputElement).value); (e.target as HTMLInputElement).value = ''; } }} />
+            {snap?.micSupported && (
+              <Btn variant="icon" tip={snap.listening ? 'Stop listening' : 'Speak — voice command'} active={snap.listening}
+                onClick={() => engine.toggleMic()} aria={snap.listening ? 'Stop listening' : 'Voice input'}><I.IMic /></Btn>
+            )}
             <span className="command-hint">/ or ⌘K</span>
           </div>
         </div>
@@ -832,6 +837,13 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
           {readOnly && <Chip tone="warn">read-only shared view</Chip>}
         </Drawer>
       </>}
+
+      {/* present mode — only this affordance survives; Tab or click returns */}
+      {!chrome && (
+        <button className="present-exit" onClick={() => setChrome(true)} aria-label="Show interface (Tab)">
+          <I.IFrame /> <span>interface</span> <kbd>Tab</kbd>
+        </button>
+      )}
     </div>
   );
 }

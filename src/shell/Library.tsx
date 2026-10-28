@@ -39,7 +39,7 @@ export function Library() {
     <div className="home" style={{ padding: '80px 5vw' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 }}>
         <div>
-          <Link to="/" className="brand">imagine</Link>
+          <Link to="/" className="wordmark">someday<span className="wordmark-dot">.</span></Link>
           <h1 style={{ margin: '8px 0 0', fontSize: 28, fontWeight: 600 }}>Library</h1>
           <p style={{ color: 'var(--fg-2)', margin: '4px 0 0', fontSize: 13 }}>Stored on this device · no cloud sync</p>
         </div>

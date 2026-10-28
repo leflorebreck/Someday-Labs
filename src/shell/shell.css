@@ -131,6 +131,26 @@
 .home-cmd input { flex: 1; background: none; border: none; outline: none; height: 44px; font-size: var(--t-16); color: var(--fg-0); }
 .home-cmd input::placeholder { color: var(--fg-2); transition: opacity var(--dur-2) var(--ease); }
 .home-chips { display: flex; flex-wrap: wrap; gap: var(--s-2); justify-content: center; margin-top: var(--s-4); }
+
+/* ── SOMEDAY entry ───────────────────────────────────────── */
+.someday-entry { animation: entryIn 420ms var(--ease); }
+@keyframes entryIn { from { opacity: 0; transform: translateY(10px); } }
+.home-links { position: absolute; top: var(--s-5); right: var(--s-6); z-index: 2; display: flex; gap: var(--s-5); }
+.home-brand.wordmark { font-size: var(--t-16); }
+
+/* one-click continue — the most recent saved world, real frame */
+.continue {
+  display: flex; align-items: center; gap: var(--s-3); margin: var(--s-6) auto 0;
+  padding: var(--s-2) var(--s-4) var(--s-2) var(--s-2); border-radius: var(--r-pill);
+  background: var(--surface-1); border: 1px solid var(--hairline); backdrop-filter: var(--glass-blur);
+  transition: all var(--dur-2) var(--ease); text-align: left; max-width: min(420px, 86vw);
+}
+.continue:hover { border-color: rgba(255,255,255,.2); transform: translateY(-1px); box-shadow: var(--elev-2); }
+.continue img, .continue-glyph { width: 44px; height: 44px; border-radius: var(--r-pill); object-fit: cover; background: var(--bg-2); display: grid; place-items: center; color: var(--spark-b); flex: none; }
+.continue-text { display: flex; flex-direction: column; min-width: 0; flex: 1; }
+.continue-text small { color: var(--fg-2); font-size: var(--t-12); }
+.continue-text strong { color: var(--fg-0); font-size: var(--t-13); font-weight: 580; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.continue-go { color: var(--spark-b); font-size: var(--t-16); padding: 0 var(--s-1); }
 .home-lanes { position: relative; width: min(920px, 94vw); margin: 0 auto; padding-bottom: var(--s-10); z-index: 1; }
 .home-lane-head { display: flex; justify-content: center; margin-bottom: var(--s-5); }
 .card-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: var(--s-3); }
@@ -152,6 +172,26 @@
 .chrome .glass { display: flex; align-items: center; gap: 2px; padding: 4px; }
 .title-chip { padding: 4px 4px 4px 10px; }
 .title-chip input { background: none; border: none; outline: none; color: var(--fg-0); font-weight: 600; font-size: var(--t-13); width: 180px; }
+
+/* ── SOMEDAY wordmark — typographic, no logo mark ─────────── */
+.wordmark {
+  font: 650 var(--t-14)/1 var(--font-ui); letter-spacing: -.015em;
+  color: var(--fg-0); padding: 6px var(--s-2) 6px var(--s-1);
+  border-radius: var(--r-8); transition: opacity var(--dur-1) var(--ease);
+}
+.wordmark:hover { opacity: .82; }
+.wordmark-dot { color: var(--spark-b); }
+
+/* present mode — the one surviving affordance */
+.present-exit {
+  position: absolute; right: var(--s-4); bottom: var(--s-4); z-index: 30;
+  display: flex; align-items: center; gap: var(--s-2); padding: 8px var(--s-3);
+  border-radius: var(--r-pill); background: var(--surface-1); border: 1px solid var(--hairline);
+  backdrop-filter: var(--glass-blur); color: var(--fg-2); font-size: var(--t-12);
+  opacity: .45; transition: opacity var(--dur-2) var(--ease);
+}
+.present-exit:hover { opacity: 1; color: var(--fg-0); }
+.present-exit kbd { font: var(--t-12)/1 var(--font-mono); color: var(--fg-dim); }
 .save-status { font: var(--t-12)/1 var(--font-mono); color: var(--fg-2); padding: 0 var(--s-2); white-space: nowrap; }
 .save-status.err { color: var(--err); }
 

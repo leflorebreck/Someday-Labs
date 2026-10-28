@@ -35,7 +35,7 @@ export function EmbedView({ payload }: { payload: string }) {
       <div className="home" style={{ alignItems: 'center', justifyContent: 'center', display: 'flex' }}>
         <Empty title="That link didn't survive the trip"
           hint="Ask for a fresh link or the exported file."
-          action={<Btn variant="primary" onClick={() => location.assign('/')}>Back to Imagine</Btn>} />
+          action={<Btn variant="primary" onClick={() => location.assign('/')}>Back to Someday</Btn>} />
       </div>
     );
   }

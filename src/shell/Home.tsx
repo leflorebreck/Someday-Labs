@@ -1,7 +1,7 @@
-// GALLERY — the world-first entry door. The prompt and every
-// preset card generate a real world (world-generate op → the
-// canonical pipeline). Saved worlds re-open below; the object
-// experiences stay reachable under "still here".
+// SOMEDAY — "Make it real." The entry door: one prompt, real
+// starting points, your own saved work one click away. Every
+// prompt and card below runs the actual pipeline — nothing here
+// is decorative.
 
 import { useEffect, useRef, useState } from 'react';
 import { Link } from './router';
@@ -33,7 +33,7 @@ export function Home() {
   const { navigate } = useRoute();
   const [text, setText] = useState('');
   const [ph, setPh] = useState(0);
-  const [worlds] = useState(() => listProjects());
+  const [worlds] = useState(() => listProjects().sort((a, b) => b.updatedAt - a.updatedAt));
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
   useEffect(() => {
@@ -43,23 +43,34 @@ export function Home() {
 
   const go = (idea: string) => navigate(`/play?idea=${encodeURIComponent(idea)}`);
   const goWorld = (presetId: string) => navigate(`/play?world=${presetId}`);
+  const last = worlds[0]; // most recently touched — the one-click continue
 
   return (
-    <div className="home gallery">
-      <Link to="/legacy" className="home-brand" style={{ fontStyle: 'italic', fontFamily: 'var(--font-serif)' }}>imagine</Link>
-      <Link to="/legacy" className="home-legacy">classic view →</Link>
+    <div className="home gallery someday-entry">
+      <Link to="/" className="wordmark home-brand" aria-label="Someday">someday<span className="wordmark-dot">.</span></Link>
+      <div className="home-links">
+        <Link to="/library" className="home-legacy">library</Link>
+        <Link to="/legacy" className="home-legacy">classic view →</Link>
+      </div>
       <div className="home-center">
-        <div className="home-kicker">a persistent world engine</div>
-        <h1 className="home-h">What world do you want to <em>imagine</em>?</h1>
-        <p className="home-sub">Describe a world. Watch it form. Fly over it. Walk into it.</p>
+        <div className="home-kicker">an imagination engine</div>
+        <h1 className="home-h">Make it <em>real.</em></h1>
+        <p className="home-sub">Describe an idea. Watch it form. Step inside it. Change it with your hands.</p>
         <form className="home-cmd" onSubmit={(e) => { e.preventDefault(); if (text.trim()) go(text.trim()); }}>
-          <input value={text} onChange={(e) => setText(e.target.value)} placeholder={PROMPTS[ph]} aria-label="What world do you want to imagine" autoFocus />
-          <button type="submit" className="btn primary">Imagine</button>
+          <input value={text} onChange={(e) => setText(e.target.value)} placeholder={PROMPTS[ph]} aria-label="Describe what you want to make" autoFocus />
+          <button type="submit" className="btn primary">Start creating</button>
         </form>
         <div className="home-chips">
           {PROMPTS.slice(0, 4).map((p) => <button key={p} className="chip actionable" onClick={() => go(p)}>{p}</button>)}
           <button className="chip actionable spark" onClick={() => goWorld(surpriseWorld())}>Surprise me</button>
         </div>
+        {last && (
+          <button className="continue" onClick={() => navigate(`/play/${last.id}`)}>
+            {last.frame ? <img src={last.frame} alt="" /> : <span className="continue-glyph">◈</span>}
+            <span className="continue-text"><small>continue where you left off</small><strong>{last.name}</strong></span>
+            <span className="continue-go">→</span>
+          </button>
+        )}
       </div>
 
       <div className="home-lanes">

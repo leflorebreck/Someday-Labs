@@ -136,6 +136,7 @@
 .someday-entry { animation: entryIn 420ms var(--ease); }
 @keyframes entryIn { from { opacity: 0; transform: translateY(10px); } }
 .home-links { position: absolute; top: var(--s-5); right: var(--s-6); z-index: 2; display: flex; gap: var(--s-5); }
+.home-links .home-legacy { position: static; }   /* the class carries absolute pos for its old solo use */
 .home-brand.wordmark { font-size: var(--t-16); }
 
 /* one-click continue — the most recent saved world, real frame */
@@ -342,7 +343,8 @@
 
 /* ── world-engine shell ── */
 .lane-title { font: 600 var(--t-13)/1 var(--font-mono); letter-spacing: .14em; text-transform: uppercase; color: var(--fg-2); margin: var(--s-5) 0 var(--s-3); }
-.world-thumb { background: linear-gradient(160deg, hsl(var(--h, 200) 30% 22%), hsl(calc(var(--h, 200) + 40) 45% 10%)); }
+.world-thumb { background: linear-gradient(160deg, hsl(var(--h, 200) 46% 30%), hsl(calc(var(--h, 200) + 46) 58% 13%)); position: relative; }
+.world-thumb span { font-size: 26px; color: hsl(var(--h, 200) 80% 72%); text-shadow: 0 0 18px hsl(var(--h, 200) 85% 55% / .8); }
 .t-coastal-valley { --h: 200; }
 .t-alpine-lake { --h: 210; }
 .t-desert-mesa { --h: 20; }
@@ -407,7 +409,7 @@
   .outline { display: none; }
   .tool-rail { top: auto; bottom: 72px; left: 50%; transform: translateX(-50%); flex-direction: row; }
   .tool-rail .sep { width: 1px; height: auto; margin: 6px 4px; }
-  .dockwrap { left: var(--s-3); right: var(--s-3); bottom: 132px; max-width: none; }
+  .dockwrap { left: var(--s-3); right: var(--s-3); bottom: 190px; max-width: none; }
   .command { bottom: 128px; width: calc(100% - 24px); }
   .worldbar { bottom: 196px; flex-wrap: wrap; justify-content: center; }
   .regionbar { bottom: 300px; }

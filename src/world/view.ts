@@ -19,7 +19,7 @@ import { buildScene } from '../space/scene';
 import { hashf3 } from '../core/prng';
 import { WorldTracer } from './reality';
 import type { AvatarState } from '../core/worldmodel';
-import { bodyFrom, stepAvatar, toState, EYE_HEIGHT, type AvatarBody, type ColliderSeg } from '../avatar/controller';
+import { bodyFrom, stepAvatar, toState, EYE_HEIGHT, WALK_SPEED, type AvatarBody, type ColliderSeg } from '../avatar/controller';
 
 /** merge two indexed BufferGeometries (position/normal only) —
     enough for the two-primitive tree; no three/examples dep. */
@@ -119,6 +119,14 @@ export class WorldView {
   private jumpLatch = false;
   private flyLatch = false;
   private buildCam: { position: THREE.Vector3; look: { yaw: number; pitch: number } } | null = null;
+  // ── M6 presence: comfort, arrival, self-presence ─────────────
+  private comfort = { fov: 60, bob: false, vignette: true };
+  private bobPhase = 0;
+  private speedNorm = 0;                  // smoothed 0..1 for vignette
+  private arriveT = 1;                    // 1 = settled; <1 = arriving
+  private arriveFrom: { pos: THREE.Vector3; look: { yaw: number; pitch: number } } | null = null;
+  private hand: THREE.Group | null = null;
+  private portals = new THREE.Group();
   private raycaster = new THREE.Raycaster();
   private brushRing: THREE.Mesh | null = null;
   private tracer: WorldTracer | null = null;      // M9: R1 path tracing, engaged via world.reality.tier
@@ -145,6 +153,7 @@ export class WorldView {
     this.look = { yaw: 0, pitch: -0.5 }; // forward -z → toward the world's center
     this.scene.add(this.sun); this.scene.add(this.sun.target);
     this.scene.add(this.hemi);
+    this.scene.add(this.portals);
     this.buildSky();
     this.buildWater();
     this.buildCloudDeck();
@@ -352,12 +361,15 @@ export class WorldView {
   // ── M6 Be mode ─────────────────────────────────────────────
   /** terrain height at a world point — the controller's ground. */
   groundAt = (x: number, z: number) => {
-    const gen = this.world.generation!;
-    return heightAt(gen.spec!, gen.seed, this.world.deltas?.terrain ?? [], x, z, this.world.deltas?.regions);
+    const gen = this.world.generation;
+    if (!gen?.spec) return 0;   // mid-swap worlds (collab sync) have no terrain yet
+    return heightAt(gen.spec, gen.seed, this.world.deltas?.terrain ?? [], x, z, this.world.deltas?.regions);
   };
 
   /** step into the world at `at` (canonical avatar or spawn point).
-      The build camera is remembered so leaving returns you to it. */
+      The build camera is remembered so leaving returns you to it.
+      The entrance glides from the build camera down to the eyes in
+      ~1.1 s — any input skips it; reduced motion skips entirely. */
   enter(at: AvatarState) {
     if (this.mode === 'build') this.buildCam = { position: this.camera.position.clone(), look: { ...this.look } };
     this.mode = 'be';
@@ -365,8 +377,14 @@ export class WorldView {
     // never spawn under the ground
     const g = this.groundAt(at.position[0], at.position[2]);
     if (this.body.position[1] < g) this.body.position[1] = g;
+    const reduced = typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+    if (this.buildCam && !reduced) {
+      this.arriveFrom = { pos: this.buildCam.position.clone(), look: { ...this.buildCam.look } };
+      this.arriveT = 0;
+    } else this.arriveT = 1;
     this.look = { yaw: at.heading, pitch: 0 };
     this.setEditing(false);
+    this.ensureHand();
   }
 
   /** back to the build camera; returns the avatar's canonical slice
@@ -375,8 +393,44 @@ export class WorldView {
     const out = this.body ? toState(this.body) : null;
     this.mode = 'build';
     this.body = null;
+    this.arriveT = 1;
+    if (this.hand) this.hand.visible = false;
     if (this.buildCam) { this.camera.position.copy(this.buildCam.position); this.look = { ...this.buildCam.look }; }
     return out;
+  }
+
+  // ── comfort + self-presence (M6) ────────────────────────────
+  setComfort(c: Partial<{ fov: number; bob: boolean; vignette: boolean }>) {
+    this.comfort = { ...this.comfort, ...c };
+    if (typeof c.fov === 'number' && Math.abs(this.camera.fov - c.fov) > 0.5) {
+      this.camera.fov = c.fov; this.camera.updateProjectionMatrix();
+    }
+  }
+  /** smoothed normalized speed 0..1 — the shell's vignette reads it */
+  avatarSpeedNorm() { return this.speedNorm; }
+  getComfort() { return { ...this.comfort }; }
+  arriving() { return this.arriveT < 1; }
+
+  /** minimal self-presence — a glowing wrist tool at the edge of
+      view, not a fake body. First-person only, always. */
+  private ensureHand() {
+    if (this.hand) { this.hand.visible = this.mode === 'be'; return; }
+    const g = new THREE.Group();
+    const band = new THREE.Mesh(
+      new THREE.TorusGeometry(0.055, 0.016, 8, 24),
+      new THREE.MeshStandardMaterial({ color: '#1c2733', roughness: 0.5, emissive: '#38D6F5', emissiveIntensity: 0.35 }));
+    band.rotation.x = Math.PI * 0.42; band.rotation.y = -0.4;
+    g.add(band);
+    const tip = new THREE.Mesh(
+      new THREE.SphereGeometry(0.014, 10, 8),
+      new THREE.MeshStandardMaterial({ color: '#38D6F5', emissive: '#38D6F5', emissiveIntensity: 1.6 }));
+    tip.position.set(0.045, 0.028, -0.02);
+    g.add(tip);
+    g.position.set(0.3, -0.27, -0.62);
+    g.rotation.z = -0.15;
+    this.hand = g;
+    this.camera.add(g);
+    this.scene.add(this.camera);   // camera children render once parented into the scene
   }
 
   teleport(x: number, z: number) {
@@ -414,29 +468,48 @@ export class WorldView {
     return tex;
   }
 
-  private peerMarker(name: string): THREE.Group {
+  private peerMarker(name: string, color = '#7ea3cc', emblem = 'figure'): THREE.Group {
     const g = new THREE.Group();
-    const body = new THREE.Mesh(
-      new THREE.CapsuleGeometry(0.32, 1.05, 6, 12),
-      new THREE.MeshStandardMaterial({ color: '#7ea3cc', roughness: 0.85 }));
-    body.position.y = 0.85;
+    // original presence forms — figure / orb / monolith, never a
+    // copied franchise silhouette
+    const geo = emblem === 'orb' ? new THREE.SphereGeometry(0.42, 18, 14)
+      : emblem === 'monolith' ? new THREE.BoxGeometry(0.44, 1.5, 0.3)
+      : new THREE.CapsuleGeometry(0.32, 1.05, 6, 12);
+    const body = new THREE.Mesh(geo, new THREE.MeshStandardMaterial({ color, roughness: 0.85 }));
+    body.position.y = emblem === 'orb' ? 1.05 : 0.85;
     g.add(body);
+    // gaze wedge — a short emissive fin on the face side so you can
+    // read which way they're looking without a fake face
+    const fin = new THREE.Mesh(
+      new THREE.ConeGeometry(0.09, 0.3, 8),
+      new THREE.MeshStandardMaterial({ color, emissive: color, emissiveIntensity: 0.9 }));
+    fin.rotation.x = Math.PI / 2;
+    fin.position.set(0, 1.52, -0.36);
+    g.add(fin);
     const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.peerLabel(name), transparent: true, depthTest: false }));
     spr.scale.set(2.4, 0.6, 1);
     spr.position.y = 2.25;
     g.add(spr);
+    g.userData.color = color;
     return g;
   }
 
   /** peers with a reported position get a marker; absent/stale ones
       lose it. Called by the shell with the live presence list. */
-  setPeers(peers: { id: string; name: string; pos?: [number, number, number]; heading?: number; mode?: string }[]) {
+  setPeers(peers: { id: string; name: string; pos?: [number, number, number]; heading?: number; mode?: string; color?: string; emblem?: string }[]) {
     const seen = new Set<string>();
     for (const p of peers) {
       if (!p.pos) continue;
       seen.add(p.id);
       let g = this.peerMarkers.get(p.id);
-      if (!g) { g = this.peerMarker(p.name); this.peerMarkers.set(p.id, g); this.scene.add(g); }
+      if (!g) { g = this.peerMarker(p.name, p.color, p.emblem); this.peerMarkers.set(p.id, g); this.scene.add(g); }
+      else if (p.color && g.userData.color !== p.color) {   // recolor in place
+        g.userData.color = p.color;
+        for (const c of g.children) if (c instanceof THREE.Mesh) {
+          const m = c.material as THREE.MeshStandardMaterial;
+          m.color.set(p.color); m.emissive?.set(p.color);
+        }
+      }
       g.position.set(p.pos[0], p.pos[1], p.pos[2]);
       g.rotation.y = p.heading ?? 0;
     }
@@ -447,6 +520,41 @@ export class WorldView {
       this.peerMarkers.delete(id);
     }
   }
+
+  // ── M6 portals — derived markers into other worlds. Purely
+  // presentational: the shell owns the list and the proximity check.
+  private portalList: { id: string; label: string; x: number; z: number }[] = [];
+  private portalSpin = 0;
+
+  setPortals(list: { id: string; label: string; x: number; z: number }[]) {
+    if (JSON.stringify(list.map((p) => p.id)) === JSON.stringify(this.portalList.map((p) => p.id))) return;
+    this.portalList = list;
+    for (const c of [...this.portals.children]) {
+      this.portals.remove(c);
+      c.traverse((o) => { if (o instanceof THREE.Mesh) { o.geometry.dispose(); (o.material as THREE.Material).dispose(); } });
+    }
+    for (const p of list) {
+      const g = new THREE.Group();
+      const y = this.groundAt(p.x, p.z);
+      const ring = new THREE.Mesh(
+        new THREE.TorusGeometry(1.5, 0.09, 10, 40),
+        new THREE.MeshStandardMaterial({ color: '#12202c', roughness: 0.4, emissive: '#38D6F5', emissiveIntensity: 1.2 }));
+      ring.position.y = 1.7;
+      g.add(ring);
+      const pool = new THREE.Mesh(
+        new THREE.CircleGeometry(1.9, 28),
+        new THREE.MeshBasicMaterial({ color: '#38D6F5', transparent: true, opacity: 0.16, depthWrite: false }));
+      pool.rotation.x = -Math.PI / 2; pool.position.y = 0.04;
+      g.add(pool);
+      const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: this.peerLabel(p.label), transparent: true, depthTest: false }));
+      spr.scale.set(3, 0.75, 1); spr.position.y = 3.6;
+      g.add(spr);
+      g.position.set(p.x, y, p.z);
+      g.userData.ring = ring;
+      this.portals.add(g);
+    }
+  }
+  getPortals() { return this.portalList; }
 
   // ── M5 brushes — raycast the terrain, preview the stroke ────
   /** world (x,z) under a viewport fraction, or null off-terrain. */
@@ -1198,9 +1306,11 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
       down = { x: e.clientX, y: e.clientY };
     };
     const onUp = () => { down = null; };
-    const onKey = (e: KeyboardEvent, on: boolean) => { if (!(e.target instanceof HTMLInputElement)) { if (on) this.keys.add(e.key.toLowerCase()); else this.keys.delete(e.key.toLowerCase()); } };
+    const onKey = (e: KeyboardEvent, on: boolean) => { if (!(e.target instanceof HTMLInputElement)) { if (on) this.keys.add(e.key.toLowerCase()); else this.keys.delete(e.key.toLowerCase()); } if (on) this.arriveT = 1; };
+    const skipArrive = () => { this.arriveT = 1; };
     const kd = (e: KeyboardEvent) => onKey(e, true), ku = (e: KeyboardEvent) => onKey(e, false);
     el.addEventListener('pointerdown', onDown as EventListener);
+    el.addEventListener('pointerdown', skipArrive);
     window.addEventListener('pointermove', onMove);
     window.addEventListener('pointerup', onUp);
     window.addEventListener('keydown', kd);
@@ -1235,7 +1345,32 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
       }, frameDt, this.groundAt, this.world.laws ?? EARTH_LAWS, this.world.laws?.seaLevel ?? -Infinity,
         this.beWalls.length + this.objectWalls.length ? [...this.beWalls, ...this.objectWalls] : []);
       const eye = this.body.mode === 'swim' ? 0.4 : EYE_HEIGHT;
-      this.camera.position.set(this.body.position[0], this.body.position[1] + eye, this.body.position[2]);
+      // smoothed speed → vignette input + bob amplitude
+      const hSpeed = Math.hypot(this.body.velocity[0], this.body.velocity[2]);
+      this.speedNorm += (Math.min(1, hSpeed / 10) - this.speedNorm) * Math.min(1, frameDt * 5);
+      let camY = this.body.position[1] + eye;
+      // optional head bob — off by default, walks only, amplitude
+      // follows real speed so it never pumps while you stand still
+      if (this.comfort.bob && this.body.mode === 'walk' && this.body.grounded && hSpeed > 0.2) {
+        this.bobPhase += hSpeed * frameDt * 2.2;
+        camY += Math.sin(this.bobPhase) * 0.045 * Math.min(1, hSpeed / WALK_SPEED);
+        if (this.hand) { this.hand.position.y = -0.27 + Math.sin(this.bobPhase * 0.5) * 0.012; }
+      }
+      this.camera.position.set(this.body.position[0], camY, this.body.position[2]);
+      // arrival glide — from the remembered build camera down to the
+      // eyes; ~1.1 s, eased, skipped by any input or reduced motion
+      if (this.arriveT < 1 && this.arriveFrom) {
+        this.arriveT = Math.min(1, this.arriveT + frameDt / 1.1);
+        const e = 1 - Math.pow(1 - this.arriveT, 3);
+        this.camera.position.lerpVectors(this.arriveFrom.pos, this.camera.position, e);
+        const fromYaw = this.arriveFrom.look.yaw;
+        const toYaw = this.look.yaw;
+        this.look = {
+          yaw: fromYaw + ((toYaw - fromYaw + Math.PI * 3) % (Math.PI * 2) - Math.PI) * e,
+          pitch: this.arriveFrom.look.pitch + (0 - this.arriveFrom.look.pitch) * e,
+        };
+        if (this.arriveT >= 1) this.arriveFrom = null;
+      }
     } else {
       // Build — free fly
       const sp = (k.has('shift') ? 480 : 140) * (1 / 60);
@@ -1250,7 +1385,9 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     const lookAt = this.camera.position.clone().add(f);
     this.camera.lookAt(lookAt);
     // stream around the camera
-    this.streamer.update(this.reqBase(), this.camera.position.x, this.camera.position.z, this.bounds);
+    // a mid-swap world can lack generation (collab sync landing) —
+    // the view is about to be replaced; skip this frame's stream
+    if (this.world.generation) this.streamer.update(this.reqBase(), this.camera.position.x, this.camera.position.z, this.bounds);
     // evict far tiles (and their trees) — paused while tracing: R1
     // reparents near-field meshes into its trace scene, and disposing
     // geometry the BVH owns would corrupt the trace. Re-home rebuilds.
@@ -1323,6 +1460,14 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
       }
     }
     this.resize();
+    // portal rings breathe — slow spin + emissive pulse
+    if (this.portals.children.length) {
+      this.portalSpin += dt;
+      for (const g of this.portals.children) {
+        const ring = g.userData.ring as THREE.Mesh | undefined;
+        if (ring) { ring.rotation.z = this.portalSpin * 0.25; (ring.material as THREE.MeshStandardMaterial).emissiveIntensity = 1 + Math.sin(this.portalSpin * 1.4) * 0.35; }
+      }
+    }
     if (this.tracer?.active) {
       // R1 — progressive path tracing; camera motion resets
       // accumulation, long travel re-homes the near field

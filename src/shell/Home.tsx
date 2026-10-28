@@ -92,6 +92,11 @@ export function Home() {
       <div className="home-lanes">
         <h2 className="lane-title">Other worlds</h2>
         <div className="card-grid">
+          <button className="card world-card home-space-card" onClick={() => navigate('/play?home=1')}>
+            <div className="thumb world-thumb t-home"><span>◉</span></div>
+            <strong>Your space</strong>
+            <small>a quiet home — portals appear here for every world you save</small>
+          </button>
           {WORLD_PRESETS.map((p) => (
             <button key={p.id} className="card world-card" onClick={() => goWorld(p.id)}>
               <div className={`thumb world-thumb t-${p.id}`}><span>◈</span></div>

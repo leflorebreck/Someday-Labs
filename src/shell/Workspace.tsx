@@ -26,7 +26,10 @@ import { interpretWorldCommand } from '../core/commands';
 import { settlementSites } from '../world/settlements';
 import { naturalHeight } from '../world/terrain';
 import { challengeVerdict } from '../core/challenge';
-import { transportKind } from '../collab/session';
+import { transportKind, setPresence, identity } from '../collab/session';
+import { loadComfort, saveComfort, COMFORT_PRESET, type ComfortPrefs } from './prefs';
+import { ambience } from './ambience';
+import { listProjects } from '../state/projects';
 import { EARTH_LAWS } from '../core/worldmodel';
 import * as I from './icons';
 
@@ -70,6 +73,13 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const [together, setTogether] = useState(false);
   const [be, setBe] = useState(false);               // M6 — inside the world at human scale
   const [places, setPlaces] = useState(false);
+  const [comfort, setComfort] = useState<ComfortPrefs>(loadComfort);
+  const [prefsOpen, setPrefsOpen] = useState(false);
+  const [profileOpen, setProfileOpen] = useState(false);
+  const [me, setMe] = useState(() => identity());
+  const [speedNorm, setSpeedNorm] = useState(0);
+  const [, setTickAudio] = useState(0);     // ambience.state is external — re-render trigger
+  const [isHome] = useState(() => new URLSearchParams(window.location.search).get('home') === '1');
   const [avatarHud, setAvatarHud] = useState<{ x: number; y: number; z: number; mode: string } | null>(null);
   const viewRef = useRef<SpatialView | WorldView | null>(null);
   const viewKind = useRef<'spatial' | 'world' | null>(null);
@@ -105,9 +115,12 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       if (preset) {
         engine.startFresh();
         engine.gesture([{ type: 'world-generate', spec: preset.spec, seed: Math.floor(Math.random() * 1e9) }], `imagined ${preset.label.toLowerCase()}`);
-      } else if (worldId === 'blank') {
+      } else if (worldId === 'blank' || params.get('home') === '1') {
+        // the home space — a fixed seed so the terrain is the same
+        // quiet place every visit; portals to your saved worlds
+        // materialize on top (derived, never invented content)
         engine.startFresh();
-        engine.gesture([{ type: 'world-generate', spec: defaultSpec('an open world'), seed: Math.floor(Math.random() * 1e9) }], 'imagined an open world');
+        engine.gesture([{ type: 'world-generate', spec: defaultSpec('your someday home'), seed: 777021 }], 'your someday home');
       } else if (idea) { engine.startFresh(); engine.type(idea); }
       if (space) engine.joinSpace(space); // invite link → land inside the shared idea
     }
@@ -148,9 +161,25 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     viewRef.current?.setSelected(snap.selectedId ?? null);
     viewRef.current?.setPose(snap.pose);
     viewRef.current?.setGhost(snap.ghostPose);
-    (viewRef.current as WorldView | null)?.setPeers?.(
-      snap.presence.map((p) => ({ id: p.peer.id, name: p.peer.name === 'You' ? 'Someone' : p.peer.name, pos: p.pos, heading: p.heading, mode: p.mode })));
-  }, [snap]);
+    const wv = viewRef.current as WorldView | null;
+    wv?.setComfort?.(comfort);
+    wv?.setPeers?.(
+      snap.presence.map((p) => ({ id: p.peer.id, name: p.peer.name === 'You' ? 'Someone' : p.peer.name, pos: p.pos, heading: p.heading, mode: p.mode, color: p.peer.color, emblem: p.peer.emblem })));
+    // home space — portals materialize for your saved worlds, a ring
+    // around spawn; derived from real projects, nothing invented
+    if (isHome && snap.world.generation) {
+      const spawnAt = snap.world.spawn?.points.find((p) => p.id === snap.world.spawn?.default)?.position ?? snap.world.spawn?.points[0]?.position ?? [0, 0, 0];
+      const portals = listProjects().filter((p) => p.id !== projectId).slice(0, 10)
+        .map((p, i, arr) => {
+          const a = (i / Math.max(1, arr.length)) * Math.PI * 2 - Math.PI / 2;
+          return { id: p.id, label: p.name, x: spawnAt[0] + Math.cos(a) * 16, z: spawnAt[2] + Math.sin(a) * 16 };
+        });
+      wv?.setPortals?.(portals);
+    }
+    // ambience follows the world's real weather + light
+    const w = snap.world;
+    ambience.mood({ rain: (w.weather?.state === 'rain' || w.weather?.state === 'storm') ? (w.weather?.intensity ?? 0.5) : 0, night: w.environment?.timeOfDay === 'night' });
+  }, [snap, comfort, isHome, projectId]);
 
   const worldView = () => (viewKind.current === 'world' ? viewRef.current as WorldView : null);
   const beRef = useRef(false);
@@ -160,7 +189,8 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   //    the bus so a saved world remembers it. ──
   const enterWorld = () => {
     const wv = worldView(); const w = worldRef.current;
-    if (!wv || !w?.generation) return;
+    if (!w?.generation) return;
+    if (!wv) { toast('the world is still forming — try again in a moment'); return; }
     const spawn = w.spawn?.points.find((p) => p.id === w.spawn?.default) ?? w.spawn?.points[0];
     const at = w.avatar ?? { position: spawn?.position ?? [0, 0, 0], heading: spawn?.heading ?? 0, mode: 'walk' as const };
     wv.enter(at);
@@ -177,6 +207,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
       const typing = /INPUT|TEXTAREA/.test((e.target as HTMLElement).tagName);
+      if (!typing) ambience.ensure();
       if (e.key === '/' && !typing) { e.preventDefault(); cmdRef.current?.focus(); }
       if ((e.metaKey || e.ctrlKey) && e.key === 'k') { e.preventDefault(); cmdRef.current?.focus(); }
       if (typing) return;
@@ -256,15 +287,29 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       : null);
   const pb = snap?.playback ?? null;
 
-  // the HUD reads the live (derived) avatar — never canonical state
+  // the HUD reads the live (derived) avatar — never canonical state;
+  // portal proximity navigates (with a cooldown so you arrive, not loop)
+  const portalCooldown = useRef(0);
   useEffect(() => {
     if (!be) return;
     const t = setInterval(() => {
-      const a = worldView()?.avatar();
+      const wv = worldView();
+      const a = wv?.avatar();
       if (a) setAvatarHud({ x: a.position[0], y: a.position[1], z: a.position[2], mode: a.mode });
+      setSpeedNorm(wv?.avatarSpeedNorm?.() ?? 0);
+      if (isHome && a && Date.now() > portalCooldown.current) {
+        for (const p of wv?.getPortals?.() ?? []) {
+          if (Math.hypot(a.position[0] - p.x, a.position[2] - p.z) < 1.9) {
+            portalCooldown.current = Date.now() + 4000;
+            toast(`through the portal — ${p.label}`);
+            navigate(`/play/${p.id}`);
+            break;
+          }
+        }
+      }
     }, 200);
     return () => clearInterval(t);
-  }, [be]);
+  }, [be, isHome, navigate]);
   // a renderer swap (world → object scene) ends Be mode
   useEffect(() => { if (!isWorld && beRef.current) { beRef.current = false; setBe(false); } }, [isWorld]);
 
@@ -294,6 +339,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   };
 
   const onPointerDown = (e: React.PointerEvent) => {
+    ambience.ensure();                       // audio wakes on first gesture
     downAt.current = { x: e.clientX, y: e.clientY };
     dragRef.current = null;
     if (pb && pb.t > 0.001) { toast('That\'s a recorded moment — not the design', { tone: 'warn' }); return; }
@@ -512,6 +558,9 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
           </div>
         )}
         {world?.challenge && <ChallengeChip world={world} />}
+        {/* motion vignette — follows real avatar speed, a comfort
+            aid not a decoration; only in Be mode when enabled */}
+        {be && comfort.vignette && <div className="be-vignette" style={{ opacity: speedNorm * 0.55 }} aria-hidden="true" />}
         {onboard && world?.generation && (
           <div className="onboard glass" role="note">
             <span><strong>WASD + drag</strong> to fly · <em>enter the world</em> walks you in ·<br />
@@ -609,6 +658,8 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
             <span className="behud-keys">WASD move · Space jump · Shift run · F fly · drag to look · Esc leave</span>
             <div className="behud-actions">
               <Btn variant="secondary" active={places} onClick={() => setPlaces((p) => !p)} aria="Places">Places</Btn>
+              <Btn variant="secondary" active={prefsOpen} onClick={() => { setPrefsOpen((o) => !o); setProfileOpen(false); }} aria="Comfort">Comfort</Btn>
+              <Btn variant="secondary" active={profileOpen} onClick={() => { setProfileOpen((o) => !o); setPrefsOpen(false); }} aria="You — identity">You</Btn>
               <Btn variant="secondary" aria="Set spawn here" onClick={() => {
                 const a = worldView()?.avatar(); if (!a) return;
                 bus.apply({ kind: 'set-spawn', point: { id: 'spawn-default', name: 'home', position: a.position, heading: a.heading } }, 'spawn set here');
@@ -628,6 +679,62 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
                   <button key={s.id} role="listitem" onClick={() => worldView()?.teleport(s.x, s.z)}>⌂ {s.size}</button>
                 ))}
                 {!(world?.spawn?.points?.length || world?.deltas?.regions?.length || sites.length) && <span className="behud-empty">mark a region in Build to teleport to it</span>}
+              </div>
+            )}
+            {prefsOpen && (
+              <div className="behud-prefs" role="group" aria-label="Comfort">
+                <Slider label="field of view" min={45} max={90} digits={0} value={comfort.fov}
+                  onChange={(v) => { const c = { ...comfort, fov: Math.round(v) }; setComfort(c); saveComfort(c); worldView()?.setComfort?.(c); }} />
+                <label className="pref-row">
+                  <span>head bob</span>
+                  <button className={`toggle ${comfort.bob ? 'on' : ''}`} role="switch" aria-checked={comfort.bob}
+                    onClick={() => { const c = { ...comfort, bob: !comfort.bob }; setComfort(c); saveComfort(c); worldView()?.setComfort?.(c); }}><span className="knob" /></button>
+                </label>
+                <label className="pref-row">
+                  <span>motion vignette</span>
+                  <button className={`toggle ${comfort.vignette ? 'on' : ''}`} role="switch" aria-checked={comfort.vignette}
+                    onClick={() => { const c = { ...comfort, vignette: !comfort.vignette }; setComfort(c); saveComfort(c); worldView()?.setComfort?.(c); }}><span className="knob" /></button>
+                </label>
+                <Btn variant="secondary" onClick={() => { setComfort(COMFORT_PRESET); saveComfort(COMFORT_PRESET); worldView()?.setComfort?.(COMFORT_PRESET); }}>motion-comfort preset</Btn>
+                <label className="pref-row">
+                  <span>sound</span>
+                  <button className={`toggle ${ambience.state.muted ? '' : 'on'}`} role="switch" aria-checked={!ambience.state.muted}
+                    onClick={() => { ambience.ensure(); ambience.setMuted(!ambience.state.muted); setTickAudio((x) => x + 1); }}><span className="knob" /></button>
+                </label>
+                {!ambience.state.muted && (
+                  <Slider label="volume" min={0} max={1} step={0.05} value={ambience.state.volume}
+                    onChange={(v) => ambience.setVolume(v)} />
+                )}
+                <p className="pref-note">original procedural audio — no samples, silent on mute</p>
+              </div>
+            )}
+            {profileOpen && (
+              <div className="behud-prefs" role="group" aria-label="You — how others see you">
+                <label className="pref-row">
+                  <span>name</span>
+                  <input className="pref-name" defaultValue={me.name === 'You' ? '' : me.name} placeholder="You" maxLength={24}
+                    aria-label="Display name"
+                    onChange={(e) => setMe(setPresence({ name: e.target.value }))} />
+                </label>
+                <div className="pref-row">
+                  <span>color</span>
+                  <div className="pref-swatches">
+                    {['#38D6F5', '#7C5CFF', '#FFB454', '#4FDFA8', '#FF7A6E', '#c9ccd1'].map((c) => (
+                      <button key={c} className={`mat-swatch ${me.color === c ? 'sel' : ''}`} style={{ background: c }}
+                        aria-label={`Color ${c}`} onClick={() => setMe(setPresence({ color: c }))} />
+                    ))}
+                  </div>
+                </div>
+                <div className="pref-row">
+                  <span>form</span>
+                  <div className="seg">
+                    {(['figure', 'orb', 'monolith'] as const).map((e) => (
+                      <button key={e} className={(me.emblem ?? 'figure') === e ? 'on' : ''}
+                        onClick={() => setMe(setPresence({ emblem: e }))}>{e}</button>
+                    ))}
+                  </div>
+                </div>
+                <p className="pref-note">others in a shared space see your name, color and gaze — you stay first-person</p>
               </div>
             )}
           </div>

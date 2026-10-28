@@ -13,7 +13,7 @@
 // only shown while it actually beats.
 // ─────────────────────────────────────────────────────────────
 
-export interface PeerIdentity { id: string; name: string }
+export interface PeerIdentity { id: string; name: string; color?: string; emblem?: string }
 
 export type CollabMessage =
   | { type: 'hello'; peer: PeerIdentity }
@@ -86,17 +86,28 @@ const SPACE_KEY = 'imagine.space';
 // each session gets its own id so two windows of the same person
 // don't echo-filter each other's words.
 export function identity(): PeerIdentity {
-  let name = 'You';
+  let name = 'You', color: string | undefined, emblem: string | undefined;
   try {
     const raw = localStorage.getItem(ID_KEY);
-    if (raw) name = JSON.parse(raw).name ?? 'You';
+    if (raw) { const o = JSON.parse(raw); name = o.name ?? 'You'; color = o.color; emblem = o.emblem; }
   } catch { /* fresh identity */ }
-  return { id: `p_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e5).toString(36)}`, name };
+  return { id: `p_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e5).toString(36)}`, name, color, emblem };
 }
 
 export function rename(name: string): PeerIdentity {
   const me = identity();
   me.name = name.trim() || 'You';
+  try { localStorage.setItem(ID_KEY, JSON.stringify(me)); } catch { /* fine */ }
+  return me;
+}
+
+/** M6 — who you appear as: name, color, emblem. Persisted with the
+    identity blob; peers read it off presence like the name. */
+export function setPresence(profile: { name?: string; color?: string; emblem?: string }): PeerIdentity {
+  const me = identity();
+  if (profile.name !== undefined) me.name = profile.name.trim() || 'You';
+  if (profile.color !== undefined) me.color = profile.color;
+  if (profile.emblem !== undefined) me.emblem = profile.emblem;
   try { localStorage.setItem(ID_KEY, JSON.stringify(me)); } catch { /* fine */ }
   return me;
 }

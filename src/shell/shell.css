@@ -347,6 +347,7 @@
 .t-alpine-lake { --h: 210; }
 .t-desert-mesa { --h: 20; }
 .t-floating-isles { --h: 270; }
+.t-home { --h: 190; }
 .thumb img { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
 
 .worldbar { position: absolute; bottom: 140px; left: 50%; transform: translateX(-50%); z-index: 26; display: flex; align-items: center; gap: var(--s-2); padding: 6px var(--s-3); max-width: calc(100vw - 32px); overflow-x: auto; }
@@ -373,7 +374,7 @@
 .modeswitch button { height: 30px; padding: 0 var(--s-4); border-radius: var(--r-pill); font: 500 var(--t-13)/1 var(--font-ui); color: var(--fg-1); transition: all var(--dur-1) var(--ease); }
 .modeswitch button:hover { color: var(--fg-0); }
 .modeswitch button.on { background: var(--spark); color: #0b0d14; font-weight: 620; }
-.behud { position: absolute; left: var(--s-3); bottom: var(--s-4); z-index: 24; display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3) var(--s-4); border-radius: var(--r-12); max-width: min(420px, 60vw); }
+.behud { position: absolute; left: var(--s-3); bottom: var(--s-4); z-index: 28; display: flex; flex-direction: column; gap: var(--s-2); padding: var(--s-3) var(--s-4); border-radius: var(--r-12); max-width: min(420px, 60vw); }
 .behud-mode { font: 500 var(--t-12)/1 var(--font-mono); letter-spacing: .08em; text-transform: uppercase; color: var(--spark-b); }
 .behud-pos { font-size: var(--t-13); color: var(--fg-0); }
 .behud-keys { font-size: var(--t-12); color: var(--fg-2); }
@@ -382,6 +383,19 @@
 .behud-places button { text-align: left; padding: 6px var(--s-2); border-radius: var(--r-8); font-size: var(--t-13); color: var(--fg-1); }
 .behud-places button:hover { background: var(--glass-hi); color: var(--fg-0); }
 .behud-empty { font-size: var(--t-12); color: var(--fg-2); }
+
+/* M6 — comfort + identity popovers off the Be HUD */
+.behud-prefs { display: flex; flex-direction: column; gap: var(--s-2); margin-top: var(--s-1); border-top: 1px solid var(--hairline); padding-top: var(--s-2); }
+.pref-row { display: flex; align-items: center; justify-content: space-between; gap: var(--s-3); font-size: var(--t-12); color: var(--fg-1); cursor: pointer; }
+.pref-name { width: 140px; background: rgba(255,255,255,.06); border: 1px solid var(--hairline); border-radius: 6px; padding: 4px 8px; color: var(--fg-0); font-size: var(--t-12); }
+.pref-swatches { display: flex; gap: 5px; }
+.pref-swatches .mat-swatch { width: 18px; height: 18px; }
+.pref-note { margin: 0; font-size: var(--t-12); color: var(--fg-2); line-height: 1.45; }
+
+/* motion vignette — tracked to real speed, diegetic not chrome */
+.be-vignette { position: absolute; inset: 0; pointer-events: none; z-index: 15;
+  background: radial-gradient(ellipse 72% 62% at 50% 50%, transparent 58%, rgba(4,6,10,.85) 100%);
+  transition: opacity 180ms linear; }
 
 /* responsive */
 @media (max-width: 860px) {

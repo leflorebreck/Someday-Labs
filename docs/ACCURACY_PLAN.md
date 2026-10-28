@@ -62,7 +62,26 @@ Thresholds (Phase 4): IoU ≥ 0.90 claims the tier of its source kind;
   profiles → spec-scaled, sanity-checked (aspect deviation, border
   contact, empty) into a confidence score. Mirroring is decided by
   IoU against a reference, never assumed.
-- [ ] Phase 3 — general shape vocabulary + part decomposition
+- [x] **Phase 3 — general shape vocabulary + part decomposition.**
+  `src/accuracy/gen.ts` — five generators, parameters only, each
+  manifold-verified in tests: `loftBody` (superellipse sections along
+  length, crossExp default 2.5), `lathe`, `planformWing` (ear-clipped
+  concave-safe extrusion with dihedral), `taperedTower` (flat-faced
+  polygonal sections — circumradius compensated so the projected
+  silhouette equals the envelope), `wheelInstances` (tire + hub +
+  spokes). `src/accuracy/priors.ts` — documented missing-view priors
+  (`vehicleTaper`, `circular`, `flat`); inferred axes are tagged
+  `priorFilled` and reported, never presented as measured.
+  `src/accuracy/decompose.ts` — schema-validated part-list parsing
+  (generator enum, fractional bboxes, count), injected model with one
+  retry and an honest single-body fallback; geometric planform
+  decomposition via per-line ink-run profiles — the body band is the
+  contiguous lines ≥85% of the max run, and the body axis is whichever
+  band covers more of the silhouette along its run (fuselage ~97% of
+  length vs wings ~67% of span on the 747). `src/accuracy/build.ts` —
+  wire-up with FIT (IoU on construction views) vs ACCURACY (IoU on
+  held-out views); single-view builds report accuracy unavailable and
+  `priorFilled`/`depthUnvalidated` axes.
 - [ ] Phase 4 — analysis-by-synthesis fitting (bounded coordinate descent,
   fixed seed)
 - [ ] Phase 5 — accuracy report, reference overlay, overrides in the UI
@@ -127,6 +146,45 @@ suggested. This is the number later phases must beat.
 
 Debug composites (source | extracted mask | polyline) committed under
 `docs/accuracy/`.
+
+## Phase 3 construction results (measured)
+
+FIT = IoU on views used for construction; ACCURACY = IoU on held-out
+views. All three real fixtures are single-view references, so ACCURACY
+is unavailable for each — the held-out axis is prior-filled and labeled
+`depthUnvalidated`. Single-view FIT is not accuracy.
+
+| Build | Construction view | FIT | ACCURACY | Parts / priors |
+|---|---|---:|---|---|
+| car (MX-5 photo) | side | **0.821** | n/a (single view) | loftBody + wheelInstances; width `priorFilled:vehicleTaper` |
+| aircraft (747 silhouette) | top | **0.673** | n/a (single view) | lathe fuselage + 2 planformWings; height/thickness `priorFilled` |
+| tower (Eiffel elevation) | front | **0.639** | n/a (single view) | taperedTower (square sections) + detected platforms; depth `priorFilled` |
+| synthetic multi-view | side+top | **0.977 / 0.984** | **0.998** held-out front | loftBody rebuilt from two rendered views — proves the held-out metric |
+
+Compare the starting point: the real-photo reference scored **0.386**
+against the existing hand-authored car template. The reference-driven
+build already scores 0.821 on the same view — before Phase 4 fitting.
+
+Debug overlays (ref mask | red=ref green=built overlap) committed:
+`docs/accuracy/{car,aircraft,tower}-build.png`.
+
+## Phase 3 bugs found and fixed
+
+- `decomposePlanform` first cut: area-maximizing opening chose the wing
+  span as "body" (its band is thinner than the fuselage). The body axis
+  is now chosen by run coverage of the silhouette — a fuselage spans
+  nose to tail; a wing band only reaches its own span fraction.
+- `taperedTower` used the envelope as circumradius — the square's
+  projected width read ~29% narrow. Circumradius is now
+  `hw/cos(π/sides)` with a flat face forward.
+- `viewFromMask` (rendered-mask → build input) didn't flip rows:
+  `trisMask` puts v=0 at row 0, extraction convention puts the high-v
+  edge at row 0 — top/bottom envelopes were swapped.
+- `lathe`/`loftBody`/`taperedTower` divided by `S-1` — single-station
+  degenerate inputs produced NaN vertices.
+- Registration: z-symmetric meshes center at 0 while polylines span
+  0..u — `fitIoU` aligns projected bbox centers (centering is
+  registration, not shape).
 
 ## Phase 2 bugs found and fixed
 

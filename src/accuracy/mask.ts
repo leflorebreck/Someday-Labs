@@ -84,11 +84,11 @@ function fillTri(px: Uint8Array, w: number, h: number,
   }
 }
 
-/** Orthographic silhouette of scene nodes, in a shared meter frame. */
-export function orthoMask(T: T3Module, nodes: SceneNode[], view: View, res = 256,
-  frame?: [number, number, number, number]): Mask {
-  const tris = worldTriangles(T, nodes);
-  const [au, av] = AXES[view];
+/** Orthographic silhouette of a world-space triangle soup (x,y,z ×3/vertex). */
+export function trisMask(tris: Float32Array, view: View, res = 256,
+  frame?: [number, number, number, number],
+  axes?: [number, number]): Mask {
+  const [au, av] = axes ?? AXES[view];
   const f = frame ?? (() => {
     const [a, b, c, d] = boundsOf(tris, view), pad = Math.max(b - a, d - c) * 0.03 + 1e-6;
     return [a - pad, b + pad, c - pad, d + pad] as [number, number, number, number];
@@ -97,6 +97,12 @@ export function orthoMask(T: T3Module, nodes: SceneNode[], view: View, res = 256
   for (let i = 0; i < tris.length; i += 9)
     fillTri(px, res, res, f, [tris[i + au], tris[i + av]], [tris[i + 3 + au], tris[i + 3 + av]], [tris[i + 6 + au], tris[i + 6 + av]]);
   return { w: res, h: res, px, frame: f };
+}
+
+/** Orthographic silhouette of scene nodes, in a shared meter frame. */
+export function orthoMask(T: T3Module, nodes: SceneNode[], view: View, res = 256,
+  frame?: [number, number, number, number]): Mask {
+  return trisMask(worldTriangles(T, nodes), view, res, frame);
 }
 
 /** Rasterize an outline polygon (u,v points in meters) into a frame. */

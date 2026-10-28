@@ -22,6 +22,7 @@ import { buildScene, type SceneSpec, type Part, type MaterialSpec, type Ground }
 type THREE = typeof import('three') & {
   RoundedBoxGeometry: typeof import('three/examples/jsm/geometries/RoundedBoxGeometry.js').RoundedBoxGeometry;
 };
+export type { THREE };
 
 export async function three(): Promise<THREE> {
   const [T, { RoundedBoxGeometry }] = await Promise.all([

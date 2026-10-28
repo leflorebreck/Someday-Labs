@@ -4693,4 +4693,132 @@ console.log('\n═══ ACCURACY — reference-driven construction, Phase 0 ═
   ok('built dims within 1% via masks', Math.abs(bl - L) <= L * 0.011 && Math.abs(bh - H) <= H * 0.011);
 }
 
+console.log('\n═══ ACCURACY — Phase 1: reference acquisition ═══');
+{
+  const { permittedLicense, commonsSearch, commonsFile, userRef, acquireReferences, rankByView, classifyCandidates, QUERY_LADDER } = await import('../src/accuracy/references');
+  const { validClassification, classifyImage } = await import('../src/accuracy/classify');
+  const { memoryCAS, memoryKV, hashOf } = await import('../src/accuracy/store');
+  const { refFixtures, fixturePixels } = await import('../src/accuracy/fixtures/refs');
+
+  // ── license filtering: only PD/CC0/CC BY/CC BY-SA survive ──
+  ok('PD permitted', permittedLicense('Public domain') === 'Public domain');
+  ok('CC0 permitted', permittedLicense('CC0') === 'CC0');
+  ok('CC BY permitted', permittedLicense('CC BY 2.0') === 'CC BY 2.0');
+  ok('CC BY-SA permitted', permittedLicense('CC BY-SA 4.0') === 'CC BY-SA 4.0');
+  ok('CC BY-NC rejected', permittedLicense('CC BY-NC 4.0') === null);
+  ok('CC BY-NC-SA rejected', permittedLicense('CC BY-NC-SA 3.0') === null);
+  ok('CC BY-ND rejected', permittedLicense('CC BY-ND 4.0') === null);
+  ok('GFDL rejected', permittedLicense('GFDL 1.2') === null);
+  ok('empty/unknown rejected', permittedLicense('') === null && permittedLicense(undefined) === null && permittedLicense('fair use') === null);
+
+  // ── schema validation ──
+  const good = { viewType: 'side', kind: 'drawing', hasCleanBackground: true, containsEntity: true, confidence: 0.9 };
+  ok('valid classification passes', validClassification(good));
+  ok('bad viewType rejected', !validClassification({ ...good, viewType: 'diagonal' }));
+  ok('bad kind rejected', !validClassification({ ...good, kind: 'render' }));
+  ok('missing containsEntity rejected', !validClassification({ ...good, containsEntity: undefined }));
+  ok('confidence out of range rejected', !validClassification({ ...good, confidence: 1.4 }) && !validClassification({ ...good, confidence: -0.1 }));
+  ok('non-object rejected', !validClassification('side') && !validClassification(null));
+
+  // ── commons search: fake transport, real parsing/filtering ──
+  const mkPage = (title: string, license: string, url = `https://up/${title}`) => ({
+    title, imageinfo: [{ url, thumburl: `${url}.thumb`, descriptionurl: `https://commons/${title}`, width: 800, height: 600,
+      extmetadata: { LicenseShortName: { value: license }, Artist: { value: '<a href="#">J. Doe</a>' } } }],
+  });
+  const deps = {
+    getJson: async (url: string) => url.includes('imageinfo') && url.includes('titles=')
+      ? { query: { pages: { a: mkPage('File:One.png', 'CC BY-SA 4.0') } } }
+      : { query: { pages: { a: mkPage('File:One.png', 'CC BY-SA 4.0'), b: mkPage('File:Two.png', 'CC BY-NC 4.0'), c: mkPage('File:Three.png', 'Public domain') } } },
+    getBytes: async (url: string) => new TextEncoder().encode(`bytes:${url}`),
+  };
+  const found = await commonsSearch('roadster drawing', deps);
+  ok('commons search keeps permitted', found.refs.length === 2 && found.refs.every((r) => /CC BY|Public domain|CC0/.test(r.license)));
+  ok('commons search reports rejections', found.rejected.length === 1 && /NC/.test(found.rejected[0].license));
+  ok('provenance fields populated', found.refs.every((r) => r.author && r.attribution && r.retrievedAt && r.descriptionUrl));
+  ok('html stripped from author', found.refs.every((r) => !/<[^>]+>/.test(r.author)));
+
+  const one = await commonsFile('File:One.png', deps);
+  ok('single commons file resolves', one?.license === 'CC BY-SA 4.0' && one.source === 'wikipedia');
+  ok('user-supplied image permitted + labeled', userRef('https://me/img.png').license === 'user-supplied');
+
+  // ── acquisition orchestration ──
+  const acq = await acquireReferences('Roadster', deps, { articleImage: 'File:One.png', userUrls: ['https://me/mine.png'] });
+  ok('acquisition dedupes by description url', new Set(acq.candidates.map((r) => r.descriptionUrl)).size === acq.candidates.length);
+  ok('acquisition includes article + user refs', acq.candidates.some((r) => r.source === 'wikipedia') && acq.candidates.some((r) => r.source === 'user'));
+  ok('queries are drawing-first', QUERY_LADDER('x')[0].includes('blueprint') && QUERY_LADDER('x').at(-1) === 'x');
+
+  // failure paths: a throwing search lands in errors, doesn't sink others
+  const flaky = { ...deps, getJson: async (url: string) => { if (url.includes('blueprint')) throw new Error('upstream 503'); return deps.getJson(url); } };
+  const acq2 = await acquireReferences('Roadster', flaky, { maxQueries: 2 });
+  ok('failed query records error + continues', acq2.errors.length === 1 && acq2.candidates.length > 0);
+  const dead = { getJson: async () => { throw new Error('upstream 503'); }, getBytes: deps.getBytes };
+  const acq3 = await acquireReferences('Roadster', dead, { maxQueries: 2 });
+  ok('all-failed acquisition is empty + honest', acq3.candidates.length === 0 && acq3.errors.length === 2);
+  const empty = { getJson: async () => ({ query: { pages: {} } }), getBytes: deps.getBytes };
+  const acq4 = await acquireReferences('Roadster', empty, { maxQueries: 2 });
+  ok('no images found → empty candidates, no errors', acq4.candidates.length === 0 && acq4.errors.length === 0);
+
+  // ── classification: retries, cache, invalid output ──
+  const kv = memoryKV(); const cas = memoryCAS();
+  const img = new TextEncoder().encode('fake-image-bytes');
+  let calls = 0;
+  const cls = await classifyImage(img, 'image/png', 'Roadster', async () => (++calls, good), kv);
+  ok('classification returns validated result', cls?.viewType === 'side' && calls === 1);
+  const cls2 = await classifyImage(img, 'image/png', 'Roadster', async () => (++calls, good), kv);
+  ok('cache hit avoids second model call', cls2 !== null && calls === 1);
+  let badCalls = 0;
+  const bad = await classifyImage(new TextEncoder().encode('other-image'), 'image/png', 'Roadster',
+    async () => (++badCalls, { nonsense: true }), kv);
+  ok('invalid output retried once then null', bad === null && badCalls === 2);
+  let threw = 0;
+  const fail = await classifyImage(new TextEncoder().encode('third-image'), 'image/png', 'Roadster',
+    async () => { threw++; throw new Error('vision timeout'); }, kv);
+  ok('classifier failure retried once then null', fail === null && threw === 2);
+  const fenced = await classifyImage(new TextEncoder().encode('fourth'), 'image/png', 'Roadster',
+    async () => '```json\n{"viewType":"top","kind":"photo","hasCleanBackground":false,"containsEntity":true,"confidence":0.7}\n```', kv);
+  ok('fenced json parses + validates', fenced?.viewType === 'top' && fenced.kind === 'photo');
+
+  // ── classifyCandidates: bytes → CAS → hash on the ref ──
+  const refs = [
+    { ...found.refs[0], url: 'https://up/side.png' },
+    { ...found.refs[1] ?? found.refs[0], url: 'https://up/front.png' },
+  ];
+  refs[1].descriptionUrl = 'https://commons/File:Front.png';
+  let classifyCalls = 0;
+  const classified = await classifyCandidates(refs, 'Roadster', deps, async ({ image }) => {
+    classifyCalls++;
+    const tag = new TextDecoder().decode(image);
+    return tag.includes('side')
+      ? { viewType: 'side', kind: 'drawing', hasCleanBackground: true, containsEntity: true, confidence: 0.95 }
+      : { viewType: 'front', kind: 'photo', hasCleanBackground: false, containsEntity: true, confidence: 0.8 };
+  }, cas, kv);
+  ok('candidates classified', classified.every((r) => r.classification && r.hash));
+  ok('image bytes content-addressed', classified.every((r) => r.hash && cas.has(r.hash)) && classified[0].hash === hashOf(new TextEncoder().encode('bytes:https://up/side.png')));
+  ok('unfetchable candidate dropped', (await classifyCandidates([{ ...refs[0], url: 'https://up/gone.png' }], 'Roadster',
+    { getJson: deps.getJson, getBytes: async () => { throw new Error('404'); } }, async () => good, cas, kv)).length === 0);
+
+  // ── ranking: best per view, drawings + clean bg preferred ──
+  const ranked = rankByView(classified);
+  ok('side view picked', ranked.side?.url === 'https://up/side.png');
+  ok('front view picked', ranked.front?.url === 'https://up/front.png');
+  ok('missing view absent', ranked.top === undefined);
+  const dup = rankByView([
+    { ...classified[0], url: 'https://up/better-side.png', descriptionUrl: 'd2',
+      classification: { viewType: 'side', kind: 'drawing', hasCleanBackground: true, containsEntity: true, confidence: 0.99 } },
+    classified[0],
+  ]);
+  ok('higher-confidence side wins', dup.side?.url === 'https://up/better-side.png');
+  ok('non-entity excluded from ranking', rankByView([{ ...classified[0], classification: { ...classified[0].classification!, containsEntity: false } }]).side === undefined);
+  ok('three-quarter view not ranked into ortho slots', rankByView([{ ...classified[0], classification: { ...classified[0].classification!, viewType: 'three-quarter' } }]).side === undefined);
+
+  // ── offline fixtures: real licensed imagery, checked in ──
+  for (const k of ['car', 'aircraft', 'tower'] as const) {
+    const f = refFixtures[k];
+    const px = fixturePixels(f);
+    ok(`${k} fixture licensed`, /Public domain|CC0|CC BY/.test(f.license) && !/NC|ND/.test(f.license));
+    ok(`${k} fixture has attribution`, f.author.length > 0 && f.descriptionUrl.includes('commons.wikimedia.org'));
+    ok(`${k} fixture decodes`, px.gray.length === px.width * px.height && px.gray.some((v) => v < 128));
+  }
+  void classifyCalls;
+}
 process.exit(failures ? 1 : 0);

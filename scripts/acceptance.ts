@@ -4566,6 +4566,22 @@ console.log('\n═══ GROUNDED CREATION — Section 8.8 ═══');
   const wb = specWb ?? carLen * 0.59;   // falls back to the same derived fraction the builder uses
   ok('wheels sit on the wheelbase', tires.length === 4
     && Math.abs(Math.max(...tires.map((t2: any) => t2.form.position[0])) - Math.min(...tires.map((t2: any) => t2.form.position[0])) - wb) < 0.01);
+  // detail cues land inside the sourced envelope, honestly labeled
+  ok('detail cues present + honest', ['grille', 'headlamp', 'taillamp', 'mirror', 'exhaust'].every((w) =>
+    cs.world.objects.some((o: any) => o.name.includes(w) && /assumed/.test(o.name))));
+
+  // space-indented infoboxes + building height aliases (Eiffel Tower shape)
+  const tower = extractSpec({
+    status: 'resolved', query: 'the Eiffel Tower', kind: 'object',
+    entity: { id: 'Q243', label: 'Eiffel Tower' },
+    candidates: [{ id: 'Q243', label: 'Eiffel Tower', description: 'tower' }],
+    sources: [{ id: 'enwiki-Eiffel Tower', url: 'https://en.wikipedia.org/w/index.php?title=Eiffel_Tower&action=raw', title: 'Wikipedia: Eiffel Tower',
+      retrievedAt: '2026-01-01T00:00:00Z', license: 'CC BY-SA 4.0', attribution: 'Wikipedia contributors', role: 'reference',
+      data: { wikitext: '{{Infobox building\n | architectural = {{convert|300|m|ft|0|abbr=on}}\n | tip = {{convert|330|m|ft|0|abbr=on}}\n | floor_count = 4\n}}' } }],
+  } as any);
+  const tHeight = tower.properties.find((p: any) => p.key === 'height');
+  ok('space-indented infobox fields parse', !!tHeight && tHeight.origin === 'sourced' && tHeight.evidence.length === 2);
+  ok('building height aliases feed one height', tHeight?.value === 300 && tHeight.conflict === true);
 
   // override + re-grounding preserves user values
   const g2 = overrideGrounding(g, 'length', 4.0);

@@ -139,13 +139,40 @@ async function resolveBlock(query: string): Promise<GroundResolution | null> {
   };
 }
 
-const HAS_DIMS = /^\|\s*(?:length|width|height|diameter|elevation|height_\w+)\s*=\s*\S/im;
+const HAS_DIMS = /^\s*\|\s*(?:length|width|height|diameter|elevation|architectural|height_\w+)\s*=\s*\S/im;
+
+// api.php wobbles under load; index.php?action=raw serves the same
+// wikitext and stays up. Shared retry/serialization via fetchText.
+async function fetchText(url: string, timeout = BUDGET_MS): Promise<string | null> {
+  const task = upstreamChain.then(async () => {
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const r = await fetch(url, { headers: { ...UA, accept: 'text/plain' }, signal: AbortSignal.timeout(timeout) });
+        if (r.status === 429) { await new Promise((s) => setTimeout(s, 4000 * (attempt + 1))); continue }
+        if (!r.ok) return null;
+        return r.text();
+      } catch {
+        if (attempt === 2) return null;
+        await new Promise((s) => setTimeout(s, 1500));
+      }
+    }
+    return null;
+  });
+  upstreamChain = task.then(() => {}, () => {});
+  return task;
+}
 
 async function wikitextFor(title: string): Promise<{ url: string; wikitext: string } | null> {
-  const pageUrl = `https://en.wikipedia.org/w/api.php?action=parse&page=${encodeURIComponent(title)}&prop=wikitext&format=json&redirects=1`;
-  const page = await fetchJson(pageUrl) as { parse?: { wikitext?: { '*'?: string } } };
-  const wikitext = page.parse?.wikitext?.['*'];
-  return wikitext ? { url: pageUrl, wikitext } : null;
+  const pageUrl = `https://en.wikipedia.org/w/index.php?title=${encodeURIComponent(title)}&action=raw`;
+  const wikitext = await fetchText(pageUrl);
+  if (!wikitext) return null;
+  const redirect = /^#REDIRECT\s*\[\[([^\]]+)\]\]/i.exec(wikitext);
+  if (redirect) {
+    const url = `https://en.wikipedia.org/w/index.php?title=${encodeURIComponent(redirect[1].trim())}&action=raw`;
+    const next = await fetchText(url);
+    if (next) return { url, wikitext: next };
+  }
+  return { url: pageUrl, wikitext };
 }
 
 /**
@@ -155,12 +182,25 @@ async function wikitextFor(title: string): Promise<{ url: string; wikitext: stri
  * hit until one carries dimension fields (a model-family article
  * has none; the generation article does).
  */
-async function resolveWikipedia(query: string): Promise<GroundResolution | null> {
+/** Title resolution: opensearch → REST v1 → the query as a title. */
+async function wpSearchTitles(query: string): Promise<{ titles: string[]; via: string }> {
   const osUrl = `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(query)}&limit=4&namespace=0&format=json`;
-  const os = await fetchJson(osUrl) as [string, string[], string[], string[]];
-  const titles = os[1] ?? [];
+  try {
+    const os = await fetchJson(osUrl) as [string, string[], string[], string[]];
+    if ((os[1] ?? []).length) return { titles: os[1], via: osUrl };
+  } catch { /* api.php wobbles — REST and title guessing stand in */ }
+  const restUrl = `https://en.wikipedia.org/w/rest.php/v1/search/title?q=${encodeURIComponent(query)}&limit=4`;
+  try {
+    const r = await fetchJson(restUrl) as { pages?: { title: string }[] };
+    if (r.pages?.length) return { titles: r.pages.map((p) => p.title), via: restUrl };
+  } catch { /* fall through — a named thing is often its own title */ }
+  return { titles: [query.replace(/ /g, '_')], via: '' };
+}
+
+async function resolveWikipedia(query: string): Promise<GroundResolution | null> {
+  const { titles, via } = await wpSearchTitles(query);
   if (!titles.length) return null;
-  const sources = [src('enwiki-search', osUrl, 'Wikipedia search', 'CC BY-SA 4.0', 'Wikipedia contributors', 'reference', { titles })];
+  const sources = via ? [src('enwiki-search', via, 'Wikipedia search', 'CC BY-SA 4.0', 'Wikipedia contributors', 'reference', { titles })] : [];
   for (const title of titles.slice(0, 3)) {
     const wp = await wikitextFor(title).catch(() => null);
     if (!wp || !/\{\{\s*Infobox/i.test(wp.wikitext) || !HAS_DIMS.test(wp.wikitext)) continue;
@@ -179,7 +219,9 @@ export async function resolveGrounded(query: string): Promise<GroundResolution> 
   const cached = cache.get(query.toLowerCase());
   if (cached && Date.now() - cached.t < CACHE_MS) return cached.res;
   const res = await resolveGroundedUncached(query);
-  cache.set(query.toLowerCase(), { t: Date.now(), res });
+  // only successful resolves deserve a cache entry — a failure during an
+  // upstream wobble must self-heal on the next ask, not pin for 15 min
+  if (res.status === 'resolved' || res.status === 'ambiguous') cache.set(query.toLowerCase(), { t: Date.now(), res });
   return res;
 }
 
@@ -189,10 +231,16 @@ async function resolveGroundedUncached(query: string): Promise<GroundResolution>
   const variants = [query];
   const stripped = query.replace(/\b(19|20)\d{2}\b/g, '').replace(/\s{2,}/g, ' ').trim();
   if (stripped && stripped !== query) variants.push(stripped);
+  const bail = () => new Promise<null>((s) => { setTimeout(() => s(null), Math.max(0, TOTAL_MS - (Date.now() - t0))) });
   for (const q of variants) {
     if (Date.now() - t0 > TOTAL_MS) break;
-    // Wikidata and Wikipedia race per variant — either may hold the spec
-    const [wd, wp] = await Promise.allSettled([resolveWikidata(q), resolveWikipedia(q)]);
+    // Wikidata and Wikipedia race per variant — either may hold the spec.
+    // Each is deadline-bound too: a slow upstream must not pin the user
+    // past the total budget even inside a single variant.
+    const [wd, wp] = await Promise.allSettled([
+      Promise.race([resolveWikidata(q), bail()]),
+      Promise.race([resolveWikipedia(q), bail()]),
+    ]);
     if (wd.status === 'fulfilled' && wd.value) return wd.value;
     if (wp.status === 'fulfilled' && wp.value) return wp.value;
     if (wd.status === 'rejected') errors.push(`wikidata: ${(wd.reason as Error).message}`);

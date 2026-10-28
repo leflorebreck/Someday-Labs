@@ -157,16 +157,24 @@ export function groundedObjects(g: Grounding): WorldObject[] {
   const glass: [number, number][] = [
     [0.02, 0.52], [0.30, 0.52], [0.34, 0.56], [0.28, 0.86], [0.20, 0.97], [0.02, 1.0], [-0.10, 0.94], [-0.04, 0.60]];
   const body = object('body', `${g.entity.label} body (assumed shape)`, [l, h, bodyW], [0, h / 2, 0], 'navy paint');
-  body.form!.shape = 'silhouette'; body.form!.profile = lower; body.form!.bevel = Math.min(w, h) * 0.06;
+  body.form!.shape = 'silhouette'; body.form!.bevel = Math.min(w, h) * 0.06;
+  // The bevel expands the extrude past the declared size — pre-shrink the
+  // profile so the RENDERED bounds stay inside the sourced envelope and
+  // detail parts can sit flush on the real faces.
+  const fit = (bev: number) => (pts: [number, number][]) =>
+    pts.map(([x, y]) => [x * (1 - 2 * bev / l), y * (1 - 2 * bev / h) + bev / h] as [number, number]);
+  body.form!.profile = fit(body.form!.bevel!)(lower);
   // wheel arches — normalized-space ellipses that become circular in world
   const arch = (cx: number): [number, number][] => {
-    const pts: [number, number][] = [], ry = wheelD * 0.56 / h, rx = wheelD * 0.56 / l;
-    for (let i = 0; i <= 20; i++) { const t = i / 20 * Math.PI * 2; pts.push([cx + rx * Math.cos(t), wheelD / (2 * h) + ry * Math.sin(t)]) }
+    // open through the sill with a clean margin — a shallow dip gives
+    // tangential crossings that shade as slivers
+    const pts: [number, number][] = [], ry = wheelD * 0.63 / h, rx = wheelD * 0.6 / l, cy = wheelD * 0.44 / h;
+    for (let i = 0; i <= 20; i++) { const t = i / 20 * Math.PI * 2; pts.push([cx + rx * Math.cos(t), cy + ry * Math.sin(t)]) }
     return pts;
   };
   body.form!.profileHoles = [arch(-wb / (2 * l)), arch(wb / (2 * l))];
-  const cabin = object('cabin', 'greenhouse (assumed shape)', [l, h, bodyW * 0.86], [0, h / 2, 0], 'glass');
-  cabin.form!.shape = 'silhouette'; cabin.form!.profile = glass; cabin.form!.bevel = w * 0.02;
+  const cabin = object('cabin', 'greenhouse (assumed shape)', [l, h, bodyW * 0.86], [0, h / 2, 0], 'smoked glass');
+  cabin.form!.shape = 'silhouette'; cabin.form!.bevel = w * 0.02; cabin.form!.profile = fit(cabin.form!.bevel)(glass);
   const wheels = [-1, 1].flatMap((x) => [-1, 1].flatMap((z) => {
     const tire = object(`tire-${x}-${z}`, `tire ${x},${z} (assumed size)`,
       [wheelD, wheelW, wheelD], [x * wb / 2, wheelD / 2, z * track / 2], 'rubber');
@@ -176,7 +184,44 @@ export function groundedObjects(g: Grounding): WorldObject[] {
     rim.form!.shape = 'cylinder'; rim.form!.rotation = [Math.PI / 2, 0, 0];
     return [tire, rim];
   }));
-  return [body, cabin, ...wheels];
+  // Detail cues inside the same sourced envelope — generic roadster
+  // features, every one labeled assumed.
+  const noseX = -l / 2, tailX = l / 2;
+  // nose/tail have a near-vertical rendered face at ±l/2 between
+  // y≈0.40–0.51 m — details sit proud by ~1 cm, inside the 1% dim budget
+  const grille = object('grille', 'grille (assumed detail)', [0.5, 0.12, 0.03],
+    [noseX + 0.005, 0.45, 0], 'black plastic');
+  grille.form!.shape = 'fin';
+  grille.form!.profile = [[-0.26, 0.06], [0.26, 0.06], [0.18, -0.06], [-0.18, -0.06]];
+  grille.form!.rotation = [0, Math.PI / 2, 0];
+  const lamps = [-1, 1].map((z) => {
+    const lamp = object(`headlamp-${z}`, `headlamp ${z} (assumed detail)`, [0.42, 0.035, 0.16],
+      [-l * 0.4, 0.645, z * bodyW * 0.36], 'smoked glass');
+    lamp.form!.rotation = [0, 0, 0.3];
+    return lamp;
+  });
+  const tails = [-1, 1].map((z) => object(`tail-${z}`, `taillamp ${z} (assumed detail)`, [0.03, 0.06, 0.15],
+    [tailX + 0.001, 0.46, z * bodyW * 0.37], 'red glass'));
+  const mirrors = [-1, 1].flatMap((z) => [
+    object(`mirror-stalk-${z}`, `mirror stalk ${z} (assumed detail)`, [0.018, 0.05, 0.07],
+      [-l * 0.092, 0.67, z * (bodyW / 2 + 0.03)], 'navy paint'),
+    object(`mirror-${z}`, `mirror ${z} (assumed detail)`, [0.03, 0.06, 0.11],
+      [-l * 0.095, 0.71, z * (bodyW / 2 + 0.05)], 'navy paint'),
+  ]);
+  const hoops = [-1, 1].map((z) => {
+    const hoop = object(`hoop-${z}`, `headrest hoop ${z} (assumed detail)`, [0.16, 0.07, 0.13],
+      [l * 0.33, 0.71, z * bodyW * 0.19], 'navy paint');
+    hoop.form!.bevel = 0.03;
+    return hoop;
+  });
+  const rocker = object('rocker', 'rocker trim (assumed detail)', [wb * 0.8, h * 0.05, bodyW * 0.98],
+    [0, h * 0.1, 0], 'black plastic');
+  const diffuser = object('diffuser', 'rear diffuser (assumed detail)', [0.5, h * 0.09, bodyW * 0.55],
+    [tailX - 0.28, h * 0.12, 0], 'black plastic');
+  const exhaust = object('exhaust', 'exhaust tip (assumed detail)', [0.055, 0.1, 0.055],
+    [tailX - 0.16, h * 0.11, bodyW * 0.28], 'chrome');
+  exhaust.form!.shape = 'cylinder'; exhaust.form!.rotation = [0, 0, Math.PI / 2];
+  return [body, cabin, grille, ...lamps, ...tails, ...mirrors, ...hoops, rocker, diffuser, exhaust, ...wheels];
 }
 
 export function verifyGrounding(w: WorldState, g: Grounding): NonNullable<Grounding['verification']> {
@@ -311,6 +356,9 @@ export function extractSpec(res: GroundResolution): Grounding {
   const labels = new Map<string, string>();
   const keyUnits = new Map<string, string>();
   const CANON: Record<string, string> = { length: 'length', width: 'width', height: 'height', wheelbase: 'wheelbase',
+    // buildings report height under their own field names — each becomes
+    // a competing height candidate, and disagreements stay visible
+    architectural: 'height', 'architectural height': 'height', antenna_spire: 'height', roof: 'height', tip: 'height',
     weight: 'mass', 'kerb weight': 'mass', 'curb weight': 'mass', diameter: 'diameter', power: 'power', 'top speed': 'topSpeed' };
   // unit token → [canonical unit, factor]
   const UNITS: Record<string, [string, number]> = {
@@ -335,8 +383,12 @@ export function extractSpec(res: GroundResolution): Grounding {
       const tag = `${key}:${value}`;
       if (seen.has(tag)) return;
       seen.add(tag);
+      // readable evidence: collapse wikitext noise to one clean line
+      const rawClean = raw.replace(/\{\{convert\|([^|}]+)\|([^|}]+)[^}]*\}\}/g, '$1 $2')
+        .replace(/<ref[^>]*>[\s\S]*?<\/ref>/g, '').replace(/<ref[^/>]*\/>/g, '')
+        .replace(/[{}[\]']+/g, ' ').replace(/\s+/g, ' ').trim();
       fact(key, { value, sourceId,
-        evidence: `${param} = ${raw.trim().slice(0, 80)}${range ? ` (range ${nums.join('–')})` : ''}`, confidence: 0.8 });
+        evidence: `${param} = ${rawClean.slice(0, 80)}${range ? ` (range ${nums.join('–')})` : ''}`, confidence: 0.8 });
     };
     if (convs.length) {
       for (const conv of convs) {
@@ -362,19 +414,26 @@ export function extractSpec(res: GroundResolution): Grounding {
 
   for (const s of res.sources.filter((s) => s.id.startsWith('enwiki-'))) {
     const wt = (s.data as { wikitext?: string })?.wikitext ?? '';
-    // canonical fields first (weight spans multi-line template lists)
+    // canonical fields first (weight spans multi-line template lists);
+    // some infoboxes indent fields a space — `^\s*\|`, never `^\|`
     for (const [re, param] of [
-      [/^\|\s*length\s*=\s*(.+)$/im, 'length'],
-      [/^\|\s*width\s*=\s*(.+)$/im, 'width'],
-      [/^\|\s*height\s*=\s*(.+)$/im, 'height'],
-      [/^\|\s*wheelbase\s*=\s*(.+)$/im, 'wheelbase'],
-      [/^\|\s*(?:kerb|curb)?\s*weight\s*=\s*([\s\S]{1,2000}?)(?=\n\|)/im, 'weight'],
+      [/^\s*\|\s*length\s*=\s*(.+)$/im, 'length'],
+      [/^\s*\|\s*width\s*=\s*(.+)$/im, 'width'],
+      [/^\s*\|\s*height\s*=\s*(.+)$/im, 'height'],
+      // buildings name their height field differently — each alias becomes
+      // a competing candidate so disagreements stay visible
+      [/^\s*\|\s*architectural(?:[_ ]height)?\s*=\s*(.+)$/im, 'height'],
+      [/^\s*\|\s*antenna[_ ]spire\s*=\s*(.+)$/im, 'height'],
+      [/^\s*\|\s*roof\s*=\s*(.+)$/im, 'height'],
+      [/^\s*\|\s*tip\s*=\s*(.+)$/im, 'height'],
+      [/^\s*\|\s*wheelbase\s*=\s*(.+)$/im, 'wheelbase'],
+      [/^\s*\|\s*(?:kerb|curb)?\s*weight\s*=\s*([\s\S]{1,2000}?)(?=\n\s*\|)/im, 'weight'],
     ] as const) {
       const raw = re.exec(wt)?.[1]; if (raw) parseValue(param, raw, s.id);
     }
     // every other infobox field with explicit units — the mechanism
     // works with anything, not a fixed schema
-    for (const m of wt.matchAll(/^\|\s*([a-z][a-z0-9_ -]{1,40}?)\s*=\s*(.+)$/gim)) {
+    for (const m of wt.matchAll(/^\s*\|\s*([a-z][a-z0-9_ -]{1,40}?)\s*=\s*(.+)$/gim)) {
       const param = m[1].trim(), raw = m[2];
       if (CANON[param.toLowerCase()] || /^(row|col)?span|image|caption|alt|name|aka|logo|badge|url|website|ref/.test(param.toLowerCase())) continue;
       if (/\{\{(?:convert|cvt)\s*\|/i.test(raw) || new RegExp(`\\d\\s*(${Object.keys(UNITS).join('|')})\\b`, 'i').test(raw))

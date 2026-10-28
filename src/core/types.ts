@@ -29,7 +29,7 @@ export interface Character extends Entity {
 }
 
 export interface ComponentForm {
-  shape: 'box' | 'cylinder' | 'sphere' | 'lathe' | 'tube' | 'ring' | 'extrusion' | 'silhouette';
+  shape: 'box' | 'cylinder' | 'sphere' | 'lathe' | 'tube' | 'ring' | 'extrusion' | 'silhouette' | 'fin';
   size: [number, number, number];
   position: [number, number, number];
   rotation?: [number, number, number];

@@ -328,6 +328,102 @@ export function stripShadowBand(sil: Uint8Array, w: number, h: number): { px: Ui
 }
 
 /** Douglas-Peucker simplification, tolerance in pixels. */
+/** Linear interpolation through NaN gaps (edge values held at ends). */
+export function interpNaN(a: number[]): number[] {
+  const out = a.slice();
+  let last = NaN;
+  for (let i = 0; i < out.length; i++) if (!Number.isNaN(out[i])) { last = out[i]; break; }
+  for (let i = 0; i < out.length; i++) {
+    if (!Number.isNaN(out[i])) { last = out[i]; continue; }
+    let j = i + 1;
+    while (j < out.length && Number.isNaN(out[j])) j++;
+    const next = j < out.length ? out[j] : last;
+    for (let k = i; k < j; k++) out[k] = Number.isNaN(last) ? next : last + (next - last) * (k - i + 1) / (j - i + 1);
+    i = j - 1;
+  }
+  return out.map((v) => (Number.isNaN(v) ? 0 : v));
+}
+
+/** Linear sample of `a` at fractional position f ∈ [0,1]; NaN-preserving. */
+export function sampleFrac(a: number[], f: number): number {
+  const g = Math.min(a.length - 1, Math.max(0, f * (a.length - 1)));
+  const lo = Math.floor(g), hi = Math.min(a.length - 1, lo + 1);
+  if (Number.isNaN(a[lo]) || Number.isNaN(a[hi])) return NaN;
+  return a[lo] + (a[hi] - a[lo]) * (g - lo);
+}
+
+/** One [0.25,0.5,0.25] smoothing pass — endpoints held, NaN skipped. */
+export function smooth3(a: number[]): number[] {
+  const out = a.slice();
+  for (let i = 1; i < a.length - 1; i++) {
+    if (Number.isNaN(a[i]) || Number.isNaN(a[i - 1]) || Number.isNaN(a[i + 1])) continue;
+    out[i] = (a[i - 1] + 2 * a[i] + a[i + 1]) / 4;
+  }
+  return out;
+}
+
+/** Curvature-adaptive knot fractions in [0,1], endpoints pinned. Knots
+    concentrate where the combined second difference of the profiles is
+    high; degenerate (flat) inputs fall back to uniform spacing. */
+export function adaptiveKnots(profiles: number[][], n: number): number[] {
+  const len = profiles[0]?.length ?? 0;
+  if (len < 3 || n < 3) return Array.from({ length: Math.max(2, n) }, (_, i) => i / (Math.max(2, n) - 1));
+  const curv = new Array<number>(len).fill(0);
+  let maxC = 0;
+  for (let i = 1; i < len - 1; i++) {
+    let c = 0;
+    for (const p of profiles) c += Math.abs(p[i - 1] - 2 * p[i] + p[i + 1]);
+    curv[i] = c;
+    if (c > maxC) maxC = c;
+  }
+  if (maxC <= 0) return Array.from({ length: n }, (_, i) => i / (n - 1));
+  // blur curvature so the boost covers a small neighborhood, not a point
+  const bc = new Array<number>(len).fill(0);
+  for (let i = 0; i < len; i++) {
+    let s = 0, cnt = 0;
+    for (let d = -3; d <= 3; d++) { const j = i + d; if (j >= 0 && j < len) { s += curv[j]; cnt++; } }
+    bc[i] = s / cnt;
+  }
+  const W = new Array<number>(len).fill(0);
+  for (let i = 1; i < len; i++) W[i] = W[i - 1] + 1 + 40 * bc[i] / maxC;
+  const total = W[len - 1];
+  const out: number[] = [];
+  let i = 0;
+  for (let k = 0; k < n; k++) {
+    const target = k * total / (n - 1);
+    while (i < len - 1 && W[i + 1] < target) i++;
+    const span = (W[i + 1] ?? total) - W[i];
+    const f = span > 0 ? i + (target - W[i]) / span : i;
+    out.push(Math.min(1, f / (len - 1)));
+  }
+  out[0] = 0; out[n - 1] = 1;
+  return out;
+}
+
+/** Resample a profile measured at non-uniform knot fractions onto n
+    uniform samples — NaN gaps interpolated first, then piecewise-linear
+    between (knot[i], value[i]) pairs. Uniform fallback without knots. */
+export function resampleKnots(a: number[], knots: number[] | undefined, n: number): number[] {
+  const vals = interpNaN(a);
+  const out: number[] = [];
+  if (!knots || knots.length !== a.length) {
+    for (let i = 0; i < n; i++) {
+      const f = i * (vals.length - 1) / (n - 1), lo = Math.floor(f);
+      out.push(vals[lo] + (vals[Math.min(vals.length - 1, lo + 1)] - vals[lo]) * (f - lo));
+    }
+    return out;
+  }
+  for (let i = 0; i < n; i++) {
+    const f = i / (n - 1);
+    let j = 0;
+    while (j < knots.length - 2 && knots[j + 1] < f) j++;
+    const k0 = knots[j], k1 = knots[j + 1];
+    const t = k1 > k0 ? Math.min(1, Math.max(0, (f - k0) / (k1 - k0))) : 0;
+    out.push(vals[j] + (vals[j + 1] - vals[j]) * t);
+  }
+  return out;
+}
+
 export function simplify(pts: [number, number][], tol: number): [number, number][] {
   if (pts.length < 3) return pts.slice();
   const keep = new Uint8Array(pts.length);

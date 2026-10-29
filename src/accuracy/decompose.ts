@@ -5,7 +5,7 @@
 // (b) Geometric decomposition for planforms: morphological opening of
 //     the silhouette with a long structuring element along the body axis
 //     isolates the body; silhouette minus body splits into wings/tail.
-import { components, keepOnly, dilate, extents, simplify, type Bitmap } from './imgops';
+import { components, keepOnly, dilate, extents, simplify, bboxOf, type Bitmap } from './imgops';
 
 export const GENERATORS = ['loftBody', 'lathe', 'planformWing', 'taperedTower', 'wheelInstances'] as const;
 export type GeneratorName = (typeof GENERATORS)[number];
@@ -136,6 +136,42 @@ export function decomposePlanform(sil: Bitmap, bodyFrac = 0.4): PlanformDecomp |
     .map((c) => ({ mask: keepOnly(rest, rc.labels, new Set([c.id])), bbox: { x0: c.x0, y0: c.y0, x1: c.x1, y1: c.y1 }, area: c.area }))
     .sort((a, b) => b.area - a.area);
   return { body, others, bodyAxis: axis };
+}
+
+/** Base-arch detection for tower elevations: contiguous rows starting
+    at the silhouette's bottom where the central u-band is empty while
+    both flanks carry ink — legs standing around an opening. Returns
+    fractions of the ink bbox, or null when no arch is present. */
+export function detectArch(sil: Bitmap): { heightFrac: number; widthFrac: number } | null {
+  const { w, h, px } = sil;
+  const bb = bboxOf(px, w, h);
+  if (!bb) return null;
+  const bw = bb.x1 - bb.x0 + 1, bh = bb.y1 - bb.y0 + 1;
+  if (bw < 12 || bh < 16) return null;
+  const c0 = Math.round(bb.x0 + bw * 0.3), c1 = Math.round(bb.x0 + bw * 0.7);
+  const widths: number[] = [];
+  let rows = 0;
+  const limit = bb.y0 + Math.floor(bh * 0.4); // arch must start within the bottom 40%
+  for (let y = bb.y1; y >= limit; y--) {
+    let left = false, right = false, center = 0;
+    for (let x = bb.x0; x <= bb.x1; x++) {
+      if (!px[y * w + x]) continue;
+      if (x < c0) left = true;
+      else if (x > c1) right = true;
+      else center++;
+    }
+    if (!left || !right) break;          // not a two-flank row — arch ends
+    if (center > bw * 0.06) break;       // structure across the middle — ends
+    // widest empty run inside [c0,c1]
+    let best = 0, cur = 0;
+    for (let x = c0; x <= c1; x++) { cur = px[y * w + x] ? 0 : cur + 1; if (cur > best) best = cur; }
+    widths.push(best);
+    rows++;
+  }
+  if (rows < Math.max(4, bh * 0.05)) return null;
+  widths.sort((a, b) => a - b);
+  const width = widths[widths.length >> 1] / bw;
+  return { heightFrac: rows / bh, widthFrac: width };
 }
 
 /** Column-extents outline of a bitmap as a [u,v] polygon (px units),

@@ -200,15 +200,28 @@ export function planformWing(opts: {
  */
 export function taperedTower(opts: {
   halfW: number[]; height: number; legCount?: number; platforms?: number[]; platformThk?: number;
+  /** base opening: below arch.height the section is replaced by
+      legCount corner columns whose inner gap measures arch.width */
+  arch?: { height: number; width: number };
 }): TriMesh {
   const sides = Math.max(3, opts.legCount ?? 4);
   const S = opts.halfW.length, H = opts.height;
   // circumradius for a flat-faced section whose PROJECTED half-width is
   // exactly hw — otherwise a square reads ~29% narrow in silhouette
   const circum = (hw: number) => Math.max(1e-4, hw) / Math.cos(Math.PI / sides);
+  const hwAt = (f: number) => {
+    const fi = Math.min(S - 1 - 1e-9, Math.max(0, f * (S - 1)));
+    const i0 = Math.floor(fi);
+    return opts.halfW[i0] + (opts.halfW[i0 + 1] - opts.halfW[i0]) * (fi - i0);
+  };
+  const arch = opts.arch && opts.arch.height > 0 && opts.arch.width > 0
+    ? { height: Math.min(opts.arch.height, H * 0.9), width: Math.min(opts.arch.width, hwAt(0) * 1.8) }
+    : null;
+  const yBase = arch ? arch.height : 0;
   const verts: number[] = [], tris: number[] = [];
   for (let i = 0; i < S; i++) {
-    const y = S > 1 ? i * H / (S - 1) : 0, r = circum(opts.halfW[i]);
+    const f = S > 1 ? i / (S - 1) : 0;
+    const y = yBase + f * (H - yBase), r = circum(hwAt(y / H));
     for (let k = 0; k < sides; k++) {
       const t = k * 2 * Math.PI / sides + Math.PI / sides;
       verts.push(r * Math.cos(t), y, r * Math.sin(t));
@@ -230,6 +243,20 @@ export function taperedTower(opts: {
   };
   cap(0, true); cap((S - 1) * sides, false);
   const body = mesh(verts, tris);
+  const legs: TriMesh[] = [];
+  if (arch) {
+    // corner columns sized so the projected opening equals arch.width:
+    // outer edge at the base envelope, inner gap = arch.width
+    const hw0 = Math.max(1e-4, opts.halfW[0]);
+    const s = Math.max(1e-3, (hw0 - arch.width / 2) / 2);
+    const r0 = circum(hw0);
+    for (let k = 0; k < sides; k++) {
+      const t = k * 2 * Math.PI / sides + Math.PI / sides;
+      const cx = (Math.max(0, r0 * Math.abs(Math.cos(t)) - s)) * Math.sign(Math.cos(t));
+      const cz = (Math.max(0, r0 * Math.abs(Math.sin(t)) - s)) * Math.sign(Math.sin(t));
+      legs.push(boxMesh(2 * s, yBase, 2 * s, [cx, yBase / 2, cz]));
+    }
+  }
   const slabs = (opts.platforms ?? []).map((py) => {
     const f = Math.min(1, Math.max(0, py / H));
     const fi = f * (S - 1), i0 = Math.floor(fi);
@@ -237,7 +264,7 @@ export function taperedTower(opts: {
     const th = opts.platformThk ?? H * 0.006;
     return boxMesh(hw * 2, th, hw * 2, [0, py, 0]);
   });
-  return combine(body, ...slabs);
+  return combine(body, ...legs, ...slabs);
 }
 
 /** axis-aligned box, cx full size, centered at `at` */

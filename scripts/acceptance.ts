@@ -4864,7 +4864,7 @@ console.log('\n═══ ACCURACY — Phase 2: silhouette extraction ═══')
     ok(`${k} aspect within spec tolerance`, dev < 0.55);
     ok(`${k} polyline has shape`, v.polyline.length >= 8);
     ok(`${k} deterministic`, JSON.stringify(extract(px.gray, px.width, px.height, specs[k], { kind: specs[k].kind }).views[0].polyline) === JSON.stringify(v.polyline));
-    ok(`${k} envelope profiles populated`, v.profile.top.length === 32 && v.profile.bot.every((n) => !Number.isNaN(n) || true));
+    ok(`${k} envelope profiles populated`, v.profile.top.length === 96 && v.profile.bot.every((n) => !Number.isNaN(n) || true));
     // debug PNG: grayscale left, silhouette mask right, polyline red
     const W = px.width + v.bitmap.w + 8, H = Math.max(px.height, v.bitmap.h);
     const rgba = new Uint8Array(W * H * 4).fill(255);
@@ -5168,6 +5168,292 @@ console.log('\n═══ ACCURACY — Phase 2: silhouette extraction ═══')
       ok('debug build renders written', true);
     }
     void maskIoU;
+  }
+
+  // ══════════════ PHASE 4: ANALYSIS-BY-SYNTHESIS FITTING ══════════════
+  {
+    const fit = await import('../src/accuracy/fit');
+    const bld2 = await import('../src/accuracy/build');
+    const gen2 = await import('../src/accuracy/gen');
+    const dec2 = await import('../src/accuracy/decompose');
+    const { adaptiveKnots, smooth3 } = await import('../src/accuracy/imgops');
+    const { trisMask: trisMask2, iou: iou3 } = await import('../src/accuracy/mask');
+    void iou3;
+    const { encodePNG: encodePNG2 } = await import('../src/accuracy/png');
+    const { writeFileSync: writeFileSync2 } = await import('node:fs');
+
+    // ── 4a-i. adaptive envelope sampling ──
+    {
+      // sharp bend mid-profile: knots must concentrate there, pin ends
+      const p: number[] = [];
+      for (let i = 0; i < 400; i++) p.push(i < 200 ? 0 : (i - 200) / 200);
+      const k = adaptiveKnots([p], 96);
+      ok('adaptive knots: 96, endpoints pinned', k.length === 96 && k[0] === 0 && k[95] === 1);
+      const cornerRegion = k.filter((f) => f > 0.45 && f < 0.55).length;
+      const flatRegion = k.filter((f) => f > 0.15 && f < 0.25).length;
+      ok('adaptive knots denser at curvature', cornerRegion > flatRegion);
+      ok('adaptive knots monotonic', k.every((f, i) => i === 0 || f > k[i - 1]));
+      ok('flat profile → uniform knots', adaptiveKnots([new Array(50).fill(0.5)], 8).every((f, i, a) => i === 0 || Math.abs(f - a[i - 1] - 1 / 7) < 1e-9));
+      const sm = smooth3([0, 0, 1, 1, 1, 1, 0, 0]);
+      ok('smooth3 softens steps, holds ends', sm[0] === 0 && sm[7] === 0 && sm[2] === 0.75 && sm[6] === 0.25 && sm[3] === 1);
+    }
+
+    // ── 4a-ii. arch detection + cut ──
+    {
+      // synthetic two-leg silhouette with a base opening
+      const w = 120, h = 160, px4 = new Uint8Array(w * h);
+      for (let y = 60; y < 160; y++) for (let x = 20; x < 45; x++) px4[y * w + x] = 1;
+      for (let y = 60; y < 160; y++) for (let x = 75; x < 100; x++) px4[y * w + x] = 1;
+      for (let y = 0; y < 62; y++) for (let x = 30; x < 92; x++) px4[y * w + x] = 1;
+      const a = dec2.detectArch({ w, h, px: px4 });
+      ok('arch detected between legs', a !== null && a.heightFrac > 0.4 && a.widthFrac > 0.2);
+      const solid = new Uint8Array(w * h).fill(1);
+      ok('no arch in solid silhouette', dec2.detectArch({ w, h, px: solid }) === null);
+      const tw = gen2.taperedTower({ halfW: [10, 9, 8, 6, 5], height: 100, arch: { height: 30, width: 12 } });
+      ok('arched tower manifold', gen2.isManifold(tw));
+      const tm = trisMask2(gen2.soup(tw), 'front', 256, [-15, 15, -5, 105]);
+      // bottom center should be open (arch), flanks inked (legs)
+      const row = Math.round((10 + 5) / 110 * 256);
+      let cInk = 0, lInk = 0, rInk = 0;
+      for (let x = 110; x < 146; x++) cInk += tm.px[row * 256 + x];
+      for (let x = 60; x < 90; x++) lInk += tm.px[row * 256 + x];
+      for (let x = 166; x < 196; x++) rInk += tm.px[row * 256 + x];
+      ok('arch reads as a base opening', cInk === 0 && lInk > 5 && rInk > 5);
+    }
+
+    // ── 4b. coordinate descent — unit behavior ──
+    {
+      // quadratic bowl: optimum at p=[3.5, -2] inside bounds
+      const r = fit.coordinateDescent(
+        (p) => -(Math.pow(p[0] - 3.5, 2) + Math.pow(p[1] + 2, 2)),
+        [
+          { name: 'a', value: 0, lo: -5, hi: 5 },
+          { name: 'b', value: 0, lo: -5, hi: 5 },
+        ],
+        { budget: 400 },
+      );
+      ok('descent finds optimum', Math.abs(r.params[0] - 3.5) < 0.4 && Math.abs(r.params[1] + 2) < 0.4);
+      ok('descent within budget', r.evals <= 400);
+      ok('descent params within bounds', r.params.every((v) => v >= -5 && v <= 5));
+      const r2 = fit.coordinateDescent(
+        (p) => -(Math.pow(p[0] - 3.5, 2) + Math.pow(p[1] + 2, 2)),
+        [{ name: 'a', value: 0, lo: -5, hi: 5 }, { name: 'b', value: 0, lo: -5, hi: 5 }],
+        { budget: 400 },
+      );
+      ok('descent deterministic', JSON.stringify(r.params) === JSON.stringify(r2.params));
+      const rc = await fit.coordinateDescentChunked(
+        (p) => -(Math.pow(p[0] - 3.5, 2) + Math.pow(p[1] + 2, 2)),
+        [{ name: 'a', value: 0, lo: -5, hi: 5 }, { name: 'b', value: 0, lo: -5, hi: 5 }],
+        { budget: 400 },
+      );
+      ok('chunked descent identical', JSON.stringify(rc.params) === JSON.stringify(r.params));
+      // int params stay integral + bounded
+      const ri = fit.coordinateDescent(
+        (p) => -Math.abs(p[0] - 6.2),
+        [{ name: 'n', value: 3, lo: 3, hi: 8, int: true }],
+        { budget: 50 },
+      );
+      ok('int params integral + bounded', Number.isInteger(ri.params[0]) && ri.params[0] >= 3 && ri.params[0] <= 8);
+    }
+
+    // ── 4d. tier labeling — unit tests ──
+    {
+      const t3 = fit.tierLabel({ source: 'drawing', fit: 0.95, accuracy: 0.9, views: 3, evals: 50, seed: 1, durationMs: 5 });
+      ok('tier: clean multi-view drawing → T3', t3.tier === 'T3' && t3.reasons.length === 0);
+      const t2 = fit.tierLabel({ source: 'photo', fit: 0.92, accuracy: null, views: 1 });
+      ok('tier: clean single-view photo → T2', t2.tier === 'T2' && t2.accuracy === null);
+      const dg = fit.tierLabel({ source: 'drawing', fit: 0.75, accuracy: 0.9, views: 2 });
+      ok('tier: low FIT downgrades one tier + says why', dg.tier === 'T2' && dg.reasons.some((r) => r.includes('0.750')));
+      const dm = fit.tierLabel({ source: 'drawing', fit: 0.95, accuracy: 0.95, views: 2, referenceSpecMismatch: true });
+      ok('tier: specMismatch downgrades + says why', dm.tier === 'T2' && dm.reasons.some((r) => r.includes('SpecMismatch')));
+      const dp = fit.tierLabel({ source: 'photo', fit: 0.5, accuracy: null, views: 1 });
+      ok('tier: failing photo → T1', dp.tier === 'T1');
+      const da = fit.tierLabel({ source: 'drawing', fit: 0.95, accuracy: 0.7, views: 2 });
+      ok('tier: low held-out downgrades + says why', da.tier === 'T2' && da.reasons.some((r) => r.includes('0.700')));
+      const schema = fit.tierLabel({ source: 'photo', fit: 0.95, accuracy: null, views: 1, priorFilledAxes: ['width'], evals: 12, seed: 4, durationMs: 9 });
+      ok('tier report schema complete', schema.tier === 'T2' && schema.priorFilledAxes[0] === 'width' && schema.evals === 12 && schema.seed === 4 && schema.durationMs === 9);
+    }
+
+    // ── spec fuselage diameter is authoritative ──
+    {
+      const acView2 = extracteds.aircraft.views[0];
+      const spec = { map: { u: 'z' as const, v: 'x' as const }, u: 64.4, v: 70.6, height: 19.4, fuselageDiam: 6.5 };
+      const pb = bld2.planformBody(acView2, spec)!;
+      const measuredD = Math.max(...pb.radii) * 2;
+      const b = bld2.buildPlanform({ top: acView2, spec });
+      let maxR = 0;
+      for (let i = 0; i < b.mesh.pos.length; i += 3) {
+        if (Math.abs(b.mesh.pos[i] - 35) < 30) maxR = Math.max(maxR, Math.hypot(b.mesh.pos[i + 1] - 9.7, b.mesh.pos[i + 2]));
+      }
+      ok('fuselage uses spec diameter', b.notes.some((n) => n.includes('spec Ø6.50')) && b.notes.some((n) => n.includes('cross-check')));
+      console.log(`  fuselage: spec Ø6.50m vs measured band ${measuredD.toFixed(2)}m (cross-check)`);
+    }
+
+    // ── real fixture fits: 4a → 4b, honest tiers ──
+    const carView4 = extracteds.car.views[0];
+    const carOut = fit.fitLoft({
+      side: carView4, spec: { length: 3.915, width: 1.735, height: 1.235 },
+      viewSpecs: { side: { map: { u: 'x', v: 'y' }, u: 3.915, v: 1.235 } },
+      widthPrior: 'vehicleTaper',
+      wheels: { radiusFrac: 0.27, positionsFrac: [0.2, 0.8], spokeCount: 5 },
+      seed: 1,
+    });
+    const carTier = fit.tierLabel({
+      source: 'photo', fit: carOut.fit, accuracy: null, views: 1,
+      referenceSpecMismatch: !!carView4.specMismatch,
+      priorFilledAxes: carOut.built.priorFilled, evals: carOut.evals, seed: 1, durationMs: carOut.durationMs,
+    });
+    console.log(`  car fit: 4a ${carOut.fitStructural.toFixed(3)} → 4b ${carOut.fit.toFixed(3)} · evals ${carOut.evals} · tier ${carTier.tier}${carTier.reasons.length ? ` (${carTier.reasons.join('; ')})` : ''}`);
+    ok('car fit ≥ Phase 3', carOut.fit >= 0.821 && carOut.evals <= 400);
+    ok('car fitted mesh manifold', gen2.isManifold(carOut.built.mesh));
+
+    const acView4 = extracteds.aircraft.views[0];
+    const acSpec = { map: { u: 'z' as const, v: 'x' as const }, u: 64.4, v: 70.6, height: 19.4, fuselageDiam: 6.5 };
+    const acOut = fit.fitPlanform({ top: acView4, spec: acSpec, seed: 1 });
+    const acTier = fit.tierLabel({
+      source: 'drawing', fit: acOut.fit, accuracy: null, views: 1,
+      referenceSpecMismatch: !!acView4.specMismatch,
+      priorFilledAxes: acOut.built.priorFilled, evals: acOut.evals, seed: 1, durationMs: acOut.durationMs,
+    });
+    console.log(`  747 fit: 4a ${acOut.fitStructural.toFixed(3)} → 4b ${acOut.fit.toFixed(3)} · evals ${acOut.evals} · tier ${acTier.tier} (${acTier.reasons.join('; ')})`);
+    ok('747 fitted mesh manifold', gen2.isManifold(acOut.built.mesh));
+    ok('747 honest tier reported', acTier.tier === 'T3' || acTier.tier === 'T2');
+
+    const towView4 = extracteds.tower.views[0];
+    const towOut = fit.fitTower({ elevation: towView4, spec: { map: { u: 'z', v: 'y' }, u: 125, v: 324 }, seed: 1 });
+    const towTier = fit.tierLabel({
+      source: 'drawing', fit: towOut.fit, accuracy: null, views: 1,
+      referenceSpecMismatch: !!towView4.specMismatch,
+      priorFilledAxes: towOut.built.priorFilled, evals: towOut.evals, seed: 1, durationMs: towOut.durationMs,
+    });
+    console.log(`  tower fit: 4a ${towOut.fitStructural.toFixed(3)} → 4b ${towOut.fit.toFixed(3)} · evals ${towOut.evals} · tier ${towTier.tier} (${towTier.reasons.join('; ')})`);
+    ok('tower fit ≥ Phase 3', towOut.fit >= 0.639);
+    ok('tower fitted mesh manifold', gen2.isManifold(towOut.built.mesh));
+    ok('tower arch detected + cut', towOut.built.notes.some((n) => n.includes('arch')));
+
+    // ── determinism: same input + seed → identical output ──
+    {
+      const a = fit.fitLoft({
+        side: carView4, spec: { length: 3.915, width: 1.735, height: 1.235 },
+        viewSpecs: { side: { map: { u: 'x', v: 'y' }, u: 3.915, v: 1.235 } },
+        widthPrior: 'vehicleTaper',
+        wheels: { radiusFrac: 0.27, positionsFrac: [0.2, 0.8], spokeCount: 5 },
+        seed: 1,
+      });
+      const sig = (o: typeof a) => JSON.stringify({ p: o.params, f: o.fit, fs: o.fitStructural, e: o.evals, pos: Array.from(o.built.mesh.pos), idx: Array.from(o.built.mesh.idx) });
+      ok('fitLoft byte-identical', sig(a) === sig(carOut));
+    }
+
+    // ── degenerate inputs ──
+    {
+      const empty = bld2.viewFromMask({ w: 64, h: 64, px: new Uint8Array(64 * 64) }, { map: { u: 'x', v: 'y' }, u: 4, v: 1.5 });
+      const oe = fit.fitLoft({ side: empty, spec: { length: 4, width: 1.8, height: 1.5 }, viewSpecs: { side: { map: { u: 'x', v: 'y' }, u: 4, v: 1.5 } }, seed: 1 });
+      ok('empty mask survives', Number.isFinite(oe.fit) && oe.evals <= 400);
+      const px1 = new Uint8Array(64 * 64); px1[33 * 64 + 20] = 1;
+      const one = bld2.viewFromMask({ w: 64, h: 64, px: px1 }, { map: { u: 'x', v: 'y' }, u: 4, v: 1.5 });
+      const o1 = fit.fitLoft({ side: one, spec: { length: 4, width: 1.8, height: 1.5 }, viewSpecs: { side: { map: { u: 'x', v: 'y' }, u: 4, v: 1.5 } }, seed: 1 });
+      ok('single-pixel view survives', Number.isFinite(o1.fit));
+      const nanV = { ...empty, profile: { top: new Array(96).fill(NaN), bot: new Array(96).fill(NaN), left: [], right: [] } };
+      const on = fit.fitLoft({ side: nanV, spec: { length: 4, width: 1.8, height: 1.5 }, viewSpecs: { side: { map: { u: 'x', v: 'y' }, u: 4, v: 1.5 } }, seed: 1 });
+      ok('NaN envelopes survive', Number.isFinite(on.fit) || on.fit === 0);
+    }
+
+    // ── synthetic recovery + leave-one-view-out accuracy ──
+    {
+      const N = 96, L = 4, W = 1.8, H = 1.5;
+      const env = (i: number) => {
+        const t = i / (N - 1);
+        return {
+          top: H * (0.35 + 0.65 * Math.min(1, t * 2.4) * (t < 0.85 ? 1 : 1 - (t - 0.85) * 3)),
+          bot: 0,
+          hw: (W / 2) * (0.55 + 0.45 * Math.sin(Math.PI * Math.min(1, t * 1.2))),
+        };
+      };
+      const top2: number[] = [], bot2: number[] = [], hw: number[] = [];
+      for (let i = 0; i < N; i++) { const e = env(i); top2.push(e.top); bot2.push(e.bot); hw.push(e.hw); }
+      const truth = gen2.loftBody({ top: top2, bot: bot2, halfW: hw, length: L, crossExp: 2.5 });
+      const sq = (cx: number, cy: number, span: number): [number, number, number, number] =>
+        [cx - span / 2, cx + span / 2, cy - span / 2, cy + span / 2];
+      const sFrame = sq(L / 2, L / 2, L * 1.15);
+      const tFrame = sq(L / 2, 0, L * 1.15);
+      const fFrame = sq(0, W * 0.55, W * 1.25);
+      const sideRef = trisMask2(gen2.soup(truth), 'side', 256, sFrame);
+      const topRef = trisMask2(gen2.soup(truth), 'top', 256, tFrame);
+      const frontRef = trisMask2(gen2.soup(truth), 'front', 256, fFrame);
+      const sideView = bld2.viewFromMask({ w: 256, h: 256, px: sideRef.px }, { map: { u: 'x', v: 'y' }, u: L, v: H });
+      const topView = bld2.viewFromMask({ w: 256, h: 256, px: topRef.px }, { map: { u: 'x', v: 'z' }, u: L, v: W });
+      const frontView = bld2.viewFromMask({ w: 256, h: 256, px: frontRef.px }, { map: { u: 'z', v: 'y' }, u: W, v: H });
+      const vs = {
+        side: { map: { u: 'x' as const, v: 'y' as const }, u: L, v: H },
+        top: { map: { u: 'x' as const, v: 'z' as const }, u: L, v: W },
+        front: { map: { u: 'z' as const, v: 'y' as const }, u: W, v: H },
+      };
+      // perturbed start: wrong prior + wrong crossExp baseline (2.5 is the
+      // default — the truth also uses 2.5, so perturb via the envelope
+      // path: the masks go through full extraction, not the arrays)
+      const syn = fit.fitLoft({
+        side: sideView, top: topView, front: frontView,
+        spec: { length: L, width: W, height: H },
+        viewSpecs: { side: vs.side, top: vs.top, front: vs.front },
+        widthPrior: 'vehicleTaper',
+        seed: 7,
+      });
+      console.log(`  synthetic recovery: 4a ${syn.fitStructural.toFixed(3)} → FIT ${syn.fit.toFixed(3)} · evals ${syn.evals}${syn.skippedDescent ? ' (no-op)' : ''}`);
+      ok('synthetic recovery FIT ≥ 0.95', syn.fit >= 0.95);
+      ok('no-op descent when structural ≥0.97', syn.fitStructural >= 0.97 ? (syn.skippedDescent && syn.evals === 0) : true);
+
+      const allViews = [
+        { name: 'side', view: sideView, spec: vs.side, proj: 'side' as const },
+        { name: 'top', view: topView, spec: vs.top, proj: 'top' as const },
+        { name: 'front', view: frontView, spec: vs.front, proj: 'front' as const },
+      ];
+      const lovo = fit.heldOutAccuracy(allViews, (inc) => {
+        if (!inc.has('side')) return null; // no side view → no loft
+        return fit.fitLoft({
+          side: sideView,
+          top: inc.has('top') ? topView : null,
+          front: inc.has('front') ? frontView : null,
+          spec: { length: L, width: W, height: H },
+          viewSpecs: { side: vs.side, top: vs.top, front: vs.front },
+          widthPrior: 'vehicleTaper',
+          seed: 7,
+        }).built.mesh;
+      });
+      console.log(`  LOVO folds: ${lovo.folds.map((f) => `${f.heldOut} ${f.iou.toFixed(3)}`).join(' · ')} → ACCURACY ${lovo.accuracy?.toFixed(3)}`);
+      ok('held-out ACCURACY ≥ 0.90', lovo.accuracy !== null && lovo.accuracy >= 0.9);
+      const oneV = fit.heldOutAccuracy([allViews[0]], () => truth);
+      ok('single view → accuracy null', oneV.accuracy === null && oneV.folds.length === 0);
+      const synTier = fit.tierLabel({
+        source: 'drawing', fit: syn.fit, accuracy: lovo.accuracy, views: 3,
+        priorFilledAxes: syn.built.priorFilled, evals: syn.evals, seed: 7, durationMs: syn.durationMs,
+      });
+      console.log(`  synthetic tier: ${synTier.tier}${synTier.reasons.length ? ` (${synTier.reasons.join('; ')})` : ''}`);
+      ok('synthetic claims T3 honestly', synTier.tier === 'T3' || synTier.reasons.length > 0);
+    }
+
+    // ── debug renders of the fitted objects ──
+    {
+      const dump2 = (name: string, mesh: ReturnType<typeof gen2.combine>, v: typeof carView4, spec: bld2.ViewSpec, view: 'side' | 'front' | 'top') => {
+        const ref = bld2.refMaskOf(v, spec);
+        const built = bld2.builtMask(mesh, v, spec, view, 256);
+        const W2 = 520, H2 = 256, rgba = new Uint8Array(W2 * H2 * 4).fill(255);
+        for (let i = 0; i < 256 * 256; i++) {
+          const x = i % 256, y = (i / 256) | 0, a = ref.px[i], b2 = built.px[i];
+          rgba[(y * W2 + x) * 4] = a ? 30 : 235; rgba[(y * W2 + x) * 4 + 1] = rgba[(y * W2 + x) * 4]; rgba[(y * W2 + x) * 4 + 2] = rgba[(y * W2 + x) * 4]; rgba[(y * W2 + x) * 4 + 3] = 255;
+          const j = (y * W2 + 264 + x) * 4;
+          if (a && b2) { rgba[j] = 30; rgba[j + 1] = 30; rgba[j + 2] = 30; }
+          else if (a) { rgba[j] = 220; rgba[j + 1] = 60; rgba[j + 2] = 60; }
+          else if (b2) { rgba[j] = 60; rgba[j + 1] = 180; rgba[j + 2] = 60; }
+          else { rgba[j] = 235; rgba[j + 1] = 235; rgba[j + 2] = 235; }
+          rgba[j + 3] = 255;
+        }
+        writeFileSync2(`docs/accuracy/${name}-fit.png`, encodePNG2(rgba, W2, H2));
+      };
+      dump2('car', carOut.built.mesh, carView4, { map: { u: 'x', v: 'y' }, u: 3.915, v: 1.235 }, 'side');
+      dump2('aircraft', acOut.built.mesh, acView4, { map: { u: 'z', v: 'x' }, u: 64.4, v: 70.6 }, 'top');
+      dump2('tower', towOut.built.mesh, towView4, { map: { u: 'z', v: 'y' }, u: 125, v: 324 }, 'front');
+      ok('fitted debug renders written', true);
+    }
   }
 }
 process.exit(failures ? 1 : 0);

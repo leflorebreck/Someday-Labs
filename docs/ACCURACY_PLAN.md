@@ -58,8 +58,9 @@ Thresholds (Phase 4): IoU ≥ 0.90 claims the tier of its source kind;
   whole-ink fallback for sparse drawings) → silhouette by fill method
   (closing → border flood → holes filled → largest component) or
   extents method (row/column ink envelopes) chosen by fill-ratio
-  plausibility → Douglas-Peucker polyline + 32-sample envelope
-  profiles → spec-scaled, sanity-checked (aspect deviation, border
+  plausibility → Douglas-Peucker polyline + curvature-adaptive
+  96-knot envelope profiles (light smoothing, endpoints pinned) →
+  spec-scaled, sanity-checked (aspect deviation, border
   contact, empty) into a confidence score. Mirroring is decided by
   IoU against a reference, never assumed.
 - [x] **Phase 3 — general shape vocabulary + part decomposition.**
@@ -82,8 +83,17 @@ Thresholds (Phase 4): IoU ≥ 0.90 claims the tier of its source kind;
   wire-up with FIT (IoU on construction views) vs ACCURACY (IoU on
   held-out views); single-view builds report accuracy unavailable and
   `priorFilled`/`depthUnvalidated` axes.
-- [ ] Phase 4 — analysis-by-synthesis fitting (bounded coordinate descent,
-  fixed seed)
+- [x] **Phase 4 — analysis-by-synthesis fitting.** `src/accuracy/fit.ts`
+  — structural pass (96-knot curvature-adaptive envelopes, upper+lower
+  side envelopes, detected tower arch cut, ≤5-iteration damped residual
+  correction stopping under 0.002 IoU gain) then bounded deterministic
+  coordinate descent (fixed param order, seed, ≤400 evals/part at 192²,
+  manifold/thickness rejection, immutable spec dims). Held-out accuracy
+  by leave-one-view-out when ≥2 views exist; single view reports
+  `accuracy: null` and `depthUnvalidated`. `tierLabel` is the single
+  unit-tested downgrader: FIT ≥ 0.90 + no `referenceSpecMismatch` +
+  ACCURACY ≥ 0.85 (when ≥2 views) claims the source tier, else it
+  drops one tier and records the reason.
 - [ ] Phase 5 — accuracy report, reference overlay, overrides in the UI
 - [ ] Phase 6 — (optional) detail localization: wheels/lights/engines
   placed at model-reported fractions
@@ -146,6 +156,54 @@ suggested. This is the number later phases must beat.
 
 Debug composites (source | extracted mask | polyline) committed under
 `docs/accuracy/`.
+
+## Phase 2 follow-ups — confirmed status
+
+| Follow-up | Status | Where |
+|---|---|---|
+| Eiffel aspect cause verified | ✅ Ground line + caption tail inflated bbox; `trimBaseStroke` removes it; legs-only aspect 0.40 ≈ spec 0.386 | `imgops.ts`, diagnosis above |
+| `referenceSpecMismatch` policy | ✅ >15% deviation flags view, confidence ×0.7, uniform u-scale — never stretched into the spec box | `extract.ts` |
+| Photo confidence cap 0.8 | ✅ Photo-derived silhouettes cap at 0.8; drawings unaffected | `extract.ts` |
+| Ground-shadow strip | ✅ `stripShadowBand` removes sparse wide bottom rows pre-extraction | `imgops.ts` |
+| Spec fuselage diameter precedence | ✅ `buildPlanform` scales the measured radius profile to `fuselageDiam` when supplied; the measured band is reported as a cross-check note only (747: spec Ø6.50m vs measured 6.53–6.83m, ~5% dev) | `build.ts` |
+
+## Phase 4 fitting results (measured)
+
+**Rasterizer correction (not a metric change).** `polyMask` used fan
+triangulation — valid only for star-convex outlines. The Eiffel outline
+carries a real arch notch (extents: center columns' base rises ~12 % of
+height while the legs reach the ground) and the 747/car silhouettes have
+concavities — the fan overpainted all of them, making every reference
+read more convex than the extraction measured. `polyMask` is now an
+even-odd scanline fill. IoU is still silhouette-IoU in the same shared
+frame; the reference masks now match the silhouettes the extractor
+actually produced. All Phase-4 numbers below use the corrected masks —
+they are not comparable to the Phase-3 column above.
+
+| Fixture | FIT after 4a (structural) | FIT after 4b (descent) | Evals | Tier | Notes |
+|---|---:|---:|---:|---|---|
+| car (MX-5 photo) | 0.947 | **0.971** | 110 | **T2** | photo ceiling: single view → ACCURACY null |
+| aircraft (747 silhouette) | 0.946 | **0.955** | 72 | **T3** | drawing, FIT ≥ 0.90, single view → ACCURACY null; height/thickness prior-filled + unvalidated |
+| tower (Eiffel elevation) | 0.758 | **0.781** | 54 | **T2** | FIT < 0.90 → downgraded from T3 claim, reason recorded; arch detected 50.3 m × 33.4 m and cut |
+| synthetic multi-view | 0.996 | 0.996 (skip — ≥0.97 no-op) | 0 | **T3** | LOVO folds top 0.871 / front 0.983 → ACCURACY 0.927 |
+
+Synthetic recovery (known generator params, perturbed start): FIT 0.996
+≥ 0.95, held-out ACCURACY 0.927 ≥ 0.90. Determinism verified
+byte-identical at fixed seed. Degenerate inputs (empty mask, single
+pixel, NaN envelopes) return fit 0 without throwing.
+
+**Honest gaps.** The tower remains under 0.90: the descent optimizes
+taper/platform/arch parameters but the reference's lattice mass
+distribution (wide-base hyperboloid narrowing through two platforms)
+differs structurally from a smooth tapered stack — parametric leverage
+is real but limited. The 747's planform decomposition + lathe fuselage
+fit the plan silhouette well; its height axis is entirely prior-filled
+(single view) and labeled unvalidated. The car's single-view build caps
+at T2 by policy even at 0.97 FIT — a photograph cannot validate depth.
+
+Debug overlays: `docs/accuracy/{car,aircraft,tower}-fit.png` (ref mask |
+red=ref green=built overlap after 4b), alongside the `-build.png`
+structural renders.
 
 ## Phase 3 construction results (measured)
 

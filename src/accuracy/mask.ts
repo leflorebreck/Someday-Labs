@@ -105,13 +105,31 @@ export function orthoMask(T: T3Module, nodes: SceneNode[], view: View, res = 256
   return trisMask(worldTriangles(T, nodes), view, res, frame);
 }
 
-/** Rasterize an outline polygon (u,v points in meters) into a frame. */
+/** Rasterize an outline polygon (u,v points in meters) into a frame.
+    Even-odd scanline fill — correct for arbitrary simple polygons,
+    including concave notches (a fan fill overpaints them). */
 export function polyMask(poly: [number, number][], res: number,
   frame: [number, number, number, number]): Mask {
   const px = new Uint8Array(res * res);
-  // fan triangulation — fine for the star-convex outlines we draw
-  for (let i = 1; i < poly.length - 1; i++)
-    fillTri(px, res, res, frame, poly[0], poly[i], poly[i + 1]);
+  const [minU, maxU, minV, maxV] = frame;
+  const su = res / (maxU - minU), sv = res / (maxV - minV);
+  const n = poly.length;
+  const xs: number[] = [];
+  for (let y = 0; y < res; y++) {
+    const vy = minV + (y + 0.5) / sv;
+    xs.length = 0;
+    for (let i = 0; i < n; i++) {
+      const a = poly[i], b = poly[(i + 1) % n];
+      if ((a[1] <= vy && b[1] > vy) || (b[1] <= vy && a[1] > vy))
+        xs.push(a[0] + ((vy - a[1]) / (b[1] - a[1])) * (b[0] - a[0]));
+    }
+    xs.sort((p, q) => p - q);
+    for (let i = 0; i + 1 < xs.length; i += 2) {
+      const xa = Math.max(0, Math.ceil((xs[i] - minU) * su - 0.5));
+      const xb = Math.min(res - 1, Math.floor((xs[i + 1] - minU) * su - 0.5));
+      for (let x = xa; x <= xb; x++) px[y * res + x] = 1;
+    }
+  }
   return { w: res, h: res, px, frame };
 }
 

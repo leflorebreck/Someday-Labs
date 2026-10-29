@@ -6,6 +6,7 @@
 import {
   binarize, components, keepOnly, dilate, fillSilhouette, extents, extentsMask,
   bboxOf, crop, mirror, maskIoU, simplify, trimBaseStroke, stripShadowBand,
+  interpNaN, sampleFrac, smooth3, adaptiveKnots,
   type Bitmap,
 } from './imgops';
 
@@ -25,14 +26,14 @@ export const CFG = {
   borderReject: 0.7,         // …across most of its extent → reject
   minViewPx: 10,             // a view must span at least this many px each way
   simplifyTolFrac: 0.008,    // Douglas-Peucker tolerance / max bbox dimension
-  envSamples: 32,            // envelope profile resolution
+  envSamples: 96,            // envelope profile resolution (curvature-adaptive knots)
 };
 
 export interface ExtractedView {
   crop: { x0: number; y0: number; x1: number; y1: number };  // in source pixels
   bitmap: Bitmap;                        // cleaned silhouette, crop space
   polyline: [number, number][];          // spec units when spec given, else pixels
-  profile: { top: number[]; bot: number[]; left: number[]; right: number[] }; // bbox fractions
+  profile: { top: number[]; bot: number[]; left: number[]; right: number[]; ku?: number[]; kv?: number[] }; // bbox fractions; ku/kv = adaptive knot positions when non-uniform
   method: 'fill' | 'extents';
   flipped: boolean;
   confidence: number;
@@ -185,15 +186,30 @@ export function extract(
     const s = spec ? spec.u / bw : 1;
     const polyline = simplified.map(([px2, py2]): [number, number] => [px2 * s, (bh - 1 - py2) * s]);
 
-    const profile = { top: [] as number[], bot: [] as number[], left: [] as number[], right: [] as number[] };
-    for (let i = 0; i < C.envSamples; i++) {
-      const x = Math.min(cw - 1, Math.round(sbb.x0 + i * (bw - 1) / (C.envSamples - 1)));
-      profile.top.push(ex.top[x] < 0 ? NaN : (ex.top[x] - sbb.y0) / (bh - 1));
-      profile.bot.push(ex.bot[x] < 0 ? NaN : (ex.bot[x] - sbb.y0) / (bh - 1));
-      const y = Math.min(ch - 1, Math.round(sbb.y0 + i * (bh - 1) / (C.envSamples - 1)));
-      profile.left.push(ex.left[y] < 0 ? NaN : (ex.left[y] - sbb.x0) / (bw - 1));
-      profile.right.push(ex.right[y] < 0 ? NaN : (ex.right[y] - sbb.x0) / (bw - 1));
+    // Full-resolution envelopes, then curvature-adaptive knots (shared
+    // per axis pair so top/bot sample the same stations) + one light
+    // smoothing pass.
+    const topF = new Array<number>(bw), botF = new Array<number>(bw);
+    for (let i = 0; i < bw; i++) {
+      const x = sbb.x0 + i;
+      topF[i] = ex.top[x] < 0 ? NaN : (ex.top[x] - sbb.y0) / (bh - 1);
+      botF[i] = ex.bot[x] < 0 ? NaN : (ex.bot[x] - sbb.y0) / (bh - 1);
     }
+    const leftF = new Array<number>(bh), rightF = new Array<number>(bh);
+    for (let i = 0; i < bh; i++) {
+      const y = sbb.y0 + i;
+      leftF[i] = ex.left[y] < 0 ? NaN : (ex.left[y] - sbb.x0) / (bw - 1);
+      rightF[i] = ex.right[y] < 0 ? NaN : (ex.right[y] - sbb.x0) / (bw - 1);
+    }
+    const kx = adaptiveKnots([interpNaN(topF), interpNaN(botF)], C.envSamples);
+    const ky = adaptiveKnots([interpNaN(leftF), interpNaN(rightF)], C.envSamples);
+    const profile = {
+      top: smooth3(kx.map((f) => sampleFrac(topF, f))),
+      bot: smooth3(kx.map((f) => sampleFrac(botF, f))),
+      left: smooth3(ky.map((f) => sampleFrac(leftF, f))),
+      right: smooth3(ky.map((f) => sampleFrac(rightF, f))),
+      ku: kx, kv: ky,
+    };
 
     // ── 7. sanity + confidence ──
     let confidence = 1;

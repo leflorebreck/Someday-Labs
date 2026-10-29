@@ -200,9 +200,14 @@ export function Intro({ onDone }: { onDone: () => void }) {
     setTimeout(() => { if (rootRef.current?.classList.contains('entering')) setPhase('world'); }, END);
   };
 
-  // keyboard: Enter on threshold handled by button; Escape always bails forward
+  // keyboard: Enter on threshold handled by button; during the entry any of
+  // Escape/Enter/Space jumps to arrival; Escape always bails forward
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (phase === 'entering') {
+        if (e.key === 'Escape' || e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toWorld(); }
+        return;
+      }
       if (e.key !== 'Escape') return;
       if (phase === 'world') { markSeen(); onDone(); }
       else toWorld();
@@ -241,7 +246,8 @@ export function Intro({ onDone }: { onDone: () => void }) {
   return (
     <div ref={rootRef}
       className={`intro ${phase === 'entering' ? 'entering' : ''} ${phase === 'world' ? 'world' : ''} ${reduced ? 'reduced' : ''} ${phase !== 'threshold' ? 'gone' : ''}`}
-      role="main" aria-label="Someday intro">
+      role="main" aria-label="Someday intro"
+      onPointerDown={phase === 'entering' ? () => toWorld() : undefined}>
       <canvas ref={canvasRef} className="intro-canvas" aria-hidden="true" />
       {/* gasket leak lives between the canvases — the opaque WebGL
           layer covers it once live, so it only bleeds on the painted

@@ -4639,6 +4639,63 @@ console.log('\n═══ GROUNDED CREATION — Section 8.8 ═══');
   ok('override resolves conflict → build verifies', verifyGrounding(wF, wF.grounding!).every((c) => c.passed));
 }
 
+console.log('\n═══ GROUNDED BUILD OUTCOMES — failed / approximation ═══');
+{
+  const { blankGrounding } = await import('../src/core/grounding');
+  const { planOperations, evaluateExecution } = await import('../src/core/execution');
+  const { CATALOG, catalogGrounding } = await import('../src/core/catalog');
+  const src = { id: 's1', url: 'https://x.example/spec', title: 'x', retrievedAt: '2026-01-01T00:00:00Z', license: 'CC0', attribution: 'x', role: 'structured' as const };
+  const mkProp = (key: string, value: number, required = true): any => ({ key, label: key, unit: 'm', value, origin: 'sourced', confidence: .9,
+    evidence: [{ sourceId: 's1', evidence: 'spec sheet' }], note: '', required, tolerance: .01 });
+  const prior = applyIntents(emptyWorld(1), [{ type: 'set-grounding', grounding: catalogGrounding('a table', CATALOG[0]) }, { type: 'build-grounded' }]);
+
+  // a resolved spec with no constructor (Notre-Dame shape) fails loudly —
+  // the previous world is untouched and the spec says so
+  const nd = blankGrounding('Notre-Dame');
+  nd.entity = { id: 'nd', label: 'Notre-Dame', kind: 'block' };
+  nd.sources = [src];
+  nd.properties = [{ ...mkProp('b1.height', 69), required: false }];
+  const wBad = applyIntents(prior, [{ type: 'set-grounding', grounding: nd }, { type: 'build-grounded' }]);
+  ok('failed build keeps previous world objects', wBad.objects.length === prior.objects.length && wBad.objects.every((o, i) => o.id === prior.objects[i].id));
+  ok('failure recorded on the spec', wBad.grounding!.buildResult?.status === 'failed' && /footprint/i.test(wBad.grounding!.buildResult!.reason!));
+  ok('world-unchanged notice visible', wBad.grounding!.notices.some((n) => /unchanged/i.test(n)));
+  const badRes = evaluateExecution(prior, planOperations([{ kind: 'set-grounding', grounding: structuredClone(nd) }, { kind: 'build-grounded' }], 'x'));
+  ok('failed build reports failure, not success', badRes.result.status !== 'succeeded' && /[Ff]ailed/.test(badRes.result.caption));
+
+  // a resolved spec on an unhandled entity class degrades to a labeled
+  // approximation — the Sopwith Camel / Air Jordan 1 shape
+  for (const [label, dims] of [['Sopwith Camel', [5.71, 8.53, 2.72]], ['Air Jordan 1', [0.32, 0.12, 0.17]]] as const) {
+    const sp = blankGrounding(label);
+    sp.entity = { id: label.replace(/\s/g, ''), label, kind: 'object' };
+    sp.sources = [src];
+    sp.properties = [mkProp('length', dims[0]), mkProp('width', dims[1]), mkProp('height', dims[2])];
+    const wB = applyIntents(emptyWorld(1), [{ type: 'set-grounding', grounding: sp }, { type: 'build-grounded' }]);
+    ok(`${label}: single generic envelope part`, wB.grounding!.ownedIds.length === 1);
+    ok(`${label}: labeled approximation`, wB.grounding!.buildResult?.status === 'approximation' && /no constructor/.test(wB.grounding!.buildResult!.reason!));
+    ok(`${label}: approximation notice recorded`, wB.grounding!.notices.some((n) => /approximation/i.test(n)));
+  }
+  ok('real catalog assembly is NOT an approximation', prior.grounding!.buildResult?.status === 'built');
+
+  // entity resolver — model unreachable → null; the ladder is unchanged
+  const { resolveEntity, extractSpec } = await import('../src/core/grounding');
+  ok('resolver degrades to null when no model is reachable', (await resolveEntity('a golden retriever', emptyWorld(1) as any)) === null);
+  ok('worlds with a subject skip the resolver', (await resolveEntity('a golden retriever', prior as any)) === null);
+  ok('mutation utterances skip the resolver', (await resolveEntity('make it red', emptyWorld(1) as any)) === null);
+
+  // retrieval 'identity' — entity confirmed, no published dims →
+  // needs_input with alternates, never a wrong-entity resolve
+  const idRes = extractSpec({
+    status: 'identity', query: 'Fender Stratocaster', kind: 'object',
+    entity: { id: 'Q208173', label: 'Fender Stratocaster' },
+    candidates: [{ id: 'Q208173', label: 'Fender Stratocaster', description: 'electric guitar model' },
+      { id: 'Q3742424', label: 'Stratocaster XII', description: 'variant' }],
+    sources: [src],
+  } as any);
+  ok('identity resolution needs input, not a blind build', idRes.status === 'needs_input');
+  ok('identity notice says dims are missing', idRes.notices.some((n) => /no published dimensions/i.test(n)));
+  ok('identity keeps alternates for one-click choice', idRes.candidates.length === 2);
+}
+
 console.log('\n═══ CATALOG — ordinary-concept knowledge ═══');
 {
   const { CATALOG, catalogQuery, catalogGrounding, catalogObjects, statedDims } = await import('../src/core/catalog');

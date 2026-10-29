@@ -27,6 +27,11 @@ export interface Grounding {
   /** Built-in knowledge for ordinary concepts — dims and components
       that never needed retrieval. Absent on retrieved records. */
   catalog?: CatalogSpec;
+  /** Build outcome, recorded on the spec — 'failed' means zero objects
+      were emitted (previous world untouched, reason stated), 'approximation'
+      means the build fell below the minimum part count or fell back to a
+      generic envelope part (reason recorded, tier downgraded, never 'built'). */
+  buildResult?: { status: 'built' | 'approximation' | 'failed'; parts: number; reason?: string };
   verification?: { key: string; passed: boolean; detail: string }[];
 }
 export const groundId = (text: string) => encodeURIComponent(text).replace(/%/g, '_');
@@ -262,7 +267,7 @@ export function verifyGrounding(w: WorldState, g: Grounding): NonNullable<Ground
 // extraction below is pure and runs identically in tests.
 
 export interface GroundResolution {
-  status: 'resolved' | 'ambiguous' | 'not_found' | 'unavailable';
+  status: 'resolved' | 'identity' | 'ambiguous' | 'not_found' | 'unavailable';
   query: string;
   kind?: Grounding['entity']['kind'];
   candidates: Grounding['candidates'];
@@ -319,10 +324,16 @@ export function extractSpec(res: GroundResolution): Grounding {
   // candidates >1 means unresolved identity; once the resolver has picked
   // an entity the alternates are informational, not ambiguity.
   g.candidates = res.status === 'ambiguous' ? res.candidates
+    : res.status === 'identity' && res.candidates.length ? res.candidates
     : res.entity ? [{ id: res.entity.id, label: res.entity.label, description: 'resolved' }] : res.candidates;
   if (res.entity) g.entity = { ...res.entity, kind: res.kind ?? 'object' };
   if (res.kind) g.entity.kind = res.kind;
   if (res.status === 'ambiguous') { g.status = 'needs_input'; g.notices.push('Several real entities match — pick the one you mean.'); return g }
+  if (res.status === 'identity') {
+    g.status = 'needs_input';
+    g.notices.push(`“${res.entity?.label ?? res.query}” is a real thing — no published dimensions found. Enter the key measurements, or imagine freely.`);
+    return g;
+  }
   if (res.status !== 'resolved') {
     g.status = res.status === 'not_found' ? 'not_found' : 'unavailable';
     g.notices.push(res.status === 'not_found'
@@ -514,6 +525,28 @@ export function extractSpec(res: GroundResolution): Grounding {
       ? 'Sources disagree on key values — the conflicts are shown; pick a value to proceed.'
       : 'Key dimensions are missing from retrieved sources — enter them or imagine freely.');
   return g;
+}
+
+/** Model-based entity resolver — decides whether a fresh, single-subject
+ *  utterance names a specific referencable entity (a 488, a golden
+ *  retriever, a trebuchet) where the named-pattern matcher sees nothing.
+ *  Returns null when no model is configured or the utterance doesn't
+ *  resolve — the ordinary ladder proceeds unchanged. */
+export interface EntityResolution { identity: string | null; class: string | null; confidence: number }
+export async function resolveEntity(text: string, w: WorldState): Promise<{ query: string; explicit: boolean; via: string } | null> {
+  if (/\bimagine freely\b/i.test(text) || w.grounding?.mode === 'free') return null;
+  if (w.subject) return null;                       // the resolver only opens worlds
+  if (/^(?:undo|redo|start over|save|photo|take|make it|give it|lap|drop|set |show |what |how )/i.test(text)) return null;
+  if (text.trim().split(/\s+/).length > 12) return null; // compound input — the scene graph owns these
+  try {
+    const r = await fetch('/api/imagine/resolve', { method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ utterance: text }), signal: AbortSignal.timeout(20000) });
+    if (!r.ok) return null;
+    const res = await r.json() as EntityResolution;
+    if (res.identity && typeof res.confidence === 'number' && res.confidence >= 0.6)
+      return { query: res.identity, explicit: false, via: `model · ${res.class ?? 'entity'} ${res.confidence.toFixed(2)}` };
+  } catch { return null; }
+  return null;
 }
 
 export function groundingQuery(text: string, w: WorldState): { query: string; explicit: boolean } | null {

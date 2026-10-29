@@ -45,7 +45,10 @@ export function GroundingPanel({ engine, g }: { engine: ImagineEngine; g: Ground
     <aside className="ground-panel" data-testid="grounding-panel">
       <header>
         <strong>{g.entity.label}</strong>
-        <span className="ground-kind">{g.entity.kind} · {g.status === 'built' ? 'built' : ready ? 'ready' : 'needs input'}</span>
+        <span className="ground-kind">{g.entity.kind} · {
+          g.buildResult?.status === 'failed' ? 'build failed'
+          : g.buildResult?.status === 'approximation' ? 'approximation'
+          : g.status === 'built' ? 'built' : ready ? 'ready' : 'needs input'}</span>
         <button aria-label="collapse spec panel" onClick={() => setOpen(false)}>—</button>
       </header>
       {g.notices.map((n, i) => <div className="ground-notice" key={i}>{n}</div>)}

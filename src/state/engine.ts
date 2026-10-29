@@ -12,7 +12,7 @@ import { semanticInterpret, activeInterpreterId } from '../core/semantic';
 import { applyIntents, emptyWorld, cloneWorld, restyleProductComponents } from '../core/world';
 import { opIntents, diffWorlds, type Op } from '../core/ops';
 import { evaluateExecution, planOperations, planSpatialCommand, type ExecutionPlan, type ExecutionResult } from '../core/execution';
-import { extractSpec, groundingQuery, mergeGrounding, readiness, resolveGrounding, type Grounding } from '../core/grounding';
+import { extractSpec, groundingQuery, mergeGrounding, readiness, resolveEntity, resolveGrounding, type Grounding } from '../core/grounding';
 import { catalogGrounding, catalogQuery, statedDims } from '../core/catalog';
 import * as H from '../core/history';
 import type { VersionNode } from '../core/history';
@@ -571,7 +571,7 @@ export class ImagineEngine {
    * Returns true when the utterance was handled; false hands control
    * back to the normal interpreter (the honest Free-mode fallback).
    */
-  private async beginGrounding(query: string): Promise<boolean> {
+  private async beginGrounding(query: string, via?: string): Promise<boolean> {
     this.interpreting = true;
     this.notify();
     let fresh: Grounding;
@@ -579,6 +579,8 @@ export class ImagineEngine {
     catch {
       fresh = extractSpec({ status: 'unavailable', query, candidates: [], sources: [] });
     }
+    if (via && (fresh.status === 'ready' || fresh.status === 'needs_input'))
+      fresh.notices = [...fresh.notices, `identity resolved via ${via}`];
     const prior = this.working.grounding;
     let g = fresh;
     if (prior?.mode === 'grounded' && (fresh.status === 'ready' || fresh.status === 'needs_input')) {
@@ -595,7 +597,8 @@ export class ImagineEngine {
     if (readiness(g) === 'ready') ops.push({ kind: 'build-grounded' });
     const result = this.executeOps(ops, `grounded · ${g.entity.label}`);
     this.interpreting = false;
-    this.flashHint(result.caption, 6000);
+    const br = this.working.grounding?.buildResult;
+    this.flashHint(br && br.status !== 'built' ? `${result.caption} — ${br.reason ?? br.status}` : result.caption, 8000);
     return true;
   }
 
@@ -683,6 +686,8 @@ export class ImagineEngine {
         if (gq && await this.beginGrounding(gq.query)) return;
         const cq = catalogQuery(t, this.working);
         if (cq) { this.beginCatalog(cq.entry, cq.query, t); return; }
+        const er = await resolveEntity(t, this.working);
+        if (er && await this.beginGrounding(er.query, er.via)) return;
       }
       const plan = planSpatialCommand(t, this.working);
       if (plan) {

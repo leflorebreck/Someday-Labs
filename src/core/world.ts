@@ -248,7 +248,23 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
       case 'build-grounded': {
         const g = w.grounding;
         if (!g || g.mode !== 'grounded') break;
-        const made = groundedObjects(g);
+        let made: WorldObject[];
+        try { made = groundedObjects(g); }
+        catch (e) {
+          // the world keeps its previous objects — the spec records why
+          // nothing was built instead of silently showing old geometry
+          g.buildResult = { status: 'failed', parts: 0, reason: (e as Error).message };
+          g.notices.push(`Build failed — ${(e as Error).message}`);
+          g.notices.push('The previous world is unchanged; nothing was built from this spec.');
+          break;
+        }
+        if (!made.length) {
+          g.buildResult = { status: 'failed', parts: 0, reason: `no geometry was constructed for "${g.entity.label}" — no builder covers this entity class yet` };
+          g.notices.push(`Build failed — ${g.buildResult.reason}`);
+          g.notices.push('The previous world is unchanged; nothing was built from this spec.');
+          break;
+        }
+        const generic = !g.catalog && g.entity.kind !== 'block' && made.length < 2;
         const old = new Map(w.objects.map((o) => [o.id, o]));
         w.objects = [...w.objects.filter((o) => !g.ownedIds.includes(o.id)),
           ...made.map((o) => ({ ...o, ...(old.get(o.id) ? {
@@ -261,6 +277,10 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         w.subjectKind = g.entity.kind === 'block' ? 'place' : 'object';
         w.representation = g.entity.kind === 'block' ? 'scene' : 'object';
         g.ownedIds = made.map((o) => o.id);
+        g.buildResult = generic
+          ? { status: 'approximation', parts: made.length, reason: 'approximation — no constructor for this entity class; a generic envelope stands in inside the retrieved dimensions' }
+          : { status: 'built', parts: made.length };
+        if (generic) g.notices.push(`Built as an approximation — ${g.buildResult.reason}`);
         g.verification = verifyGrounding(w, g);
         g.status = g.verification.every((c) => c.passed) ? 'built' : 'needs_input';
         break;

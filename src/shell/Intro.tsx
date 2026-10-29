@@ -32,7 +32,6 @@ function lowPower(): boolean {
 }
 
 const clamp = (v: number, a = 0, b = 1) => Math.min(b, Math.max(a, v));
-const ease = (t: number) => 1 - Math.pow(1 - t, 3);
 
 // real destinations — every card below runs the actual pipeline
 const SECTIONS: { title: string; blurb: string; cards: { label: string; note?: string; to: string; demo?: boolean }[] }[] = [
@@ -128,23 +127,18 @@ export function Intro({ onDone }: { onDone: () => void }) {
   const toWorld = useCallback(() => {
     markSeen();
     setReveal(1);
+    sceneRef.current?.setLens?.({ distort: 0, ca: 0, blur: 0, vig: 0, glare: 0, leak: 0, gain: 1 });
     if (useGL) void loadWorld();
     setPhase('world');
   }, [useGL, loadWorld]);
 
-  // reveal tween + FOV animation when the world is ready
-  const revealWorld = (fovSetter?: (f: number) => void) => {
-    if (reduced) { setReveal(1); fovSetter?.(75); return; }
-    const t0 = performance.now(), DUR = 1500;
-    const tick = (now: number) => {
-      const p = ease(clamp((now - t0) / DUR));
-      setReveal(p);
-      fovSetter?.(35 + p * 40); // narrow visor view → wide world
-      if (p < 1) requestAnimationFrame(tick);
-    };
-    requestAnimationFrame(tick);
-  };
-
+  // The entry timeline — one rAF drives every parameter so optics,
+  // FOV, reveal and head motion stay in sync. ~5.2 s, four acts:
+  //   seat  (0–1.5 s)   the headset rises in, lenses close — FOV tightens
+  //   seal  (1.5–2.3 s) the gasket seals — leak dies, scan sweeps, dark
+  //   boot  (2.3–4.8 s) the display powers on — gain → bloom → focus rack
+  //   arrive(4.8–5.2 s) optics relax — direct render takes over, no cut
+  const SEAT = 1500, SEAL = 2300, BOOT = 4800, END = 5200;
   const enter = async () => {
     // audio is opt-in: start only for users who explicitly unmuted before
     try {
@@ -152,10 +146,58 @@ export function Intro({ onDone }: { onDone: () => void }) {
       if (explicit && !ambience.state.muted) { ambience.ensure(); setAudioOn(true); }
     } catch { /* private mode */ }
     setPhase('entering');
-    void loadWorld().then(() => sceneRef.current?.setFov?.(35));
-    // the transition runs on whichever scene is live — painted or WebGL
-    setTimeout(() => revealWorld((f) => sceneRef.current?.setFov?.(f)), reduced ? 0 : 850);
-    setTimeout(() => setPhase('world'), reduced ? 350 : 1950);
+    void loadWorld(); // same camera all the way through — no cut at handoff
+    if (reduced) {
+      setReveal(1);
+      setTimeout(() => setPhase('world'), 550);
+      return;
+    }
+    const sc = () => sceneRef.current;
+    const io = (x: number) => x * x * (3 - 2 * x);                                   // smoothstep
+    const eio = (x: number) => (x < 0.5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2); // committed middle, soft settle
+    const eo = (x: number) => 1 - Math.pow(1 - x, 3);                                // slow start feel inverted
+    const t0 = performance.now();
+    const seg = (now: number, a: number, b: number, v0: number, v1: number, e = io) =>
+      v0 + (v1 - v0) * e(clamp((now - a) / (b - a)));
+    const step = (now: number) => {
+      // the loop lives only while the 'entering' class does — Escape
+      // (toWorld) or unmount removes it and the timeline dies here
+      if (!rootRef.current?.classList.contains('entering')) return;
+      const el = now - t0;
+      // FOV — tightens as the lenses close over the eyes, then opens
+      // with the world. Slow to commit, then a long soft release.
+      const fov = el < SEAT ? seg(el, 0, SEAT, 58, 34, eio)
+        : el < SEAL ? 34
+        : seg(el, SEAL, BOOT, 34, 72, eio);
+      sc()?.setFov?.(fov);
+      // the display stays dark through the seal — then resolves
+      setReveal(el < SEAL ? 0 : seg(el, SEAL, BOOT - 300, 0, 1, eio));
+      // optics — distortion+fringe peak while the lenses seat, then relax
+      const distort = el < SEAT ? seg(el, 0, SEAT, 0, 1, eo)
+        : el < SEAL ? 1
+        : seg(el, SEAL, END, 1, 0, eio);
+      // focus rack — blurry when the display lights, sharp by arrival
+      const blur = el < SEAL ? 1 : seg(el, SEAL + 350, BOOT - 500, 1, 0, eio);
+      const vig = el < SEAT ? seg(el, 0, SEAT, 0.3, 1, eo) : distort;
+      const glare = el < SEAL ? seg(el, SEAL - 500, SEAL + 300, 0, 0.9, eio)
+        : seg(el, SEAL + 300, BOOT, 0.9, 0, io);
+      const leak = el < SEAT ? seg(el, 500, SEAT, 1, 0.55, io) : seg(el, SEAT, SEAL, 0.55, 0, io);
+      // boot — powers on dark, gentle brightness ramp with a bloom
+      // overshoot that settles, mirroring a real display warmup
+      const gain = el < SEAL ? 0.1
+        : el < SEAL + 700 ? seg(el, SEAL, SEAL + 700, 0.1, 1.09, eo)
+        : seg(el, SEAL + 700, BOOT, 1.09, 1, io);
+      sc()?.setLens?.({ distort, ca: distort * 0.9, blur, vig, glare, leak, gain });
+      sc()?.setBreath?.(seg(el, 500, SEAL + 800, 0, 1, io));
+      sc()?.setDip?.(el < SEAT ? seg(el, 800, SEAT, 0, 0.55, eio) : seg(el, SEAT, SEAT + 700, 0.55, 0, io));
+      if (el < END) requestAnimationFrame(step);
+      else {
+        sc()?.setLens?.({ distort: 0, ca: 0, blur: 0, vig: 0, glare: 0, leak: 0, gain: 1 });
+        sc()?.setDip?.(0);
+      }
+    };
+    requestAnimationFrame(step);
+    setTimeout(() => { if (rootRef.current?.classList.contains('entering')) setPhase('world'); }, END);
   };
 
   // keyboard: Enter on threshold handled by button; Escape always bails forward
@@ -201,6 +243,10 @@ export function Intro({ onDone }: { onDone: () => void }) {
       className={`intro ${phase === 'entering' ? 'entering' : ''} ${phase === 'world' ? 'world' : ''} ${reduced ? 'reduced' : ''} ${phase !== 'threshold' ? 'gone' : ''}`}
       role="main" aria-label="Someday intro">
       <canvas ref={canvasRef} className="intro-canvas" aria-hidden="true" />
+      {/* gasket leak lives between the canvases — the opaque WebGL
+          layer covers it once live, so it only bleeds on the painted
+          fallback path (the lens shader draws its own on WebGL) */}
+      <div className="intro-leak" aria-hidden="true" />
       <canvas ref={glCanvasRef} className="intro-canvas gl" aria-hidden="true" />
 
       {/* Stage 1 — the threshold */}

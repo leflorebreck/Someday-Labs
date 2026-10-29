@@ -3,10 +3,18 @@
 // the WebGL scene: the Spire over a warm horizon, lit city below,
 // cloud deck, drifting craft. Seeded once, layered parallax.
 
+export interface LensParams {
+  distort?: number; ca?: number; blur?: number;
+  vig?: number; glare?: number; leak?: number; gain?: number;
+}
+
 export interface IntroScene {
   setProgress(p: number): void;
   setReveal(r: number): void;   // 0 dark/blurred → 1 sharp
   setFov?(f: number): void;     // WebGL path only — 2D ignores it
+  setLens?(p: LensParams): void; // WebGL path — 2D maps blur+gain only
+  setBreath?(b: number): void;  // head micro-motion, WebGL only
+  setDip?(d: number): void;     // weight settle, WebGL only
   stats(): { drawCalls: number };
   dispose(): void;
 }
@@ -24,6 +32,8 @@ export function createIntroFallback(canvas: HTMLCanvasElement, opts: { reduced: 
   let dead = false;
   let progress = 0;
   let reveal = 0;
+  let lensBlur = 0;   // focus rack, mirrors the WebGL lens pass
+  let lensGain = 1;   // display boot gain
   let t = 0;
 
   const rnd = seed(20260613);
@@ -48,7 +58,7 @@ export function createIntroFallback(canvas: HTMLCanvasElement, opts: { reduced: 
     const w = canvas.width, h = canvas.height;
     if (!w || !h || !ctx) return;
     t += opts.reduced ? 0 : 1 / 60;
-    const blur = (1 - reveal) * 10;
+    const blur = (1 - reveal) * 10 + lensBlur * 8;
     ctx.save();
     if (blur > 0.4) ctx.filter = `blur(${blur.toFixed(1)}px)`;
 
@@ -185,8 +195,8 @@ export function createIntroFallback(canvas: HTMLCanvasElement, opts: { reduced: 
       ctx.fillRect(x - r, y - r, r * 2, r * 2);
     }
 
-    if (reveal < 1) {
-      ctx.fillStyle = `rgba(3,4,8,${(1 - reveal) * 0.92})`;
+    if (reveal < 1 || lensGain < 0.999) {
+      ctx.fillStyle = `rgba(3,4,8,${Math.max(0, Math.min(1, (1 - reveal) * 0.92 + (1 - lensGain) * 0.9))})`;
       ctx.fillRect(0, 0, w, h);
     }
     ctx.restore();
@@ -210,6 +220,11 @@ export function createIntroFallback(canvas: HTMLCanvasElement, opts: { reduced: 
   return {
     setProgress(p) { progress = p; if (opts.reduced) draw(); },
     setReveal(r) { reveal = Math.max(0, Math.min(1, r)); if (opts.reduced) draw(); },
+    setLens(p) {
+      if (p.blur !== undefined) lensBlur = Math.max(0, Math.min(1, p.blur));
+      if (p.gain !== undefined) lensGain = Math.max(0, Math.min(1, p.gain));
+      if (opts.reduced) draw();
+    },
     stats: () => ({ drawCalls: 1 }),
     dispose() { dead = true; cancelAnimationFrame(raf); window.removeEventListener('resize', resize); },
   };

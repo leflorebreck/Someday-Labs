@@ -436,11 +436,85 @@ export async function createIntroWorld(T: THREE, canvas: HTMLCanvasElement,
   let progress = 0, reveal = 0, t = 0, dead = false, raf = 0;
   let frame = 0;
 
+  // ── lens pass — the headset's optics as a single fullscreen shader.
+  //    Barrel distortion, chromatic fringe, focus blur, lens vignette,
+  //    internal glare, gasket light leak, display boot gain — all
+  //    uniforms on one quad. Only active while the headset seats and
+  //    the display boots; the world renders direct after. ──
+  const rt = new T.WebGLRenderTarget(4, 4);
+  const lensScene = new T.Scene();
+  const lensCam = new T.OrthographicCamera(-1, 1, 1, -1, 0, 1);
+  const lens = { distort: 0, ca: 0, blur: 0, vig: 0, glare: 0, leak: 0, gain: 1 };
+  const lensMat = new T.ShaderMaterial({
+    uniforms: {
+      tDiffuse: { value: rt.texture },
+      uRes: { value: new T.Vector2(1, 1) },
+      uDistort: { value: 0 }, uCA: { value: 0 }, uBlur: { value: 0 },
+      uVig: { value: 0 }, uGlare: { value: 0 }, uLeak: { value: 0 }, uGain: { value: 1 },
+    },
+    vertexShader: 'varying vec2 vUv; void main(){ vUv = uv; gl_Position = vec4(position.xy, 0.0, 1.0); }',
+    fragmentShader: `
+      precision highp float;
+      varying vec2 vUv;
+      uniform sampler2D tDiffuse;
+      uniform vec2 uRes;
+      uniform float uDistort, uCA, uBlur, uVig, uGlare, uLeak, uGain;
+      void main() {
+        vec2 cc = vUv - 0.5;
+        cc.x *= uRes.x / uRes.y;
+        float r2 = dot(cc, cc);
+        vec2 d = cc * (1.0 + uDistort * 0.42 * r2);   // barrel — grows with radius²
+        d.x /= (uRes.x / uRes.y);
+        vec2 uv = d + 0.5;
+        vec2 px = 1.0 / uRes;
+        float b = uBlur * 7.0;
+        // 9-tap tent blur — the focus rack
+        vec3 col = texture2D(tDiffuse, uv).rgb * 0.20;
+        col += texture2D(tDiffuse, uv + px * vec2( b,  0.0)).rgb * 0.11;
+        col += texture2D(tDiffuse, uv + px * vec2(-b,  0.0)).rgb * 0.11;
+        col += texture2D(tDiffuse, uv + px * vec2( 0.0,  b)).rgb * 0.11;
+        col += texture2D(tDiffuse, uv + px * vec2( 0.0, -b)).rgb * 0.11;
+        col += texture2D(tDiffuse, uv + px * vec2( b,  b) * 0.7).rgb * 0.09;
+        col += texture2D(tDiffuse, uv + px * vec2(-b,  b) * 0.7).rgb * 0.09;
+        col += texture2D(tDiffuse, uv + px * vec2( b, -b) * 0.7).rgb * 0.09;
+        col += texture2D(tDiffuse, uv + px * vec2(-b, -b) * 0.7).rgb * 0.09;
+        // chromatic aberration — radial channel split, periphery only
+        vec2 off = normalize(d + 1e-5) * uCA * (0.0012 + r2 * 0.011);
+        col = vec3(mix(col.r, texture2D(tDiffuse, uv + off).r, min(1.0, uCA * 3.0)),
+                   col.g,
+                   mix(col.b, texture2D(tDiffuse, uv - off).b, min(1.0, uCA * 3.0)));
+        col *= uGain;                                    // display boot gain
+        col += col * col * uGlare * 0.35;                // highlights bloom slightly
+        float gl = smoothstep(0.5, 0.0, length(cc - vec2(0.16, -0.10)));
+        col += vec3(0.32, 0.40, 0.62) * gl * uGlare * 0.35;  // internal lens glare
+        float vig = smoothstep(0.98, 0.52, length(cc * vec2(1.0, 1.30)));
+        col *= mix(1.0, vig, uVig);                      // lens-edge vignette
+        float leak = smoothstep(-0.18, -0.5, cc.y);      // light at the gasket edge
+        col += vec3(1.0, 0.68, 0.38) * leak * uLeak * 0.30;
+        gl_FragColor = vec4(col, 1.0);
+      }`,
+    depthTest: false, depthWrite: false,
+  });
+  const lensQuad = new T.Mesh(new T.PlaneGeometry(2, 2), lensMat);
+  lensQuad.frustumCulled = false;
+  lensScene.add(lensQuad);
+  const dbSize = new T.Vector2();
+  const lensOn = () =>
+    lens.distort > 0.001 || lens.ca > 0.001 || lens.blur > 0.001 ||
+    lens.vig > 0.001 || lens.glare > 0.001 || lens.leak > 0.001 || lens.gain < 0.999;
+
+  // head micro-motion — breathing + weight settle. Amplitude is small
+  // and constant-rate so it reads as a body, not camera drift.
+  let breath = 0, dip = 0, drawCalls = 0;
+
   const resize = () => {
     const w = canvas.clientWidth || 1, h = canvas.clientHeight || 1;
     renderer.setSize(w, h, false);
     camera.aspect = w / h;
     camera.updateProjectionMatrix();
+    renderer.getDrawingBufferSize(dbSize);
+    rt.setSize(dbSize.x, dbSize.y);
+    lensMat.uniforms.uRes.value.copy(dbSize);
   };
   resize();
   window.addEventListener('resize', resize);
@@ -451,12 +525,16 @@ export async function createIntroWorld(T: THREE, canvas: HTMLCanvasElement,
     const pos = spline.getPointAt(Math.min(1, Math.max(0, p)));
     const tgt = look.getPointAt(Math.min(1, Math.max(0, p * 0.92)));
     const drift = opts.reduced ? 0 : 1;
+    // breathing — a slow ~4 s cycle plus a faint sway; the dip is the
+    // headset's weight settling (one-shot, driven by the entry timeline)
+    const br = breath * drift;
     camera.position.set(
-      pos.x + Math.sin(t * 0.14) * 2.6 * drift,
-      pos.y + Math.sin(t * 0.11 + 2) * 1.8 * drift,
+      pos.x + Math.sin(t * 0.14) * 2.6 * drift + Math.sin(t * 0.55) * 0.22 * br,
+      pos.y + Math.sin(t * 0.11 + 2) * 1.8 * drift + Math.sin(t * 1.55) * 0.14 * br - dip * 0.9,
       pos.z + Math.cos(t * 0.09) * 2.2 * drift,
     );
     camera.lookAt(tgt);
+    camera.rotateZ(Math.sin(t * 0.4 + 0.8) * 0.006 * br); // faint roll with the breath
 
     // the world breathes — orbit platforms, drifting craft + clouds
     orbit.rotation.y = t * 0.05;
@@ -492,7 +570,21 @@ export async function createIntroWorld(T: THREE, canvas: HTMLCanvasElement,
     (scene.fog as InstanceType<THREE['FogExp2']>).density = 0.0085 - r * 0.005;
     scene.backgroundIntensity = 0.12 + r * 0.78;
 
-    renderer.render(scene, camera);
+    if (lensOn()) {
+      renderer.setRenderTarget(rt);
+      renderer.render(scene, camera);
+      drawCalls = renderer.info.render.calls + 1;
+      const u = lensMat.uniforms;
+      u.uDistort.value = lens.distort; u.uCA.value = lens.ca;
+      u.uBlur.value = lens.blur; u.uVig.value = lens.vig;
+      u.uGlare.value = lens.glare; u.uLeak.value = lens.leak;
+      u.uGain.value = lens.gain;
+      renderer.setRenderTarget(null);
+      renderer.render(lensScene, lensCam);
+    } else {
+      renderer.render(scene, camera);
+      drawCalls = renderer.info.render.calls;
+    }
   };
 
   const loop = () => {
@@ -509,10 +601,14 @@ export async function createIntroWorld(T: THREE, canvas: HTMLCanvasElement,
     setProgress(p) { progress = p; if (opts.reduced) render(); },
     setReveal(r) { reveal = r; if (opts.reduced) render(); },
     setFov(f) { camera.fov = f; camera.updateProjectionMatrix(); },
-    stats: () => ({ drawCalls: renderer.info.render.calls }),
+    setLens(p) { Object.assign(lens, p); if (opts.reduced) render(); },
+    setBreath(b) { breath = Math.max(0, Math.min(1, b)); },
+    setDip(d) { dip = Math.max(0, Math.min(1, d)); },
+    stats: () => ({ drawCalls: drawCalls || renderer.info.render.calls, lens: { ...lens }, fov: camera.fov }),
     dispose() {
       dead = true; cancelAnimationFrame(raf);
       window.removeEventListener('resize', resize);
+      rt.dispose(); lensMat.dispose(); lensQuad.geometry.dispose();
       renderer.dispose();
       scene.traverse((o) => {
         const m = o as unknown as { geometry?: { dispose(): void }; material?: { dispose(): void } | { dispose(): void }[] };

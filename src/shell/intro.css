@@ -82,13 +82,15 @@
 
 .intro-visor {
   position: fixed; inset: 0; z-index: 7; pointer-events: none;
-  opacity: 0; transform: scale(1.28);
+  opacity: 0; transform: translateY(26%) scale(1.12);
 }
-.intro.entering .intro-visor { animation: intro-visor 1.7s cubic-bezier(.5,.1,.2,1) .15s both; }
+.intro.entering .intro-visor { animation: intro-visor 1.65s cubic-bezier(.34,.04,.22,1) .1s both; }
 @keyframes intro-visor {
-  0% { opacity: 0; transform: scale(1.28); }
-  45% { opacity: 1; }
-  100% { opacity: 1; transform: scale(1); }
+  0% { opacity: 0; transform: translateY(26%) scale(1.12); }
+  42% { opacity: 1; }
+  64% { transform: translateY(-1.5%) scale(1.006); }  /* overshoot — the weight settles */
+  82% { transform: translateY(0.6%) scale(1); }
+  100% { opacity: 1; transform: translateY(0) scale(1); }
 }
 .intro-visor svg { width: 100%; height: 100%; }
 .intro-visor .visor-rim {
@@ -103,7 +105,7 @@
   box-shadow: 0 0 26px rgba(140,170,255,.8), 0 0 90px rgba(100,130,255,.45);
   opacity: 0;
 }
-.intro.entering .intro-scan { animation: intro-scan 1.15s cubic-bezier(.45,.05,.35,1) .8s both; }
+.intro.entering .intro-scan { animation: intro-scan .9s cubic-bezier(.45,.05,.35,1) 1.55s both; }
 @keyframes intro-scan {
   0% { top: -4px; opacity: 0; }
   12% { opacity: 1; }
@@ -120,11 +122,28 @@
     radial-gradient(95% 70% at 50% 50%, transparent 62%, rgba(255,60,80,.20) 84%, transparent 96%),
     radial-gradient(97% 72% at 50% 50%, transparent 60%, rgba(60,220,255,.22) 82%, transparent 95%);
 }
-.intro.entering .intro-fringe { animation: intro-fringe 1.5s ease .2s both; }
+.intro.entering .intro-fringe { animation: intro-fringe 2s ease .12s both; }
 @keyframes intro-fringe {
-  0% { opacity: 0; transform: scale(1.06); }
-  40% { opacity: 1; }
+  0% { opacity: 0; transform: scale(1.07); }
+  45% { opacity: 1; }
   100% { opacity: 0; transform: scale(1); }
+}
+
+/* gasket light leak — warm light bleeding in at the lower face edge
+   until the seal. Painted between the two scene canvases, so it only
+   shows while the (opaque) WebGL world isn't covering it — the
+   shader-driven path draws its own leak inside the lens pass. */
+.intro-leak {
+  position: fixed; inset: 0; z-index: 0; pointer-events: none;
+  background: linear-gradient(0deg, rgba(255,178,105,.34), rgba(255,140,80,.1) 20%, transparent 36%);
+  opacity: 0;
+}
+.intro.entering .intro-leak { animation: intro-leak 2.3s ease .45s both; }
+@keyframes intro-leak {
+  0% { opacity: 0; }
+  14% { opacity: 1; }
+  68% { opacity: .85; }
+  100% { opacity: 0; }
 }
 
 /* the world resolves out of darkness+blur through the canvas itself
@@ -222,7 +241,8 @@
 .intro.reduced .intro-panel { transition: opacity .3s ease; transform: none; }
 .intro.reduced .intro-section { min-height: 60vh; }
 .intro.reduced .intro-hint { display: none; }
-.intro.reduced.entering .intro-scan, .intro.reduced .intro-visor { display: none; }
+.intro.reduced.entering .intro-scan, .intro.reduced .intro-visor,
+.intro.reduced.entering .intro-leak, .intro.reduced .intro-fringe { display: none; }
 .intro.reduced.entering .intro-veil { transition-duration: .4s; }
 
 @media (prefers-reduced-motion: reduce) {

@@ -47,3 +47,13 @@ IoU, dimension error, offline fixtures). It consumes `core` types and the
 than a parallel truth. Pure and deterministic — no DOM, no network —
 so nothing in `accuracy` may import `state`, `generation`, or UI layers;
 fixtures stay offline by construction.
+
+
+## Amendment — shell → accuracy (Phase 5 QA surface)
+
+`shell/` gains `accuracy` in its allowed layers for the `/accuracy`
+route: the report page drives the harness on the checked-in offline
+fixtures and displays reports/overlays/overrides. The direction stays
+downward — UI consumes measurement output; `accuracy` itself still
+imports no UI/state/generation and remains DOM-free. The QA surface is
+read-only: it never writes canonical state.

@@ -14,6 +14,7 @@ import { EmbedView } from './Embed';
 import { ToastHost } from './kit';
 
 const LegacyApp = lazy(() => import('../App'));
+const AccuracyPage = lazy(() => import('./Accuracy').then((m) => ({ default: m.Accuracy })));
 
 // the cinematic intro owns `/` for fresh sessions; saved work, a
 // seen-this-session flag, or automation lands on the classic entry
@@ -30,6 +31,8 @@ function Routes() {
     case 'library': return <Library />;
     case 'share': return <ShareView payload={route.payload} />;
     case 'embed': return <EmbedView payload={route.payload} />;
+    case 'accuracy':
+      return <Suspense fallback={null}><AccuracyPage /></Suspense>;
     case 'legacy':
       return (
         <div className="legacy-mount">

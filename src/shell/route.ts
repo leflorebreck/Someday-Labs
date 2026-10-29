@@ -9,12 +9,14 @@ export type Route =
   | { name: 'library' }
   | { name: 'share'; payload: string }
   | { name: 'embed'; payload: string }
+  | { name: 'accuracy' }
   | { name: 'legacy' };
 
 export function matchRoute(path: string): Route {
   if (path === '/' || path === '') return { name: 'home' };
   if (path === '/library') return { name: 'library' };
   if (path === '/legacy') return { name: 'legacy' };
+  if (path === '/accuracy') return { name: 'accuracy' };
   const play = path.match(/^\/play(?:\/([^/?#]+))?\/?$/);
   if (play) return { name: 'play', projectId: play[1] };
   const share = path.match(/^\/s\/([^/?#]+)\/?$/);

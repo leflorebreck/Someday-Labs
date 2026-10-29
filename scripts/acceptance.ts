@@ -5270,6 +5270,16 @@ console.log('\n═══ ACCURACY — Phase 2: silhouette extraction ═══')
       ok('tier: failing photo → T1', dp.tier === 'T1');
       const da = fit.tierLabel({ source: 'drawing', fit: 0.95, accuracy: 0.7, views: 2 });
       ok('tier: low held-out downgrades + says why', da.tier === 'T2' && da.reasons.some((r) => r.includes('0.700')));
+      // T3 = all axes validated — a prior-filled axis caps at T2 with the
+      // reason recorded; stack a failed gate and it drops to T1
+      const pa = fit.tierLabel({ source: 'drawing', fit: 0.95, accuracy: null, views: 1, priorFilledAxes: ['depth'] });
+      ok('tier: prior-filled axis caps T3 at T2 + says why', pa.tier === 'T2' && pa.reasons.some((r) => r.includes('depth')));
+      const pb = fit.tierLabel({ source: 'drawing', fit: 0.7, accuracy: null, views: 1, priorFilledAxes: ['depth'] });
+      ok('tier: prior axis + low FIT → T1', pb.tier === 'T1' && pb.reasons.length >= 2);
+      // a photo is already at the unvalidated cap — prior axes record
+      // but don't push it below T2
+      const pp = fit.tierLabel({ source: 'photo', fit: 0.92, accuracy: null, views: 1, priorFilledAxes: ['depth'] });
+      ok('tier: photo prior axes stay T2', pp.tier === 'T2' && pp.priorFilledAxes[0] === 'depth');
       const schema = fit.tierLabel({ source: 'photo', fit: 0.95, accuracy: null, views: 1, priorFilledAxes: ['width'], evals: 12, seed: 4, durationMs: 9 });
       ok('tier report schema complete', schema.tier === 'T2' && schema.priorFilledAxes[0] === 'width' && schema.evals === 12 && schema.seed === 4 && schema.durationMs === 9);
     }
@@ -5453,6 +5463,67 @@ console.log('\n═══ ACCURACY — Phase 2: silhouette extraction ═══')
       dump2('aircraft', acOut.built.mesh, acView4, { map: { u: 'z', v: 'x' }, u: 64.4, v: 70.6 }, 'top');
       dump2('tower', towOut.built.mesh, towView4, { map: { u: 'z', v: 'y' }, u: 125, v: 324 }, 'front');
       ok('fitted debug renders written', true);
+    }
+
+    // ── Phase 5: report, overlay, overrides ──
+    {
+      const rep = await import('../src/accuracy/report');
+      // the report never calls fit-to-input "accuracy" — only held-out
+      // views generalize; single-view fixtures report null
+      const carRep = rep.accuracyReport({
+        name: 'car', source: 'photo', outcome: carOut, viewNames: ['side'],
+        viewIoUs: [bld2.fitIoU(carOut.built.mesh, carView4, { map: { u: 'x', v: 'y' }, u: 3.915, v: 1.235 }, 'side')],
+        heldOut: { accuracy: null, folds: [] }, specMismatch: false,
+      });
+      ok('report: fit-to-input field populated', carRep.fitToInput === carOut.fit && carRep.fitStructural === carOut.fitStructural);
+      ok('report: single view → held-out null', carRep.heldOut.accuracy === null && carRep.views.every((v) => v.role === 'fitting'));
+      ok('report: prior axes recorded', carRep.tier.priorFilledAxes.includes('width'));
+      ok('report: 747 caps at T2 (prior-filled axis)', acTier.tier === 'T2' && acTier.reasons.length > 0);
+      const md = rep.reportMarkdown([carRep]);
+      ok('report: markdown names fit-to-input', md.includes('FIT (to input)') && md.includes('Held-out ACCURACY'));
+
+      // multi-view report carries held-out folds as held-out roles
+      const mvRep = rep.accuracyReport({
+        name: 'syn', source: 'drawing', outcome: carOut,
+        viewNames: ['side', 'top'], viewIoUs: [0.95, 0.93],
+        heldOut: { accuracy: 0.9, folds: [{ heldOut: 'front', iou: 0.9 }] },
+        specMismatch: false,
+      });
+      ok('report: held-out fold labeled held-out', mvRep.views.some((v) => v.role === 'held-out' && v.name === 'front'));
+
+      // overlay compositing — agree/false-neg/false-pos/background
+      const mk = (px: Uint8Array) => ({ w: 256, h: 256, px, frame: [0, 1, 0, 1] as [number, number, number, number] });
+      const ra = new Uint8Array(256 * 256), rb = new Uint8Array(256 * 256);
+      ra[0] = 1; rb[0] = 1;              // agree at (0,0)
+      ra[256] = 1;                        // ref only at (0,1) → false negative
+      rb[512] = 1;                        // built only at (0,2) → false positive
+      const ov = rep.overlayRGBA(mk(ra), mk(rb));
+      const pxAt = (i: number) => [ov.rgba[i], ov.rgba[i + 1], ov.rgba[i + 2]];
+      const refSide = (x: number, y: number) => pxAt((y * ov.w + x) * 4);
+      const diffSide = (x: number, y: number) => pxAt((y * ov.w + x + 264) * 4);
+      ok('overlay: ref drawn on left', refSide(0, 0)[0] === 30 && refSide(0, 2)[0] === 235);
+      ok('overlay: agree is dark', diffSide(0, 0)[0] === 30 && diffSide(0, 0)[1] === 30);
+      ok('overlay: miss is red', diffSide(0, 1)[0] === 220 && diffSide(0, 1)[1] === 60);
+      ok('overlay: extra is green', diffSide(0, 2)[0] === 60 && diffSide(0, 2)[1] === 180);
+      const oe = rep.overlayRGBA(mk(new Uint8Array(256 * 256)), mk(new Uint8Array(256 * 256)));
+      ok('overlay: empty masks survive', oe.rgba.length === oe.w * oe.h * 4);
+
+      // overrides seed the descent start, clamp to bounds, ignore junk
+      const ovr = fit.fitLoft({
+        side: carView4, spec: { length: 3.915, width: 1.735, height: 1.235 },
+        viewSpecs: { side: { map: { u: 'x', v: 'y' }, u: 3.915, v: 1.235 } },
+        widthPrior: 'vehicleTaper',
+        wheels: { radiusFrac: 0.27, positionsFrac: [0.2, 0.8], spokeCount: 5 },
+        seed: 1, overrides: { crossExp: 4.2 },
+      });
+      const cp = ovr.params.find((p) => p.name === 'crossExp')!;
+      ok('override applied + bounded', cp.value >= 1.5 && cp.value <= 4.5);
+      ok('override changed the outcome', JSON.stringify(ovr.params.map((p) => p.value)) !== JSON.stringify(carOut.params.map((p) => p.value)) || ovr.evals !== carOut.evals);
+      const clamp = fit.fitTower({
+        elevation: towView4, spec: { map: { u: 'z', v: 'y' }, u: 125, v: 324 },
+        seed: 1, overrides: { legCount: 99, taperExp: NaN, bogus: 5 },
+      });
+      ok('overrides clamp + ignore junk', Number.isFinite(clamp.fit) && clamp.params.every((p) => p.value >= p.lo && p.value <= p.hi));
     }
   }
 }

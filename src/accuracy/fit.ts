@@ -283,6 +283,17 @@ export interface FitOutcome {
 
 const DRIFT = 0.02; // small penalty for distance from initial (prior-informed) values
 
+/** User overrides seed the descent start — clamped to bounds, non-finite
+    values ignored, unknown names ignored. Deterministic. */
+function applyOverrides(params: FitParam[], overrides?: Record<string, number>): void {
+  if (!overrides) return;
+  for (const p of params) {
+    const v = overrides[p.name];
+    if (v === undefined || !Number.isFinite(v)) continue;
+    p.value = Math.min(p.hi, Math.max(p.lo, p.int ? Math.round(v) : v));
+  }
+}
+
 /** Lofted side-view body + optional wheels: envelopes → residuals →
     bounded descent over crossExp, section count, ride height, width
     scale, wheel radius and positions. */
@@ -293,6 +304,7 @@ export function fitLoft(opts: {
   widthPrior?: keyof typeof WIDTH_PRIORS;
   wheels?: { radiusFrac: number; positionsFrac: number[]; spokeCount?: number };
   seed?: number; budget?: number;
+  overrides?: Record<string, number>;
 }): FitOutcome {
   const t0 = Date.now();
   const seed = opts.seed ?? 1;
@@ -336,6 +348,7 @@ export function fitLoft(opts: {
     params.push({ name: 'wheelR', value: wh.radiusFrac, lo: 0.15, hi: 0.35 });
     wh.positionsFrac.forEach((f, i) => params.push({ name: `wheelX${i}`, value: f, lo: 0.05, hi: 0.95 }));
   }
+  applyOverrides(params, opts.overrides);
   const init = params.map((p) => p.value);
   const wheelsOf = (p: number[]) => wh
     ? { radiusFrac: p[4], positionsFrac: wh.positionsFrac.map((_, i) => p[5 + i]), spokeCount: wh.spokeCount }
@@ -363,6 +376,7 @@ export function fitLoft(opts: {
 export function fitTower(opts: {
   elevation: ExtractedView; spec: ViewSpec;
   seed?: number; budget?: number;
+  overrides?: Record<string, number>;
 }): FitOutcome {
   const t0 = Date.now();
   const seed = opts.seed ?? 1;
@@ -394,6 +408,7 @@ export function fitTower(opts: {
     { name: 'archH', value: 1, lo: 0.7, hi: 1.3 },
     { name: 'archW', value: 1, lo: 0.7, hi: 1.3 },
   );
+  applyOverrides(params, opts.overrides);
   const init = params.map((p) => p.value);
   const evaluate = (p: number[]): number => {
     const b = buildTower({
@@ -423,6 +438,7 @@ export function fitTower(opts: {
 export function fitPlanform(opts: {
   top: ExtractedView; spec: ViewSpec & { height?: number; fuselageDiam?: number };
   seed?: number; budget?: number;
+  overrides?: Record<string, number>;
 }): FitOutcome {
   const t0 = Date.now();
   const seed = opts.seed ?? 1;
@@ -462,6 +478,7 @@ export function fitPlanform(opts: {
     { name: 'sweep', value: 0, lo: -0.15, hi: 0.15 },
     { name: 'tailScale', value: 1, lo: 0.6, hi: 1.4 },
   ];
+  applyOverrides(params, opts.overrides);
   const init = params.map((p) => p.value);
   const evaluate = (p: number[]): number => {
     const b = buildPlanform({
@@ -529,11 +546,12 @@ export interface TierReport {
 }
 
 /**
- * The tier of its source kind is claimed only when the measured bar is
- * met: FIT ≥ 0.90, no referenceSpecMismatch, and — when two or more
- * views informed the build — held-out ACCURACY ≥ 0.85. Anything less
- * downgrades one tier (T3→T2 for drawings, T2→T1 for photos) and says
- * exactly why.
+ * T3 means every axis was validated by a measurement — a prior-filled
+ * axis caps the build at T2 with the reason recorded (a single-view
+ * drawing can never validate its depth). Beyond that, the claimed tier
+ * requires FIT ≥ 0.90, no referenceSpecMismatch, and — when two or more
+ * views informed the build — held-out ACCURACY ≥ 0.85. Each unmet gate
+ * downgrades one tier and says exactly why.
  */
 export function tierLabel(opts: {
   source: 'drawing' | 'photo';
@@ -548,6 +566,12 @@ export function tierLabel(opts: {
 }): TierReport {
   const claimed: Tier = opts.source === 'drawing' ? 'T3' : 'T2';
   const reasons: string[] = [];
+  const priors = opts.priorFilledAxes ?? [];
+  let tier: Tier = claimed;
+  if (claimed === 'T3' && priors.length) {
+    reasons.push(`prior-filled axes unvalidated: ${priors.join(', ')}`);
+    tier = 'T2';
+  }
   if (opts.fit === null) reasons.push('no silhouette fit');
   else if (opts.fit < 0.9) reasons.push(`FIT ${opts.fit.toFixed(3)} < 0.90`);
   if (opts.referenceSpecMismatch) reasons.push('referenceSpecMismatch — reference deviates >15% from spec');
@@ -555,10 +579,12 @@ export function tierLabel(opts: {
     if (opts.accuracy === null) reasons.push('held-out ACCURACY unavailable');
     else if (opts.accuracy < 0.85) reasons.push(`held-out ACCURACY ${opts.accuracy.toFixed(3)} < 0.85`);
   }
-  const tier: Tier = reasons.length ? (claimed === 'T3' ? 'T2' : 'T1') : claimed;
+  // every gate that failed below the claimed tier costs one more step
+  const gateFails = reasons.length - (claimed === 'T3' && priors.length ? 1 : 0);
+  if (gateFails > 0) tier = tier === 'T2' ? 'T1' : 'T2';
   return {
     tier, fit: opts.fit, accuracy: opts.accuracy,
-    priorFilledAxes: opts.priorFilledAxes ?? [],
+    priorFilledAxes: priors,
     referenceSpecMismatch: !!opts.referenceSpecMismatch,
     evals: opts.evals ?? 0, seed: opts.seed ?? 0, durationMs: opts.durationMs ?? 0,
     reasons,

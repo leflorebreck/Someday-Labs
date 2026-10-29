@@ -19,8 +19,14 @@ take parameters only — no entity names in shape code; the fallback ladder
 | T2 | Silhouettes fitted from photos |
 | T3 | Silhouettes fitted from drawings / three-view blueprints |
 
-Thresholds (Phase 4): IoU ≥ 0.90 claims the tier of its source kind;
+Thresholds (Phase 4/5): IoU ≥ 0.90 claims the tier of its source kind;
 0.80–0.90 = acceptable, labeled; < 0.80 = fall back one tier and say so.
+**T3 additionally requires every axis validated** — a prior-filled
+(unmeasured) axis caps the build at T2 and the reason is recorded.
+FIT in this document is fit-to-input: IoU against the silhouette the
+extractor measured — the number the optimizer maximized, so it can
+never stand in for accuracy. Only held-out views count as
+generalization.
 
 ## Phase checklist
 
@@ -94,7 +100,15 @@ Thresholds (Phase 4): IoU ≥ 0.90 claims the tier of its source kind;
   unit-tested downgrader: FIT ≥ 0.90 + no `referenceSpecMismatch` +
   ACCURACY ≥ 0.85 (when ≥2 views) claims the source tier, else it
   drops one tier and records the reason.
-- [ ] Phase 5 — accuracy report, reference overlay, overrides in the UI
+- [x] **Phase 5 — accuracy report, reference overlay, overrides in the
+  UI.** `src/accuracy/report.ts` builds the labeled `AccuracyReport`
+  (fitToInput vs heldOut — named, never conflated), `reportMarkdown`
+  emits the measured table, `overlayRGBA` composites reference|built
+  diffs shared by the docs renders and the UI. The `/accuracy` route
+  runs all three offline fixtures in-browser — extraction + fitting is
+  pure TS, no network — shows the report table and overlays, and
+  exposes per-parameter override inputs that re-seed the bounded
+  descent (clamped to bounds, junk ignored).
 - [ ] Phase 6 — (optional) detail localization: wheels/lights/engines
   placed at model-reported fractions
 
@@ -180,26 +194,39 @@ frame; the reference masks now match the silhouettes the extractor
 actually produced. All Phase-4 numbers below use the corrected masks —
 they are not comparable to the Phase-3 column above.
 
-| Fixture | FIT after 4a (structural) | FIT after 4b (descent) | Evals | Tier | Notes |
+| Fixture | FIT after 4a (structural) | FIT after 4b (descent) | Evals | Tier (Phase 5 policy) | Notes |
 |---|---:|---:|---:|---|---|
 | car (MX-5 photo) | 0.947 | **0.971** | 110 | **T2** | photo ceiling: single view → ACCURACY null |
-| aircraft (747 silhouette) | 0.946 | **0.955** | 72 | **T3** | drawing, FIT ≥ 0.90, single view → ACCURACY null; height/thickness prior-filled + unvalidated |
-| tower (Eiffel elevation) | 0.758 | **0.781** | 54 | **T2** | FIT < 0.90 → downgraded from T3 claim, reason recorded; arch detected 50.3 m × 33.4 m and cut |
-| synthetic multi-view | 0.996 | 0.996 (skip — ≥0.97 no-op) | 0 | **T3** | LOVO folds top 0.871 / front 0.983 → ACCURACY 0.927 |
+| aircraft (747 silhouette) | 0.946 | **0.955** | 72 | **T2** | FIT ≥ 0.90 but `height` prior-filled → T3 unreachable, reason recorded |
+| tower (Eiffel elevation) | 0.758 | **0.781** | 54 | **T1** | `depth` prior-filled → cap T2, FIT < 0.90 → one more step; arch detected 50.3 m × 33.4 m and cut |
+| synthetic multi-view | 0.996 | 0.996 (skip — ≥0.97 no-op) | 0 | **T3** | all axes measured; LOVO folds top 0.871 / front 0.983 → ACCURACY 0.927 |
+
+**Tier policy made consistent (Phase 5 pre-step).** Previously a photo
+capped at T2 while a single-view drawing claimed T3 on a prior-filled
+depth — the same unvalidated axis was treated differently by source.
+Now T3 requires all axes validated: `priorFilledAxes` non-empty caps at
+T2 with the reason recorded, and any further failed gate (FIT, mismatch,
+held-out) costs one more step. The 747's T3 claim becomes an honest T2;
+the tower's two failures land it at T1.
 
 Synthetic recovery (known generator params, perturbed start): FIT 0.996
 ≥ 0.95, held-out ACCURACY 0.927 ≥ 0.90. Determinism verified
 byte-identical at fixed seed. Degenerate inputs (empty mask, single
 pixel, NaN envelopes) return fit 0 without throwing.
 
-**Honest gaps.** The tower remains under 0.90: the descent optimizes
-taper/platform/arch parameters but the reference's lattice mass
-distribution (wide-base hyperboloid narrowing through two platforms)
-differs structurally from a smooth tapered stack — parametric leverage
-is real but limited. The 747's planform decomposition + lathe fuselage
-fit the plan silhouette well; its height axis is entirely prior-filled
-(single view) and labeled unvalidated. The car's single-view build caps
-at T2 by policy even at 0.97 FIT — a photograph cannot validate depth.
+**Honest gaps.** The tower remains under 0.90 and no amount of
+taper/descent tuning will close it — the Eiffel is a lattice: four
+curved legs tied by lattice bracing, with the silhouette's mass
+concentrated at the edges and the interior largely void. A
+`solid taperedTower` is structurally the wrong generator. What the
+reference needs is a lattice/truss generator — edge-concentrated
+members with porosity-aware mass distribution — which is new geometry
+work, not a parameter turn. The gap is recorded, not tuned away.
+The 747's planform decomposition + lathe fuselage fit the plan
+silhouette well; its height axis is entirely prior-filled (single view)
+and labeled unvalidated — the T2 cap is the honest label for that.
+The car's single-view build caps at T2 by policy even at 0.97 FIT — a
+photograph cannot validate depth.
 
 Debug overlays: `docs/accuracy/{car,aircraft,tower}-fit.png` (ref mask |
 red=ref green=built overlap after 4b), alongside the `-build.png`
@@ -207,8 +234,10 @@ structural renders.
 
 ## Phase 3 construction results (measured)
 
-FIT = IoU on views used for construction; ACCURACY = IoU on held-out
-views. All three real fixtures are single-view references, so ACCURACY
+FIT = IoU on views used for construction — **fit-to-input**, the very
+number the optimizer maximized, so it is not accuracy and is labeled
+that way. ACCURACY = IoU on held-out views; only those generalize.
+All three real fixtures are single-view references, so ACCURACY
 is unavailable for each — the held-out axis is prior-filled and labeled
 `depthUnvalidated`. Single-view FIT is not accuracy.
 

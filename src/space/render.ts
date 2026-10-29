@@ -716,7 +716,8 @@ export async function envOf(T: THREE, renderer: InstanceType<THREE['WebGLRendere
 let snapRenderer: InstanceType<THREE['WebGLRenderer']> | null = null;
 let snapEnv: InstanceType<THREE['Texture']> | null = null;
 
-export async function renderSceneSnapshot(world: WorldState, width = 1600, height = 900): Promise<string | null> {
+export async function renderSceneSnapshot(world: WorldState, width = 1600, height = 900,
+  camera?: { position: [number, number, number]; target: [number, number, number]; fov?: number }): Promise<string | null> {
   try {
     const T = await three();
     const canvas = document.createElement('canvas');
@@ -726,6 +727,8 @@ export async function renderSceneSnapshot(world: WorldState, width = 1600, heigh
       snapEnv = await envOf(T, snapRenderer);
     } else snapRenderer.setSize(width, height, false);
     const spec = buildScene(world);
+    // benchmark/QA seam — fixed cameras, same canonical scene
+    if (camera) { spec.camera.position = camera.position; spec.camera.target = camera.target; if (camera.fov) spec.camera.fov = camera.fov; }
     const scene = new T.Scene();
     scene.environment = snapEnv;
     const { cam } = await buildAll(T, spec, scene);
@@ -735,6 +738,42 @@ export async function renderSceneSnapshot(world: WorldState, width = 1600, heigh
     scene.traverse((o) => { const m = o as InstanceType<THREE['Mesh']>; m.geometry?.dispose(); });
     return url;
   } catch { return null; } // no WebGL (node tests) — caller degrades honestly
+}
+
+/** QA seam — render an arbitrary triangle soup (accuracy-harness
+    meshes are TriMesh, not canonical objects) through the same
+    renderer so benchmark views are comparable. */
+export async function renderMeshSnapshot(pos: number[], idx: number[],
+  camera: { position: [number, number, number]; target: [number, number, number] },
+  width = 800, height = 450): Promise<string | null> {
+  try {
+    const T = await three();
+    const canvas = document.createElement('canvas');
+    canvas.width = width; canvas.height = height;
+    if (!snapRenderer) {
+      snapRenderer = baseRenderer(T, canvas, width, height);
+      snapEnv = await envOf(T, snapRenderer);
+    } else snapRenderer.setSize(width, height, false);
+    const g = new T.BufferGeometry();
+    g.setAttribute('position', new T.BufferAttribute(new Float32Array(pos), 3));
+    if (idx.length) g.setIndex(new T.BufferAttribute(new Uint32Array(idx), 1));
+    g.computeVertexNormals();
+    const scene = new T.Scene();
+    scene.background = new T.Color('#e8e6e2');
+    scene.environment = snapEnv;
+    const m = new T.Mesh(g, new T.MeshStandardMaterial({ color: '#8a8f96', roughness: 0.55, metalness: 0.05 }));
+    m.castShadow = m.receiveShadow = true;
+    scene.add(m);
+    const l = new T.DirectionalLight('#ffffff', 2.2); l.position.set(4, 8, 5); scene.add(l);
+    scene.add(new T.AmbientLight('#cfd6e4', 0.55));
+    const cam = new T.PerspectiveCamera(38, width / height, 0.001, Math.max(100, camera.position[0] * 8, camera.position[2] * 8));
+    cam.position.set(...camera.position);
+    cam.lookAt(...camera.target);
+    snapRenderer.render(scene, cam);
+    const url = snapRenderer.domElement.toDataURL('image/jpeg', 0.88);
+    g.dispose();
+    return url;
+  } catch { return null; }
 }
 
 // ── live view: the persistent thing you can orbit ────────────

@@ -1,0 +1,814 @@
+{
+  "at": "2026-10-29T08:58:07.234Z",
+  "vlm": "gemini-3.1-flash-lite",
+  "rows": [
+    {
+      "id": "table",
+      "prompt": "a wooden table",
+      "cat": "ordinary-catalog",
+      "rung": "catalog",
+      "objects": 6,
+      "subject": "dining table (typical)",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": {
+        "recognizability": {
+          "mean": 4.5,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 4,
+          "spread": 0
+        },
+        "features": {
+          "mean": 2.9166666666666665,
+          "spread": 1
+        },
+        "materials": {
+          "mean": 4.25,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 3.6666666666666665,
+          "spread": 2
+        }
+      },
+      "files": [
+        "eval/benchmark/table-front.jpg",
+        "eval/benchmark/table-side.jpg",
+        "eval/benchmark/table-top.jpg",
+        "eval/benchmark/table-three4.jpg"
+      ],
+      "note": ""
+    },
+    {
+      "id": "sofa",
+      "prompt": "a sofa",
+      "cat": "ordinary-catalog",
+      "rung": "catalog",
+      "objects": 12,
+      "subject": "two-seat sofa (typical)",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": {
+        "recognizability": {
+          "mean": 5,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 4.75,
+          "spread": 0
+        },
+        "features": {
+          "mean": 3.75,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 4.25,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 4.833333333333333,
+          "spread": 1
+        }
+      },
+      "files": [
+        "eval/benchmark/sofa-front.jpg",
+        "eval/benchmark/sofa-side.jpg",
+        "eval/benchmark/sofa-top.jpg",
+        "eval/benchmark/sofa-three4.jpg"
+      ],
+      "note": ""
+    },
+    {
+      "id": "desk-lamp",
+      "prompt": "a desk lamp",
+      "cat": "ordinary-catalog",
+      "rung": "catalog",
+      "objects": 6,
+      "subject": "desk lamp (typical)",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": {
+        "recognizability": {
+          "mean": 4.25,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 3.5,
+          "spread": 0
+        },
+        "features": {
+          "mean": 3.25,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 3.25,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 3.25,
+          "spread": 0
+        }
+      },
+      "files": [
+        "eval/benchmark/desk-lamp-front.jpg",
+        "eval/benchmark/desk-lamp-side.jpg",
+        "eval/benchmark/desk-lamp-top.jpg",
+        "eval/benchmark/desk-lamp-three4.jpg"
+      ],
+      "note": ""
+    },
+    {
+      "id": "wine-bottle",
+      "prompt": "a wine bottle",
+      "cat": "ordinary-catalog",
+      "rung": "catalog",
+      "objects": 4,
+      "subject": "wine bottle (typical)",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": {
+        "recognizability": {
+          "mean": 4.25,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 4,
+          "spread": 0
+        },
+        "features": {
+          "mean": 3.5,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 3.25,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 4.5,
+          "spread": 0
+        }
+      },
+      "files": [
+        "eval/benchmark/wine-bottle-front.jpg",
+        "eval/benchmark/wine-bottle-side.jpg",
+        "eval/benchmark/wine-bottle-top.jpg",
+        "eval/benchmark/wine-bottle-three4.jpg"
+      ],
+      "note": ""
+    },
+    {
+      "id": "mug",
+      "prompt": "a mug",
+      "cat": "ordinary-catalog",
+      "rung": "catalog",
+      "objects": 3,
+      "subject": "mug (typical)",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": {
+        "recognizability": {
+          "mean": 4.166666666666666,
+          "spread": 1
+        },
+        "proportions": {
+          "mean": 3.75,
+          "spread": 0
+        },
+        "features": {
+          "mean": 3,
+          "spread": 1
+        },
+        "materials": {
+          "mean": 3,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 4,
+          "spread": 0
+        }
+      },
+      "files": [
+        "eval/benchmark/mug-front.jpg",
+        "eval/benchmark/mug-side.jpg",
+        "eval/benchmark/mug-top.jpg",
+        "eval/benchmark/mug-three4.jpg"
+      ],
+      "note": ""
+    },
+    {
+      "id": "bookshelf",
+      "prompt": "a bookshelf",
+      "cat": "ordinary-catalog",
+      "rung": "catalog",
+      "objects": 8,
+      "subject": "bookshelf (typical)",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": {
+        "recognizability": {
+          "mean": 1,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 2.25,
+          "spread": 0
+        },
+        "features": {
+          "mean": 1,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 2.75,
+          "spread": 1
+        },
+        "artifacts": {
+          "mean": 4.916666666666667,
+          "spread": 1
+        }
+      },
+      "files": [
+        "eval/benchmark/bookshelf-front.jpg",
+        "eval/benchmark/bookshelf-side.jpg",
+        "eval/benchmark/bookshelf-top.jpg",
+        "eval/benchmark/bookshelf-three4.jpg"
+      ],
+      "note": ""
+    },
+    {
+      "id": "door",
+      "prompt": "a door",
+      "cat": "ordinary-catalog",
+      "rung": "catalog",
+      "objects": 7,
+      "subject": "interior door (typical)",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": {
+        "recognizability": {
+          "mean": 3.25,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 3.5,
+          "spread": 0
+        },
+        "features": {
+          "mean": 1.8333333333333335,
+          "spread": 1
+        },
+        "materials": {
+          "mean": 2.25,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 4.75,
+          "spread": 0
+        }
+      },
+      "files": [
+        "eval/benchmark/door-front.jpg",
+        "eval/benchmark/door-side.jpg",
+        "eval/benchmark/door-top.jpg",
+        "eval/benchmark/door-three4.jpg"
+      ],
+      "note": ""
+    },
+    {
+      "id": "laptop",
+      "prompt": "a laptop",
+      "cat": "ordinary-catalog",
+      "rung": "catalog",
+      "objects": 6,
+      "subject": "laptop (open) (typical)",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": {
+        "recognizability": {
+          "mean": 3.166666666666667,
+          "spread": 1
+        },
+        "proportions": {
+          "mean": 2.9166666666666665,
+          "spread": 1
+        },
+        "features": {
+          "mean": 1.75,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 2.25,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 4.25,
+          "spread": 0
+        }
+      },
+      "files": [
+        "eval/benchmark/laptop-front.jpg",
+        "eval/benchmark/laptop-side.jpg",
+        "eval/benchmark/laptop-top.jpg",
+        "eval/benchmark/laptop-three4.jpg"
+      ],
+      "note": ""
+    },
+    {
+      "id": "hammock",
+      "prompt": "a hammock",
+      "cat": "ordinary-other",
+      "rung": "approximation",
+      "objects": 1,
+      "subject": "hammock",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": {
+        "recognizability": {
+          "mean": 1,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 1,
+          "spread": 0
+        },
+        "features": {
+          "mean": 1,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 1,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 3,
+          "spread": 0
+        }
+      },
+      "files": [
+        "eval/benchmark/hammock-front.jpg",
+        "eval/benchmark/hammock-side.jpg",
+        "eval/benchmark/hammock-top.jpg",
+        "eval/benchmark/hammock-three4.jpg"
+      ],
+      "note": ""
+    },
+    {
+      "id": "ladder",
+      "prompt": "a ladder",
+      "cat": "ordinary-other",
+      "rung": "assemble/free",
+      "objects": 12,
+      "subject": "ladder",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": {
+        "recognizability": {
+          "mean": 3,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 2.25,
+          "spread": 0
+        },
+        "features": {
+          "mean": 2.5,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 3.25,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 2.5,
+          "spread": 0
+        }
+      },
+      "files": [
+        "eval/benchmark/ladder-front.jpg",
+        "eval/benchmark/ladder-side.jpg",
+        "eval/benchmark/ladder-top.jpg",
+        "eval/benchmark/ladder-three4.jpg"
+      ],
+      "note": ""
+    },
+    {
+      "id": "bicycle",
+      "prompt": "a bicycle",
+      "cat": "ordinary-other",
+      "rung": "approximation",
+      "objects": 1,
+      "subject": "bicycle",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": {
+        "recognizability": {
+          "mean": 1,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 1,
+          "spread": 0
+        },
+        "features": {
+          "mean": 1,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 1,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 2.6666666666666665,
+          "spread": 4
+        }
+      },
+      "files": [
+        "eval/benchmark/bicycle-front.jpg",
+        "eval/benchmark/bicycle-side.jpg",
+        "eval/benchmark/bicycle-top.jpg",
+        "eval/benchmark/bicycle-three4.jpg"
+      ],
+      "note": ""
+    },
+    {
+      "id": "guitar",
+      "prompt": "a guitar",
+      "cat": "ordinary-other",
+      "rung": "assemble/free",
+      "objects": 12,
+      "subject": "guitar",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": {
+        "recognizability": {
+          "mean": 1.5,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 1.5,
+          "spread": 0
+        },
+        "features": {
+          "mean": 1.5,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 2.0833333333333335,
+          "spread": 1
+        },
+        "artifacts": {
+          "mean": 1.5,
+          "spread": 0
+        }
+      },
+      "files": [
+        "eval/benchmark/guitar-front.jpg",
+        "eval/benchmark/guitar-side.jpg",
+        "eval/benchmark/guitar-top.jpg",
+        "eval/benchmark/guitar-three4.jpg"
+      ],
+      "note": ""
+    },
+    {
+      "id": "kettle",
+      "prompt": "a kettle",
+      "cat": "ordinary-other",
+      "rung": "approximation",
+      "objects": 1,
+      "subject": "kettle",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": {
+        "recognizability": {
+          "mean": 1,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 1,
+          "spread": 0
+        },
+        "features": {
+          "mean": 1,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 1.0833333333333333,
+          "spread": 1
+        },
+        "artifacts": {
+          "mean": 5,
+          "spread": 0
+        }
+      },
+      "files": [
+        "eval/benchmark/kettle-front.jpg",
+        "eval/benchmark/kettle-side.jpg",
+        "eval/benchmark/kettle-top.jpg",
+        "eval/benchmark/kettle-three4.jpg"
+      ],
+      "note": ""
+    },
+    {
+      "id": "cat",
+      "prompt": "a cat",
+      "cat": "organic",
+      "rung": "assemble/free",
+      "objects": 12,
+      "subject": "cat",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": {
+        "recognizability": {
+          "mean": 1.5,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 1.5,
+          "spread": 0
+        },
+        "features": {
+          "mean": 1.5,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 2,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 2.833333333333333,
+          "spread": 1
+        }
+      },
+      "files": [
+        "eval/benchmark/cat-front.jpg",
+        "eval/benchmark/cat-side.jpg",
+        "eval/benchmark/cat-top.jpg",
+        "eval/benchmark/cat-three4.jpg"
+      ],
+      "note": ""
+    },
+    {
+      "id": "oak-tree",
+      "prompt": "an oak tree",
+      "cat": "organic",
+      "rung": "assemble/free",
+      "objects": 12,
+      "subject": "oak tree",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": {
+        "recognizability": {
+          "mean": 2.5,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 2,
+          "spread": 0
+        },
+        "features": {
+          "mean": 1.25,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 2.25,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 2.75,
+          "spread": 0
+        }
+      },
+      "files": [
+        "eval/benchmark/oak-tree-front.jpg",
+        "eval/benchmark/oak-tree-side.jpg",
+        "eval/benchmark/oak-tree-top.jpg",
+        "eval/benchmark/oak-tree-three4.jpg"
+      ],
+      "note": ""
+    },
+    {
+      "id": "cup-on-table",
+      "prompt": "a coffee cup on a table",
+      "cat": "scene",
+      "rung": "assemble/free",
+      "objects": 6,
+      "subject": "coffee cup",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": {
+        "recognizability": {
+          "mean": 4.25,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 3.75,
+          "spread": 0
+        },
+        "features": {
+          "mean": 2.75,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 3.1666666666666665,
+          "spread": 1
+        },
+        "artifacts": {
+          "mean": 2.5,
+          "spread": 0
+        }
+      },
+      "files": [
+        "eval/benchmark/cup-on-table-front.jpg",
+        "eval/benchmark/cup-on-table-side.jpg",
+        "eval/benchmark/cup-on-table-top.jpg",
+        "eval/benchmark/cup-on-table-three4.jpg"
+      ],
+      "note": ""
+    },
+    {
+      "id": "cafe",
+      "prompt": "a small caf\u00e9 with two chairs",
+      "cat": "scene",
+      "rung": "approximation",
+      "objects": 1,
+      "subject": null,
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": {
+        "recognizability": {
+          "mean": 4,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 3.5,
+          "spread": 0
+        },
+        "features": {
+          "mean": 3,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 4,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 4.5,
+          "spread": 0
+        }
+      },
+      "files": [
+        "eval/benchmark/cafe-front.jpg",
+        "eval/benchmark/cafe-side.jpg",
+        "eval/benchmark/cafe-top.jpg",
+        "eval/benchmark/cafe-three4.jpg"
+      ],
+      "note": ""
+    },
+    {
+      "id": "car",
+      "prompt": "Mazda MX-5 (photo reference)",
+      "cat": "vehicle",
+      "rung": "accuracy harness",
+      "objects": 0,
+      "subject": null,
+      "iou": {
+        "fitToInput": 0.9705307329168852,
+        "heldOut": null
+      },
+      "vlm": {
+        "recognizability": {
+          "mean": 1,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 1.25,
+          "spread": 0
+        },
+        "features": {
+          "mean": 1,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 2.25,
+          "spread": 0
+        }
+      },
+      "files": [
+        "eval/benchmark/car-front.jpg",
+        "eval/benchmark/car-side.jpg",
+        "eval/benchmark/car-top.jpg",
+        "eval/benchmark/car-three4.jpg"
+      ],
+      "note": "tier T2 \u00b7 prior: width \u00b7 single reference view \u2014 no held-out"
+    },
+    {
+      "id": "b747",
+      "prompt": "Boeing 747 (plan drawing)",
+      "cat": "vehicle",
+      "rung": "accuracy harness",
+      "objects": 0,
+      "subject": null,
+      "iou": {
+        "fitToInput": 0.95450155596094,
+        "heldOut": null
+      },
+      "vlm": {
+        "recognizability": {
+          "mean": 2,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 1.5,
+          "spread": 0
+        },
+        "features": {
+          "mean": 1.5,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 4.25,
+          "spread": 2
+        }
+      },
+      "files": [
+        "eval/benchmark/b747-front.jpg",
+        "eval/benchmark/b747-side.jpg",
+        "eval/benchmark/b747-top.jpg",
+        "eval/benchmark/b747-three4.jpg"
+      ],
+      "note": "planform \u00b7 prior: height \u00b7 single reference view \u2014 no held-out"
+    },
+    {
+      "id": "eiffel",
+      "prompt": "Eiffel Tower (elevation drawing)",
+      "cat": "landmark",
+      "rung": "accuracy harness",
+      "objects": 0,
+      "subject": null,
+      "iou": {
+        "fitToInput": 0.7813310285220397,
+        "heldOut": null
+      },
+      "vlm": {
+        "recognizability": {
+          "mean": 1,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 1,
+          "spread": 0
+        },
+        "features": {
+          "mean": 1,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 4,
+          "spread": 0
+        }
+      },
+      "files": [
+        "eval/benchmark/eiffel-front.jpg",
+        "eval/benchmark/eiffel-side.jpg",
+        "eval/benchmark/eiffel-top.jpg",
+        "eval/benchmark/eiffel-three4.jpg"
+      ],
+      "note": "tower \u00b7 prior: depth \u00b7 single reference view \u2014 no held-out"
+    }
+  ]
+}

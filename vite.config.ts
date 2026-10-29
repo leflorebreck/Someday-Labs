@@ -153,6 +153,65 @@ function imagineProxy(env: Record<string, string>): Plugin {
     return send(res, 200, result)
   }
 
+  // entity resolver — model-based gate for the retrieval rung. Replaces
+  // proper-noun-only matching: returns {identity, class, confidence}
+  // for ANY entity class; null identity = generic concept / scene / edit.
+  // Key is IMAGINE_RESOLVE_KEY so eval/resolver quota can be isolated
+  // from assemble's — falls back to the shared credential.
+  const resolveCache = new Map<string, unknown>()
+  let resolveCalls = 0
+  const RESOLVE_INSTRUCTION = `Decide whether an utterance names a specific referencable real-world entity. ` +
+    `Reply strict JSON {"identity": string|null, "class": string|null, "confidence": 0-1}. ` +
+    `identity: canonical lookup name for an exact thing — a product/model ("Fender Stratocaster", "Ferrari 488 Spider", "Nike Air Jordan 1"), ` +
+    `a species or breed ("golden retriever", "saguaro cactus"), a building/landmark ("Notre-Dame"), an artifact or historical object ("Moai", "trebuchet"), ` +
+    `a vehicle or craft ("Sopwith Camel", "Viking longship"). ` +
+    `class: one of product|vehicle|aircraft|watercraft|animal|plant|building|artifact|instrument|mechanism|furniture|character|other. ` +
+    `identity is null for generic concepts ("a wooden table", "a mug"), scenes ("a café with chairs"), edits ("make it red"), or anything not a specific knowable thing. ` +
+    `confidence: how sure the identity is what the user meant — lower it on ambiguous names.`
+  const resolve = async (req: IncomingMessage, res: ServerResponse) => {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method not allowed' })
+    const rkey = env.IMAGINE_RESOLVE_KEY || process.env.IMAGINE_RESOLVE_KEY || key()
+    if (!rkey) return send(res, 503, { error: 'entity resolver is not connected' })
+    let utterance: string
+    try {
+      const body = JSON.parse(await readBody(req))
+      if (typeof body.utterance !== 'string' || body.utterance.length > 500) return send(res, 400, { error: 'invalid utterance' })
+      utterance = body.utterance.trim().toLowerCase()
+    } catch { return send(res, 400, { error: 'invalid request' }) }
+    if (resolveCache.has(utterance)) return send(res, 200, resolveCache.get(utterance))
+    if (resolveCalls >= 60) return send(res, 429, { error: 'Session entity-resolution budget reached' })
+    resolveCalls++
+    let upstream: Response | null = null
+    for (let attempt = 0; attempt < 3; attempt++) {
+      try {
+        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent', {
+          method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': rkey },
+          body: JSON.stringify({ systemInstruction: { parts: [{ text: RESOLVE_INSTRUCTION }] }, contents: [{ role: 'user', parts: [{ text: utterance }] }],
+            generationConfig: { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 200 } }),
+          signal: AbortSignal.timeout(30000),
+        })
+        if (r.ok || (r.status < 500 && r.status !== 429) || attempt === 2) { upstream = r; break }
+        console.error(`[resolve] upstream HTTP ${r.status} — retrying`)
+      } catch (e) {
+        if (attempt === 2) throw e
+        console.error(`[resolve] ${(e as Error).message} — retrying`)
+      }
+      await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)))
+    }
+    if (!upstream) throw new Error('unreachable')
+    if (!upstream.ok) { console.error(`[resolve] upstream final HTTP ${upstream.status}`); return send(res, upstream.status, { error: 'Entity resolver unavailable' }) }
+    const data = await upstream.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] }
+    let parsed: { identity?: unknown; class?: unknown; confidence?: unknown } | null = null
+    try { parsed = JSON.parse(data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '') } catch { parsed = null }
+    const out = {
+      identity: typeof parsed?.identity === 'string' && parsed.identity.trim() ? parsed.identity.trim() : null,
+      class: typeof parsed?.class === 'string' ? parsed.class : null,
+      confidence: typeof parsed?.confidence === 'number' && Number.isFinite(parsed.confidence) ? Math.max(0, Math.min(1, parsed.confidence)) : 0,
+    }
+    resolveCache.set(utterance, out)
+    return send(res, 200, out)
+  }
+
   // cinematic seam — Runway image-to-video behind the same server-side
   // credential pattern. Disabled unless IMAGINE_RUNWAY=1 AND RUNWAY_API_KEY
   // are both set; the key is never bundled. Handlers are pure and unit-tested.
@@ -177,6 +236,7 @@ function imagineProxy(env: Record<string, string>): Plugin {
 
   const mount = (middlewares: { use: (path: string, fn: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void }) => {
     middlewares.use('/api/imagine/assemble', (req, res) => void assemble(req, res).catch((e) => { console.error('[assemble]', e); send(res, 502, { error: 'Product interpretation unavailable' }) }))
+    middlewares.use('/api/imagine/resolve', (req, res) => void resolve(req, res).catch((e) => { console.error('[resolve]', e); send(res, 502, { error: 'Entity resolver unavailable' }) }))
     middlewares.use('/api/imagine/status', (req, res) => void status(req, res))
     middlewares.use('/api/imagine/cinematic/status', (req, res) => void cinematicStatus(req, res).catch((e) => { console.error('[cinematic]', e); send(res, 502, { error: 'Cinematic service unavailable' }) }))
     middlewares.use('/api/imagine/cinematic/task', (req, res) => void cinematicPoll(req, res).catch((e) => { console.error('[cinematic]', e); send(res, 502, { error: 'Cinematic service unavailable' }) }))

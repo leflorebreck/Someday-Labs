@@ -17,7 +17,9 @@
 // ─────────────────────────────────────────────────────────────
 
 export interface GroundResolution {
-  status: 'resolved' | 'ambiguous' | 'not_found' | 'unavailable';
+  // 'identity' — the entity was found but carries no published dimensions:
+  // a precise "we know what it is, not how big" the panel can ask about.
+  status: 'resolved' | 'identity' | 'ambiguous' | 'not_found' | 'unavailable';
   query: string;
   kind?: 'car' | 'object' | 'block';
   candidates: { id: string; label: string; description: string }[];
@@ -114,7 +116,13 @@ async function resolveWikidata(query: string): Promise<GroundResolution | null> 
       };
     }
   }
-  return null;
+  // Identity confirmed, no published dims — the honest stop before
+  // inventing measurements. Sources stay on record; candidates surface
+  // as one-click alternates in the panel.
+  return {
+    status: 'identity', query, kind: isCar ? 'car' : 'object', candidates,
+    entity: { id: pick.id, label: pick.label }, sources,
+  };
 }
 
 /** Place query → geocode (Nominatim) → nearby buildings (Overpass). */
@@ -139,7 +147,9 @@ async function resolveBlock(query: string): Promise<GroundResolution | null> {
   };
 }
 
-const HAS_DIMS = /^\s*\|\s*(?:length|width|height|diameter|elevation|architectural|height_\w+)\s*=\s*\S/im;
+// infobox dims take several shapes — "|length=127", "|length m=5.71"
+// (aircraft/ships), "|body diameter=". Unit/adjective tails are allowed.
+const HAS_DIMS = /^\s*\|\s*(?:length|width|height|diameter|elevation|architectural|height_\w+)(?:_\w+|\s+\w+)?\s*=\s*\S/im;
 
 // api.php wobbles under load; index.php?action=raw serves the same
 // wikitext and stays up. Shared retry/serialization via fetchText.
@@ -201,9 +211,11 @@ async function resolveWikipedia(query: string): Promise<GroundResolution | null>
   const { titles, via } = await wpSearchTitles(query);
   if (!titles.length) return null;
   const sources = via ? [src('enwiki-search', via, 'Wikipedia search', 'CC BY-SA 4.0', 'Wikipedia contributors', 'reference', { titles })] : [];
+  let identity = false;
   for (const title of titles.slice(0, 3)) {
     const wp = await wikitextFor(title).catch(() => null);
-    if (!wp || !/\{\{\s*Infobox/i.test(wp.wikitext) || !HAS_DIMS.test(wp.wikitext)) continue;
+    if (!wp || !/\{\{\s*Infobox/i.test(wp.wikitext)) continue;
+    if (!HAS_DIMS.test(wp.wikitext)) { identity = true; continue; }
     sources.push(src(`enwiki-${title}`, wp.url, `Wikipedia: ${title}`, 'CC BY-SA 4.0', 'Wikipedia contributors', 'reference', { wikitext: wp.wikitext.slice(0, 80000) }));
     return {
       status: 'resolved', query, kind: /Infobox automobile/i.test(wp.wikitext) ? 'car' : 'object',
@@ -212,6 +224,13 @@ async function resolveWikipedia(query: string): Promise<GroundResolution | null>
       sources,
     };
   }
+  // a real article was found but carried no dimensional infobox —
+  // identity confirmed, spec unknown.
+  if (identity) return {
+    status: 'identity', query,
+    candidates: titles.map((t) => ({ id: `enwiki:${t}`, label: t, description: 'Wikipedia article' })),
+    entity: { id: `enwiki:${titles[0]}`, label: titles[0] }, sources,
+  };
   return null;
 }
 
@@ -231,21 +250,44 @@ async function resolveGroundedUncached(query: string): Promise<GroundResolution>
   const variants = [query];
   const stripped = query.replace(/\b(19|20)\d{2}\b/g, '').replace(/\s{2,}/g, ' ').trim();
   if (stripped && stripped !== query) variants.push(stripped);
-  const bail = () => new Promise<null>((s) => { setTimeout(() => s(null), Math.max(0, TOTAL_MS - (Date.now() - t0))) });
+  // Search APIs need near-exact titles — "Porsche Cayenne Coupe" misses
+  // the "Porsche Cayenne" article and "Nike Air Jordan 1" resolves to
+  // "Nike Air" (the tech) instead of "Air Jordan". Try every contiguous
+  // span grouped by length, longest first — all spans of a length run
+  // before any resolve is accepted, so a same-level identity outranks
+  // a disjoint resolve. Each variant is still resolved strictly by
+  // retrieved data; only the MATCH breadth is widened.
+  const words = (stripped || query).split(/\s+/);
+  const levels = new Map<number, string[]>();
   for (const q of variants) {
-    if (Date.now() - t0 > TOTAL_MS) break;
-    // Wikidata and Wikipedia race per variant — either may hold the spec.
-    // Each is deadline-bound too: a slow upstream must not pin the user
-    // past the total budget even inside a single variant.
-    const [wd, wp] = await Promise.allSettled([
-      Promise.race([resolveWikidata(q), bail()]),
-      Promise.race([resolveWikipedia(q), bail()]),
-    ]);
-    if (wd.status === 'fulfilled' && wd.value) return wd.value;
-    if (wp.status === 'fulfilled' && wp.value) return wp.value;
-    if (wd.status === 'rejected') errors.push(`wikidata: ${(wd.reason as Error).message}`);
-    if (wp.status === 'rejected') errors.push(`wikipedia: ${(wp.reason as Error).message}`);
+    const k = q.split(/\s+/).length;
+    (levels.get(k) ?? levels.set(k, []).get(k)!).push(q);
   }
+  for (let len = words.length - 1; len >= 2; len--)
+    for (let i = 0; i + len <= words.length; i++) {
+      const v = words.slice(i, i + len).join(' ');
+      if (!variants.includes(v)) (levels.get(len) ?? levels.set(len, []).get(len)!).push(v);
+    }
+  const bail = () => new Promise<null>((s) => { setTimeout(() => s(null), Math.max(0, TOTAL_MS - (Date.now() - t0))) });
+  let identityHit: GroundResolution | null = null;
+  for (const qs of [...levels.values()].sort((a, b) => b[0].split(/\s+/).length - a[0].split(/\s+/).length)) {
+    if (Date.now() - t0 > TOTAL_MS) break;
+    const hits = (await Promise.all(qs.map(async (q) => {
+      // Wikidata and Wikipedia race per variant — either may hold the spec.
+      const [wd, wp] = await Promise.allSettled([
+        Promise.race([resolveWikidata(q), bail()]),
+        Promise.race([resolveWikipedia(q), bail()]),
+      ]);
+      if (wd.status === 'rejected') errors.push(`wikidata: ${(wd.reason as Error).message}`);
+      if (wp.status === 'rejected') errors.push(`wikipedia: ${(wp.reason as Error).message}`);
+      return [wd, wp].flatMap((r) => (r.status === 'fulfilled' && r.value ? [r.value] : []));
+    }))).flat();
+    identityHit ??= hits.find((h) => h.status === 'identity') ?? null;
+    if (identityHit) return identityHit;
+    const resolved = hits.find((h) => h.status === 'resolved' || h.status === 'ambiguous');
+    if (resolved) return resolved;
+  }
+  if (identityHit) return identityHit;
   if (Date.now() - t0 > TOTAL_MS)
     return { status: 'unavailable', query, candidates: [], sources: [], errors: [...errors, 'resolve exceeded the 38 s budget'] };
   try {

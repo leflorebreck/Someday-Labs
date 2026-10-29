@@ -1,5 +1,5 @@
 {
-  "at": "2026-10-29T09:30:00.202Z",
+  "at": "2026-10-29T16:22:12.186Z",
   "vlm": "disabled",
   "rows": [
     {
@@ -660,7 +660,7 @@
     },
     {
       "id": "cafe",
-      "prompt": "a small caf\u00e9 with two chairs",
+      "prompt": "a small café with two chairs",
       "cat": "scene",
       "rung": "approximation",
       "objects": 1,
@@ -734,7 +734,7 @@
         "eval/benchmark/car-top.jpg",
         "eval/benchmark/car-three4.jpg"
       ],
-      "note": "tier T2 \u00b7 prior: width \u00b7 single reference view \u2014 no held-out"
+      "note": "tier T2 · prior: width · single reference view — no held-out"
     },
     {
       "id": "b747",
@@ -771,7 +771,7 @@
         "eval/benchmark/b747-top.jpg",
         "eval/benchmark/b747-three4.jpg"
       ],
-      "note": "planform \u00b7 prior: height \u00b7 single reference view \u2014 no held-out"
+      "note": "planform · prior: height · single reference view — no held-out"
     },
     {
       "id": "eiffel",
@@ -808,7 +808,7 @@
         "eval/benchmark/eiffel-top.jpg",
         "eval/benchmark/eiffel-three4.jpg"
       ],
-      "note": "tower \u00b7 prior: depth \u00b7 single reference view \u2014 no held-out"
+      "note": "tower · prior: depth · single reference view — no held-out"
     },
     {
       "id": "ferrari-488",
@@ -834,9 +834,9 @@
       "id": "cayenne-coupe",
       "prompt": "a 2024 Porsche Cayenne Coupe",
       "cat": "vehicle",
-      "rung": "retrieval",
-      "objects": 16,
-      "subject": "2024 porsche cayenne coupe",
+      "rung": "retrieval (needs input)",
+      "objects": 0,
+      "subject": null,
       "iou": {
         "fitToInput": null,
         "heldOut": null
@@ -854,9 +854,9 @@
       "id": "stratocaster",
       "prompt": "a Fender Stratocaster",
       "cat": "instrument",
-      "rung": "retrieval",
-      "objects": 20,
-      "subject": "fender stratocaster",
+      "rung": "retrieval (needs input)",
+      "objects": 0,
+      "subject": null,
       "iou": {
         "fitToInput": null,
         "heldOut": null
@@ -888,15 +888,15 @@
         "eval/benchmark/golden-retriever-top.jpg",
         "eval/benchmark/golden-retriever-three4.jpg"
       ],
-      "note": "no retrieval trigger (lowercase common noun); assemble rejected/failed"
+      "note": ""
     },
     {
       "id": "notre-dame",
       "prompt": "Notre-Dame cathedral",
       "cat": "building",
-      "rung": "retrieval",
-      "objects": 0,
-      "subject": null,
+      "rung": "retrieval→approximation",
+      "objects": 1,
+      "subject": "Notre-Dame cathedral",
       "iou": {
         "fitToInput": null,
         "heldOut": null
@@ -908,7 +908,7 @@
         "eval/benchmark/notre-dame-top.jpg",
         "eval/benchmark/notre-dame-three4.jpg"
       ],
-      "note": "spec resolved, build emitted no objects \u2014 renders show prior-world state (stale canvas), not the entity"
+      "note": "approximation — no constructor for this entity class; a generic envelope stands in inside the retrieved dimensions"
     },
     {
       "id": "shaker-chair",
@@ -928,7 +928,7 @@
         "eval/benchmark/shaker-chair-top.jpg",
         "eval/benchmark/shaker-chair-three4.jpg"
       ],
-      "note": "assemble path (no retrieval trigger on style+type noun)"
+      "note": ""
     },
     {
       "id": "saguaro",
@@ -948,7 +948,7 @@
         "eval/benchmark/saguaro-top.jpg",
         "eval/benchmark/saguaro-three4.jpg"
       ],
-      "note": "no retrieval trigger; assemble rejected/failed"
+      "note": ""
     },
     {
       "id": "trebuchet",
@@ -968,15 +968,15 @@
         "eval/benchmark/trebuchet-top.jpg",
         "eval/benchmark/trebuchet-three4.jpg"
       ],
-      "note": "no retrieval trigger; assemble rejected/failed"
+      "note": ""
     },
     {
       "id": "sopwith-camel",
       "prompt": "a Sopwith Camel biplane",
       "cat": "aircraft",
-      "rung": "retrieval",
+      "rung": "retrieval→approximation",
       "objects": 1,
-      "subject": "sopwith camel biplane",
+      "subject": "Sopwith Camel",
       "iou": {
         "fitToInput": null,
         "heldOut": null
@@ -988,7 +988,7 @@
         "eval/benchmark/sopwith-camel-top.jpg",
         "eval/benchmark/sopwith-camel-three4.jpg"
       ],
-      "note": "retrieval resolved; constructor degraded to 1 generic part"
+      "note": "approximation — no constructor for this entity class; a generic envelope stands in inside the retrieved dimensions"
     },
     {
       "id": "moai",
@@ -1008,15 +1008,15 @@
         "eval/benchmark/moai-top.jpg",
         "eval/benchmark/moai-three4.jpg"
       ],
-      "note": "no retrieval trigger; assemble rejected/failed"
+      "note": ""
     },
     {
       "id": "air-jordan",
       "prompt": "a Nike Air Jordan 1",
       "cat": "product",
-      "rung": "retrieval",
-      "objects": 1,
-      "subject": "nike air jordan 1",
+      "rung": "retrieval (needs input)",
+      "objects": 0,
+      "subject": null,
       "iou": {
         "fitToInput": null,
         "heldOut": null
@@ -1028,7 +1028,7 @@
         "eval/benchmark/air-jordan-top.jpg",
         "eval/benchmark/air-jordan-three4.jpg"
       ],
-      "note": "retrieval resolved; constructor degraded to 1 generic part"
+      "note": ""
     },
     {
       "id": "longship",
@@ -1048,7 +1048,7 @@
         "eval/benchmark/longship-top.jpg",
         "eval/benchmark/longship-three4.jpg"
       ],
-      "note": "no retrieval trigger; assemble rejected/failed"
+      "note": ""
     }
   ]
 }

@@ -45,7 +45,7 @@ resolve(text, world)
  1. existing-world referent / user override      — "make it taller", stated dims
  2. learned library                              — per-user store (Phase 3)
  3. catalog                                     — `catalogQuery` today
- 4. retrieval                                   — `groundingQuery` (named/historical/geographic)
+ 4. retrieval                                   — `groundingQuery` + model-based `resolveEntity` (named/historical/geographic)
  5. model-proposed Grounding spec               — new; LLM emits spec JSON
  6. mesh provider                              — flagged; Phase 5 spike first
  7. labeled approximation                       — last resort, honestly marked
@@ -57,6 +57,15 @@ before any network call; "the Eiffel Tower" still reaches retrieval (rung 4)
 because `catalogQuery` returns null and the named-entity matcher fires. The
 strict single-subject guard on `catalogQuery` is what makes this safe — scene
 descriptions never match rung 3 and fall through intact.
+
+**Entity resolution is model-based, not proper-noun-only** *(implemented)*.
+`resolveEntity` consults `/api/imagine/resolve` — a model call returning
+`{identity, class, confidence}` — when the capitalized-name matcher finds
+nothing ("a golden retriever", "a trebuchet", "a saguaro cactus" all resolve
+to real identities now). Guards mirror the existing ones: fresh worlds only,
+≤12 words, no mutation verbs, `imagine freely` respected. Model unreachable
+→ null → the ladder proceeds as today (offline determinism preserved).
+`IMAGINE_RESOLVE_KEY` isolates resolver quota from assemble's.
 
 **Rung 5 — model-proposed spec.** A second LLM call (alongside the existing
 `/api/imagine/assemble` component interpreter) whose output is a **Grounding
@@ -151,12 +160,27 @@ entity → identity → scale anchors (retrieved) + refs (transient)
    `mixed → hybrid`. **The routing table is loaded from the benchmark's
    per-category scores** (a data file, regenerated from
    `eval/benchmark.json`), not hardcoded rules — when a category's measured
-   method wins change, the router changes. The chosen method + reason is
-   logged on the spec (`resolutionLog`) and shown in the panel.
+   method wins change, the router changes. **Minimum-sample guard:** a
+   category needs ≥5 scored builds before its row is trusted; below that the
+   router uses the default policy — `parametric + reference-fit` for
+   structured classes, `labeled approximation` for everything else — and
+   says so in the log ("insufficient samples: defaulting"). The chosen
+   method + reason is logged on the spec (`resolutionLog`) and shown in the
+   panel.
 4. **Scale-anchor every result.** Whatever the method emits is rescaled to
    the retrieved envelope, oriented to canonical axes, ground-aligned (y-min
    = 0). Anchoring runs inside `build-grounded` so a mis-scaled provider
    result fails verification, not silently ships.
+5. **No per-class constructors.** Buildings, aircraft, footwear, animals —
+   nothing gets its own code path. Construction is one **generic
+   spec-to-geometry compiler**: a component graph over the existing
+   primitives (`box|cylinder|sphere|lathe|tube|ring|extrusion|silhouette`)
+   extended with loft/sweep where the baseline demands them. Class
+   knowledge — typical proportions, part vocabularies, mass ranges — lives
+   in data (`src/classes/*.json`), looked up by the resolver's `class`
+   field. **If a domain genuinely needs code (e.g. a truss/lattice
+   generator), it is flagged as a gap and ordered by the benchmark — never
+   smuggled in as a hidden constructor.**
 
 ### 1.5 Functional parts — articulation/affordance layer
 
@@ -172,6 +196,15 @@ entity → identity → scale anchors (retrieved) + refs (transient)
   (`/wheel|tire|rim/i → wheel-axle, axis x, ground-anchored`). **Adding a
   domain means adding a template, not code.** Templates ship with confidence
   thresholds; unmatched entities get zero affordances, not guessed ones.
+- **Anchor frames, not mesh segmentation.** Templates place sub-parts in
+  **normalized body coordinates** (unit-cube fractions of the
+  scale-anchored bounding box): a vehicle template's wheel anchors are
+  `{(±0.5, r, ±wb/2)}` in [0,1]³ space resolved against the retrieved
+  wheelbase; a cabinet's hinge anchors at `{(0|1, edge, depth-face)}`.
+  This works identically on parametric parts *and* provider meshes — the
+  template never inspects geometry, so no segmentation dependency and no
+  re-meshing. Confidence comes from the anchor spec, not shape analysis;
+  unresolved anchors degrade to "no affordance", honestly logged.
 - **Mesh bodies keep collision proxies** and gain articulated sub-parts where
   the template identifies them (the door on a retrieved cabinet mesh gets a
   hinge; the mesh itself is not re-meshed).

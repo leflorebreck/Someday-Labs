@@ -1,6 +1,6 @@
 # Build benchmark — Phase 1 baseline
 
-Generated 2026-10-29T09:30:00.202Z · judge: disabled · deterministic renders, 4 fixed views/prompt (front/side/top/¾)
+Generated 2026-10-29T16:22:12.186Z · judge: disabled · deterministic renders, 4 fixed views/prompt (front/side/top/¾)
 
 **Scoring.** Silhouette IoU is fit-to-input where a single reference view exists (car photo, 747/Eiffel drawings) — labeled, **not** accuracy. No held-out reference views exist for any prompt, so the held-out accuracy column is honestly empty. VLM scores are 1–5 means over 3 samples per render across the 4 views (± = max spread within a view); they grade the build against the *prompt*, not a reference.
 
@@ -27,16 +27,16 @@ Generated 2026-10-29T09:30:00.202Z · judge: disabled · deterministic renders, 
 | 19 | Boeing 747 (plan drawing) | vehicle | accuracy harness | — | 0.95 | — | 2.00±0.00 | 1.50±0.00 | 1.50±0.00 | — | 4.25±2.00 | planform · prior: height · single reference view — no held-out |
 | 20 | Eiffel Tower (elevation drawing) | landmark | accuracy harness | — | 0.78 | — | 1.00±0.00 | 1.00±0.00 | 1.00±0.00 | — | 4.00±0.00 | tower · prior: depth · single reference view — no held-out |
 | 21 | a Ferrari 488 Spider | vehicle | retrieval | 24 | — | — | — | — | — | — | — |  |
-| 22 | a 2024 Porsche Cayenne Coupe | vehicle | retrieval | 16 | — | — | — | — | — | — | — |  |
-| 23 | a Fender Stratocaster | instrument | retrieval | 20 | — | — | — | — | — | — | — |  |
+| 22 | a 2024 Porsche Cayenne Coupe | vehicle | retrieval (needs input) | — | — | — | — | — | — | — | — |  |
+| 23 | a Fender Stratocaster | instrument | retrieval (needs input) | — | — | — | — | — | — | — | — |  |
 | 24 | a golden retriever | animal | approximation | 1 | — | — | — | — | — | — | — | assemble unavailable or spec rejected — generic single-part fallback |
-| 25 | Notre-Dame cathedral | building | retrieval | — | — | — | — | — | — | — | — | spec resolved, build emitted no objects — renders show prior-world state (stale canvas), not the entity |
-| 26 | a Shaker rocking chair | furniture | assemble/free | 7 | — | — | — | — | — | — | — | assemble path (no retrieval trigger on style+type noun) |
+| 25 | Notre-Dame cathedral | building | retrieval→approximation | 1 | — | — | — | — | — | — | — | approximation — no constructor for this entity class; a generic envelope stands in inside the retrieved dimensions |
+| 26 | a Shaker rocking chair | furniture | assemble/free | 7 | — | — | — | — | — | — | — |  |
 | 27 | a saguaro cactus | plant | approximation | 1 | — | — | — | — | — | — | — | assemble unavailable or spec rejected — generic single-part fallback |
 | 28 | a trebuchet | mechanism | approximation | 1 | — | — | — | — | — | — | — | assemble unavailable or spec rejected — generic single-part fallback |
-| 29 | a Sopwith Camel biplane | aircraft | retrieval | 1 | — | — | — | — | — | — | — | retrieval resolved; constructor degraded to 1 generic part |
+| 29 | a Sopwith Camel biplane | aircraft | retrieval→approximation | 1 | — | — | — | — | — | — | — | approximation — no constructor for this entity class; a generic envelope stands in inside the retrieved dimensions |
 | 30 | a Moai statue | artifact | approximation | 1 | — | — | — | — | — | — | — | assemble unavailable or spec rejected — generic single-part fallback |
-| 31 | a Nike Air Jordan 1 | product | retrieval | 1 | — | — | — | — | — | — | — | retrieval resolved; constructor degraded to 1 generic part |
+| 31 | a Nike Air Jordan 1 | product | retrieval (needs input) | — | — | — | — | — | — | — | — |  |
 | 32 | a Viking longship | watercraft | approximation | 1 | — | — | — | — | — | — | — | assemble unavailable or spec rejected — generic single-part fallback |
 
 ## Per-category averages (VLM 1–5)

@@ -13,8 +13,10 @@ import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 const NO_VLM = process.argv.includes('--no-vlm');
 const ONLY = process.argv.find((a) => a.startsWith('--only'))?.split('=')[1]?.split(',');
 const env = (k: string) => readFileSync('.env', 'utf8').match(new RegExp(`^${k}=(.*)$`, 'm'))?.[1]?.trim() ?? '';
-const GEMINI = env('GEMINI_API_KEY');
-const VLM_MODEL = 'gemini-3.1-flash-lite';
+// judge quota is isolated from /api/imagine/assemble — set IMAGINE_EVAL_KEY
+// to a separate key so benchmark runs can't starve product interpretation
+const GEMINI = env('IMAGINE_EVAL_KEY') || env('GEMINI_API_KEY');
+const VLM_MODEL = env('IMAGINE_EVAL_MODEL') || 'gemini-3.1-flash-lite';
 
 type Cat = 'ordinary-catalog' | 'ordinary-other' | 'organic' | 'scene' | 'vehicle' | 'landmark'
   | 'instrument' | 'animal' | 'building' | 'furniture' | 'plant' | 'mechanism' | 'aircraft' | 'artifact' | 'product' | 'watercraft';
@@ -177,6 +179,8 @@ for (const p of PROMPTS.filter((x) => !x.harness && want(x))) {
   const row: Row = { id: p.id, prompt: p.text, cat: p.cat, rung: '?', objects: 0, subject: null,
     iou: { fitToInput: null, heldOut: null }, vlm: null, files: [], note: '' };
   try {
+    await page.goto('http://localhost:5173/play');
+    await page.evaluate(() => localStorage.clear()); // every prompt starts from a clean slate — never renders a previous world as its result
     await page.goto('http://localhost:5173/play?idea=' + encodeURIComponent(p.text));
     await page.waitForSelector('canvas', { timeout: 30000 }).catch(() => {});
     // wait for the build to settle — LLM assemble calls take seconds, so
@@ -184,12 +188,19 @@ for (const p of PROMPTS.filter((x) => !x.harness && want(x))) {
     let n = -1, stable = 0;
     for (let i = 0; i < 60; i++) {
       await page.waitForTimeout(800);
-      const s = await page.evaluate(() => ({
-        n: (window as any).__imagine?.engine?.['working']?.objects?.length ?? -1,
-        busy: !!((window as any).__imagine?.engine?.['interpreting'] || (window as any).__imagine?.engine?.['materializing']),
-      }));
+      const s = await page.evaluate(() => {
+        const e = (window as any).__imagine?.engine, w = e?.['working'];
+        return { n: w?.objects?.length ?? -1,
+          busy: !!(e?.['interpreting'] || e?.['materializing']),
+          spec: !!w?.grounding };
+      });
       if (s.busy) { stable = 0; n = s.n; continue; }
-      if (s.n === n && ++stable >= 2 && s.n >= 0) break;
+      // never settle before i=10 (~8s) — grounded paths have multi-second
+      // model/retrieval calls, and an early 0-object stable read is a race.
+      // an EMPTY world with no spec is the free path still mid-flight —
+      // generic parts always land ≥1; hold until ~36s before believing 0.
+      if (s.n === 0 && !s.spec && i < 45) { stable = 0; continue; }
+      if (s.n === n && ++stable >= 3 && s.n >= 0 && i >= 10) break;
       n = s.n;
     }
     const data = await page.evaluate(async () => {
@@ -209,14 +220,23 @@ for (const p of PROMPTS.filter((x) => !x.harness && want(x))) {
       for (const [k, cam] of Object.entries(cams)) shots[k] = await renderSceneSnapshot(w, 800, 450, cam as never);
       return {
         shots, objects: w.objects.length, subject: w.subject,
-        grounding: w.grounding ? { catalog: !!w.grounding.catalog, mode: w.grounding.mode, entity: w.grounding.entity?.label } : null,
+        grounding: w.grounding ? { catalog: !!w.grounding.catalog, mode: w.grounding.mode, entity: w.grounding.entity?.label,
+          status: w.grounding.status, buildResult: w.grounding.buildResult ?? null } : null,
         forms: w.objects.filter((o: any) => o.form).length,
       };
     });
     if (!data) { row.note = 'no world'; rows.push(row); continue; }
     row.objects = data.objects;
     row.subject = data.subject;
-    row.rung = data.grounding?.catalog ? 'catalog' : data.grounding ? 'retrieval' : data.forms > 1 ? 'assemble/free' : 'approximation';
+    const br = data.grounding?.buildResult, gs = data.grounding?.status;
+    row.rung = data.grounding?.catalog ? 'catalog'
+      : br?.status === 'failed' ? 'retrieval (build failed)'
+      : br?.status === 'approximation' ? 'retrieval→approximation'
+      : gs === 'not_found' ? (data.forms > 1 ? 'not_found→assemble/free' : 'not_found→approximation')
+      : gs === 'needs_input' ? 'retrieval (needs input)'
+      : data.grounding ? 'retrieval'
+      : data.forms > 1 ? 'assemble/free' : 'approximation';
+    if (br?.status === 'failed' || br?.status === 'approximation') row.note = (row.note ? row.note + ' · ' : '') + (br.reason ?? br.status);
     for (const v of VIEWS) {
       const f = save(p.id, v, data.shots[v]);
       if (f) row.files.push(f);

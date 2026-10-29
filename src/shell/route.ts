@@ -12,11 +12,19 @@ export type Route =
   | { name: 'accuracy' }
   | { name: 'legacy' };
 
+// /accuracy is a dev/QA route — unreachable in production builds unless
+// flagged on for a QA build (VITE_IMAGINE_ACCURACY=1 or the global).
+const ACCURACY_ROUTE = (() => {
+  const env = (import.meta as ImportMeta & { env?: Record<string, string | undefined> }).env;
+  return env?.DEV === true || env?.VITE_IMAGINE_ACCURACY === '1'
+    || (globalThis as { __IMAGINE_ACCURACY?: boolean }).__IMAGINE_ACCURACY === true;
+})();
+
 export function matchRoute(path: string): Route {
   if (path === '/' || path === '') return { name: 'home' };
   if (path === '/library') return { name: 'library' };
   if (path === '/legacy') return { name: 'legacy' };
-  if (path === '/accuracy') return { name: 'accuracy' };
+  if (path === '/accuracy') return ACCURACY_ROUTE ? { name: 'accuracy' } : { name: 'home' };
   const play = path.match(/^\/play(?:\/([^/?#]+))?\/?$/);
   if (play) return { name: 'play', projectId: play[1] };
   const share = path.match(/^\/s\/([^/?#]+)\/?$/);

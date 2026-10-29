@@ -13,6 +13,7 @@ import { applyIntents, emptyWorld, cloneWorld, restyleProductComponents } from '
 import { opIntents, diffWorlds, type Op } from '../core/ops';
 import { evaluateExecution, planOperations, planSpatialCommand, type ExecutionPlan, type ExecutionResult } from '../core/execution';
 import { extractSpec, groundingQuery, mergeGrounding, readiness, resolveGrounding, type Grounding } from '../core/grounding';
+import { catalogGrounding, catalogQuery, statedDims } from '../core/catalog';
 import * as H from '../core/history';
 import type { VersionNode } from '../core/history';
 import { compilePrompt, represent } from '../generation/prompt';
@@ -598,6 +599,21 @@ export class ImagineEngine {
     return true;
   }
 
+  /** Ordinary concepts never reach retrieval — but they are not
+      dimensionless either. The catalog resolves them into the same
+      structured spec: typical dims + component hierarchy, honestly
+      'assumed', user-stated values overriding. The ops are identical
+      to retrieved grounding, so verification, the panel and edits
+      behave the same way. */
+  private beginCatalog(entry: Parameters<typeof catalogGrounding>[1], query: string, utterance: string): void {
+    const g = catalogGrounding(query, entry, statedDims(utterance, entry));
+    const result = this.executeOps([
+      { kind: 'set-grounding', grounding: g },
+      { kind: 'build-grounded' },
+    ], `catalog · ${g.entity.label}`);
+    this.flashHint(result.caption, 6000);
+  }
+
   private trace(kind: string, detail: string) {
     this.traceLog.push({ t: Date.now(), kind, detail });
     if (this.traceLog.length > 300) this.traceLog.shift();
@@ -665,6 +681,8 @@ export class ImagineEngine {
         }
         const gq = groundingQuery(t, this.working);
         if (gq && await this.beginGrounding(gq.query)) return;
+        const cq = catalogQuery(t, this.working);
+        if (cq) { this.beginCatalog(cq.entry, cq.query, t); return; }
       }
       const plan = planSpatialCommand(t, this.working);
       if (plan) {

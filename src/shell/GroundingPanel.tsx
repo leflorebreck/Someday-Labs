@@ -56,6 +56,7 @@ export function GroundingPanel({ engine, g }: { engine: ImagineEngine; g: Ground
       </section>
       <section className="ground-sources">
         <h4>sources</h4>
+        {g.catalog && !g.sources.length && <div className="ground-source">built-in knowledge — typical values, nothing retrieved</div>}
         {g.sources.map((s) => (
           <div className="ground-source" key={s.id}>
             <a href={s.url} target="_blank" rel="noreferrer">{s.title}</a>
@@ -70,7 +71,7 @@ export function GroundingPanel({ engine, g }: { engine: ImagineEngine; g: Ground
       )}
       <footer>
         <button className="ground-build" disabled={!ready} onClick={build}>{g.status === 'built' ? 'rebuild' : 'build from spec'}</button>
-        <button onClick={reground}>re-ground</button>
+        {!g.catalog && <button onClick={reground}>re-ground</button>}
         <button onClick={free}>imagine freely</button>
       </footer>
     </aside>

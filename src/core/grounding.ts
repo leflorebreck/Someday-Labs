@@ -1,6 +1,7 @@
 // Published facts and explicit assumptions, never an LLM's remembered specs.
 import type { WorldObject, WorldState } from './types';
 import { formTransforms, transformedBounds } from './formLayout';
+import { catalogObjects, type CatalogSpec } from './catalog';
 
 export type GroundValue = number | string | number[][] | null;
 export interface GroundSource {
@@ -23,6 +24,9 @@ export interface Grounding {
   sources: GroundSource[]; properties: GroundProperty[];
   candidates: { id: string; label: string; description: string }[];
   notices: string[]; ownedIds: string[];
+  /** Built-in knowledge for ordinary concepts — dims and components
+      that never needed retrieval. Absent on retrieved records. */
+  catalog?: CatalogSpec;
   verification?: { key: string; passed: boolean; detail: string }[];
 }
 export const groundId = (text: string) => encodeURIComponent(text).replace(/%/g, '_');
@@ -113,6 +117,7 @@ export function groundedObjects(g: Grounding): WorldObject[] {
   const error = groundingProblem(g);
   if (error) throw new Error(error);
   if (readiness(g) !== 'ready') throw new Error('Resolve missing required values and conflicts before building.');
+  if (g.catalog) return catalogObjects(g);
   const value = (key: string) => g.properties.find((p) => p.key === key)?.value;
   const prefix = `ground-${groundId(g.entity.id)}`;
   const object = (id: string, name: string, size: [number, number, number], position: [number, number, number],

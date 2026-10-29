@@ -4639,6 +4639,110 @@ console.log('\n═══ GROUNDED CREATION — Section 8.8 ═══');
   ok('override resolves conflict → build verifies', verifyGrounding(wF, wF.grounding!).every((c) => c.passed));
 }
 
+console.log('\n═══ CATALOG — ordinary-concept knowledge ═══');
+{
+  const { CATALOG, catalogQuery, catalogGrounding, catalogObjects, statedDims } = await import('../src/core/catalog');
+  const { groundingQuery } = await import('../src/core/grounding');
+
+  // 1 — ordinary familiar object: knowledge resolves without retrieval
+  const cat = new ImagineEngine();
+  cat.startFresh();
+  cat.type('a wooden table');
+  await tick(600);
+  let ws: any; cat.subscribe((s) => (ws = s));
+  const cg = ws.world.grounding;
+  ok('ordinary concept resolves to a structured spec', !!cg?.catalog && cg.mode === 'grounded');
+  ok('no fabricated sources', cg.sources.length === 0);
+  ok('typical dims honestly labeled assumed', cg.properties.every((p: any) => p.origin === 'assumed' && /[Tt]ypical|stated/.test(p.note)));
+  ok('assembly auto-built and verified', cg.status === 'built' && cg.verification?.every((c: any) => c.passed));
+  ok('table has its real components', ['top', 'apron', 'leg front-left', 'leg rear-right'].every((n) =>
+    ws.world.objects.some((o: any) => o.name.startsWith(n))));
+  ok('components keep grounding provenance', ws.world.objects.every((o: any) => o.groundingKeys?.length === 3));
+
+  // chair deliberately stays on the construct path — the catalog must
+  // not fork a motion-rigged representation into a static one
+  ok('chair stays with the construct layer', catalogQuery('imagine a wooden dining chair', emptyWorld(1)) === null);
+
+  // 2 — product with interconnected components
+  const lamp = new ImagineEngine();
+  lamp.startFresh();
+  lamp.type('a desk lamp');
+  await tick(600);
+  let ls: any; lamp.subscribe((s) => (ls = s));
+  const lampObjs = ls.world.objects;
+  ok('articulated lamp resolves its parts', ['base', 'lower arm', 'upper arm', 'shade'].every((n) =>
+    lampObjs.some((o: any) => o.name.startsWith(n))));
+  ok('lamp dims verify green', ls.world.grounding.verification.every((c: any) => c.passed));
+
+  // 3 — explicitly specified dimensions override typical values
+  const tb = new ImagineEngine();
+  tb.startFresh();
+  tb.type('a 60cm tall table');
+  await tick(600);
+  let ts: any; tb.subscribe((s) => (ts = s));
+  const hProp = ts.world.grounding.properties.find((p: any) => p.key === 'height');
+  ok('stated dimension lands on the right axis', hProp.value === 0.6 && hProp.overridden === true && /[Uu]ser stated/.test(hProp.note));
+  ok('unstated dims stay typical', ts.world.grounding.properties.find((p: any) => p.key === 'length').value === 1.6);
+  ok('stated-dim assembly still verifies', ts.world.grounding.verification.every((c: any) => c.passed));
+  ok('stated dims reach actual geometry', ts.world.objects.every((o: any) => o.form.position[1] + o.form.size[1] / 2 <= 0.61));
+
+  // explicit material requirement lands on the primary parts, not inferred defaults
+  const wt = new ImagineEngine();
+  wt.startFresh();
+  wt.type('a walnut table');
+  await tick(600);
+  let wts: any; wt.subscribe((s) => (wts = s));
+  ok('stated material overrides the default', wts.world.objects.find((o: any) => o.name.startsWith('top')).material === 'walnut');
+
+  // 4 — named/historical/geographic still routes to retrieval, never the catalog
+  ok('named entity still goes to retrieval', !!groundingQuery('the 1889 Eiffel Tower', emptyWorld(1)));
+  ok('catalog does not intercept named entities', catalogQuery('the 1889 Eiffel Tower', emptyWorld(1)) === null);
+
+  // 5 — unfamiliar/specialized concept falls through honestly
+  ok('unknown concept is not catalog-matched', catalogQuery('a flux capacitor', emptyWorld(1)) === null);
+  const fx = new ImagineEngine();
+  fx.startFresh();
+  fx.type('a flux capacitor');
+  await tick(600);
+  let fs: any; fx.subscribe((s) => (fs = s));
+  ok('unknown concept still imagines freely', !!fs.world.subject && !fs.world.grounding?.catalog);
+
+  // 6 — follow-up edit preserves identity and unrelated properties
+  const sofa = new ImagineEngine();
+  sofa.startFresh();
+  sofa.type('a sofa');
+  await tick(600);
+  let ss: any; sofa.subscribe((s) => (ss = s));
+  const frame = ss.world.objects.find((o: any) => o.name.startsWith('frame'));
+  const count = ss.world.objects.length;
+  const cushionBefore = ss.world.objects.find((o: any) => o.name.startsWith('cushion'))?.material;
+  sofa.type('make the frame aluminum');
+  await tick(600);
+  const frameAfter = ss.world.objects.find((o: any) => o.id === frame.id);
+  ok('component edit hits only that component', frameAfter.material === 'aluminum'
+    && ss.world.objects.find((o: any) => o.name.startsWith('cushion'))?.material === cushionBefore
+    && ss.world.objects.length === count && ss.world.grounding?.catalog?.concept === 'sofa');
+
+  // every catalog entry verifies its envelope — construction matches spec
+  for (const e of CATALOG) {
+    const g = catalogGrounding(e.concept, e);
+    const wv = applyIntents(emptyWorld(1), [{ type: 'set-grounding', grounding: g }, { type: 'build-grounded' }]);
+    ok(`catalog ${e.concept} verifies`, wv.grounding?.verification?.every((c: any) => c.passed));
+  }
+
+  // degenerate: a component with no size fails honestly, not silently
+  const bad = catalogGrounding('x', { ...CATALOG[0], components: [{ name: 'x', shape: 'box', positionFrac: [0, 0, 0], material: 'wood' }] });
+  let threw = false;
+  try { catalogObjects(bad); } catch { threw = true; }
+  ok('size-less component errors honestly', threw);
+
+  // edit/command guards — catalog never hijacks edits or free mode
+  ok('edit prefix does not catalog-build', catalogQuery('make it taller', emptyWorld(1)) === null);
+  ok('existing subject does not catalog-build', catalogQuery('a chair', { ...emptyWorld(1), subject: 'x' }) === null);
+  ok('free mode does not catalog-build', catalogQuery('a chair', { ...emptyWorld(1), grounding: { mode: 'free' } as any }) === null);
+  ok('stated dims parse', statedDims('a 2m wide 90cm tall table', CATALOG[1]).width === 2);
+}
+
 console.log('\n═══ ACCURACY — reference-driven construction, Phase 0 ═══');
 {
   const T = await (await import('../src/space/render')).three();

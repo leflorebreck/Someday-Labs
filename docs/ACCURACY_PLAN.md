@@ -109,8 +109,10 @@ generalization.
   pure TS, no network — shows the report table and overlays, and
   exposes per-parameter override inputs that re-seed the bounded
   descent (clamped to bounds, junk ignored).
-- [ ] Phase 6 — (optional) detail localization: wheels/lights/engines
-  placed at model-reported fractions
+- [x] Phase 6 — (partial) detail localization: wheels placed at
+  model-reported fractions (`src/accuracy/details.ts` →
+  `locateWheels`). Engines and lights are not implemented — see
+  "Phase 6 measured results" for why.
 
 ## Measured baseline (Phase 0)
 
@@ -196,7 +198,7 @@ they are not comparable to the Phase-3 column above.
 
 | Fixture | FIT after 4a (structural) | FIT after 4b (descent) | Evals | Tier (Phase 5 policy) | Notes |
 |---|---:|---:|---:|---|---|
-| car (MX-5 photo) | 0.947 | **0.971** | 110 | **T2** | photo ceiling: single view → ACCURACY null |
+| car (MX-5 photo) | 0.947 | **0.971** → 0.970 (Phase 6) | 110 → 68 | **T2** | photo ceiling: single view → ACCURACY null; wheels now measured |
 | aircraft (747 silhouette) | 0.946 | **0.955** | 72 | **T2** | FIT ≥ 0.90 but `height` prior-filled → T3 unreachable, reason recorded |
 | tower (Eiffel elevation) | 0.758 | **0.781** | 54 | **T1** | `depth` prior-filled → cap T2, FIT < 0.90 → one more step; arch detected 50.3 m × 33.4 m and cut |
 | synthetic multi-view | 0.996 | 0.996 (skip — ≥0.97 no-op) | 0 | **T3** | all axes measured; LOVO folds top 0.871 / front 0.983 → ACCURACY 0.927 |
@@ -231,6 +233,38 @@ photograph cannot validate depth.
 Debug overlays: `docs/accuracy/{car,aircraft,tower}-fit.png` (ref mask |
 red=ref green=built overlap after 4b), alongside the `-build.png`
 structural renders.
+
+## Phase 6 measured results (detail localization)
+
+`locateWheels` reads the silhouette's bottom edge: runs of columns
+pinned to the ground line are the tire contacts (the only part of a
+side-view car that touches ground). Position is measured; radius is
+partially — the wheel disk merges into the body silhouette and only
+the low region around the contact bounds its size, so an unreadable
+radius falls back to the bounded prior floor and is labeled
+`priorAxes: ['radius']` while position reports `measuredAxes`.
+
+Measured on the car fixture: contacts at x-fractions **[0.166, 0.589]**
+(the descent had independently converged to [0.133, 0.598] — the
+measurement and the optimizer agree). With positions measured, both
+`wheelX` axes left the descent: evals **110 → 68**, FIT **0.971 →
+0.970** (−0.0007 — the measured front contact is 3% of length aft of
+the descent's best guess; the honest number, not a regression worth
+hiding). Wheel radius stays in the descent only because one wheel's
+visible region was too narrow to measure.
+
+Not implemented, honestly:
+
+- **Engines** — the 747 plan-view silhouette merges the nacelles into
+  the wing outline; nothing separable exists in the mask to localize,
+  and a line-drawing's engine strokes aren't blob-measurable.
+- **Lights** — photometric detail; invisible to a silhouette/mask
+  pipeline by definition.
+- **Why not spec-wheelbase matching** — the photo is a three-quarter
+  view: the visual axle spacing (0.42 of length) ≠ the real wheelbase
+  fraction (0.59). Ground-contact analysis measures what the image
+  actually shows; a spec-derived axle fraction would have planted the
+  wheels where this reference doesn't put them.
 
 ## Phase 3 construction results (measured)
 

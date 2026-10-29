@@ -12,6 +12,7 @@ import type { Bitmap } from './imgops';
 import { extents, bboxOf, sampleFrac, smooth3, adaptiveKnots, resampleKnots, interpNaN } from './imgops';
 import type { ExtractedView } from './extract';
 import { loftBody, lathe, planformWing, taperedTower, wheelInstances, combine, soup, translate, type TriMesh } from './gen';
+import type { WheelDet } from './details';
 import { WIDTH_PRIORS } from './priors';
 import { decomposePlanform, outlineOf, detectArch, type PlanformDecomp } from './decompose';
 import { trisMask, polyMask, iou, type Mask } from './mask';
@@ -150,6 +151,10 @@ export function buildLoft(opts: {
   viewSpecs: { side: ViewSpec; top?: ViewSpec; front?: ViewSpec };
   widthPrior?: keyof typeof WIDTH_PRIORS;
   wheels?: { radiusFrac: number; positionsFrac: number[]; spokeCount?: number };
+  /** measured ground contacts (locateWheels) — replaces prior
+      positions; a wheel's radius uses its measured rFrac when the
+      detection marked it measured, else radiusFrac prior */
+  wheelsMeasured?: WheelDet[];
   crossExp?: number; sections?: number; rideShift?: number; widthScale?: number;
   /** pre-corrected envelopes (from residual fitting) — skips extraction;
       `priorWidth` marks a prior-derived halfW so labeling stays honest */
@@ -181,16 +186,28 @@ export function buildLoft(opts: {
   }];
   const meshes: TriMesh[] = [loftBody({ top, bot, halfW: hw, length: opts.spec.length, crossExp: opts.crossExp })];
   if (opts.wheels) {
-    const r = opts.spec.height * opts.wheels.radiusFrac;
-    const positions: [number, number, number][] = [];
-    for (const f of opts.wheels.positionsFrac) {
-      const x = f * opts.spec.length;
-      const zi = Math.min(S - 1, Math.round(f * (S - 1)));
-      const z = hw[zi] - r * 0.4;
-      positions.push([x, r, z], [x, r, -z]);
+    const det = opts.wheelsMeasured?.length ? opts.wheelsMeasured : null;
+    const spots = det
+      ? det.map((d) => ({ f: d.xFrac, r: (d.measuredRadius ? d.rFrac : opts.wheels!.radiusFrac) * opts.spec.height }))
+      : opts.wheels.positionsFrac.map((f) => ({ f, r: opts.wheels!.radiusFrac * opts.spec.height }));
+    // group by radius — wheelInstances builds one radius per call
+    const groups = new Map<number, [number, number, number][]>();
+    for (const s of spots) {
+      const x = s.f * opts.spec.length;
+      const zi = Math.min(S - 1, Math.round(s.f * (S - 1)));
+      const z = hw[zi] - s.r * 0.4;
+      const g = groups.get(s.r) ?? groups.set(s.r, []).get(s.r)!;
+      g.push([x, s.r, z], [x, s.r, -z]);
     }
-    meshes.push(wheelInstances({ positions, radius: r, width: opts.spec.width * 0.12, spokeCount: opts.wheels.spokeCount }));
-    parts.push({ name: 'wheels', generator: 'wheelInstances', measuredAxes: [], priorAxes: ['position', 'radius'] });
+    for (const [r, ps] of groups)
+      meshes.push(wheelInstances({ positions: ps, radius: r, width: opts.spec.width * 0.12, spokeCount: opts.wheels.spokeCount }));
+    const radiusMeasured = !!det && det.every((d) => d.measuredRadius);
+    parts.push({
+      name: 'wheels', generator: 'wheelInstances',
+      measuredAxes: det ? (radiusMeasured ? ['position', 'radius'] : ['position']) : [],
+      priorAxes: det ? (radiusMeasured ? [] : ['radius']) : ['position', 'radius'],
+    });
+    if (det) notes.push(`wheels at [${det.map((d) => d.xFrac.toFixed(2)).join(', ')}] by ground-contact analysis`);
   }
   return { mesh: combine(...meshes), parts, priorFilled, notes };
 }

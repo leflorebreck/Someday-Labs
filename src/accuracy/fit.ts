@@ -22,6 +22,7 @@ import {
   type Built, type ViewSpec,
 } from './build';
 import { detectArch } from './decompose';
+import { locateWheels } from './details';
 import { WIDTH_PRIORS } from './priors';
 import type { ExtractedView } from './extract';
 
@@ -338,31 +339,39 @@ export function fitLoft(opts: {
 
   // 4b — deterministic bounded descent
   const wh = opts.wheels;
+  // detail localization: when the model has wheels, try to locate them
+  // on the ground line first — a measured contact beats a fitted guess
+  // and the axle positions leave the descent entirely.
+  const wm = wh && opts.side ? locateWheels(opts.side) ?? undefined : undefined;
+  const radiusMeasured = !!wm && wm.every((d) => d.measuredRadius);
   const params: FitParam[] = [
     { name: 'crossExp', value: 2.5, lo: 1.5, hi: 4.5 },
     { name: 'sections', value: env.top.length, lo: 24, hi: env.top.length, int: true },
     { name: 'rideShift', value: 0, lo: -0.12, hi: 0.12 },
     { name: 'widthScale', value: 1, lo: 0.8, hi: 1.25 },
   ];
-  if (wh) {
-    params.push({ name: 'wheelR', value: wh.radiusFrac, lo: 0.15, hi: 0.35 });
-    wh.positionsFrac.forEach((f, i) => params.push({ name: `wheelX${i}`, value: f, lo: 0.05, hi: 0.95 }));
-  }
+  if (wh && !radiusMeasured) params.push({ name: 'wheelR', value: wh.radiusFrac, lo: 0.15, hi: 0.35 });
+  if (wh && !wm) wh.positionsFrac.forEach((f, i) => params.push({ name: `wheelX${i}`, value: f, lo: 0.05, hi: 0.95 }));
   applyOverrides(params, opts.overrides);
   const init = params.map((p) => p.value);
+  const wheelRIdx = params.findIndex((q) => q.name === 'wheelR');
   const wheelsOf = (p: number[]) => wh
-    ? { radiusFrac: p[4], positionsFrac: wh.positionsFrac.map((_, i) => p[5 + i]), spokeCount: wh.spokeCount }
+    ? {
+        radiusFrac: wheelRIdx >= 0 ? p[wheelRIdx] : wh.radiusFrac,
+        positionsFrac: wm ? [] : wh.positionsFrac.map((f, i) => p[wheelRIdx + 1 + i] ?? f),
+        spokeCount: wh.spokeCount,
+      }
     : undefined;
   const evaluate = (p: number[]): number => {
     const dy = p[2] * opts.spec.height;
     for (let i = 0; i < env.top.length; i++) if (env.top[i] - (env.bot[i] + dy) < 1e-3 * opts.spec.height) return -Infinity;
-    const b = buildLoft({ ...base, crossExp: p[0], sections: p[1], rideShift: p[2], widthScale: p[3], wheels: wheelsOf(p) });
+    const b = buildLoft({ ...base, crossExp: p[0], sections: p[1], rideShift: p[2], widthScale: p[3], wheels: wheelsOf(p), wheelsMeasured: wm });
     if (!isManifold(b.mesh)) return -Infinity;
     const drift = params.reduce((s, q, i) => s + Math.abs(p[i] - init[i]) / (q.hi - q.lo), 0) / params.length;
     return meanFit(b.mesh, views) - DRIFT * drift;
   };
   const r = coordinateDescent(evaluate, params, { budget: opts.budget });
-  const built = buildLoft({ ...base, crossExp: r.params[0], sections: r.params[1], rideShift: r.params[2], widthScale: r.params[3], wheels: wheelsOf(r.params) });
+  const built = buildLoft({ ...base, crossExp: r.params[0], sections: r.params[1], rideShift: r.params[2], widthScale: r.params[3], wheels: wheelsOf(r.params), wheelsMeasured: wm });
   return {
     built, fit: meanFit(built.mesh, views), fitStructural, evals: r.evals, skippedDescent: false,
     params: params.map((q, i) => ({ name: q.name, value: r.params[i], lo: q.lo, hi: q.hi })),

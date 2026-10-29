@@ -5524,6 +5524,40 @@ console.log('\n═══ ACCURACY — Phase 2: silhouette extraction ═══')
         seed: 1, overrides: { legCount: 99, taperExp: NaN, bogus: 5 },
       });
       ok('overrides clamp + ignore junk', Number.isFinite(clamp.fit) && clamp.params.every((p) => p.value >= p.lo && p.value <= p.hi));
+
+      // ── Phase 6: detail localization — wheels from ground contact ──
+      {
+        const det = await import('../src/accuracy/details');
+        const wheels = det.locateWheels(carView4);
+        ok('car: two wheels located', wheels?.length === 2);
+        ok('car: wheel positions plausible', !!wheels && wheels[0].xFrac > 0.05 && wheels[0].xFrac < 0.4
+          && wheels[1].xFrac > 0.45 && wheels[1].xFrac < 0.85);
+        ok('car: radii within bounds', !!wheels && wheels.every((wd) => wd.rFrac >= 0.15 && wd.rFrac <= 0.35));
+        ok('car: detection deterministic', JSON.stringify(det.locateWheels(carView4)) === JSON.stringify(wheels));
+        const wb = carOut.built.parts.find((p) => p.name === 'wheels')!;
+        ok('car: wheel positions measured not prior', wb.measuredAxes.includes('position') && !wb.priorAxes.includes('position'));
+        ok('car: axle positions left the descent', !carOut.params.some((p) => /^wheelX/.test(p.name)));
+        ok('car: FIT holds with measured wheels', carOut.fit >= 0.95);
+
+        // degenerate inputs
+        const emptyV = { ...carView4, bitmap: { w: 64, h: 32, px: new Uint8Array(64 * 32) } };
+        const solidV = { ...carView4, bitmap: { w: 64, h: 32, px: new Uint8Array(64 * 32).fill(1) } };
+        ok('locateWheels: empty bitmap → null', det.locateWheels(emptyV) === null);
+        ok('locateWheels: solid bitmap → null', det.locateWheels(solidV) === null);
+        ok('locateWheels: junk view → null', det.locateWheels(null as never) === null && det.locateWheels({} as never) === null);
+
+        // no-op: no ground contacts → wheel axes stay in the descent
+        const flatProfile = { top: new Array(32).fill(0.9), bot: new Array(32).fill(0.1), left: [] as number[], right: [] as number[] };
+        const noContact = { ...carView4, bitmap: solidV.bitmap, profile: flatProfile };
+        const fb = fit.fitLoft({
+          side: noContact, spec: { length: 3.915, width: 1.735, height: 1.235 },
+          viewSpecs: { side: { map: { u: 'x', v: 'y' }, u: 3.915, v: 1.235 } },
+          widthPrior: 'vehicleTaper',
+          wheels: { radiusFrac: 0.27, positionsFrac: [0.2, 0.8], spokeCount: 5 },
+          seed: 1, budget: 40,
+        });
+        ok('no contact → wheel axes stay in descent', fb.params.some((p) => /^wheelX/.test(p.name)));
+      }
     }
   }
 }

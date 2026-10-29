@@ -113,6 +113,14 @@ const MATERIALS: [RegExp, Partial<MaterialSpec>][] = [
   [/\bmarble\b/, { color: '#e4e0d7', roughness: 0.34, metalness: 0, texture: 'marble' }],
   [/\b(?:dark\s+)?wood(?:en)?\b/, { color: '#4a3626', roughness: 0.75, metalness: 0, texture: 'wood' }],
   [/\bglass\b/, { color: '#e8ecec', roughness: 0.06, metalness: 0, transmission: 0.85, opacity: 0.4 }],
+  // bottle glass reads as dense green — after generic glass so it wins
+  [/\bbottle glass\b/, { color: '#2c4433', roughness: 0.08, metalness: 0, transmission: 0.45, opacity: 0.85 }],
+  [/\bpine|birch|maple|beech|ash|plywood\b/, { color: '#c4a882', roughness: 0.7, metalness: 0, transmission: 0, opacity: 1, texture: 'wood' }],
+  [/\bmahogany|cherry\b/, { color: '#5a3327', roughness: 0.48, metalness: 0, transmission: 0, opacity: 1, texture: 'grain' }],
+  [/\bwicker|rattan|bamboo\b/, { color: '#a8875a', roughness: 0.85, metalness: 0, transmission: 0, opacity: 1 }],
+  [/\bgranite\b/, { color: '#5c5a58', roughness: 0.55, metalness: 0.05, transmission: 0, opacity: 1 }],
+  [/\b(?:cast )?iron\b/, { color: '#3d3d3f', metalness: 0.9, roughness: 0.5, transmission: 0, opacity: 1 }],
+  [/\bcarbon fiber\b/, { color: '#26262a', metalness: 0.35, roughness: 0.35, transmission: 0, opacity: 1 }],
   [/\bliquid|water|juice\b/, { roughness: 0.15, metalness: 0, transmission: 0.3, opacity: 0.85 }],
   [/\bmarble counter\b/, { color: '#e4e0d7', roughness: 0.34 }],
   [/\bleather\b/, { color: '#6b4a33', roughness: 0.65 }],
@@ -123,11 +131,11 @@ const MATERIALS: [RegExp, Partial<MaterialSpec>][] = [
   [/\balumin(?:um|ium)\b/, { color: '#bbc0c2', metalness: 1, roughness: 0.32, transmission: 0, opacity: 1 }],
   [/\bceramic|porcelain\b/, { color: '#eae5da', roughness: 0.27, metalness: 0, transmission: 0, opacity: 1, clearcoat: 0.35 }],
   [/\brubber\b/, { color: '#242422', roughness: 0.94, metalness: 0, transmission: 0, opacity: 1 }],
-  [/\bplastic|painted\b/, { roughness: 0.48, metalness: 0, transmission: 0, opacity: 1 }],
-  [/\bpaper|cardboard\b/, { roughness: 0.86, metalness: 0, transmission: 0, opacity: 1 }],
+  [/\bplastic|painted\b/, { color: '#9a968f', roughness: 0.48, metalness: 0, transmission: 0, opacity: 1 }],
+  [/\bpaper|cardboard\b/, { color: '#f0ebdd', roughness: 0.86, metalness: 0, transmission: 0, opacity: 1 }],
   [/\bleather|suede\b/, { roughness: 0.68, metalness: 0, transmission: 0, opacity: 1, texture: 'leather' }],
-  [/\bfabric|textile|linen|woven|upholstery\b/, { roughness: 0.92, metalness: 0, transmission: 0, opacity: 1, texture: 'fabric' }],
-  [/\bcopper|brass\b/, { color: '#a8734a', metalness: 0.85, roughness: 0.35 }],
+  [/\bfabric|textile|linen|woven|upholstery|velvet|canvas\b/, { color: '#8f8578', roughness: 0.92, metalness: 0, transmission: 0, opacity: 1, texture: 'fabric' }],
+  [/\bcopper|brass|bronze\b/, { color: '#a8734a', metalness: 0.85, roughness: 0.35 }],
 ];
 
 function colorOf(words: string[]): string | null {

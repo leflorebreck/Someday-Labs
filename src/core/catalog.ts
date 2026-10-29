@@ -28,6 +28,10 @@ export interface CatalogComponent {
   rotation?: [number, number, number];
   /** lathe profile as fractions — [radiusFrac of width, yFrac of height] */
   profile?: [number, number][];
+  /** tube path as fractions of [length, height, width] */
+  pathFrac?: [number, number, number][];
+  /** edge softening, meters — upholstery and finished surfaces are never sharp */
+  bevel?: number;
   material: string;
   note?: string;
 }
@@ -60,10 +64,10 @@ export const CATALOG: CatalogSpec[] = [
     components: [
       { name: 'top', shape: 'box', sizeFrac: [1, 0.05, 1], positionFrac: [0, 0.975, 0], material: 'wood', note: 'the working surface' },
       { name: 'apron', shape: 'box', sizeFrac: [0.9, 0.1, 0.85], positionFrac: [0, 0.9, 0], material: 'wood' },
-      leg('leg front-left', -0.44, -0.4, 0.85, 0.04),
-      leg('leg front-right', -0.44, 0.4, 0.85, 0.04),
-      leg('leg rear-left', 0.44, -0.4, 0.85, 0.04),
-      leg('leg rear-right', 0.44, 0.4, 0.85, 0.04),
+      { name: 'leg front-left', shape: 'lathe', profile: [[0.031, 0], [0.028, 0.3], [0.033, 0.7], [0.039, 0.85]], positionFrac: [-0.44, 0, -0.4], material: 'wood' },
+      { name: 'leg front-right', shape: 'lathe', profile: [[0.031, 0], [0.028, 0.3], [0.033, 0.7], [0.039, 0.85]], positionFrac: [-0.44, 0, 0.4], material: 'wood' },
+      { name: 'leg rear-left', shape: 'lathe', profile: [[0.031, 0], [0.028, 0.3], [0.033, 0.7], [0.039, 0.85]], positionFrac: [0.44, 0, -0.4], material: 'wood' },
+      { name: 'leg rear-right', shape: 'lathe', profile: [[0.031, 0], [0.028, 0.3], [0.033, 0.7], [0.039, 0.85]], positionFrac: [0.44, 0, 0.4], material: 'wood' },
     ],
   },
   {
@@ -71,12 +75,12 @@ export const CATALOG: CatalogSpec[] = [
     dims: { length: 0.3, width: 0.18, height: 0.55 },
     notes: ['two-arm articulation — base, lower arm, upper arm, shade', 'shade throws light downward at the work surface'],
     components: [
-      { name: 'base', shape: 'cylinder', sizeFrac: [0.6, 0.045, 1], positionFrac: [0.1, 0.023, 0], material: 'black steel', note: 'weighted' },
+      { name: 'base', shape: 'cylinder', sizeFrac: [0.6, 0.045, 1], positionFrac: [0.2, 0.023, 0], material: 'black steel', note: 'weighted' },
       { name: 'lower arm', shape: 'cylinder', size: [0.014, 0.3, 0.014], positionFrac: [0.02, 0.3, 0], rotation: [0, 0, -0.3], material: 'brushed steel' },
       { name: 'upper arm', shape: 'cylinder', size: [0.014, 0.26, 0.014], positionFrac: [-0.12, 0.62, 0], rotation: [0, 0, 0.9], material: 'brushed steel' },
       { name: 'joint', shape: 'sphere', size: [0.03, 0.03, 0.03], positionFrac: [-0.08, 0.45, 0], material: 'black plastic' },
-      { name: 'shade', shape: 'cylinder', size: [0.09, 0.14, 0.09], positionFrac: [-0.327, 0.873, 0], rotation: [0, 0, 2.0], material: 'brushed steel', note: 'open end down' },
-      { name: 'bulb', shape: 'sphere', size: [0.04, 0.04, 0.04], positionFrac: [-0.3, 0.75, 0], material: 'frosted glass' },
+      { name: 'shade', shape: 'lathe', profile: [[0.22, 0], [0.25, 0.02], [0.13, 0.15], [0.10, 0.19]], positionFrac: [-0.19, 0.793, 0], rotation: [0, 0, 0.55], material: 'brushed steel', note: 'open end down' },
+      { name: 'bulb', shape: 'sphere', size: [0.04, 0.04, 0.04], positionFrac: [-0.167, 0.78, 0], material: 'glowing frosted glass' },
     ],
   },
   {
@@ -84,10 +88,12 @@ export const CATALOG: CatalogSpec[] = [
     dims: { length: 0.092, width: 0.092, height: 0.31 },
     notes: ['bordeaux profile — cylindrical body, steep shoulder, cork neck', 'label band sits at ~55% height'],
     components: [
-      { name: 'body', shape: 'lathe', profile: [[0.5, 0], [0.5, 0.62], [0.46, 0.68], [0.17, 0.8], [0.16, 0.97], [0.19, 0.98], [0.17, 1.0]], positionFrac: [0, 0, 0], material: 'green glass' },
-      { name: 'label', shape: 'cylinder', sizeFrac: [1.0, 0.32, 1.0], positionFrac: [0, 0.55, 0], material: 'cream paper' },
-      { name: 'capsule', shape: 'cylinder', size: [0.034, 0.05, 0.034], positionFrac: [0, 0.9, 0], material: 'foil' },
-      { name: 'punt', shape: 'cylinder', sizeFrac: [0.55, 0.02, 0.55], positionFrac: [0, 0.01, 0], material: 'green glass', note: 'the dimple in the base' },
+      { name: 'body', shape: 'lathe', profile: [[0.485, 0], [0.485, 0.62], [0.44, 0.68], [0.17, 0.8], [0.16, 0.97], [0.19, 0.98], [0.17, 1.0]], positionFrac: [0, 0, 0], material: 'bottle glass' },
+      // thin paper shell wrapped proud of the glass — a solid cylinder at
+      // body radius z-fights and reads as transparency
+      { name: 'label', shape: 'lathe', profile: [[0.47, 0.38], [0.5, 0.38], [0.5, 0.6], [0.47, 0.6], [0.47, 0.38]], positionFrac: [0, 0, 0], material: 'cream paper' },
+      { name: 'capsule', shape: 'cylinder', size: [0.034, 0.05, 0.034], positionFrac: [0, 0.9, 0], material: 'silver foil' },
+      { name: 'punt', shape: 'cylinder', sizeFrac: [0.55, 0.02, 0.55], positionFrac: [0, 0.01, 0], material: 'bottle glass', note: 'the dimple in the base' },
     ],
   },
   {
@@ -96,8 +102,8 @@ export const CATALOG: CatalogSpec[] = [
     notes: ['capacity ≈350 ml at these dimensions', 'handle is sized for two fingers'],
     components: [
       { name: 'cup', shape: 'cylinder', sizeFrac: [0.73, 1.0, 1], positionFrac: [-0.135, 0.5, 0], material: 'glazed ceramic' },
-      { name: 'coffee', shape: 'cylinder', sizeFrac: [0.62, 0.01, 0.85], positionFrac: [-0.135, 0.9, 0], material: 'coffee', note: 'contents surface' },
-      { name: 'handle', shape: 'ring', size: [0.05, 0.014, 0.045], positionFrac: [0.295, 0.55, 0], rotation: [0, Math.PI / 2, 0], material: 'glazed ceramic' },
+      { name: 'coffee', shape: 'cylinder', sizeFrac: [0.62, 0.01, 0.85], positionFrac: [-0.135, 0.9, 0], material: 'dark brown liquid', note: 'contents surface' },
+      { name: 'handle', shape: 'tube', size: [0.01, 0.01, 0.01], pathFrac: [[0.218, 0.7, 0], [0.39, 0.68, 0], [0.45, 0.5, 0], [0.39, 0.32, 0], [0.218, 0.3, 0]], positionFrac: [0, 0, 0], material: 'glazed ceramic' },
     ],
   },
   {
@@ -120,14 +126,14 @@ export const CATALOG: CatalogSpec[] = [
     dims: { length: 2.0, width: 0.9, height: 0.85 },
     notes: ['seat height ≈0.45 m like a chair; cushions rest on the frame', 'arms ~55% of total height'],
     components: [
-      { name: 'frame', shape: 'box', sizeFrac: [0.9, 0.35, 0.9], positionFrac: [0, 0.24, 0], material: 'wood frame', note: 'the structure under the cushions' },
-      { name: 'back', shape: 'box', sizeFrac: [0.9, 0.65, 0.22], positionFrac: [0, 0.675, 0.39], material: 'fabric' },
-      { name: 'arm left', shape: 'box', sizeFrac: [0.09, 0.6, 1], positionFrac: [-0.455, 0.42, 0], material: 'fabric' },
-      { name: 'arm right', shape: 'box', sizeFrac: [0.09, 0.6, 1], positionFrac: [0.455, 0.42, 0], material: 'fabric' },
-      { name: 'cushion left', shape: 'box', sizeFrac: [0.4, 0.16, 0.72], positionFrac: [-0.21, 0.47, -0.06], material: 'fabric', note: 'seat' },
-      { name: 'cushion right', shape: 'box', sizeFrac: [0.4, 0.16, 0.72], positionFrac: [0.21, 0.47, -0.06], material: 'fabric', note: 'seat' },
-      { name: 'back cushion left', shape: 'box', sizeFrac: [0.4, 0.3, 0.14], positionFrac: [-0.21, 0.68, 0.28], rotation: [0.15, 0, 0], material: 'fabric' },
-      { name: 'back cushion right', shape: 'box', sizeFrac: [0.4, 0.3, 0.14], positionFrac: [0.21, 0.68, 0.28], rotation: [0.15, 0, 0], material: 'fabric' },
+      { name: 'frame', shape: 'box', sizeFrac: [0.9, 0.35, 0.9], positionFrac: [0, 0.24, 0], bevel: 0.03, material: 'black fabric', note: 'the structure under the cushions' },
+      { name: 'back', shape: 'box', sizeFrac: [0.9, 0.65, 0.22], positionFrac: [0, 0.675, 0.39], bevel: 0.05, material: 'grey fabric' },
+      { name: 'arm left', shape: 'box', sizeFrac: [0.09, 0.6, 1], positionFrac: [-0.455, 0.42, 0], bevel: 0.045, material: 'grey fabric' },
+      { name: 'arm right', shape: 'box', sizeFrac: [0.09, 0.6, 1], positionFrac: [0.455, 0.42, 0], bevel: 0.045, material: 'grey fabric' },
+      { name: 'cushion left', shape: 'box', sizeFrac: [0.4, 0.16, 0.72], positionFrac: [-0.21, 0.47, -0.06], bevel: 0.05, material: 'grey fabric', note: 'seat' },
+      { name: 'cushion right', shape: 'box', sizeFrac: [0.4, 0.16, 0.72], positionFrac: [0.21, 0.47, -0.06], bevel: 0.05, material: 'grey fabric', note: 'seat' },
+      { name: 'back cushion left', shape: 'box', sizeFrac: [0.4, 0.3, 0.14], positionFrac: [-0.21, 0.68, 0.28], rotation: [0.15, 0, 0], bevel: 0.05, material: 'grey fabric' },
+      { name: 'back cushion right', shape: 'box', sizeFrac: [0.4, 0.3, 0.14], positionFrac: [0.21, 0.68, 0.28], rotation: [0.15, 0, 0], bevel: 0.05, material: 'grey fabric' },
       leg('foot front-left', -0.44, -0.38, 0.07, 0.02, 'dark wood'),
       leg('foot front-right', -0.44, 0.38, 0.07, 0.02, 'dark wood'),
       leg('foot rear-left', 0.44, -0.38, 0.07, 0.02, 'dark wood'),
@@ -139,10 +145,10 @@ export const CATALOG: CatalogSpec[] = [
     dims: { length: 1.0, width: 0.18, height: 2.06 },
     notes: ['slab 0.9×2.03 m — the standard interior leaf', 'handle at ~1.0 m; envelope depth includes its projection'],
     components: [
-      { name: 'slab', shape: 'box', sizeFrac: [0.9, 0.985, 0.32], positionFrac: [0, 0.497, 0], material: 'painted wood' },
-      { name: 'jamb left', shape: 'box', sizeFrac: [0.05, 1, 1], positionFrac: [-0.475, 0.5, 0], material: 'painted wood' },
-      { name: 'jamb right', shape: 'box', sizeFrac: [0.05, 1, 1], positionFrac: [0.475, 0.5, 0], material: 'painted wood' },
-      { name: 'head jamb', shape: 'box', sizeFrac: [0.95, 0.025, 1], positionFrac: [0, 0.988, 0], material: 'painted wood' },
+      { name: 'slab', shape: 'box', sizeFrac: [0.9, 0.985, 0.32], positionFrac: [0, 0.497, 0], bevel: 0.004, material: 'white painted wood' },
+      { name: 'jamb left', shape: 'box', sizeFrac: [0.05, 1, 1], positionFrac: [-0.475, 0.5, 0], material: 'white painted wood' },
+      { name: 'jamb right', shape: 'box', sizeFrac: [0.05, 1, 1], positionFrac: [0.475, 0.5, 0], material: 'white painted wood' },
+      { name: 'head jamb', shape: 'box', sizeFrac: [0.95, 0.025, 1], positionFrac: [0, 0.988, 0], material: 'white painted wood' },
       { name: 'handle', shape: 'cylinder', size: [0.018, 0.13, 0.018], positionFrac: [0.36, 0.5, -0.14], rotation: [Math.PI / 2, 0, 0], material: 'brushed steel' },
       { name: 'hinge top', shape: 'box', size: [0.012, 0.1, 0.06], positionFrac: [-0.45, 0.85, 0.32], material: 'steel' },
       { name: 'hinge bottom', shape: 'box', size: [0.012, 0.1, 0.06], positionFrac: [-0.45, 0.15, 0.32], material: 'steel' },
@@ -155,9 +161,10 @@ export const CATALOG: CatalogSpec[] = [
     components: [
       { name: 'base', shape: 'box', sizeFrac: [1, 0.07, 1], positionFrac: [0, 0.035, 0], material: 'aluminum' },
       { name: 'keyboard', shape: 'box', sizeFrac: [0.88, 0.012, 0.4], positionFrac: [0, 0.078, 0.26], material: 'black plastic' },
-      { name: 'trackpad', shape: 'box', sizeFrac: [0.4, 0.008, 0.26], positionFrac: [0, 0.075, -0.3], material: 'glass' },
-      { name: 'screen', shape: 'box', sizeFrac: [1, 0.96, 0.035], positionFrac: [0, 0.531, 0.375], rotation: [-0.26, 0, 0], material: 'aluminum' },
-      { name: 'display', shape: 'box', sizeFrac: [0.92, 0.85, 0.01], positionFrac: [0, 0.525, 0.36], rotation: [-0.26, 0, 0], material: 'display glass', note: 'the lit face' },
+      { name: 'trackpad', shape: 'box', sizeFrac: [0.4, 0.008, 0.26], positionFrac: [0, 0.075, -0.3], material: 'black glass' },
+      { name: 'hinge', shape: 'cylinder', size: [0.015, 0.3, 0.015], positionFrac: [0, 0.07, 0.42], rotation: [0, 0, Math.PI / 2], material: 'aluminum' },
+      { name: 'screen', shape: 'box', sizeFrac: [1, 0.96, 0.035], positionFrac: [0, 0.531, 0.375], rotation: [-0.26, 0, 0], bevel: 0.004, material: 'aluminum' },
+      { name: 'display', shape: 'box', sizeFrac: [0.92, 0.85, 0.01], positionFrac: [0, 0.525, 0.36], rotation: [-0.26, 0, 0], material: 'glossy black plastic', note: 'the lit face' },
     ],
   },
 ];
@@ -173,7 +180,8 @@ const MATERIALS: Record<string, string> = {
   aluminum: 'aluminum', aluminium: 'aluminum',
   glass: 'glass', leather: 'leather', fabric: 'fabric', velvet: 'velvet', marble: 'marble', granite: 'granite',
   concrete: 'concrete', plastic: 'plastic', ceramic: 'ceramic', gold: 'gold', silver: 'silver',
-  'carbon fiber': 'carbon fiber', wicker: 'wicker', rattan: 'rattan',
+  'carbon fiber': 'carbon fiber', wicker: 'wicker', rattan: 'rattan', canvas: 'canvas',
+  birch: 'birch', maple: 'maple', bronze: 'bronze', cork: 'cork',
 };
 
 /** Stated material in the utterance → overrides the entry's primary
@@ -189,6 +197,19 @@ export function statedMaterial(text: string, entry: CatalogSpec): { material: st
   const primary = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
   const material = MATERIALS[hit];
   return material === primary ? null : { material, replaced: primary };
+}
+
+/** Colors the renderer can actually resolve — keep in step with the
+    COLORS table in src/space/scene.ts. */
+const COLOR_WORDS = ['white', 'black', 'red', 'blue', 'green', 'golden', 'gold', 'silver', 'pink',
+  'orange', 'yellow', 'brown', 'grey', 'gray', 'cream', 'teal', 'navy'];
+const COLOR_LEAD = new RegExp(`^(?:${COLOR_WORDS.join('|')})\\s+`);
+
+/** Stated color in the utterance — recolors the components that use the
+    entry's primary material ('a blue sofa' → blue upholstery). */
+export function statedColor(text: string): string | null {
+  const hit = new RegExp(`\\b(${COLOR_WORDS.join('|')})\\b`).exec(text.toLowerCase());
+  return hit ? hit[1] : null;
 }
 
 export function statedDims(text: string, entry: CatalogSpec): Partial<Record<'length' | 'width' | 'height', number>> {
@@ -256,10 +277,20 @@ export function catalogGrounding(query: string, entry: CatalogSpec, stated: Part
   const g = blankGrounding(query);
   g.entity = { id: `catalog-${entry.concept}`, label: `${entry.label} (typical)`, kind: 'object' };
   const statedMat = statedMaterial(query, entry);
-  g.catalog = statedMat
-    ? { ...entry, components: entry.components.map((c) => c.material === statedMat.replaced
-        ? { ...c, material: statedMat.material, note: `${statedMat.material} — user stated` } : c) }
-    : entry;
+  const color = statedColor(query);
+  const counts = new Map<string, number>();
+  for (const c of entry.components) counts.set(c.material, (counts.get(c.material) ?? 0) + 1);
+  const primary = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  const effective = statedMat?.material ?? primary;
+  g.catalog = { ...entry, components: entry.components.map((c) => {
+    let material = c.material === primary ? effective : c.material;
+    let note = c.material === primary && statedMat ? `${statedMat.material} — user stated` : c.note;
+    if (color && material === effective && material !== color && !material.startsWith(`${color} `)) {
+      material = `${color} ${material.replace(COLOR_LEAD, '')}`;
+      note = `${color} — user stated`;
+    }
+    return material === c.material && note === c.note ? c : { ...c, material, note };
+  }) };
   g.status = 'ready';
   const prop = (key: 'length' | 'width' | 'height', v: number): GroundProperty => {
     const user = stated[key] !== undefined;
@@ -280,6 +311,7 @@ export function catalogGrounding(query: string, entry: CatalogSpec, stated: Part
     ...entry.notes,
     ...(Object.keys(stated).length ? [`Your stated dimensions override the typical values.`] : []),
     ...(statedMat ? [`${statedMat.replaced} → ${statedMat.material} on the primary parts — user stated.`] : []),
+    ...(color ? [`${color} on the primary parts — user stated.`] : []),
   ];
   return g;
 }
@@ -300,7 +332,8 @@ export function catalogObjects(g: Grounding): WorldObject[] {
     // height] — resolved to meters against the CURRENT envelope, so
     // stated/overridden dims rescale the profile too
     const profile = c.profile?.map(([r, y]) => [r * w, y * h] as [number, number]);
-    if (!c.size && !c.sizeFrac && !profile?.length) throw new Error(`catalog component "${c.name}" has no size`);
+    const path = c.pathFrac?.map(([x, y, z]) => [x * l, y * h, z * w] as [number, number, number]);
+    if (!c.size && !c.sizeFrac && !profile?.length && !path?.length) throw new Error(`catalog component "${c.name}" has no size`);
     const size = (c.size ?? c.sizeFrac?.map((f, j) => f * [l, h, w][j])
       ?? (() => { const r = Math.max(...profile!.map(([x]) => x)); const ys = profile!.map(([, y]) => y);
         return [r * 2, Math.max(...ys) - Math.min(...ys), r * 2]; })()) as [number, number, number];
@@ -315,7 +348,9 @@ export function catalogObjects(g: Grounding): WorldObject[] {
       form: {
         shape: c.shape, size, position,
         ...(c.rotation ? { rotation: c.rotation } : {}),
+        ...(c.bevel ? { bevel: c.bevel } : {}),
         ...(profile?.length ? { profile } : {}),
+        ...(path?.length ? { path } : {}),
       },
       groundingKeys: ['length', 'width', 'height'],
     };

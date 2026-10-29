@@ -4736,6 +4736,16 @@ console.log('\n═══ CATALOG — ordinary-concept knowledge ═══');
   try { catalogObjects(bad); } catch { threw = true; }
   ok('size-less component errors honestly', threw);
 
+  // stated color reaches the primary-material components
+  const blueSofa = catalogGrounding('a blue sofa', CATALOG.find((c: any) => c.concept === 'sofa'));
+  ok('stated color reaches upholstery', !!blueSofa.catalog?.components.some((c: any) => /blue/.test(c.material)));
+
+  // curved components — the mug handle is a tube path, not a flat band
+  const mugG = catalogGrounding('a mug', CATALOG.find((c: any) => c.concept === 'mug'));
+  const mugObjs = catalogObjects(mugG);
+  const handle = mugObjs.find((o: any) => /^handle/.test(o.name));
+  ok('mug handle is a curved tube', handle?.form?.shape === 'tube' && (handle.form.path?.length ?? 0) >= 3);
+
   // edit/command guards — catalog never hijacks edits or free mode
   ok('edit prefix does not catalog-build', catalogQuery('make it taller', emptyWorld(1)) === null);
   ok('existing subject does not catalog-build', catalogQuery('a chair', { ...emptyWorld(1), subject: 'x' }) === null);

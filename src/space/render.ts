@@ -652,7 +652,7 @@ export async function nodeGroup(T: THREE, n: SceneSpec['nodes'][number], spec: S
     const span = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
     if (Number.isFinite(span) && span > 0.01) {
       const disc = contactShadow(T, span * 1.12);
-      disc.position.set((box.max.x + box.min.x) / 2, 0.006 + Math.max(0, box.min.y), (box.max.z + box.min.z) / 2);
+      disc.position.set((box.max.x + box.min.x) / 2, box.min.y + 0.006, (box.max.z + box.min.z) / 2);
       group.add(disc);
     }
   }

@@ -1,6 +1,6 @@
 # Build benchmark — Phase 1 baseline
 
-Generated 2026-10-29T08:58:07.234Z · judge: gemini-3.1-flash-lite · deterministic renders, 4 fixed views/prompt (front/side/top/¾)
+Generated 2026-10-29T09:30:00.202Z · judge: disabled · deterministic renders, 4 fixed views/prompt (front/side/top/¾)
 
 **Scoring.** Silhouette IoU is fit-to-input where a single reference view exists (car photo, 747/Eiffel drawings) — labeled, **not** accuracy. No held-out reference views exist for any prompt, so the held-out accuracy column is honestly empty. VLM scores are 1–5 means over 3 samples per render across the 4 views (± = max spread within a view); they grade the build against the *prompt*, not a reference.
 
@@ -26,6 +26,18 @@ Generated 2026-10-29T08:58:07.234Z · judge: gemini-3.1-flash-lite · determinis
 | 18 | Mazda MX-5 (photo reference) | vehicle | accuracy harness | — | 0.97 | — | 1.00±0.00 | 1.25±0.00 | 1.00±0.00 | — | 2.25±0.00 | tier T2 · prior: width · single reference view — no held-out |
 | 19 | Boeing 747 (plan drawing) | vehicle | accuracy harness | — | 0.95 | — | 2.00±0.00 | 1.50±0.00 | 1.50±0.00 | — | 4.25±2.00 | planform · prior: height · single reference view — no held-out |
 | 20 | Eiffel Tower (elevation drawing) | landmark | accuracy harness | — | 0.78 | — | 1.00±0.00 | 1.00±0.00 | 1.00±0.00 | — | 4.00±0.00 | tower · prior: depth · single reference view — no held-out |
+| 21 | a Ferrari 488 Spider | vehicle | retrieval | 24 | — | — | — | — | — | — | — |  |
+| 22 | a 2024 Porsche Cayenne Coupe | vehicle | retrieval | 16 | — | — | — | — | — | — | — |  |
+| 23 | a Fender Stratocaster | instrument | retrieval | 20 | — | — | — | — | — | — | — |  |
+| 24 | a golden retriever | animal | approximation | 1 | — | — | — | — | — | — | — | assemble unavailable or spec rejected — generic single-part fallback |
+| 25 | Notre-Dame cathedral | building | retrieval | — | — | — | — | — | — | — | — | spec resolved, build emitted no objects — renders show prior-world state (stale canvas), not the entity |
+| 26 | a Shaker rocking chair | furniture | assemble/free | 7 | — | — | — | — | — | — | — | assemble path (no retrieval trigger on style+type noun) |
+| 27 | a saguaro cactus | plant | approximation | 1 | — | — | — | — | — | — | — | assemble unavailable or spec rejected — generic single-part fallback |
+| 28 | a trebuchet | mechanism | approximation | 1 | — | — | — | — | — | — | — | assemble unavailable or spec rejected — generic single-part fallback |
+| 29 | a Sopwith Camel biplane | aircraft | retrieval | 1 | — | — | — | — | — | — | — | retrieval resolved; constructor degraded to 1 generic part |
+| 30 | a Moai statue | artifact | approximation | 1 | — | — | — | — | — | — | — | assemble unavailable or spec rejected — generic single-part fallback |
+| 31 | a Nike Air Jordan 1 | product | retrieval | 1 | — | — | — | — | — | — | — | retrieval resolved; constructor degraded to 1 generic part |
+| 32 | a Viking longship | watercraft | approximation | 1 | — | — | — | — | — | — | — | assemble unavailable or spec rejected — generic single-part fallback |
 
 ## Per-category averages (VLM 1–5)
 
@@ -35,8 +47,18 @@ Generated 2026-10-29T08:58:07.234Z · judge: gemini-3.1-flash-lite · determinis
 | ordinary-other | 5 | 1.50 | 1.35 | 1.40 | 1.68 | 2.93 | 1.77 |
 | organic | 2 | 2.00 | 1.75 | 1.38 | 2.13 | 2.79 | 2.01 |
 | scene | 2 | 4.13 | 3.63 | 2.88 | 3.58 | 3.50 | 3.54 |
-| vehicle | 2 | 1.50 | 1.38 | 1.25 | — | 3.25 | 1.84 |
+| vehicle | 4 | 1.50 | 1.38 | 1.25 | — | 3.25 | 1.84 |
 | landmark | 1 | 1.00 | 1.00 | 1.00 | — | 4.00 | 1.75 |
+| instrument | 1 | — | — | — | — | — | — |
+| animal | 1 | — | — | — | — | — | — |
+| building | 1 | — | — | — | — | — | — |
+| furniture | 1 | — | — | — | — | — | — |
+| plant | 1 | — | — | — | — | — | — |
+| mechanism | 1 | — | — | — | — | — | — |
+| aircraft | 1 | — | — | — | — | — | — |
+| artifact | 1 | — | — | — | — | — | — |
+| product | 1 | — | — | — | — | — | — |
+| watercraft | 1 | — | — | — | — | — | — |
 
 ## Three worst categories
 
@@ -47,6 +69,7 @@ Generated 2026-10-29T08:58:07.234Z · judge: gemini-3.1-flash-lite · determinis
 ## What this does not measure
 
 - **Held-out silhouette accuracy** — no second reference views exist; fit-to-input IoU is reported only for the 3 harness builds and is not accuracy.
-- **Unscored axes** print "—" (VLM returned null, e.g. materials on untextured engineering meshes, or a failed sample set — check the run log for reduced sample counts).
-- **Image-refinement quality** — the hybrid path is provider-gated; the live drift-gate check is reported separately.
+- **Unscored axes** print "—" (VLM returned null, e.g. materials on untextured engineering meshes, or a failed sample set — check the run log for reduced sample counts). This run exhausted the judge model's **daily** free-tier quota (500 req/day, shared with `/api/imagine/assemble`) partway through the named-entity prompts — rows 21–32 carry build/rung/render evidence but mostly unscored VLM cells; rerun `--only` when quota resets to backfill.
+- **Image-refinement quality** — the hybrid path is provider-gated; the live drift-gate check is reported separately (image models are free-tier limit-0 on the configured key).
 - **Fit-to-input vs accuracy** — the fit column describes how closely a build follows its own input view; it says nothing about correctness elsewhere.
+- **Stale-canvas renders** — a 0-object build leaves the previous world in place, so its four "renders" show prior state, not the requested entity. The parts column is the honest signal there.

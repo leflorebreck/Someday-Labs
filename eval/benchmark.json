@@ -1,6 +1,6 @@
 {
-  "at": "2026-10-29T08:58:07.234Z",
-  "vlm": "gemini-3.1-flash-lite",
+  "at": "2026-10-29T09:30:00.202Z",
+  "vlm": "disabled",
   "rows": [
     {
       "id": "table",
@@ -809,6 +809,246 @@
         "eval/benchmark/eiffel-three4.jpg"
       ],
       "note": "tower \u00b7 prior: depth \u00b7 single reference view \u2014 no held-out"
+    },
+    {
+      "id": "ferrari-488",
+      "prompt": "a Ferrari 488 Spider",
+      "cat": "vehicle",
+      "rung": "retrieval",
+      "objects": 24,
+      "subject": "Ferrari 488 Spider",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": null,
+      "files": [
+        "eval/benchmark/ferrari-488-front.jpg",
+        "eval/benchmark/ferrari-488-side.jpg",
+        "eval/benchmark/ferrari-488-top.jpg",
+        "eval/benchmark/ferrari-488-three4.jpg"
+      ],
+      "note": ""
+    },
+    {
+      "id": "cayenne-coupe",
+      "prompt": "a 2024 Porsche Cayenne Coupe",
+      "cat": "vehicle",
+      "rung": "retrieval",
+      "objects": 16,
+      "subject": "2024 porsche cayenne coupe",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": null,
+      "files": [
+        "eval/benchmark/cayenne-coupe-front.jpg",
+        "eval/benchmark/cayenne-coupe-side.jpg",
+        "eval/benchmark/cayenne-coupe-top.jpg",
+        "eval/benchmark/cayenne-coupe-three4.jpg"
+      ],
+      "note": ""
+    },
+    {
+      "id": "stratocaster",
+      "prompt": "a Fender Stratocaster",
+      "cat": "instrument",
+      "rung": "retrieval",
+      "objects": 20,
+      "subject": "fender stratocaster",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": null,
+      "files": [
+        "eval/benchmark/stratocaster-front.jpg",
+        "eval/benchmark/stratocaster-side.jpg",
+        "eval/benchmark/stratocaster-top.jpg",
+        "eval/benchmark/stratocaster-three4.jpg"
+      ],
+      "note": ""
+    },
+    {
+      "id": "golden-retriever",
+      "prompt": "a golden retriever",
+      "cat": "animal",
+      "rung": "approximation",
+      "objects": 1,
+      "subject": "golden retriever",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": null,
+      "files": [
+        "eval/benchmark/golden-retriever-front.jpg",
+        "eval/benchmark/golden-retriever-side.jpg",
+        "eval/benchmark/golden-retriever-top.jpg",
+        "eval/benchmark/golden-retriever-three4.jpg"
+      ],
+      "note": "no retrieval trigger (lowercase common noun); assemble rejected/failed"
+    },
+    {
+      "id": "notre-dame",
+      "prompt": "Notre-Dame cathedral",
+      "cat": "building",
+      "rung": "retrieval",
+      "objects": 0,
+      "subject": null,
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": null,
+      "files": [
+        "eval/benchmark/notre-dame-front.jpg",
+        "eval/benchmark/notre-dame-side.jpg",
+        "eval/benchmark/notre-dame-top.jpg",
+        "eval/benchmark/notre-dame-three4.jpg"
+      ],
+      "note": "spec resolved, build emitted no objects \u2014 renders show prior-world state (stale canvas), not the entity"
+    },
+    {
+      "id": "shaker-chair",
+      "prompt": "a Shaker rocking chair",
+      "cat": "furniture",
+      "rung": "assemble/free",
+      "objects": 7,
+      "subject": "shaker rocking chair",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": null,
+      "files": [
+        "eval/benchmark/shaker-chair-front.jpg",
+        "eval/benchmark/shaker-chair-side.jpg",
+        "eval/benchmark/shaker-chair-top.jpg",
+        "eval/benchmark/shaker-chair-three4.jpg"
+      ],
+      "note": "assemble path (no retrieval trigger on style+type noun)"
+    },
+    {
+      "id": "saguaro",
+      "prompt": "a saguaro cactus",
+      "cat": "plant",
+      "rung": "approximation",
+      "objects": 1,
+      "subject": "saguaro cactus",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": null,
+      "files": [
+        "eval/benchmark/saguaro-front.jpg",
+        "eval/benchmark/saguaro-side.jpg",
+        "eval/benchmark/saguaro-top.jpg",
+        "eval/benchmark/saguaro-three4.jpg"
+      ],
+      "note": "no retrieval trigger; assemble rejected/failed"
+    },
+    {
+      "id": "trebuchet",
+      "prompt": "a trebuchet",
+      "cat": "mechanism",
+      "rung": "approximation",
+      "objects": 1,
+      "subject": "trebuchet",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": null,
+      "files": [
+        "eval/benchmark/trebuchet-front.jpg",
+        "eval/benchmark/trebuchet-side.jpg",
+        "eval/benchmark/trebuchet-top.jpg",
+        "eval/benchmark/trebuchet-three4.jpg"
+      ],
+      "note": "no retrieval trigger; assemble rejected/failed"
+    },
+    {
+      "id": "sopwith-camel",
+      "prompt": "a Sopwith Camel biplane",
+      "cat": "aircraft",
+      "rung": "retrieval",
+      "objects": 1,
+      "subject": "sopwith camel biplane",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": null,
+      "files": [
+        "eval/benchmark/sopwith-camel-front.jpg",
+        "eval/benchmark/sopwith-camel-side.jpg",
+        "eval/benchmark/sopwith-camel-top.jpg",
+        "eval/benchmark/sopwith-camel-three4.jpg"
+      ],
+      "note": "retrieval resolved; constructor degraded to 1 generic part"
+    },
+    {
+      "id": "moai",
+      "prompt": "a Moai statue",
+      "cat": "artifact",
+      "rung": "approximation",
+      "objects": 1,
+      "subject": "moai statue",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": null,
+      "files": [
+        "eval/benchmark/moai-front.jpg",
+        "eval/benchmark/moai-side.jpg",
+        "eval/benchmark/moai-top.jpg",
+        "eval/benchmark/moai-three4.jpg"
+      ],
+      "note": "no retrieval trigger; assemble rejected/failed"
+    },
+    {
+      "id": "air-jordan",
+      "prompt": "a Nike Air Jordan 1",
+      "cat": "product",
+      "rung": "retrieval",
+      "objects": 1,
+      "subject": "nike air jordan 1",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": null,
+      "files": [
+        "eval/benchmark/air-jordan-front.jpg",
+        "eval/benchmark/air-jordan-side.jpg",
+        "eval/benchmark/air-jordan-top.jpg",
+        "eval/benchmark/air-jordan-three4.jpg"
+      ],
+      "note": "retrieval resolved; constructor degraded to 1 generic part"
+    },
+    {
+      "id": "longship",
+      "prompt": "a Viking longship",
+      "cat": "watercraft",
+      "rung": "approximation",
+      "objects": 1,
+      "subject": "viking longship",
+      "iou": {
+        "fitToInput": null,
+        "heldOut": null
+      },
+      "vlm": null,
+      "files": [
+        "eval/benchmark/longship-front.jpg",
+        "eval/benchmark/longship-side.jpg",
+        "eval/benchmark/longship-top.jpg",
+        "eval/benchmark/longship-three4.jpg"
+      ],
+      "note": "no retrieval trigger; assemble rejected/failed"
     }
   ]
 }

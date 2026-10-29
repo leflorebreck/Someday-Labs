@@ -4,6 +4,11 @@ Status: **design for review — nothing here is implemented.** Phase 1 baseline
 (`docs/accuracy/benchmark.md`) drives the Phase 4 ordering; this document is the
 plan that consumes it.
 
+**Amended.** §1.4–1.5, §4.1 and §7 incorporate the domain-agnostic
+reference-driven-construction amendment, which **supersedes the earlier
+"named-product pipeline (vehicles first)" design — cars were an example;
+nothing in this document may be vehicle-specific.**
+
 ## 0. Invariant
 
 One input path, one spec, one gate. Every rung of resolution emits the same
@@ -117,6 +122,66 @@ Regression coverage: the two regressions the catalog guard already exposed
 (café-scene hijack, chair-motion hijack) become permanent acceptance fixtures
 for the parser's routing decisions.
 
+### 1.4 Reference-driven construction — domain-agnostic
+
+**One pipeline for any entity with obtainable references** — products,
+animals, plants, buildings, artifacts, vehicles, instruments, characters,
+historical objects. It sits *behind* the ladder: rung 4 (retrieval) and rung 5
+(model-proposed) both feed it; it is the construction lane a named or
+referencable entity enters once identity resolves. Nothing entity-class
+specific — the only variation is data and routing, never code paths.
+
+```
+entity → identity → scale anchors (retrieved) + refs (transient)
+      → method router → parametric+fit | image-to-3D | hybrid
+      → scale-anchor → orient → ground-align → Grounding spec → verify → build
+```
+
+1. **Exact identity first.** Resolve model/year/species/period ("a 2024
+   Porsche Cayenne Coupe", not "an SUV"). Ambiguous → likeliest reading,
+   assumption recorded in the spec's notices, one-click alternatives via the
+   existing `alternates` seam — never a blocking question.
+2. **Scale anchors tagged `retrieved`.** Height/length/mass/key proportions
+   come from retrieval (existing `resolveGrounding` evidence path extended to
+   dimensions where sources carry them). Multi-view reference images are
+   **transient inputs only — never cached, never redistributed**; sources are
+   recorded in the spec's source list.
+3. **Method router per entity, decided by measurement.** `structured/mechanical
+   → parametric + reference-fit`; `organic/complex → image-to-3D mesh`;
+   `mixed → hybrid`. **The routing table is loaded from the benchmark's
+   per-category scores** (a data file, regenerated from
+   `eval/benchmark.json`), not hardcoded rules — when a category's measured
+   method wins change, the router changes. The chosen method + reason is
+   logged on the spec (`resolutionLog`) and shown in the panel.
+4. **Scale-anchor every result.** Whatever the method emits is rescaled to
+   the retrieved envelope, oriented to canonical axes, ground-aligned (y-min
+   = 0). Anchoring runs inside `build-grounded` so a mis-scaled provider
+   result fails verification, not silently ships.
+
+### 1.5 Functional parts — articulation/affordance layer
+
+**Replaces the "parametric wheels and doors" sketch — fully data-driven.**
+
+- **Schema** (`src/core/articulation.ts`): `hinge | slider | wheel-axle |
+  joint-chain | deformable`, each carrying axis, range, pivot, and the
+  component ids it moves. Articulation lives on the spec as a
+  `functional[]` field, provenance-tagged like everything else.
+- **Category templates are data files** (`src/articulation/*.json`):
+  `vehicle.json`, `furniture.json`, `door-cabinet.json`, `animal-rig.json`,
+  `appliance.json` — each maps *detected part-name patterns* to affordances
+  (`/wheel|tire|rim/i → wheel-axle, axis x, ground-anchored`). **Adding a
+  domain means adding a template, not code.** Templates ship with confidence
+  thresholds; unmatched entities get zero affordances, not guessed ones.
+- **Mesh bodies keep collision proxies** and gain articulated sub-parts where
+  the template identifies them (the door on a retrieved cabinet mesh gets a
+  hinge; the mesh itself is not re-meshed).
+- **Honest capability matrix in the panel** — per object type, which
+  edit/physics ops apply: parametric parts get the full op set; mesh bodies
+  get transform/material/collision ops; articulated sub-parts get their
+  affordance ops only. The panel renders the matrix from the spec, so a user
+  sees "the door opens; the body doesn't re-shape" rather than discovering
+  it by dragging.
+
 ## 2. Phase 3 — learning and cohesive extension
 
 ### 2.1 Per-user learned library
@@ -226,21 +291,59 @@ reads as a closed cabinet from all angles (recog 1.0; shelves invisible
 behind side/back panels) despite passing envelope verification. Catalog
 geometry still needs per-entry review.
 
-## 4. Phase 5 — mesh provider spike (report only)
+## 4. Phase 5 — provider abstraction + mesh spike
 
-After Phase 4: run one image-to-3D provider on the benchmark's 5 worst prompts.
-Same rubric, plus latency + cost per build. Canonical-representation questions
-the spike must answer: single mesh object + collision proxy vs component graph;
-which intent ops survive (resize yes, component-rename no); physics-proxy
-derivation. **Recommend, don't integrate** — rung 6 stays flagged off.
+### 4.1 Provider abstraction (amended — promoted from "a rung" to an interface)
+
+**Add** `src/generation/mesh-provider.ts` — one `MeshProvider` interface the
+router's `image-to-3D` method and rung 6 share:
+
+```
+interface MeshProvider {
+  id: string;
+  capabilities: ('multi-view' | 'single-view' | 'text-to-3d')[];
+  estimateCost(req): { usd: number; latencyMs: number } | null;
+  render(req: MeshRequest): AsyncGenerator<MeshFrame>;   // progress → final mesh + collision proxy
+}
+```
+
+- **Swappable** — providers register like `VisualProvider`s do today;
+  selection prefers capability match then cost. No provider is hardcoded
+  into the pipeline.
+- **Every call logs** `{provider, method, latencyMs, costUsd?, status}`
+  to the resolution log — cost and latency are reported per build in the
+  benchmark.
+- **Failure falls to the next ladder rung**, never a broken build — a
+  provider error is just rung-6 verification failing; labeled
+  approximation still exists beneath it.
+
+### 4.2 Mesh spike (report only, unchanged scope)
+
+After Phase 4: run one image-to-3D provider through the abstraction on the
+benchmark's 5 worst prompts. Same rubric, plus latency + cost per build.
+Canonical-representation questions the spike must answer: single mesh object
++ collision proxy vs component graph; which intent ops survive; physics-proxy
+derivation; how articulation templates attach sub-parts to a mesh body.
+**Recommend, don't integrate** — rung 6 stays flagged off until reviewed.
+
+## 4A. IP policy — a decision flag, not a default
+
+The reference lane retrieves real products and landmarks. Policy: **badges,
+logos, and trademarked marks are never reproduced as generated geometry or
+texture** — a Ferrari build gets its silhouette, proportions, and livery
+*colors*; it does not get a prancing-horse mesh. The router strips
+mark-shaped components from retrieved specs and notes it ("marks omitted —
+IP policy") in the spec's notices. Whether to ever relax this is the
+owner's decision; the flag (`imagine.ip.marks = 'omit'`) is data, not baked
+behavior, and the default stays `omit` until decided.
 
 ## 5. Reuse / change / add — summary
 
 | | What |
 |---|---|
-| **Reuse** | `Grounding` spec + `verifyGrounding` + `build-grounded` ops (all rungs) · `catalogQuery` strict guard · `groundingQuery`/`resolveGrounding` retrieval · `/api/imagine/assemble` LLM seam · drift-gate `iou.ts` · `renderPasses` · `trisMask`/held-out scoring · `alternates`/`flashHint` for ambiguity · `commitNow`/undo hooks · chairAssembly/construct domains (unchanged rungs above them) |
-| **Change** | `engine.ts` routing → single `resolve()` entry · `origin` union gains `learned` · `commitNow` gains `maybePromote` · `beginGrounding` refresh path honors the constraints ledger · panel shows rung + reason |
-| **Add** | `src/core/resolve.ts` (ladder) · `src/core/scene-graph.ts` (compound parse + layout) · `src/core/library.ts` (learned store) · `WorldState.constraints` (ledger) · `src/accuracy/refine.ts` (closed loop) · `docs/accuracy/benchmark.md` consumption → generator ordering |
+| **Reuse** | `Grounding` spec + `verifyGrounding` + `build-grounded` ops (all rungs) · `catalogQuery` strict guard · `groundingQuery`/`resolveGrounding` retrieval · `/api/imagine/assemble` LLM seam · drift-gate `iou.ts` · `renderPasses` · `trisMask`/held-out scoring · `alternates`/`flashHint` for ambiguity · `commitNow`/undo hooks · chairAssembly/construct domains (unchanged rungs above them) · `VisualProvider` registration pattern for `MeshProvider` |
+| **Change** | `engine.ts` routing → single `resolve()` entry · `origin` union gains `learned` · `commitNow` gains `maybePromote` · `beginGrounding` refresh path honors the constraints ledger · panel shows rung + reason + capability matrix · method router reads its table from `eval/benchmark.json` — no hardcoded routing rules · Grounding spec gains `functional[]` (articulation) + `resolutionLog` |
+| **Add** | `src/core/resolve.ts` (ladder) · `src/core/scene-graph.ts` (compound parse + layout) · `src/core/library.ts` (learned store) · `WorldState.constraints` (ledger) · `src/accuracy/refine.ts` (closed loop) · `src/core/articulation.ts` + `src/articulation/*.json` (data-driven affordance templates) · `src/generation/mesh-provider.ts` (abstraction) · `docs/accuracy/benchmark.md` consumption → router table + generator ordering |
 
 ## 6. Explicitly out of scope
 
@@ -250,3 +353,25 @@ derivation. **Recommend, don't integrate** — rung 6 stays flagged off.
   fill it honestly, it falls through instead of extending the schema.
 - Eiffel taper tuning, threshold tuning on the benchmark — prohibited by the
   brief's held-out rule.
+- Trademark/badge/logo reproduction — `omit` by policy until the owner decides
+  otherwise (§4A).
+- Caching or redistributing reference images — transient inputs only (§1.4).
+
+## 7. Acceptance (amended)
+
+- **Benchmark stays broad** — the existing 20 prompts remain; 12 named-entity
+  prompts are added across 10 domains: Ferrari 488 Spider, 2024 Porsche
+  Cayenne Coupe (vehicle) · Fender Stratocaster (instrument) · golden
+  retriever (animal) · Notre-Dame (building) · Shaker rocking chair
+  (furniture) · saguaro cactus (plant) · trebuchet (mechanism) · Sopwith
+  Camel (aircraft) · Moai (artifact) · Air Jordan 1 (product) · Viking
+  longship (watercraft). *These are in `scripts/benchmark.mts` now; baseline
+  scores land in `eval/benchmark.json` / `docs/accuracy/benchmark.md`.*
+- **Per-domain report** — recognizability, proportion error vs retrieved
+  dims, latency, cost per build, and the router's chosen method per entity
+  (with its reason).
+- **Functional-edit verification** — "make it red / bigger / older" plus one
+  functional edit per domain (open the door, roll the wheel, unfold the
+  landing gear) behaves per the documented capability matrix.
+- The original 15-input acceptance set, learned-library roundtrip, ledger
+  survival, and provenance-non-upgrade checks all still apply.

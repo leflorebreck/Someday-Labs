@@ -16,7 +16,8 @@ const env = (k: string) => readFileSync('.env', 'utf8').match(new RegExp(`^${k}=
 const GEMINI = env('GEMINI_API_KEY');
 const VLM_MODEL = 'gemini-3.1-flash-lite';
 
-type Cat = 'ordinary-catalog' | 'ordinary-other' | 'organic' | 'scene' | 'vehicle' | 'landmark';
+type Cat = 'ordinary-catalog' | 'ordinary-other' | 'organic' | 'scene' | 'vehicle' | 'landmark'
+  | 'instrument' | 'animal' | 'building' | 'furniture' | 'plant' | 'mechanism' | 'aircraft' | 'artifact' | 'product' | 'watercraft';
 interface Prompt { id: string; text: string; cat: Cat; harness?: 'car' | '747' | 'eiffel' }
 const PROMPTS: Prompt[] = [
   { id: 'table', text: 'a wooden table', cat: 'ordinary-catalog' },
@@ -39,6 +40,20 @@ const PROMPTS: Prompt[] = [
   { id: 'car', text: 'Mazda MX-5 (photo reference)', cat: 'vehicle', harness: 'car' },
   { id: 'b747', text: 'Boeing 747 (plan drawing)', cat: 'vehicle', harness: '747' },
   { id: 'eiffel', text: 'Eiffel Tower (elevation drawing)', cat: 'landmark', harness: 'eiffel' },
+  // named-entity prompts — amendment #2, ≥6 domains, exercises the
+  // retrieval rung where groundingQuery fires and assemble elsewhere
+  { id: 'ferrari-488', text: 'a Ferrari 488 Spider', cat: 'vehicle' },
+  { id: 'cayenne-coupe', text: 'a 2024 Porsche Cayenne Coupe', cat: 'vehicle' },
+  { id: 'stratocaster', text: 'a Fender Stratocaster', cat: 'instrument' },
+  { id: 'golden-retriever', text: 'a golden retriever', cat: 'animal' },
+  { id: 'notre-dame', text: 'Notre-Dame cathedral', cat: 'building' },
+  { id: 'shaker-chair', text: 'a Shaker rocking chair', cat: 'furniture' },
+  { id: 'saguaro', text: 'a saguaro cactus', cat: 'plant' },
+  { id: 'trebuchet', text: 'a trebuchet', cat: 'mechanism' },
+  { id: 'sopwith-camel', text: 'a Sopwith Camel biplane', cat: 'aircraft' },
+  { id: 'moai', text: 'a Moai statue', cat: 'artifact' },
+  { id: 'air-jordan', text: 'a Nike Air Jordan 1', cat: 'product' },
+  { id: 'longship', text: 'a Viking longship', cat: 'watercraft' },
 ];
 const VIEWS = ['front', 'side', 'top', 'three4'] as const;
 

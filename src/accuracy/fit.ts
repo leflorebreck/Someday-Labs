@@ -577,9 +577,11 @@ export function tierLabel(opts: {
   const reasons: string[] = [];
   const priors = opts.priorFilledAxes ?? [];
   let tier: Tier = claimed;
-  if (claimed === 'T3' && priors.length) {
+  // prior-filled axes are recorded on every path — a photo caps at T2
+  // by construction but still owes the same unvalidated-depth reason
+  if (priors.length) {
     reasons.push(`prior-filled axes unvalidated: ${priors.join(', ')}`);
-    tier = 'T2';
+    if (claimed === 'T3') tier = 'T2';
   }
   if (opts.fit === null) reasons.push('no silhouette fit');
   else if (opts.fit < 0.9) reasons.push(`FIT ${opts.fit.toFixed(3)} < 0.90`);
@@ -588,8 +590,9 @@ export function tierLabel(opts: {
     if (opts.accuracy === null) reasons.push('held-out ACCURACY unavailable');
     else if (opts.accuracy < 0.85) reasons.push(`held-out ACCURACY ${opts.accuracy.toFixed(3)} < 0.85`);
   }
-  // every gate that failed below the claimed tier costs one more step
-  const gateFails = reasons.length - (claimed === 'T3' && priors.length ? 1 : 0);
+  // every gate that failed below the claimed tier costs one more step —
+  // the prior-filled note is the claim accounting, not another gate
+  const gateFails = reasons.length - (priors.length ? 1 : 0);
   if (gateFails > 0) tier = tier === 'T2' ? 'T1' : 'T2';
   return {
     tier, fit: opts.fit, accuracy: opts.accuracy,

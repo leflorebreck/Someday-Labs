@@ -5391,9 +5391,14 @@ console.log('\n═══ ACCURACY — Phase 2: silhouette extraction ═══')
       const pb = fit.tierLabel({ source: 'drawing', fit: 0.7, accuracy: null, views: 1, priorFilledAxes: ['depth'] });
       ok('tier: prior axis + low FIT → T1', pb.tier === 'T1' && pb.reasons.length >= 2);
       // a photo is already at the unvalidated cap — prior axes record
-      // but don't push it below T2
+      // the same reason the drawing path emits but don't drop below T2
       const pp = fit.tierLabel({ source: 'photo', fit: 0.92, accuracy: null, views: 1, priorFilledAxes: ['depth'] });
       ok('tier: photo prior axes stay T2', pp.tier === 'T2' && pp.priorFilledAxes[0] === 'depth');
+      ok('tier: photo records the same unvalidated reason', pp.reasons.some((r) => r === 'prior-filled axes unvalidated: depth')
+        && pa.reasons.some((r) => pp.reasons.includes(r)));
+      // and a failed gate on top still drops the photo to T1
+      const ppLow = fit.tierLabel({ source: 'photo', fit: 0.7, accuracy: null, views: 1, priorFilledAxes: ['depth'] });
+      ok('tier: photo prior axis + low FIT → T1', ppLow.tier === 'T1');
       const schema = fit.tierLabel({ source: 'photo', fit: 0.95, accuracy: null, views: 1, priorFilledAxes: ['width'], evals: 12, seed: 4, durationMs: 9 });
       ok('tier report schema complete', schema.tier === 'T2' && schema.priorFilledAxes[0] === 'width' && schema.evals === 12 && schema.seed === 4 && schema.durationMs === 9);
     }

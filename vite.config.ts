@@ -2,7 +2,8 @@ import react from '@vitejs/plugin-react'
 import { defineConfig, loadEnv, type Plugin } from 'vite'
 import type { IncomingMessage, ServerResponse } from 'node:http'
 import { writeFileSync } from 'node:fs'
-import { ASSEMBLY_INSTRUCTION, parseAssembly } from './src/core/assembly.ts'
+import { ASSEMBLY_INSTRUCTION, PROPOSE_INSTRUCTION, parseAssembly } from './src/core/assembly.ts'
+import { llmConfig, llmText, type LlmResult } from './src/generation/llm.ts'
 import { createCinematicHandlers } from './src/generation/cinematic-server.ts'
 import { groundResponse } from './src/generation/grounding-server.ts'
 
@@ -170,8 +171,8 @@ function imagineProxy(env: Record<string, string>): Plugin {
     `confidence: how sure the identity is what the user meant — lower it on ambiguous names.`
   const resolve = async (req: IncomingMessage, res: ServerResponse) => {
     if (req.method !== 'POST') return send(res, 405, { error: 'method not allowed' })
-    const rkey = env.IMAGINE_RESOLVE_KEY || process.env.IMAGINE_RESOLVE_KEY || key()
-    if (!rkey) return send(res, 503, { error: 'entity resolver is not connected' })
+    const cfg = llmConfig({ ...env, ...process.env }, 'RESOLVE')
+    if (!cfg.key) return send(res, 503, { error: 'entity resolver is not connected' })
     let utterance: string
     try {
       const body = JSON.parse(await readBody(req))
@@ -181,28 +182,17 @@ function imagineProxy(env: Record<string, string>): Plugin {
     if (resolveCache.has(utterance)) return send(res, 200, resolveCache.get(utterance))
     if (resolveCalls >= 60) return send(res, 429, { error: 'Session entity-resolution budget reached' })
     resolveCalls++
-    let upstream: Response | null = null
+    let upstream: LlmResult | null = null
     for (let attempt = 0; attempt < 3; attempt++) {
-      try {
-        const r = await fetch('https://generativelanguage.googleapis.com/v1beta/models/gemini-3.1-flash-lite:generateContent', {
-          method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': rkey },
-          body: JSON.stringify({ systemInstruction: { parts: [{ text: RESOLVE_INSTRUCTION }] }, contents: [{ role: 'user', parts: [{ text: utterance }] }],
-            generationConfig: { responseMimeType: 'application/json', temperature: 0.1, maxOutputTokens: 200 } }),
-          signal: AbortSignal.timeout(30000),
-        })
-        if (r.ok || (r.status < 500 && r.status !== 429) || attempt === 2) { upstream = r; break }
-        console.error(`[resolve] upstream HTTP ${r.status} — retrying`)
-      } catch (e) {
-        if (attempt === 2) throw e
-        console.error(`[resolve] ${(e as Error).message} — retrying`)
-      }
+      upstream = await llmText({ provider: cfg.provider, key: cfg.key, model: cfg.model, system: RESOLVE_INSTRUCTION,
+        user: utterance, jsonMode: true, temperature: 0.1, maxTokens: 200, timeoutMs: 30000 })
+      if (upstream.ok || (upstream.status < 500 && upstream.status !== 429 && upstream.status !== 0) || attempt === 2) break
+      console.error(`[resolve] ${upstream.error} — retrying`)
       await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)))
     }
-    if (!upstream) throw new Error('unreachable')
-    if (!upstream.ok) { console.error(`[resolve] upstream final HTTP ${upstream.status}`); return send(res, upstream.status, { error: 'Entity resolver unavailable' }) }
-    const data = await upstream.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] }
+    if (!upstream?.ok) { console.error(`[resolve] upstream final ${upstream?.error}`); return send(res, upstream?.status || 502, { error: 'Entity resolver unavailable' }) }
     let parsed: { identity?: unknown; class?: unknown; confidence?: unknown } | null = null
-    try { parsed = JSON.parse(data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '') } catch { parsed = null }
+    try { parsed = JSON.parse(upstream.text) } catch { parsed = null }
     const out = {
       identity: typeof parsed?.identity === 'string' && parsed.identity.trim() ? parsed.identity.trim() : null,
       class: typeof parsed?.class === 'string' ? parsed.class : null,
@@ -210,6 +200,48 @@ function imagineProxy(env: Record<string, string>): Plugin {
     }
     resolveCache.set(utterance, out)
     return send(res, 200, out)
+  }
+
+  // component-graph proposer — the generic spec→geometry compiler's
+  // model lane. Given a resolved entity + its REAL envelope, returns a
+  // validated component graph; the client scale-anchors and gates it
+  // through verifyGrounding. Own key/quota: IMAGINE_PROPOSE_*.
+  const proposeCache = new Map<string, unknown>()
+  let proposeCalls = 0
+  const propose = async (req: IncomingMessage, res: ServerResponse) => {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method not allowed' })
+    const cfg = llmConfig({ ...env, ...process.env }, 'PROPOSE')
+    if (!cfg.key) return send(res, 503, { error: 'component proposer is not connected' })
+    let body: { entity?: string; class?: string; dimensions?: Record<string, unknown>; dimsSource?: string; query?: string }
+    try { body = JSON.parse(await readBody(req)) } catch { return send(res, 400, { error: 'invalid request' }) }
+    if (typeof body.entity !== 'string' || !body.entity.trim() || body.entity.length > 200) return send(res, 400, { error: 'entity required' })
+    const dims = Object.entries(body.dimensions ?? {})
+      .filter(([, v]) => typeof v === 'number' && Number.isFinite(v as number) && (v as number) > 0)
+      .map(([k, v]) => `${k}: ${(v as number).toFixed(3)} m`).join(', ') || 'unspecified'
+    const user = `entity: ${body.entity.trim()}\nclass: ${body.class ?? 'object'}\ndimensions (${body.dimsSource ?? 'retrieved'}): ${dims}\noriginal request: ${typeof body.query === 'string' ? body.query.slice(0, 300) : body.entity.trim()}`
+    const cacheKey = `${cfg.provider}:${cfg.model}:${user}`
+    if (proposeCache.has(cacheKey)) return send(res, 200, proposeCache.get(cacheKey))
+    if (proposeCalls >= 20) return send(res, 429, { error: 'Session component-proposal budget reached' })
+    proposeCalls++
+    let upstream: LlmResult | null = null
+    for (let attempt = 0; attempt < 3; attempt++) {
+      upstream = await llmText({ provider: cfg.provider, key: cfg.key, model: cfg.model, system: PROPOSE_INSTRUCTION,
+        user, jsonMode: true, temperature: 0.35, maxTokens: 16000, timeoutMs: 90000 })
+      if (upstream.ok || (upstream.status < 500 && upstream.status !== 429 && upstream.status !== 0) || attempt === 2) break
+      console.error(`[propose] ${upstream.error} — retrying`)
+      await new Promise((r) => setTimeout(r, 1200 * (attempt + 1)))
+    }
+    if (!upstream?.ok) { console.error(`[propose] upstream final ${upstream?.error}`); return send(res, upstream?.status || 502, { error: 'Component proposer unavailable' }) }
+    let components
+    try { components = parseAssembly(JSON.parse(upstream.text), 400) } catch { components = null }
+    if (!components) {
+      writeFileSync('/tmp/propose-fail.json', upstream.text)
+      console.error('[propose] validation failed — raw at /tmp/propose-fail.json')
+      return send(res, 502, { error: 'Component proposal did not pass validation' })
+    }
+    const result = { components }
+    proposeCache.set(cacheKey, result)
+    return send(res, 200, result)
   }
 
   // cinematic seam — Runway image-to-video behind the same server-side
@@ -237,6 +269,7 @@ function imagineProxy(env: Record<string, string>): Plugin {
   const mount = (middlewares: { use: (path: string, fn: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void }) => {
     middlewares.use('/api/imagine/assemble', (req, res) => void assemble(req, res).catch((e) => { console.error('[assemble]', e); send(res, 502, { error: 'Product interpretation unavailable' }) }))
     middlewares.use('/api/imagine/resolve', (req, res) => void resolve(req, res).catch((e) => { console.error('[resolve]', e); send(res, 502, { error: 'Entity resolver unavailable' }) }))
+    middlewares.use('/api/imagine/propose', (req, res) => void propose(req, res).catch((e) => { console.error('[propose]', e); send(res, 502, { error: 'Component proposer unavailable' }) }))
     middlewares.use('/api/imagine/status', (req, res) => void status(req, res))
     middlewares.use('/api/imagine/cinematic/status', (req, res) => void cinematicStatus(req, res).catch((e) => { console.error('[cinematic]', e); send(res, 502, { error: 'Cinematic service unavailable' }) }))
     middlewares.use('/api/imagine/cinematic/task', (req, res) => void cinematicPoll(req, res).catch((e) => { console.error('[cinematic]', e); send(res, 502, { error: 'Cinematic service unavailable' }) }))

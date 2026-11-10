@@ -29,12 +29,15 @@ export interface Character extends Entity {
 }
 
 export interface ComponentForm {
-  shape: 'box' | 'cylinder' | 'sphere' | 'lathe' | 'tube' | 'ring' | 'extrusion' | 'silhouette' | 'fin';
+  shape: 'box' | 'cylinder' | 'sphere' | 'lathe' | 'tube' | 'ring' | 'extrusion' | 'silhouette' | 'fin' | 'loft';
   size: [number, number, number];
   position: [number, number, number];
   rotation?: [number, number, number];
   profile?: [number, number][];
   path?: [number, number, number][];
+  /** 'loft' — cross-section rings bottom→top: [y, w, d, x?, z?] where
+      w/d are the ellipse axes and x/z the ring center (default 0) */
+  sections?: number[][];
   bevel?: number;
   profileHoles?: [number, number][][];
   anchor?: [number, number, number];

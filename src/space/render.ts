@@ -242,6 +242,38 @@ export function geometryOf(T: THREE, p: Part): import('three').BufferGeometry {
       const pts = (p.profile ?? [[0.3, 0], [0.3, 1]]).map(([x, y]) => new T.Vector2(x, y));
       g = new T.LatheGeometry(pts, /^(stage|engine|interstage)-\d+$|^nose$/.test(p.name ?? '') ? 80 : 48); break;
     }
+    case 'loft': {
+      // elliptical rings stitched bottom→top — hulls, fuselages, torsos.
+      // sections: [y, w, d, x?, z?] — x/z shift the ring center for bends.
+      const secs = p.sections && p.sections.length >= 2 ? p.sections : [[0, 0.4, 0.4], [1, 0.4, 0.4]];
+      const N = 24, verts: number[] = [], idx: number[] = [];
+      for (const s of secs) {
+        const [y, w, d, x = 0, z = 0] = s;
+        for (let i = 0; i < N; i++) {
+          const t = (i / N) * Math.PI * 2;
+          verts.push(x + (w / 2) * Math.cos(t), y, z + (d / 2) * Math.sin(t));
+        }
+      }
+      for (let r = 0; r < secs.length - 1; r++)
+        for (let i = 0; i < N; i++) {
+          const a = r * N + i, b = r * N + ((i + 1) % N), c = (r + 1) * N + i, d2 = (r + 1) * N + ((i + 1) % N);
+          idx.push(a, c, b, b, c, d2);
+        }
+      // end caps — fans to each ring's centroid
+      for (const [ring, dir] of [[0, -1], [secs.length - 1, 1]] as const) {
+        const cy = verts.length / 3;
+        const s = secs[ring === 0 ? 0 : secs.length - 1];
+        verts.push(s[3] ?? 0, s[0], s[4] ?? 0);
+        for (let i = 0; i < N; i++) {
+          const a = (ring === 0 ? 0 : ring * N) + i, b = (ring === 0 ? 0 : ring * N) + ((i + 1) % N);
+          if (dir < 0) idx.push(cy, a, b); else idx.push(a, cy, b);
+        }
+      }
+      g = new T.BufferGeometry();
+      g.setAttribute('position', new T.Float32BufferAttribute(verts, 3));
+      g.setIndex(idx); g.computeVertexNormals();
+      break;
+    }
     case 'tube': g = new T.TubeGeometry(new T.CatmullRomCurve3((p.path ?? [[0, 0, 0], [0, 1, 0]]).map((v) => new T.Vector3(...v))), 48, p.radius ?? 0.01, 12, false); break;
     case 'ring': {
       const r = p.radius ?? 0.3, h = (p.height ?? 0.1) / 2, wall = Math.min(p.bevel ?? r * 0.12, r * 0.8);

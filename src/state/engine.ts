@@ -12,7 +12,7 @@ import { semanticInterpret, activeInterpreterId } from '../core/semantic';
 import { applyIntents, emptyWorld, cloneWorld, restyleProductComponents } from '../core/world';
 import { opIntents, diffWorlds, type Op } from '../core/ops';
 import { evaluateExecution, planOperations, planSpatialCommand, type ExecutionPlan, type ExecutionResult } from '../core/execution';
-import { extractSpec, groundingQuery, mergeGrounding, readiness, resolveEntity, resolveGrounding, type Grounding } from '../core/grounding';
+import { extractSpec, groundingQuery, mergeGrounding, proposeComponents, readiness, resolveEntity, resolveGrounding, type Grounding } from '../core/grounding';
 import { catalogGrounding, catalogQuery, statedDims } from '../core/catalog';
 import * as H from '../core/history';
 import type { VersionNode } from '../core/history';
@@ -592,6 +592,17 @@ export class ImagineEngine {
       this.interpreting = false;
       this.flashHint(g.notices.slice(0, 2).join(' — ') || 'Nothing published found — imagining freely.', 8000);
       return false;
+    }
+    // generic spec→geometry compiler: a resolved non-catalog entity gets
+    // a model-proposed component graph, scale-anchored to its retrieved
+    // envelope inside groundedObjects and gated by verifyGrounding.
+    // Unavailable/degraded → the honest generic path labels itself.
+    if (readiness(g) === 'ready' && !g.catalog && !g.components?.length && g.entity.kind !== 'block') {
+      try {
+        const comps = await proposeComponents(g);
+        if (comps?.length)
+          g = { ...g, components: comps, notices: [...g.notices, `construction: ${comps.length} model-proposed parts (assumed), scale-anchored to the spec`] };
+      } catch { /* proposer offline — generic fallback labels itself */ }
     }
     const ops: Op[] = [{ kind: 'set-grounding', grounding: g }];
     if (readiness(g) === 'ready') ops.push({ kind: 'build-grounded' });

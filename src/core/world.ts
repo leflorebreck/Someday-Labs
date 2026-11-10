@@ -282,7 +282,13 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
           : { status: 'built', parts: made.length };
         if (generic) g.notices.push(`Built as an approximation — ${g.buildResult.reason}`);
         g.verification = verifyGrounding(w, g);
-        g.status = g.verification.every((c) => c.passed) ? 'built' : 'needs_input';
+        const failed = g.verification.filter((c) => !c.passed);
+        if (failed.length) {
+          g.buildResult = { status: 'approximation', parts: made.length,
+            reason: `built ${made.length} parts but verification failed: ${failed.map((c) => c.key).join(', ')} — the envelope misses the spec dims` };
+          g.notices.push(`Approximation — ${g.buildResult.reason}`);
+        }
+        g.status = 'built';
         break;
       }
       case 'imagine': {

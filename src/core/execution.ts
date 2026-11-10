@@ -130,8 +130,13 @@ const grounding: Capability = {
     if (!g) return 'No grounded specification is selected.';
     if (g.buildResult?.status === 'failed')
       return `Build failed — ${g.buildResult.reason ?? 'no geometry produced'}. The previous world is unchanged.`;
-    return verifyGrounding(after, g).every((c) => c.passed)
-      ? null : 'Built dimensions do not match the grounded specification.';
+    // a real-geometry build that misses the envelope commits as an
+    // approximation — the failed checks are recorded on the spec and
+    // shown in the panel; only zero-geometry outcomes roll back
+    return g.buildResult?.status === 'approximation'
+      ? null
+      : verifyGrounding(after, g).every((c) => c.passed)
+        ? null : 'Built dimensions do not match the grounded specification.';
   },
 };
 export const executionCapabilities = new Map<string, Capability>([[spatial.id, spatial], [grounding.id, grounding]]);

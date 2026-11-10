@@ -26,6 +26,9 @@ export interface GroundResolution {
   // source rows mirror GroundSource; `data` is the raw upstream payload
   sources: { id: string; url: string; title: string; retrievedAt: string; license: string; attribution: string; role: 'manufacturer' | 'structured' | 'reference'; data: unknown }[];
   entity?: { id: string; label: string };
+  /** when set, the resolved entity's dimensions came from a different
+      (parent/sibling) record — labeled "from parent model", never silent */
+  dimsFrom?: { entity: { id: string; label: string }; relation: 'parent'; sourceIds: string[] };
   /** honest diagnostics: which upstream failed and how */
   errors?: string[];
 }
@@ -61,6 +64,7 @@ async function fetchJson(url: string, timeout = BUDGET_MS): Promise<unknown> {
 
 const cache = new Map<string, { t: number; res: GroundResolution }>();
 const CACHE_MS = 15 * 60 * 1000;
+const MISS_CACHE_MS = 5 * 60 * 1000;
 
 function src(id: string, url: string, title: string, license: string, attribution: string,
   role: 'manufacturer' | 'structured' | 'reference', data: unknown) {
@@ -116,9 +120,36 @@ async function resolveWikidata(query: string): Promise<GroundResolution | null> 
       };
     }
   }
-  // Identity confirmed, no published dims — the honest stop before
-  // inventing measurements. Sources stay on record; candidates surface
-  // as one-click alternates in the panel.
+  // Dims fallback rung 2 — the entity's own taxonomy: subclass-of (P279),
+  // part-of (P361), parent-taxon (P171). A "Porsche Cayenne Coupe" inherits
+  // "Porsche Cayenne" dims; the inheritance is labeled, never silent.
+  interface PClaim { mainsnak?: { datavalue?: { value?: { id?: string } } } }
+  const parentIds = ['P279', 'P361', 'P171'].flatMap((prop) => {
+    const cl = claims[prop] as PClaim[] | undefined;
+    return (cl ?? []).map((c) => c.mainsnak?.datavalue?.value?.id).filter((id): id is string => !!id);
+  }).slice(0, 3);
+  for (const pid of parentIds) {
+    const pUrl = `https://www.wikidata.org/wiki/Special:EntityData/${pid}.json`;
+    const pEnt = await fetchJson(pUrl).catch(() => null) as { entities?: Record<string, { claims?: Record<string, unknown>; labels?: { en?: { value: string } }; sitelinks?: Record<string, { title: string }> }> } | null;
+    const p = pEnt?.entities?.[pid];
+    if (!p?.claims) continue;
+    const pLabel = p.labels?.en?.value ?? pid;
+    const pDims = p.claims.P2043 && p.claims.P2049;
+    const pLink = p.sitelinks?.enwiki?.title;
+    const pSources = [src(`wikidata-${pid}`, pUrl, `Wikidata: ${pLabel}`, 'CC0', 'Wikidata contributors', 'structured', { claims: p.claims })];
+    if (!pDims && pLink) {
+      const wp = await wikitextFor(pLink).catch(() => null);
+      if (wp && hasRealDims(wp.wikitext)) pSources.push(src(`enwiki-${pLink}`, wp.url, `Wikipedia: ${pLink}`, 'CC BY-SA 4.0', 'Wikipedia contributors', 'reference', { wikitext: wp.wikitext.slice(0, 80000) }));
+    }
+    if (pSources.length < 2 && !pDims) continue;
+    return {
+      status: 'resolved', query, kind: isCar ? 'car' : 'object', candidates: [candidates[0]],
+      entity: { id: pick.id, label: pick.label }, sources: [...sources, ...pSources],
+      dimsFrom: { entity: { id: pid, label: pLabel }, relation: 'parent', sourceIds: pSources.map((s) => s.id) },
+    };
+  }
+  // Identity confirmed, no published dims anywhere up the chain — the
+  // client fills class-typical values, honestly assumed.
   return {
     status: 'identity', query, kind: isCar ? 'car' : 'object', candidates,
     entity: { id: pick.id, label: pick.label }, sources,
@@ -150,6 +181,12 @@ async function resolveBlock(query: string): Promise<GroundResolution | null> {
 // infobox dims take several shapes — "|length=127", "|length m=5.71"
 // (aircraft/ships), "|body diameter=". Unit/adjective tails are allowed.
 const HAS_DIMS = /^\s*\|\s*(?:length|width|height|diameter|elevation|architectural|height_\w+)(?:_\w+|\s+\w+)?\s*=\s*\S/im;
+// a parent/class article only counts as a dims donor when it carries at
+// least two distinct dimensional fields — a lone "| width = 210" in a
+// comparison table is not a size record
+const hasRealDims = (wt: string) =>
+  ['length', 'width', 'height', 'wheelbase', 'diameter', 'elevation']
+    .filter((f) => new RegExp(`^\\s*\\|\\s*${f}(?:_\\w+|\\s+\\w+)?\\s*=\\s*\\S`, 'im').test(wt)).length >= 2;
 
 // api.php wobbles under load; index.php?action=raw serves the same
 // wikitext and stays up. Shared retry/serialization via fetchText.
@@ -238,9 +275,13 @@ export async function resolveGrounded(query: string): Promise<GroundResolution> 
   const cached = cache.get(query.toLowerCase());
   if (cached && Date.now() - cached.t < CACHE_MS) return cached.res;
   const res = await resolveGroundedUncached(query);
-  // only successful resolves deserve a cache entry — a failure during an
-  // upstream wobble must self-heal on the next ask, not pin for 15 min
-  if (res.status === 'resolved' || res.status === 'ambiguous') cache.set(query.toLowerCase(), { t: Date.now(), res });
+  // resolved/ambiguous/identity pin for the full TTL — they're stable
+  // upstream facts. a clean not_found pins briefly; anything carrying
+  // errors stays uncached so an upstream wobble self-heals on re-ask.
+  if (res.status === 'resolved' || res.status === 'ambiguous' || res.status === 'identity')
+    cache.set(query.toLowerCase(), { t: Date.now(), res });
+  else if (res.status === 'not_found' && !res.errors?.length)
+    cache.set(query.toLowerCase(), { t: Date.now() - (CACHE_MS - MISS_CACHE_MS), res });
   return res;
 }
 
@@ -263,14 +304,47 @@ async function resolveGroundedUncached(query: string): Promise<GroundResolution>
     const k = q.split(/\s+/).length;
     (levels.get(k) ?? levels.set(k, []).get(k)!).push(q);
   }
-  for (let len = words.length - 1; len >= 2; len--)
+  for (let len = words.length - 1; len >= 1; len--)
     for (let i = 0; i + len <= words.length; i++) {
       const v = words.slice(i, i + len).join(' ');
       if (!variants.includes(v)) (levels.get(len) ?? levels.set(len, []).get(len)!).push(v);
     }
+  // rate cap — a long query explodes combinatorially; cap the variant
+  // count per level and overall so the ladder can't stampede upstream
+  const capped = [...levels.entries()].sort((a, b) => b[0] - a[0])
+    .flatMap(([, qs]) => qs.slice(0, 4))
+    .slice(0, 14);
+  const levelGroups = new Map<number, string[]>();
+  for (const q of capped) {
+    const k = q.split(/\s+/).length;
+    (levelGroups.get(k) ?? levelGroups.set(k, []).get(k)!).push(q);
+  }
   const bail = () => new Promise<null>((s) => { setTimeout(() => s(null), Math.max(0, TOTAL_MS - (Date.now() - t0))) });
+  // A confirmed identity outranks a shorter disjoint resolve, and a
+  // resolved hit BELOW the identity's span can donate its dimensions —
+  // "Porsche Cayenne Coupe" inherits "Porsche Cayenne" dims as a parent.
+  // The donation requires a strict word-prefix match on the identity's
+  // label or query so "Nike Air" never parents "Air Jordan".
+  const isPrefix = (child: string, parent: string) =>
+    child.toLowerCase() === parent.toLowerCase() || child.toLowerCase().startsWith(`${parent.toLowerCase()} `);
+  const asParent = (id: GroundResolution, parent: GroundResolution): GroundResolution => ({
+    ...id, status: 'resolved', kind: parent.kind ?? id.kind,
+    sources: [...id.sources, ...parent.sources],
+    dimsFrom: { entity: parent.entity ?? { id: parent.query, label: parent.query }, relation: 'parent',
+      sourceIds: parent.sources.map((s) => s.id) },
+  });
+  // an entity the user actually named has its whole label inside the
+  // query's words — 'Air Jordan' ⊆ "nike air jordan 1", 'Nike Air Max'
+  // doesn't ('max' was never asked for). Rank competing hits by it.
+  const qWords = new Set(words.map((x) => x.toLowerCase()));
+  const coverage = (h: GroundResolution) => {
+    const lw = (h.entity?.label ?? '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+    return lw.length ? lw.filter((x) => qWords.has(x)).length / lw.length : 0;
+  };
+  const best = (hs: GroundResolution[]) =>
+    hs.reduce<GroundResolution | null>((a, b) => !a || coverage(b) > coverage(a) ? b : a, null);
   let identityHit: GroundResolution | null = null;
-  for (const qs of [...levels.values()].sort((a, b) => b[0].split(/\s+/).length - a[0].split(/\s+/).length)) {
+  for (const qs of [...levelGroups.values()].sort((a, b) => b[0].split(/\s+/).length - a[0].split(/\s+/).length)) {
     if (Date.now() - t0 > TOTAL_MS) break;
     const hits = (await Promise.all(qs.map(async (q) => {
       // Wikidata and Wikipedia race per variant — either may hold the spec.
@@ -282,9 +356,14 @@ async function resolveGroundedUncached(query: string): Promise<GroundResolution>
       if (wp.status === 'rejected') errors.push(`wikipedia: ${(wp.reason as Error).message}`);
       return [wd, wp].flatMap((r) => (r.status === 'fulfilled' && r.value ? [r.value] : []));
     }))).flat();
-    identityHit ??= hits.find((h) => h.status === 'identity') ?? null;
-    if (identityHit) return identityHit;
-    const resolved = hits.find((h) => h.status === 'resolved' || h.status === 'ambiguous');
+    const identity = best(hits.filter((h) => h.status === 'identity'));
+    const resolved = best(hits.filter((h) => h.status === 'resolved' || h.status === 'ambiguous'));
+    const id: GroundResolution | null = identity ?? identityHit;
+    if (resolved && id) {
+      const lbl = resolved.entity?.label ?? resolved.query;
+      if (isPrefix(id.entity?.label ?? id.query, lbl) || isPrefix(id.query, lbl)) return asParent(id, resolved);
+    }
+    if (id) { identityHit ??= id; continue; }
     if (resolved) return resolved;
   }
   if (identityHit) return identityHit;

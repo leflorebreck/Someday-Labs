@@ -51,7 +51,25 @@ export function GroundingPanel({ engine, g }: { engine: ImagineEngine; g: Ground
           : g.status === 'built' ? 'built' : ready ? 'ready' : 'needs input'}</span>
         <button aria-label="collapse spec panel" onClick={() => setOpen(false)}>—</button>
       </header>
+      {g.dimsSource && (
+        <div className={`ground-dims ${g.dimsSource}`} data-testid="ground-dims-source">
+          dimensions · {g.dimsSource === 'exact' ? 'this entity’s published values'
+            : g.dimsSource === 'parent' ? `from parent model — ${g.dimsFrom?.entity.label ?? 'parent entity'}`
+            : g.dimsSource === 'class' ? 'class-typical values (assumed)'
+            : 'stated by you'}
+        </div>
+      )}
       {g.notices.map((n, i) => <div className="ground-notice" key={i}>{n}</div>)}
+      {g.candidates.filter((c) => c.id !== g.entity.id).length > 0 && (
+        <section className="ground-alternates" data-testid="ground-alternates">
+          <h4>{g.properties.length ? 'alternates' : 'did you mean'}</h4>
+          {g.candidates.filter((c) => c.id !== g.entity.id).slice(0, 4).map((c) => (
+            <button key={c.id} className="ground-alt" onClick={() => engine.type(c.label)}>
+              {c.label}<span>{c.description}</span>
+            </button>
+          ))}
+        </section>
+      )}
       <section className="ground-props">
         {g.properties.map((p) => <Row key={p.key} p={p} onOverride={(v) => {
           try { set(overrideGrounding(g, p.key, v), `override ${p.label}`) } catch (e) { /* keep editing */ void e }

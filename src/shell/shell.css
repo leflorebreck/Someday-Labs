@@ -453,6 +453,12 @@
 .ground-source { display: flex; flex-direction: column; }
 .ground-source a { color: #8fc4f0; text-decoration: none; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ground-source span { color: var(--fg-2); font-size: var(--t-10); font-family: var(--font-mono); }
+.ground-dims { font: 500 var(--t-10)/1 var(--font-mono); color: var(--fg-2); padding: 2px 0; }
+.ground-dims.parent, .ground-dims.class { color: #d8b45a; }
+.ground-alternates h4 { margin: var(--s-1) 0; font: 600 var(--t-11)/1 var(--font-mono); color: var(--fg-2); text-transform: uppercase; letter-spacing: .08em; }
+.ground-alt { display: flex; flex-direction: column; align-items: flex-start; width: 100%; padding: 4px 6px; margin-bottom: 2px; border-radius: 6px; border: 1px solid rgba(255,255,255,.1); background: rgba(255,255,255,.04); color: var(--fg-0); font: 500 var(--t-11)/1.3 var(--font-sans); cursor: pointer; text-align: left; }
+.ground-alt:hover { background: rgba(255,255,255,.09); }
+.ground-alt span { color: var(--fg-2); font-size: var(--t-10); font-family: var(--font-mono); }
 .ground-verify div.ok { color: #7dd492; font-size: var(--t-11); font-family: var(--font-mono); }
 .ground-verify div.bad { color: #e8836f; font-size: var(--t-11); font-family: var(--font-mono); }
 .ground-panel footer { display: flex; gap: var(--s-1); }

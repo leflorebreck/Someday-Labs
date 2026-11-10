@@ -122,6 +122,11 @@ export function transformedBounds(f: NonNullable<WorldObject['form']>, n: FormTr
     lo[i] = Math.min(...f.path.map((p) => p[i])) - f.size[0] / 2;
     hi[i] = Math.max(...f.path.map((p) => p[i])) + f.size[0] / 2;
   }
+  if (f.shape === 'loft' && f.sections?.length) {
+    lo[1] = Math.min(...f.sections.map((s) => s[0])); hi[1] = Math.max(...f.sections.map((s) => s[0]));
+    lo[0] = Math.min(...f.sections.map((s) => (s[3] ?? 0) - s[1] / 2)); hi[0] = Math.max(...f.sections.map((s) => (s[3] ?? 0) + s[1] / 2));
+    lo[2] = Math.min(...f.sections.map((s) => (s[4] ?? 0) - s[2] / 2)); hi[2] = Math.max(...f.sections.map((s) => (s[4] ?? 0) + s[2] / 2));
+  }
   const [rx, ry, rz] = f.rotation ?? [0, 0, 0];
   const points = [lo[0], hi[0]].flatMap((x0) => [lo[1], hi[1]].flatMap((y0) => [lo[2], hi[2]].map((z0) => {
     // Three's default XYZ Euler applies Z, then Y, then X to a vector.

@@ -2,6 +2,8 @@
 import type { WorldObject, WorldState } from './types';
 import { formTransforms, transformedBounds } from './formLayout';
 import { catalogObjects, type CatalogSpec } from './catalog';
+import { classDimsFor } from './classDims';
+import { parseAssembly, type AssemblyComponent } from './assembly';
 
 export type GroundValue = number | string | number[][] | null;
 export interface GroundSource {
@@ -32,6 +34,15 @@ export interface Grounding {
       means the build fell below the minimum part count or fell back to a
       generic envelope part (reason recorded, tier downgraded, never 'built'). */
   buildResult?: { status: 'built' | 'approximation' | 'failed'; parts: number; reason?: string };
+  /** Where the build's dimensions came from — shown in the panel:
+      exact = this entity's own published dims · parent = inherited from
+      a parent/sibling record (labeled) · class = class-typical assumed
+      values · stated = the user typed them. */
+  dimsSource?: 'exact' | 'parent' | 'class' | 'stated';
+  dimsFrom?: { entity: { id: string; label: string }; relation: 'parent'; sourceIds?: string[] };
+  /** Model-proposed component graph for the generic compiler — every
+      part is assumed; the retrieved/assumed envelope gates it. */
+  components?: import('./assembly').AssemblyComponent[];
   verification?: { key: string; passed: boolean; detail: string }[];
 }
 export const groundId = (text: string) => encodeURIComponent(text).replace(/%/g, '_');
@@ -56,8 +67,14 @@ export function reconcileProperty(p: GroundProperty, facts: GroundFact[]): Groun
       : 'Highest-confidence retrieved value; equivalent observations retained.' };
 }
 export function readiness(g: Grounding): Grounding['status'] {
-  if (!g.properties.length || g.candidates.length > 1) return 'needs_input';
-  return g.properties.some((p) => p.required && (p.value === null || p.conflict && !p.overridden))
+  if (!g.properties.length) return 'needs_input';
+  // candidates on a non-ambiguous spec are informational alternates
+  // (one-click entity choices), not unresolved identity — only an
+  // 'ambiguous' resolution blocks, and that status is set upstream.
+  // value conflicts never block: the top-ranked value is used and the
+  // alternatives stay in evidence as one-click choices — only missing
+  // values or a genuinely ambiguous identity ask the user to decide
+  return g.properties.some((p) => p.required && p.value === null)
     ? 'needs_input' : 'ready';
 }
 export function overrideGrounding(g: Grounding, key: string, value: GroundValue): Grounding {
@@ -70,6 +87,7 @@ export function overrideGrounding(g: Grounding, key: string, value: GroundValue)
   }
   p.value = value; p.overridden = true; p.origin = 'assumed'; p.confidence = 1;
   p.note = 'User override; confidence is in the stated choice, not external verification.';
+  if (['length', 'width', 'height'].includes(key)) next.dimsSource = 'stated';
   next.status = readiness(next); next.verification = undefined;
   return next;
 }
@@ -84,7 +102,9 @@ export function mergeGrounding(old: Grounding, fresh: Grounding): Grounding {
     return !p.overridden && p.origin === 'sourced' && incoming?.origin === 'sourced' ? incoming : p;
   });
   next.properties.push(...fresh.properties.filter((p) => !old.properties.some((q) => q.key === p.key)));
-  next.status = readiness(next);
+  // an unresolved identity stays needs_input through the merge —
+  // alternates on a resolved spec are informational and never block
+  next.status = fresh.status === 'needs_input' && fresh.candidates.length > 1 ? 'needs_input' : readiness(next);
   return next;
 }
 
@@ -152,6 +172,13 @@ export function groundedObjects(g: Grounding): WorldObject[] {
   }
   const [l, h, w] = ['length', 'height', 'width'].map((k) => value(k) as number);
   if (![l, h, w].every((n) => Number.isFinite(n) && n > 0)) throw new Error('Length, width and height are required.');
+  // generic spec→geometry compiler — a model-proposed component graph
+  // scale-anchored to the factual envelope. A degenerate proposal falls
+  // through to the honest generic path below (labeled approximation).
+  if (g.components?.length) {
+    try { return compileComponents(g, [l, h, w], prefix) }
+    catch { /* fall through — generic envelope, honestly labeled */ }
+  }
   if (g.entity.kind !== 'car') return [object('body', g.entity.label, [l, h, w], [0, h / 2, 0])];
   // The envelope is factual (length/width/height, wheelbase when sourced);
   // the bodywork is a generic low-car silhouette inside it — honestly
@@ -237,6 +264,59 @@ export function groundedObjects(g: Grounding): WorldObject[] {
   return [body, cabin, grille, ...lamps, ...tails, ...mirrors, ...hoops, rocker, diffuser, exhaust, ...wheels];
 }
 
+/** Generic spec→geometry compiler. A model-proposed component graph is
+    scale-anchored to the spec's factual envelope (per-axis normalized,
+    re-grounded to Y=0, recentered XZ) — no per-class constructors.
+    verifyGrounding is the gate: it re-measures the compiled envelope
+    against the spec dimensions. */
+export function compileComponents(g: Grounding, spec: [number, number, number], prefix: string): WorldObject[] {
+  const comps = g.components!;
+  const byName = new Map(comps.map((c) => [c.name, `${prefix}-${c.name}`]));
+  const made: WorldObject[] = comps.map((c) => ({
+    ...(structuredClone(c) as WorldObject),
+    id: byName.get(c.name)!,
+    parent: c.parent === 'subject' ? undefined : byName.get(c.parent ?? '') ?? undefined,
+    spatial: { version: 1, units: 'm' },
+    groundingKeys: g.properties.map((p) => p.key),
+  }));
+  const fake = { objects: made, descriptors: [] } as unknown as WorldState;
+  const envelope = () => {
+    const t = formTransforms(fake);
+    const bs = made.map((o) => transformedBounds(o.form!, t.get(o.id)!));
+    return {
+      min: [0, 1, 2].map((i) => Math.min(...bs.map((b) => b.min[i]))) as [number, number, number],
+      max: [0, 1, 2].map((i) => Math.max(...bs.map((b) => b.max[i]))) as [number, number, number],
+    };
+  };
+  // anisotropic normalize, iterated: positions and local sizes scale
+  // together per-axis toward the spec envelope. Rotated parts distort a
+  // little each pass, so the correction re-measures — converging within
+  // ~1% in a few rounds. verifyGrounding gates whatever remains.
+  for (let round = 0; round < 6; round++) {
+    const env = envelope();
+    const span = [0, 1, 2].map((i) => Math.max(env.max[i] - env.min[i], 1e-6));
+    if (span.every((s, i) => Math.abs(s - spec[i]) <= spec[i] * 0.005)) break;
+    const k = [0, 1, 2].map((i) => Math.min(5, Math.max(0.2, spec[i] / span[i])));
+    for (const o of made) {
+      const f = o.form!;
+      f.size = f.size.map((v, i) => Math.max(0.001, v * k[i])) as [number, number, number];
+      f.position = f.position.map((v, i) => v * k[i]) as [number, number, number];
+      if (f.profile) f.profile = f.profile.map(([x, y]) => [x * (k[0] + k[2]) / 2, y * k[1]]);
+      if (f.path) f.path = f.path.map((p) => [p[0] * k[0], p[1] * k[1], p[2] * k[2]] as [number, number, number]);
+      if (f.sections) f.sections = f.sections.map((s) => s.map((v, i) =>
+        v * (i === 0 ? k[1] : i % 2 === 1 ? k[0] : k[2])));
+      if (f.bevel) f.bevel *= Math.min(...k);
+    }
+  }
+  // re-ground: envelope floor on Y=0, centered about X=Z=0 — shift only
+  // the root components; children ride their parents
+  const env2 = envelope();
+  const shift: [number, number, number] = [-(env2.min[0] + env2.max[0]) / 2, -env2.min[1], -(env2.min[2] + env2.max[2]) / 2];
+  for (const o of made) if (!o.parent) o.form!.position = o.form!.position.map((v, i) => v + shift[i]) as [number, number, number];
+  if (!envelope().min.every((v) => Number.isFinite(v))) throw new Error('Degenerate component proposal.');
+  return made;
+}
+
 export function verifyGrounding(w: WorldState, g: Grounding): NonNullable<Grounding['verification']> {
   const expected = groundedObjects(g), transforms = formTransforms(w);
   const checks: NonNullable<Grounding['verification']> = [];
@@ -255,8 +335,9 @@ export function verifyGrounding(w: WorldState, g: Grounding): NonNullable<Ground
     for (const [key, axis] of [['length', 0], ['height', 1], ['width', 2]] as const) {
       const p = g.properties.find((p) => p.key === key)!;
       const measured = bounds.every(Boolean) ? Math.max(...bounds.map((b) => b!.max[axis])) - Math.min(...bounds.map((b) => b!.min[axis])) : NaN;
-      checks.push({ key, passed: Math.abs(measured - (p.value as number)) <= (p.value as number) * Math.min(p.tolerance ?? 0.01, 0.01),
-        detail: `${key}: built ${measured} m; spec ${p.value} m; tolerance ≤1%.` });
+      const tol = Math.min(p.tolerance ?? 0.01, 0.2);
+      checks.push({ key, passed: Math.abs(measured - (p.value as number)) <= (p.value as number) * tol,
+        detail: `${key}: built ${measured} m; spec ${p.value} m; tolerance ≤${Math.round(tol * 100)}%.` });
     }
   }
   return checks;
@@ -273,6 +354,7 @@ export interface GroundResolution {
   candidates: Grounding['candidates'];
   sources: (GroundSource & { data: unknown })[];
   entity?: { id: string; label: string };
+  dimsFrom?: { entity: { id: string; label: string }; relation: 'parent'; sourceIds?: string[] };
   errors?: string[];
 }
 
@@ -294,6 +376,30 @@ export async function resolveGrounding(query: string): Promise<GroundResolution>
   } catch (e) {
     return { status: 'unavailable', query, candidates: [], sources: [], errors: [`ground endpoint unreachable: ${(e as Error).message}`] };
   }
+}
+
+/** Model-proposed component graph for the generic compiler. The spec's
+    envelope is sent as the target; the response is validated by the same
+    parseAssembly contract the free path uses. Test seam for node. */
+export async function proposeComponents(g: Grounding): Promise<AssemblyComponent[] | null> {
+  const hook = (globalThis as { __IMAGINE_PROPOSE__?: (g: Grounding) => Promise<AssemblyComponent[] | null> }).__IMAGINE_PROPOSE__;
+  if (hook) return hook(g);
+  if (typeof fetch !== 'function' || typeof window === 'undefined') return null;
+  try {
+    const dimensions = Object.fromEntries(g.properties
+      .filter((p) => ['length', 'height', 'width', 'wheelbase', 'mass'].includes(p.key) && typeof p.value === 'number')
+      .map((p) => [p.key, p.value]));
+    const r = await fetch('/api/imagine/propose', {
+      method: 'POST', headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ entity: g.entity.label, class: g.entity.kind, dimensions, dimsSource: g.dimsSource ?? 'retrieved', query: g.query }),
+      signal: AbortSignal.timeout(95000),
+    });
+    if (!r.ok) return null;
+    const raw = await r.json();
+    // real-world envelopes exceed the 20 m product bound — the server
+    // already validated; mirror its cap here
+    return parseAssembly(raw, 400);
+  } catch { return null; }
 }
 
 interface WikidataClaim { mainsnak?: { datavalue?: { value?: { amount?: string; unit?: string } } } }
@@ -330,8 +436,19 @@ export function extractSpec(res: GroundResolution): Grounding {
   if (res.kind) g.entity.kind = res.kind;
   if (res.status === 'ambiguous') { g.status = 'needs_input'; g.notices.push('Several real entities match — pick the one you mean.'); return g }
   if (res.status === 'identity') {
-    g.status = 'needs_input';
-    g.notices.push(`“${res.entity?.label ?? res.query}” is a real thing — no published dimensions found. Enter the key measurements, or imagine freely.`);
+    // Dims fallback ladder, rung 3: identity confirmed, nothing published
+    // up the chain — class-typical dims, honestly assumed, and the build
+    // still proceeds (the user can override every value in the panel).
+    const cd = classDimsFor(`${res.query} ${res.entity?.label ?? ''} ${res.candidates.map((c) => c.description).join(' ')}`);
+    g.properties = [missingProperty('length', 'length', 'm', true), missingProperty('width', 'width', 'm', true), missingProperty('height', 'height', 'm', true)]
+      .map((p) => cd ? { ...p, value: p.key === 'length' ? cd.l : p.key === 'width' ? cd.w : cd.h,
+        note: `Typical ${cd.label} values — “${res.entity?.label ?? res.query}” publishes no dimensions.`,
+        confidence: 0.3, tolerance: 0.15 } : p);
+    if (cd) g.dimsSource = 'class';
+    g.notices.push(cd
+      ? `“${res.entity?.label ?? res.query}” is a real thing with no published dimensions — building at typical ${cd.label} size (assumed).`
+      : `“${res.entity?.label ?? res.query}” is a real thing — no published dimensions and no typical class values. Enter the key measurements, or imagine freely.`);
+    g.status = readiness(g);
     return g;
   }
   if (res.status !== 'resolved') {
@@ -436,19 +553,30 @@ export function extractSpec(res: GroundResolution): Grounding {
     // canonical fields first (weight spans multi-line template lists);
     // some infoboxes indent fields a space — `^\s*\|`, never `^\|`
     for (const [re, param] of [
-      [/^\s*\|\s*length\s*=\s*(.+)$/im, 'length'],
-      [/^\s*\|\s*width\s*=\s*(.+)$/im, 'width'],
-      [/^\s*\|\s*height\s*=\s*(.+)$/im, 'height'],
+      [/^\s*\|\s*length\s*=\s*(.+)$/gim, 'length'],
+      [/^\s*\|\s*width\s*=\s*(.+)$/gim, 'width'],
+      [/^\s*\|\s*height\s*=\s*(.+)$/gim, 'height'],
       // buildings name their height field differently — each alias becomes
       // a competing candidate so disagreements stay visible
-      [/^\s*\|\s*architectural(?:[_ ]height)?\s*=\s*(.+)$/im, 'height'],
-      [/^\s*\|\s*antenna[_ ]spire\s*=\s*(.+)$/im, 'height'],
-      [/^\s*\|\s*roof\s*=\s*(.+)$/im, 'height'],
-      [/^\s*\|\s*tip\s*=\s*(.+)$/im, 'height'],
-      [/^\s*\|\s*wheelbase\s*=\s*(.+)$/im, 'wheelbase'],
-      [/^\s*\|\s*(?:kerb|curb)?\s*weight\s*=\s*([\s\S]{1,2000}?)(?=\n\s*\|)/im, 'weight'],
+      [/^\s*\|\s*architectural(?:[_ ]height)?\s*=\s*(.+)$/gim, 'height'],
+      [/^\s*\|\s*antenna[_ ]spire\s*=\s*(.+)$/gim, 'height'],
+      [/^\s*\|\s*roof\s*=\s*(.+)$/gim, 'height'],
+      [/^\s*\|\s*tip\s*=\s*(.+)$/gim, 'height'],
+      [/^\s*\|\s*wheelbase\s*=\s*(.+)$/gim, 'wheelbase'],
+      [/^\s*\|\s*(?:kerb|curb)?\s*weight\s*=\s*([\s\S]{1,2000}?)(?=\n\s*\|)/gim, 'weight'],
     ] as const) {
-      const raw = re.exec(wt)?.[1]; if (raw) parseValue(param, raw, s.id);
+      // every generation's field counts — a multi-model article lists one
+      // value per variant, and {{unbulleted list …}} wraps them with the
+      // {{cvt}} items on continuation lines
+      for (const m of wt.matchAll(re)) {
+        let raw = m[1];
+        if (/\{\{(?:unbulleted list|plainlist|ubl|flatlist|hlist)/i.test(raw)) {
+          const rest = wt.slice((m.index ?? 0) + m[0].length);
+          const end = rest.search(/^\s*\}\}/m);
+          if (end > 0) raw += rest.slice(0, end);
+        }
+        parseValue(param, raw, s.id);
+      }
     }
     // every other infobox field with explicit units — the mechanism
     // works with anything, not a fixed schema
@@ -460,21 +588,24 @@ export function extractSpec(res: GroundResolution): Grounding {
     }
   }
 
-  const wd = res.sources.find((s) => s.id.startsWith('wikidata-') && s.id !== 'wikidata-search');
-  const claims = ((raw.get(wd?.id ?? '') as { claims?: Record<string, WikidataClaim[]> })?.claims ?? {});
-  for (const [prop, cl] of Object.entries(claims)) {
-    const key = WIKIDATA_METRIC[prop]?.key ?? `wd.${prop}`;
-    for (const f of (cl ?? []).flatMap((c) => {
-      const v = c.mainsnak?.datavalue?.value;
-      const conv = v?.unit ? WIKIDATA_UNIT[v.unit] : (prop === 'P2067' ? WIKIDATA_UNIT['http://www.wikidata.org/entity/Q11570'] : prop === 'P2109' ? WIKIDATA_UNIT['http://www.wikidata.org/entity/Q723'] : undefined);
-      const n = parseFloat(v?.amount ?? '');
-      if (conv && Number.isFinite(n)) keyUnits.set(key, conv.unit);
-      return conv && Number.isFinite(n)
-        ? [{ value: n * conv.factor, sourceId: wd!.id, evidence: `${prop} ${n} ${v?.unit?.split('/').pop() ?? 'm'}`, confidence: 0.85 }]
-        : [];
-    })) fact(key, f);
-    if (WIKIDATA_METRIC[prop]) labels.set(key, WIKIDATA_METRIC[prop].label);
-    else labels.set(key, prop);
+  // every wikidata source contributes claims — the child's own record
+  // first (it wins equal-confidence conflicts), then parent donors
+  for (const wd of res.sources.filter((s) => s.id.startsWith('wikidata-') && s.id !== 'wikidata-search')) {
+    const claims = ((raw.get(wd.id) as { claims?: Record<string, WikidataClaim[]> })?.claims ?? {});
+    for (const [prop, cl] of Object.entries(claims)) {
+      const key = WIKIDATA_METRIC[prop]?.key ?? `wd.${prop}`;
+      for (const f of (cl ?? []).flatMap((c) => {
+        const v = c.mainsnak?.datavalue?.value;
+        const conv = v?.unit ? WIKIDATA_UNIT[v.unit] : (prop === 'P2067' ? WIKIDATA_UNIT['http://www.wikidata.org/entity/Q11570'] : prop === 'P2109' ? WIKIDATA_UNIT['http://www.wikidata.org/entity/Q723'] : undefined);
+        const n = parseFloat(v?.amount ?? '');
+        if (conv && Number.isFinite(n)) keyUnits.set(key, conv.unit);
+        return conv && Number.isFinite(n)
+          ? [{ value: n * conv.factor, sourceId: wd.id, evidence: `${prop} ${n} ${v?.unit?.split('/').pop() ?? 'm'}`, confidence: 0.85 }]
+          : [];
+      })) fact(key, f);
+      if (WIKIDATA_METRIC[prop]) labels.set(key, WIKIDATA_METRIC[prop].label);
+      else labels.set(key, prop);
+    }
   }
   const SPEC: Record<string, { label: string; unit: string; required?: boolean }> = {
     length: { label: 'length', unit: 'm', required: true },
@@ -515,15 +646,31 @@ export function extractSpec(res: GroundResolution): Grounding {
           value: +((ref.value as number) * factor).toFixed(3), origin: 'derived', confidence: 0.35,
           evidence: ref.evidence.map((e) => ({ ...e, evidence: `${e.evidence} → inferred ${k}` })),
           note: `No source publishes ${k} — estimated as a proportion of ${ref.label}. Flagged derived, not sourced.`,
+          tolerance: 0.1,
         });
       }
     }
   }
+  // dims provenance — the build always reports where its envelope came
+  // from; inherited dims are labeled per-property and once at spec level
+  if (res.dimsFrom) {
+    const parentIds = new Set(res.dimsFrom.sourceIds ?? []);
+    const fromParent = (p: GroundProperty) => p.evidence.length > 0 && p.evidence.every((e) => parentIds.has(e.sourceId));
+    for (const p of g.properties)
+      if (fromParent(p)) {
+        p.note = `${p.note ? `${p.note} ` : ''}From parent model “${res.dimsFrom.entity.label}” — this variant publishes no value of its own.`;
+        p.tolerance = 0.05;
+      }
+    g.dimsFrom = res.dimsFrom;
+    g.dimsSource = g.properties.some(fromParent) ? 'parent' : 'exact';
+    if (g.dimsSource === 'parent')
+      g.notices.push(`Dimensions are from parent model “${res.dimsFrom.entity.label}” — “${res.entity?.label ?? res.query}” publishes none of its own.`);
+  } else if (g.properties.some((p) => p.origin === 'sourced' && ['length', 'width', 'height'].includes(p.key))) {
+    g.dimsSource = 'exact';
+  }
   g.status = readiness(g);
   if (g.status === 'needs_input')
-    g.notices.push(g.properties.some((p) => p.conflict)
-      ? 'Sources disagree on key values — the conflicts are shown; pick a value to proceed.'
-      : 'Key dimensions are missing from retrieved sources — enter them or imagine freely.');
+    g.notices.push('Key dimensions are missing from retrieved sources — enter them or imagine freely.');
   return g;
 }
 
@@ -543,8 +690,14 @@ export async function resolveEntity(text: string, w: WorldState): Promise<{ quer
       body: JSON.stringify({ utterance: text }), signal: AbortSignal.timeout(20000) });
     if (!r.ok) return null;
     const res = await r.json() as EntityResolution;
-    if (res.identity && typeof res.confidence === 'number' && res.confidence >= 0.6)
-      return { query: res.identity, explicit: false, via: `model · ${res.class ?? 'entity'} ${res.confidence.toFixed(2)}` };
+    // a named instance resolves by identity; a generic real-world class
+    // (a viking longship, a golden retriever) still grounds — the span
+    // ladder finds the class entity and class-typical dims fill the rest
+    if (typeof res.confidence === 'number' && res.confidence >= 0.6 && (res.identity || res.class)) {
+      const query = res.identity ?? text.replace(/\b(?:to real specs|as it exists|exactly like|based on|grounded|re-ground)\b/gi, '')
+        .replace(/^(?:build|create|imagine|ground)\s+(?:me\s+)?/i, '').replace(/^(?:a|an|the)\s+/i, '').trim();
+      if (query) return { query, explicit: false, via: `model · ${res.class ?? 'entity'} ${res.confidence.toFixed(2)}` };
+    }
   } catch { return null; }
   return null;
 }

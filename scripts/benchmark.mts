@@ -11,12 +11,14 @@ import { chromium } from '@playwright/test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const NO_VLM = process.argv.includes('--no-vlm');
+import { llmConfig, llmText } from '../src/generation/llm.ts';
 const ONLY = process.argv.find((a) => a.startsWith('--only'))?.split('=')[1]?.split(',');
-const env = (k: string) => readFileSync('.env', 'utf8').match(new RegExp(`^${k}=(.*)$`, 'm'))?.[1]?.trim() ?? '';
-// judge quota is isolated from /api/imagine/assemble — set IMAGINE_EVAL_KEY
-// to a separate key so benchmark runs can't starve product interpretation
-const GEMINI = env('IMAGINE_EVAL_KEY') || env('GEMINI_API_KEY');
-const VLM_MODEL = env('IMAGINE_EVAL_MODEL') || 'gemini-3.1-flash-lite';
+const dotenv = Object.fromEntries([...readFileSync('.env', 'utf8').matchAll(/^([A-Z_]+)=(.*)$/gm)].map((m) => [m[1], m[2].trim()]));
+// judge quota is isolated from /api/imagine/assemble — IMAGINE_EVAL_*
+// selects provider, key and model so benchmark runs can't starve
+// product interpretation and can swap Gemini ↔ Anthropic
+const EVAL = llmConfig({ ...process.env, ...dotenv }, 'EVAL');
+const VLM_MODEL = EVAL.model;
 
 type Cat = 'ordinary-catalog' | 'ordinary-other' | 'organic' | 'scene' | 'vehicle' | 'landmark'
   | 'instrument' | 'animal' | 'building' | 'furniture' | 'plant' | 'mechanism' | 'aircraft' | 'artifact' | 'product' | 'watercraft';
@@ -62,6 +64,14 @@ const VIEWS = ['front', 'side', 'top', 'three4'] as const;
 interface Row {
   id: string; prompt: string; cat: Cat; rung: string;
   objects: number; subject: string | null;
+  /** grounded-build provenance — dims source/donor, component count,
+      verification, build outcome; null when no spec was committed */
+  ground: {
+    dimsSource?: string | null; dimsFrom?: string | null;
+    comps?: number; verification?: { key: string; passed: boolean; detail: string }[];
+    buildStatus?: string | null; buildReason?: string | null;
+    entity?: string | null; status?: string | null;
+  } | null;
   iou: { fitToInput: number | null; heldOut: number | null };
   vlm: Record<string, { mean: number; spread: number }> | null;
   files: string[]; note: string;
@@ -100,7 +110,7 @@ async function harnessBuilds() {
 
 // ── VLM judge — 3 samples per render, mean + spread
 async function judge(dataUrl: string, prompt: string, view: string, untextured: boolean): Promise<Record<string, number> | null> {
-  if (!GEMINI) return null;
+  if (!EVAL.key) return null;
   const b64 = dataUrl.replace(/^data:image\/\w+;base64,/, '');
   const rubric = `You are grading a 3D build against the request "${prompt}" (view: ${view}). ` +
     (untextured ? 'The render is an untextured engineering mesh — judge the SHAPE only; give materials a null. ' : '') +
@@ -112,20 +122,13 @@ async function judge(dataUrl: string, prompt: string, view: string, untextured: 
     `Strict JSON only: {"recognizability":n,"proportions":n,"features":n,"materials":n|null,"artifacts":n,"note":"one sentence"}`;
   for (let attempt = 0; attempt < 5; attempt++) {
     if (attempt) await sleep(attempt === 1 ? 6000 : 8000 * 2 ** (attempt - 2)); // 6s, 8s, 16s, 32s
-    let res: Response;
-    try {
-      res = await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${VLM_MODEL}:generateContent`, {
-        method: 'POST', headers: { 'content-type': 'application/json', 'x-goog-api-key': GEMINI },
-        body: JSON.stringify({ contents: [{ role: 'user', parts: [{ text: rubric }, { inlineData: { mimeType: 'image/jpeg', data: b64 } }] }],
-          generationConfig: { responseMimeType: 'application/json', temperature: 0.2, maxOutputTokens: 512 } }),
-        signal: AbortSignal.timeout(60000),
-      });
-    } catch (e) { console.log(`    vlm error ${(e as Error).message} (try ${attempt + 1})`); continue; }
-    if (res.status === 429 || res.status >= 500) { console.log(`    vlm HTTP ${res.status} (try ${attempt + 1})`); continue; }
-    if (!res.ok) { console.log(`    vlm HTTP ${res.status}`); return null; }
-    const data = await res.json() as { candidates?: { content?: { parts?: { text?: string }[] } }[] };
-    const text = data.candidates?.[0]?.content?.parts?.map((p) => p.text ?? '').join('') ?? '';
-    const j = JSON.parse(text) as Record<string, number | string | null>;
+    const res = await llmText({ provider: EVAL.provider, key: EVAL.key!, model: VLM_MODEL,
+      system: 'You are a strict visual grader. Reply with a single JSON object and nothing else.',
+      user: rubric, images: [{ mimeType: 'image/jpeg', data: b64 }],
+      jsonMode: true, temperature: 0.2, maxTokens: 512, timeoutMs: 60000 });
+    if (!res.ok && (res.status === 429 || res.status >= 500 || res.status === 0)) { console.log(`    vlm ${res.error} (try ${attempt + 1})`); continue; }
+    if (!res.ok) { console.log(`    vlm ${res.error}`); return null; }
+    const j = JSON.parse(res.text) as Record<string, number | string | null>;
     return {
       recognizability: Number(j.recognizability) || 0,
       proportions: Number(j.proportions) || 0,
@@ -176,7 +179,7 @@ const want = (p: Prompt) => !ONLY || ONLY.includes(p.id);
 // engine prompts
 for (const p of PROMPTS.filter((x) => !x.harness && want(x))) {
   console.log(`\n■ ${p.text}`);
-  const row: Row = { id: p.id, prompt: p.text, cat: p.cat, rung: '?', objects: 0, subject: null,
+  const row: Row = { id: p.id, prompt: p.text, cat: p.cat, rung: '?', objects: 0, subject: null, ground: null,
     iou: { fitToInput: null, heldOut: null }, vlm: null, files: [], note: '' };
   try {
     await page.goto('http://localhost:5173/play');
@@ -221,7 +224,9 @@ for (const p of PROMPTS.filter((x) => !x.harness && want(x))) {
       return {
         shots, objects: w.objects.length, subject: w.subject,
         grounding: w.grounding ? { catalog: !!w.grounding.catalog, mode: w.grounding.mode, entity: w.grounding.entity?.label,
-          status: w.grounding.status, buildResult: w.grounding.buildResult ?? null } : null,
+          status: w.grounding.status, buildResult: w.grounding.buildResult ?? null,
+          dimsSource: w.grounding.dimsSource ?? null, dimsFrom: w.grounding.dimsFrom?.entity?.label ?? null,
+          comps: w.grounding.components?.length ?? 0, verification: w.grounding.verification ?? null } : null,
         forms: w.objects.filter((o: any) => o.form).length,
       };
     });
@@ -236,6 +241,12 @@ for (const p of PROMPTS.filter((x) => !x.harness && want(x))) {
       : gs === 'needs_input' ? 'retrieval (needs input)'
       : data.grounding ? 'retrieval'
       : data.forms > 1 ? 'assemble/free' : 'approximation';
+    if (data.grounding) row.ground = {
+      dimsSource: data.grounding.dimsSource, dimsFrom: data.grounding.dimsFrom,
+      comps: data.grounding.comps, verification: data.grounding.verification,
+      buildStatus: br?.status ?? null, buildReason: br?.reason ?? null,
+      entity: data.grounding.entity, status: gs ?? null,
+    };
     if (br?.status === 'failed' || br?.status === 'approximation') row.note = (row.note ? row.note + ' · ' : '') + (br.reason ?? br.status);
     for (const v of VIEWS) {
       const f = save(p.id, v, data.shots[v]);

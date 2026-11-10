@@ -11,6 +11,12 @@ interface Cell { mean: number; spread: number }
 interface Row {
   id: string; prompt: string; cat: string; rung: string;
   objects: number; subject: string | null;
+  ground?: {
+    dimsSource?: string | null; dimsFrom?: string | null;
+    comps?: number; verification?: { key: string; passed: boolean; detail: string }[];
+    buildStatus?: string | null; buildReason?: string | null;
+    entity?: string | null; status?: string | null;
+  } | null;
   iou: { fitToInput: number | null; heldOut: number | null };
   vlm: Record<string, Cell> | null;
   files: string[]; note: string;
@@ -26,21 +32,47 @@ const cell = (r: Row, axis: string) => {
 };
 
 // per-prompt table
+const dimsLabel = (r: Row) => {
+  const g = r.ground;
+  if (!g) return '—';
+  if (g.dimsSource === 'parent' && g.dimsFrom) return `parent ← ${g.dimsFrom}`;
+  return g.dimsSource ?? '—';
+};
+const verifyLabel = (r: Row) => {
+  const vs = r.ground?.verification;
+  if (!vs?.length) return '—';
+  const pass = vs.filter((v) => v.passed).length;
+  return `${pass}/${vs.length}`;
+};
+
 let md = `# Build benchmark — Phase 1 baseline
 
 Generated ${data.at} · judge: ${data.vlm} · deterministic renders, 4 fixed views/prompt (front/side/top/¾)
 
 **Scoring.** Silhouette IoU is fit-to-input where a single reference view exists (car photo, 747/Eiffel drawings) — labeled, **not** accuracy. No held-out reference views exist for any prompt, so the held-out accuracy column is honestly empty. VLM scores are 1–5 means over 3 samples per render across the 4 views (± = max spread within a view); they grade the build against the *prompt*, not a reference.
 
-| # | prompt | category | rung | parts | fit-to-input IoU | held-out | recog | prop | feat | mat | art | note |
-|---|--------|----------|------|-------|------------------|----------|-------|------|------|-----|-----|------|
+| # | prompt | category | rung | parts | dims | verify | fit-to-input IoU | held-out | recog | prop | feat | mat | art | note |
+|---|--------|----------|------|-------|------|--------|------------------|----------|-------|------|------|-----|-----|------|
 `;
 rows.forEach((r, i) => {
   const note = r.rung === 'approximation'
     ? 'assemble unavailable or spec rejected — generic single-part fallback'
     : (r.note || '');
-  md += `| ${i + 1} | ${r.prompt} | ${r.cat} | ${r.rung} | ${r.objects || '—'} | ${f(r.iou.fitToInput)} | ${f(r.iou.heldOut)} | ${AXES.map((a) => cell(r, a)).join(' | ')} | ${note.replace(/\|/g, '/')} |\n`;
+  md += `| ${i + 1} | ${r.prompt} | ${r.cat} | ${r.rung} | ${r.objects || '—'} | ${dimsLabel(r)} | ${verifyLabel(r)} | ${f(r.iou.fitToInput)} | ${f(r.iou.heldOut)} | ${AXES.map((a) => cell(r, a)).join(' | ')} | ${note.replace(/\|/g, '/')} |\n`;
 });
+
+// grounded-build provenance section — dims source, component graph size,
+// verification detail, and the honest build outcome per named prompt
+const grounded = rows.filter((r) => r.ground);
+if (grounded.length) {
+  md += `\n## Grounded builds — provenance and verification\n\n| prompt | entity | dims | parts (proposed) | build | verification |\n|---|---|---|---|---|---|\n`;
+  for (const r of grounded) {
+    const g = r.ground!;
+    const ver = (g.verification ?? []).map((v) => `${v.key} ${v.passed ? '✓' : '✗'}`).join(', ') || '—';
+    const build = g.buildStatus ? `${g.buildStatus}${g.buildReason ? ` — ${g.buildReason}` : ''}` : (g.status ?? '—');
+    md += `| ${r.prompt} | ${g.entity ?? '—'} | ${dimsLabel(r)} | ${g.comps ?? '—'} | ${build.replace(/\|/g, '/')} | ${ver} |\n`;
+  }
+}
 
 // per-category averages
 const cats = [...new Set(rows.map((r) => r.cat))];

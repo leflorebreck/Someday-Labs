@@ -4631,9 +4631,11 @@ console.log('\n═══ GROUNDED CREATION — Section 8.8 ═══');
       [{ value: 1.4, sourceId: 'sA', evidence: 'brochure', confidence: 0.9 }])];
   ok('conflict stays visible', conflict.properties[0].conflict === true && conflict.properties[0].evidence.length === 2);
   const planC = await import('../src/core/execution');
+  // policy: only identity ambiguity blocks — a value conflict builds
+  // with the top-ranked value; alternatives stay in evidence
   const wC = applyIntents(emptyWorld(1), [{ type: 'set-grounding', grounding: { ...conflict, status: 'needs_input' } }]);
   const bad = planC.planOperations([{ kind: 'build-grounded' }], 't');
-  ok('conflict gates the build', planC.evaluateExecution(wC, bad).result.status !== 'succeeded');
+  ok('conflict does not gate the build', planC.evaluateExecution(wC, bad).result.status === 'succeeded');
   const fixed = overrideGrounding({ ...conflict, status: 'needs_input' }, 'length', 4.7);
   const wF = applyIntents(emptyWorld(1), [{ type: 'set-grounding', grounding: fixed }, { type: 'build-grounded' }]);
   ok('override resolves conflict → build verifies', verifyGrounding(wF, wF.grounding!).every((c) => c.passed));
@@ -4682,8 +4684,9 @@ console.log('\n═══ GROUNDED BUILD OUTCOMES — failed / approximation ═�
   ok('worlds with a subject skip the resolver', (await resolveEntity('a golden retriever', prior as any)) === null);
   ok('mutation utterances skip the resolver', (await resolveEntity('make it red', emptyWorld(1) as any)) === null);
 
-  // retrieval 'identity' — entity confirmed, no published dims →
-  // needs_input with alternates, never a wrong-entity resolve
+  // retrieval 'identity' — entity confirmed, no published dims → the
+  // class-typical rung fills assumed dims and the build proceeds; the
+  // alternates stay informational and never block readiness
   const idRes = extractSpec({
     status: 'identity', query: 'Fender Stratocaster', kind: 'object',
     entity: { id: 'Q208173', label: 'Fender Stratocaster' },
@@ -4691,9 +4694,93 @@ console.log('\n═══ GROUNDED BUILD OUTCOMES — failed / approximation ═�
       { id: 'Q3742424', label: 'Stratocaster XII', description: 'variant' }],
     sources: [src],
   } as any);
-  ok('identity resolution needs input, not a blind build', idRes.status === 'needs_input');
-  ok('identity notice says dims are missing', idRes.notices.some((n) => /no published dimensions/i.test(n)));
+  ok('identity + class dims → ready to build', idRes.status === 'ready');
+  ok('identity dims labeled class-typical', idRes.dimsSource === 'class' && idRes.properties.every((p: any) => /typical/i.test(p.note)));
+  ok('identity notice says dims are assumed', idRes.notices.some((n) => /no published dimensions/i.test(n)));
   ok('identity keeps alternates for one-click choice', idRes.candidates.length === 2);
+  const idBuild = applyIntents(emptyWorld(1), [{ type: 'set-grounding', grounding: idRes }, { type: 'build-grounded' }]);
+  ok('class-dimmed identity builds inside its envelope', idBuild.grounding!.ownedIds.length >= 1);
+
+  // identity with NO class match stays needs_input — ambiguity is the
+  // only honest reason to stop
+  const noClass = extractSpec({
+    status: 'identity', query: 'Qorvx zylth', kind: 'object',
+    entity: { id: 'Q999', label: 'Qorvx zylth' }, candidates: [], sources: [src],
+  } as any);
+  ok('unknown-class identity still needs input', noClass.status === 'needs_input');
+
+  // dims from a parent model — provenance is labeled per-property and
+  // on the spec, and the build proceeds
+  const parentRes = extractSpec({
+    status: 'resolved', query: 'Porsche Cayenne Coupe', kind: 'car',
+    entity: { id: 'Q1', label: 'Porsche Cayenne Coupe' },
+    candidates: [{ id: 'Q1', label: 'Porsche Cayenne Coupe', description: 'variant' }],
+    dimsFrom: { entity: { id: 'Q2', label: 'Porsche Cayenne' }, relation: 'parent', sourceIds: ['wikidata-Q2'] },
+    sources: [{ ...src, id: 'wikidata-Q2', data: { claims: { P2043: [{ mainsnak: { datavalue: { value: { amount: '+4.93', unit: 'http://www.wikidata.org/entity/Q11573' } } } }],
+      P2049: [{ mainsnak: { datavalue: { value: { amount: '+1.98', unit: 'http://www.wikidata.org/entity/Q11573' } } } }],
+      P2048: [{ mainsnak: { datavalue: { value: { amount: '+1.70', unit: 'http://www.wikidata.org/entity/Q11573' } } } }] } } }],
+  } as any);
+  ok('parent dims → spec labeled parent', parentRes.dimsSource === 'parent');
+  ok('parent dims → per-property label', parentRes.properties.some((p: any) => /from parent model/i.test(p.note)));
+  ok('parent dims → ready', parentRes.status === 'ready');
+  ok('parent notice names the donor', parentRes.notices.some((n) => /parent model “Porsche Cayenne”/i.test(n)));
+
+  // ambiguity still blocks — a merge can't wash it out either
+  const amb = extractSpec({ status: 'ambiguous', query: 'jaguar',
+    candidates: [{ id: 'Q1', label: 'jaguar', description: 'animal' }, { id: 'Q2', label: 'Jaguar Cars', description: 'marque' }],
+    sources: [src] } as any);
+  ok('ambiguous identity needs input', amb.status === 'needs_input');
+  const { mergeGrounding } = await import('../src/core/grounding');
+  const ambPrior = { ...blankGrounding('jaguar'), properties: [mkProp('length', 1.8)] };
+  ambPrior.entity = amb.entity;
+  ok('ambiguous merge stays needs_input', mergeGrounding(ambPrior, amb).status === 'needs_input');
+}
+
+console.log('\n═══ GENERIC COMPILER — component graphs on a real envelope ═══');
+{
+  const { blankGrounding, groundedObjects } = await import('../src/core/grounding');
+  const { formTransforms, transformedBounds } = await import('../src/core/formLayout');
+  const { parseAssembly } = await import('../src/core/assembly');
+  const src = { id: 's1', url: 'https://x.example/spec', title: 'x', retrievedAt: '2026-01-01T00:00:00Z', license: 'CC0', attribution: 'x', role: 'structured' as const };
+  const mkProp = (key: string, value: number): any => ({ key, label: key, unit: 'm', value, origin: 'sourced', confidence: .9,
+    evidence: [{ sourceId: 's1', evidence: 'spec sheet' }], note: '', required: true, tolerance: .01 });
+  const g = blankGrounding('trebuchet');
+  g.entity = { id: 'trebuchet', label: 'trebuchet', kind: 'object' };
+  g.sources = [src];
+  g.properties = [mkProp('length', 18), mkProp('width', 9), mkProp('height', 15)];
+  // a model-proposed graph in the wrong proportions — the compiler must
+  // normalize it onto the spec envelope
+  g.components = parseAssembly({ components: [
+    { name: 'frame', role: 'structure', material: 'oak', descriptors: [], parent: 'subject',
+      form: { shape: 'box', size: [8, 6, 4], position: [0, 3, 0] } },
+    { name: 'arm', role: 'structure', material: 'oak', descriptors: [], parent: 'frame',
+      form: { shape: 'cylinder', size: [0.4, 10, 0.4], position: [1, 4, 0], rotation: [0, 0, 1.1] } },
+    { name: 'counterweight', role: 'detail', material: 'stone', descriptors: [], parent: 'frame',
+      form: { shape: 'box', size: [2.4, 2, 2.4], position: [-2.5, 2, 0] } },
+    { name: 'left-wheel', role: 'detail', material: 'oak and iron', descriptors: [], parent: 'subject',
+      form: { shape: 'cylinder', size: [1.4, 0.3, 1.4], position: [-2, 0.7, 1.8], rotation: [Math.PI / 2, 0, 0] } },
+    { name: 'right-wheel', role: 'detail', material: 'oak and iron', descriptors: [], parent: 'subject',
+      form: { shape: 'cylinder', size: [1.4, 0.3, 1.4], position: [-2, 0.7, -1.8], rotation: [Math.PI / 2, 0, 0] } },
+  ] })!;
+  ok('proposed graph parses', g.components.length === 5);
+  const made = groundedObjects(g);
+  ok('compiler emits every component', made.length === 5 && made.every((o) => o.id.startsWith('ground-')));
+  ok('child parts keep their parents', made.find((o) => o.name === 'arm')?.parent === made.find((o) => o.name === 'frame')?.id);
+  const wB = applyIntents(emptyWorld(1), [{ type: 'set-grounding', grounding: g }, { type: 'build-grounded' }]);
+  ok('compiled build verifies against the spec envelope', wB.grounding!.buildResult?.status === 'built'
+    && wB.grounding!.verification?.every((c) => c.passed));
+  ok('compiled parts ground on Y=0', wB.objects.every((o) => {
+    const t = formTransforms(wB).get(o.id)!;
+    const b = transformedBounds(o.form!, t);
+    return b.min[1] > -0.01;
+  }));
+  // no components → the honest generic path (labeled approximation)
+  const bad = structuredClone(g);
+  delete bad.components;
+  ok('no components → generic envelope labeled approximation', (() => {
+    const wb = applyIntents(emptyWorld(1), [{ type: 'set-grounding', grounding: bad }, { type: 'build-grounded' }]);
+    return wb.grounding!.buildResult?.status === 'approximation';
+  })());
 }
 
 console.log('\n═══ CATALOG — ordinary-concept knowledge ═══');

@@ -1,6 +1,6 @@
 {
-  "at": "2026-10-29T16:22:12.186Z",
-  "vlm": "disabled",
+  "at": "2026-11-10T18:27:10.415Z",
+  "vlm": "gemini-3.5-flash-lite",
   "rows": [
     {
       "id": "table",
@@ -817,11 +817,58 @@
       "rung": "retrieval",
       "objects": 24,
       "subject": "Ferrari 488 Spider",
+      "ground": {
+        "dimsSource": "exact",
+        "dimsFrom": null,
+        "comps": 0,
+        "verification": [
+          {
+            "key": "length",
+            "passed": true,
+            "detail": "length: built 4.593999999999999 m; spec 4.568 m; tolerance ≤1%."
+          },
+          {
+            "key": "height",
+            "passed": true,
+            "detail": "height: built 1.213 m; spec 1.213 m; tolerance ≤1%."
+          },
+          {
+            "key": "width",
+            "passed": true,
+            "detail": "width: built 1.9561630159999999 m; spec 1.952 m; tolerance ≤1%."
+          }
+        ],
+        "buildStatus": "built",
+        "buildReason": null,
+        "entity": "Ferrari 488 Spider",
+        "status": "built"
+      },
       "iou": {
         "fitToInput": null,
         "heldOut": null
       },
-      "vlm": null,
+      "vlm": {
+        "recognizability": {
+          "mean": 1.75,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 1.9166666666666667,
+          "spread": 1
+        },
+        "features": {
+          "mean": 1,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 2,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 3.75,
+          "spread": 0
+        }
+      },
       "files": [
         "eval/benchmark/ferrari-488-front.jpg",
         "eval/benchmark/ferrari-488-side.jpg",
@@ -834,34 +881,128 @@
       "id": "cayenne-coupe",
       "prompt": "a 2024 Porsche Cayenne Coupe",
       "cat": "vehicle",
-      "rung": "retrieval (needs input)",
-      "objects": 0,
-      "subject": null,
+      "rung": "retrieval→approximation",
+      "objects": 17,
+      "subject": "Porsche Cayenne Coupe",
+      "ground": {
+        "dimsSource": "parent",
+        "dimsFrom": "Porsche Cayenne",
+        "comps": 17,
+        "verification": [
+          {
+            "key": "length",
+            "passed": true,
+            "detail": "length: built 4.767450090844298 m; spec 4.782 m; tolerance ≤5%."
+          },
+          {
+            "key": "height",
+            "passed": false,
+            "detail": "height: built 1.9444749670406019 m; spec 1.699 m; tolerance ≤5%."
+          },
+          {
+            "key": "width",
+            "passed": true,
+            "detail": "width: built 1.9234812591328976 m; spec 1.928 m; tolerance ≤5%."
+          }
+        ],
+        "buildStatus": "approximation",
+        "buildReason": "built 17 parts but verification failed: height — the envelope misses the spec dims",
+        "entity": "Porsche Cayenne Coupe",
+        "status": "built"
+      },
       "iou": {
         "fitToInput": null,
         "heldOut": null
       },
-      "vlm": null,
+      "vlm": {
+        "recognizability": {
+          "mean": 1,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 1,
+          "spread": 0
+        },
+        "features": {
+          "mean": 1,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 2,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 2.25,
+          "spread": 1
+        }
+      },
       "files": [
         "eval/benchmark/cayenne-coupe-front.jpg",
         "eval/benchmark/cayenne-coupe-side.jpg",
         "eval/benchmark/cayenne-coupe-top.jpg",
         "eval/benchmark/cayenne-coupe-three4.jpg"
       ],
-      "note": ""
+      "note": "built 17 parts but verification failed: height — the envelope misses the spec dims"
     },
     {
       "id": "stratocaster",
       "prompt": "a Fender Stratocaster",
       "cat": "instrument",
-      "rung": "retrieval (needs input)",
-      "objects": 0,
-      "subject": null,
+      "rung": "retrieval",
+      "objects": 20,
+      "subject": "Fender Stratocaster",
+      "ground": {
+        "dimsSource": "class",
+        "dimsFrom": null,
+        "comps": 20,
+        "verification": [
+          {
+            "key": "length",
+            "passed": true,
+            "detail": "length: built 1.0000988597887086 m; spec 1 m; tolerance ≤15%."
+          },
+          {
+            "key": "height",
+            "passed": true,
+            "detail": "height: built 0.09000000000000001 m; spec 0.09 m; tolerance ≤15%."
+          },
+          {
+            "key": "width",
+            "passed": true,
+            "detail": "width: built 0.3398282949949002 m; spec 0.34 m; tolerance ≤15%."
+          }
+        ],
+        "buildStatus": "built",
+        "buildReason": null,
+        "entity": "Fender Stratocaster",
+        "status": "built"
+      },
       "iou": {
         "fitToInput": null,
         "heldOut": null
       },
-      "vlm": null,
+      "vlm": {
+        "recognizability": {
+          "mean": 1.25,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 1.1666666666666667,
+          "spread": 1
+        },
+        "features": {
+          "mean": 1.25,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 2,
+          "spread": 1
+        },
+        "artifacts": {
+          "mean": 3.0833333333333335,
+          "spread": 1
+        }
+      },
       "files": [
         "eval/benchmark/stratocaster-front.jpg",
         "eval/benchmark/stratocaster-side.jpg",
@@ -874,54 +1015,195 @@
       "id": "golden-retriever",
       "prompt": "a golden retriever",
       "cat": "animal",
-      "rung": "approximation",
-      "objects": 1,
-      "subject": "golden retriever",
+      "rung": "retrieval→approximation",
+      "objects": 16,
+      "subject": "Golden Retriever",
+      "ground": {
+        "dimsSource": "class",
+        "dimsFrom": null,
+        "comps": 16,
+        "verification": [
+          {
+            "key": "length",
+            "passed": true,
+            "detail": "length: built 0.95 m; spec 0.95 m; tolerance ≤15%."
+          },
+          {
+            "key": "height",
+            "passed": true,
+            "detail": "height: built 0.577589178220087 m; spec 0.58 m; tolerance ≤15%."
+          },
+          {
+            "key": "width",
+            "passed": false,
+            "detail": "width: built 0.42446973431148194 m; spec 0.26 m; tolerance ≤15%."
+          }
+        ],
+        "buildStatus": "approximation",
+        "buildReason": "built 16 parts but verification failed: width — the envelope misses the spec dims",
+        "entity": "Golden Retriever",
+        "status": "built"
+      },
       "iou": {
         "fitToInput": null,
         "heldOut": null
       },
-      "vlm": null,
+      "vlm": {
+        "recognizability": {
+          "mean": 1,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 1,
+          "spread": 0
+        },
+        "features": {
+          "mean": 1,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 2,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 1.8333333333333335,
+          "spread": 1
+        }
+      },
       "files": [
         "eval/benchmark/golden-retriever-front.jpg",
         "eval/benchmark/golden-retriever-side.jpg",
         "eval/benchmark/golden-retriever-top.jpg",
         "eval/benchmark/golden-retriever-three4.jpg"
       ],
-      "note": ""
+      "note": "built 16 parts but verification failed: width — the envelope misses the spec dims"
     },
     {
       "id": "notre-dame",
       "prompt": "Notre-Dame cathedral",
       "cat": "building",
-      "rung": "retrieval→approximation",
-      "objects": 1,
+      "rung": "retrieval",
+      "objects": 19,
       "subject": "Notre-Dame cathedral",
+      "ground": {
+        "dimsSource": "exact",
+        "dimsFrom": null,
+        "comps": 19,
+        "verification": [
+          {
+            "key": "length",
+            "passed": true,
+            "detail": "length: built 128 m; spec 128 m; tolerance ≤1%."
+          },
+          {
+            "key": "height",
+            "passed": true,
+            "detail": "height: built 38.39999999999999 m; spec 38.4 m; tolerance ≤10%."
+          },
+          {
+            "key": "width",
+            "passed": true,
+            "detail": "width: built 48 m; spec 48 m; tolerance ≤1%."
+          }
+        ],
+        "buildStatus": "built",
+        "buildReason": null,
+        "entity": "Notre-Dame cathedral",
+        "status": "built"
+      },
       "iou": {
         "fitToInput": null,
         "heldOut": null
       },
-      "vlm": null,
+      "vlm": {
+        "recognizability": {
+          "mean": 1,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 1,
+          "spread": 0
+        },
+        "features": {
+          "mean": 1,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 1.5,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 4.25,
+          "spread": 2
+        }
+      },
       "files": [
         "eval/benchmark/notre-dame-front.jpg",
         "eval/benchmark/notre-dame-side.jpg",
         "eval/benchmark/notre-dame-top.jpg",
         "eval/benchmark/notre-dame-three4.jpg"
       ],
-      "note": "approximation — no constructor for this entity class; a generic envelope stands in inside the retrieved dimensions"
+      "note": ""
     },
     {
       "id": "shaker-chair",
       "prompt": "a Shaker rocking chair",
       "cat": "furniture",
-      "rung": "assemble/free",
-      "objects": 7,
-      "subject": "shaker rocking chair",
+      "rung": "retrieval",
+      "objects": 27,
+      "subject": "Shaker Rocking Chair",
+      "ground": {
+        "dimsSource": "class",
+        "dimsFrom": null,
+        "comps": 21,
+        "verification": [
+          {
+            "key": "length",
+            "passed": true,
+            "detail": "length: built 0.62 m; spec 0.62 m; tolerance ≤15%."
+          },
+          {
+            "key": "height",
+            "passed": true,
+            "detail": "height: built 1.05005563023149 m; spec 1.05 m; tolerance ≤15%."
+          },
+          {
+            "key": "width",
+            "passed": true,
+            "detail": "width: built 0.5994447107500568 m; spec 0.6 m; tolerance ≤15%."
+          }
+        ],
+        "buildStatus": "built",
+        "buildReason": null,
+        "entity": "Shaker Rocking Chair",
+        "status": "built"
+      },
       "iou": {
         "fitToInput": null,
         "heldOut": null
       },
-      "vlm": null,
+      "vlm": {
+        "recognizability": {
+          "mean": 2.5,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 2.5,
+          "spread": 0
+        },
+        "features": {
+          "mean": 2.25,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 3,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 2.25,
+          "spread": 0
+        }
+      },
       "files": [
         "eval/benchmark/shaker-chair-front.jpg",
         "eval/benchmark/shaker-chair-side.jpg",
@@ -934,14 +1216,61 @@
       "id": "saguaro",
       "prompt": "a saguaro cactus",
       "cat": "plant",
-      "rung": "approximation",
-      "objects": 1,
-      "subject": "saguaro cactus",
+      "rung": "retrieval",
+      "objects": 15,
+      "subject": "Carnegiea gigantea",
+      "ground": {
+        "dimsSource": "class",
+        "dimsFrom": null,
+        "comps": 15,
+        "verification": [
+          {
+            "key": "length",
+            "passed": true,
+            "detail": "length: built 0.8 m; spec 0.8 m; tolerance ≤15%."
+          },
+          {
+            "key": "height",
+            "passed": true,
+            "detail": "height: built 12 m; spec 12 m; tolerance ≤15%."
+          },
+          {
+            "key": "width",
+            "passed": true,
+            "detail": "width: built 0.7999999999999999 m; spec 0.8 m; tolerance ≤15%."
+          }
+        ],
+        "buildStatus": "built",
+        "buildReason": null,
+        "entity": "Carnegiea gigantea",
+        "status": "built"
+      },
       "iou": {
         "fitToInput": null,
         "heldOut": null
       },
-      "vlm": null,
+      "vlm": {
+        "recognizability": {
+          "mean": 1.0833333333333333,
+          "spread": 1
+        },
+        "proportions": {
+          "mean": 1.25,
+          "spread": 0
+        },
+        "features": {
+          "mean": 1,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 2.666666666666667,
+          "spread": 1
+        },
+        "artifacts": {
+          "mean": 2.333333333333333,
+          "spread": 2
+        }
+      },
       "files": [
         "eval/benchmark/saguaro-front.jpg",
         "eval/benchmark/saguaro-side.jpg",
@@ -954,14 +1283,61 @@
       "id": "trebuchet",
       "prompt": "a trebuchet",
       "cat": "mechanism",
-      "rung": "approximation",
-      "objects": 1,
-      "subject": "trebuchet",
+      "rung": "retrieval",
+      "objects": 23,
+      "subject": "Trebuchet",
+      "ground": {
+        "dimsSource": "class",
+        "dimsFrom": null,
+        "comps": 23,
+        "verification": [
+          {
+            "key": "length",
+            "passed": true,
+            "detail": "length: built 17.995135560003888 m; spec 18 m; tolerance ≤15%."
+          },
+          {
+            "key": "height",
+            "passed": true,
+            "detail": "height: built 15 m; spec 15 m; tolerance ≤15%."
+          },
+          {
+            "key": "width",
+            "passed": true,
+            "detail": "width: built 9.023197474301893 m; spec 9 m; tolerance ≤15%."
+          }
+        ],
+        "buildStatus": "built",
+        "buildReason": null,
+        "entity": "Trebuchet",
+        "status": "built"
+      },
       "iou": {
         "fitToInput": null,
         "heldOut": null
       },
-      "vlm": null,
+      "vlm": {
+        "recognizability": {
+          "mean": 3.8333333333333335,
+          "spread": 1
+        },
+        "proportions": {
+          "mean": 3.25,
+          "spread": 0
+        },
+        "features": {
+          "mean": 3,
+          "spread": 1
+        },
+        "materials": {
+          "mean": 2.8333333333333335,
+          "spread": 1
+        },
+        "artifacts": {
+          "mean": 4.25,
+          "spread": 0
+        }
+      },
       "files": [
         "eval/benchmark/trebuchet-front.jpg",
         "eval/benchmark/trebuchet-side.jpg",
@@ -974,34 +1350,128 @@
       "id": "sopwith-camel",
       "prompt": "a Sopwith Camel biplane",
       "cat": "aircraft",
-      "rung": "retrieval→approximation",
-      "objects": 1,
+      "rung": "retrieval",
+      "objects": 20,
       "subject": "Sopwith Camel",
+      "ground": {
+        "dimsSource": "exact",
+        "dimsFrom": null,
+        "comps": 20,
+        "verification": [
+          {
+            "key": "length",
+            "passed": true,
+            "detail": "length: built 2.172541620580952 m; spec 2.072 m; tolerance ≤10%."
+          },
+          {
+            "key": "height",
+            "passed": true,
+            "detail": "height: built 2.59 m; spec 2.59 m; tolerance ≤1%."
+          },
+          {
+            "key": "width",
+            "passed": true,
+            "detail": "width: built 1.1653513310144685 m; spec 1.165 m; tolerance ≤10%."
+          }
+        ],
+        "buildStatus": "built",
+        "buildReason": null,
+        "entity": "Sopwith Camel",
+        "status": "built"
+      },
       "iou": {
         "fitToInput": null,
         "heldOut": null
       },
-      "vlm": null,
+      "vlm": {
+        "recognizability": {
+          "mean": 1.9166666666666665,
+          "spread": 2
+        },
+        "proportions": {
+          "mean": 1.6666666666666667,
+          "spread": 1
+        },
+        "features": {
+          "mean": 1.8333333333333335,
+          "spread": 1
+        },
+        "materials": {
+          "mean": 2.1666666666666665,
+          "spread": 1
+        },
+        "artifacts": {
+          "mean": 1.9166666666666667,
+          "spread": 1
+        }
+      },
       "files": [
         "eval/benchmark/sopwith-camel-front.jpg",
         "eval/benchmark/sopwith-camel-side.jpg",
         "eval/benchmark/sopwith-camel-top.jpg",
         "eval/benchmark/sopwith-camel-three4.jpg"
       ],
-      "note": "approximation — no constructor for this entity class; a generic envelope stands in inside the retrieved dimensions"
+      "note": ""
     },
     {
       "id": "moai",
       "prompt": "a Moai statue",
       "cat": "artifact",
-      "rung": "approximation",
-      "objects": 1,
-      "subject": "moai statue",
+      "rung": "retrieval",
+      "objects": 15,
+      "subject": "Moai",
+      "ground": {
+        "dimsSource": "class",
+        "dimsFrom": null,
+        "comps": 15,
+        "verification": [
+          {
+            "key": "length",
+            "passed": true,
+            "detail": "length: built 1.9 m; spec 1.9 m; tolerance ≤15%."
+          },
+          {
+            "key": "height",
+            "passed": true,
+            "detail": "height: built 9 m; spec 9 m; tolerance ≤15%."
+          },
+          {
+            "key": "width",
+            "passed": true,
+            "detail": "width: built 1.5 m; spec 1.5 m; tolerance ≤15%."
+          }
+        ],
+        "buildStatus": "built",
+        "buildReason": null,
+        "entity": "Moai",
+        "status": "built"
+      },
       "iou": {
         "fitToInput": null,
         "heldOut": null
       },
-      "vlm": null,
+      "vlm": {
+        "recognizability": {
+          "mean": 1.4166666666666665,
+          "spread": 2
+        },
+        "proportions": {
+          "mean": 1.3333333333333335,
+          "spread": 1
+        },
+        "features": {
+          "mean": 1.3333333333333335,
+          "spread": 1
+        },
+        "materials": {
+          "mean": 1,
+          "spread": 0
+        },
+        "artifacts": {
+          "mean": 1.9166666666666667,
+          "spread": 1
+        }
+      },
       "files": [
         "eval/benchmark/moai-front.jpg",
         "eval/benchmark/moai-side.jpg",
@@ -1014,14 +1484,61 @@
       "id": "air-jordan",
       "prompt": "a Nike Air Jordan 1",
       "cat": "product",
-      "rung": "retrieval (needs input)",
-      "objects": 0,
-      "subject": null,
+      "rung": "retrieval",
+      "objects": 18,
+      "subject": "Nike Air Jordan",
+      "ground": {
+        "dimsSource": "class",
+        "dimsFrom": null,
+        "comps": 18,
+        "verification": [
+          {
+            "key": "length",
+            "passed": true,
+            "detail": "length: built 0.32999999999999996 m; spec 0.33 m; tolerance ≤15%."
+          },
+          {
+            "key": "height",
+            "passed": true,
+            "detail": "height: built 0.18079535626751864 m; spec 0.18 m; tolerance ≤15%."
+          },
+          {
+            "key": "width",
+            "passed": true,
+            "detail": "width: built 0.12017675909808664 m; spec 0.12 m; tolerance ≤15%."
+          }
+        ],
+        "buildStatus": "built",
+        "buildReason": null,
+        "entity": "Nike Air Jordan",
+        "status": "built"
+      },
       "iou": {
         "fitToInput": null,
         "heldOut": null
       },
-      "vlm": null,
+      "vlm": {
+        "recognizability": {
+          "mean": 1,
+          "spread": 0
+        },
+        "proportions": {
+          "mean": 1.0833333333333333,
+          "spread": 1
+        },
+        "features": {
+          "mean": 1,
+          "spread": 0
+        },
+        "materials": {
+          "mean": 1.5,
+          "spread": 1
+        },
+        "artifacts": {
+          "mean": 2.4166666666666665,
+          "spread": 1
+        }
+      },
       "files": [
         "eval/benchmark/air-jordan-front.jpg",
         "eval/benchmark/air-jordan-side.jpg",
@@ -1034,14 +1551,61 @@
       "id": "longship",
       "prompt": "a Viking longship",
       "cat": "watercraft",
-      "rung": "approximation",
-      "objects": 1,
-      "subject": "viking longship",
+      "rung": "retrieval",
+      "objects": 13,
+      "subject": "longship",
+      "ground": {
+        "dimsSource": "class",
+        "dimsFrom": null,
+        "comps": 13,
+        "verification": [
+          {
+            "key": "length",
+            "passed": true,
+            "detail": "length: built 24 m; spec 24 m; tolerance ≤15%."
+          },
+          {
+            "key": "height",
+            "passed": true,
+            "detail": "height: built 8 m; spec 8 m; tolerance ≤15%."
+          },
+          {
+            "key": "width",
+            "passed": true,
+            "detail": "width: built 5.516142334123337 m; spec 5.5 m; tolerance ≤15%."
+          }
+        ],
+        "buildStatus": "built",
+        "buildReason": null,
+        "entity": "longship",
+        "status": "built"
+      },
       "iou": {
         "fitToInput": null,
         "heldOut": null
       },
-      "vlm": null,
+      "vlm": {
+        "recognizability": {
+          "mean": 1.4166666666666665,
+          "spread": 1
+        },
+        "proportions": {
+          "mean": 1.4166666666666665,
+          "spread": 1
+        },
+        "features": {
+          "mean": 1.1666666666666667,
+          "spread": 1
+        },
+        "materials": {
+          "mean": 1.8333333333333335,
+          "spread": 1
+        },
+        "artifacts": {
+          "mean": 3.0000000000000004,
+          "spread": 1
+        }
+      },
       "files": [
         "eval/benchmark/longship-front.jpg",
         "eval/benchmark/longship-side.jpg",

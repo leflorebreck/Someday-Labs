@@ -48,3 +48,11 @@ Stated plainly, so nothing in the product implies more than it does.
 - The legacy app remains at `/legacy` and is covered by `scripts/browser.ts`.
 - `scripts/dbg-*.mts`, `scripts/probe.mts`, `scripts/repro.mts` are development aids, not tests.
 - Voice input needs the Web Speech API (Chrome-family); unsupported browsers fall back to typing with a visible hint.
+
+## Grounded construction
+
+- **Model-proposed geometry is assumed, not measured.** The component graph is a plausible reconstruction scaled/anchored to the grounded envelope; `verifyGrounding` gates the envelope, not part-level fidelity. Parts are editable but individually unverified.
+- **The envelope normalizer can asymptote on strongly rotated parts** — a part whose world extent comes from a rotated long axis resists per-axis scaling (observed: golden retriever tail → width +32%). The build commits as a labeled `approximation` rather than converging; no per-part corrective exists yet.
+- **Class-typical dims are guesses by design** — labeled `assumed` with 15% tolerance; user overrides mark `stated`.
+- **Resolver/proposer/judge lanes share upstream quota unless `IMAGINE_*_KEY` env vars are set** — the free-tier daily cap produces honest 503s/`—` cells, never fabricated results.
+- **Multi-generation parent articles surface value conflicts** — the top-ranked value builds; alternatives stay in evidence. Which generation "wins" is insertion order, not recency-aware.

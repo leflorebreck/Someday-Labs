@@ -14,6 +14,7 @@ import { opIntents, diffWorlds, type Op } from '../core/ops';
 import { evaluateExecution, planOperations, planSpatialCommand, type ExecutionPlan, type ExecutionResult } from '../core/execution';
 import { extractSpec, groundingQuery, mergeGrounding, proposeComponents, readiness, resolveEntity, resolveGrounding, type Grounding } from '../core/grounding';
 import { catalogGrounding, catalogQuery, statedDims } from '../core/catalog';
+import { domainFor } from '../construct/domains';
 import * as H from '../core/history';
 import type { VersionNode } from '../core/history';
 import { compilePrompt, represent } from '../generation/prompt';
@@ -697,7 +698,11 @@ export class ImagineEngine {
         if (gq && await this.beginGrounding(gq.query)) return;
         const cq = catalogQuery(t, this.working);
         if (cq) { this.beginCatalog(cq.entry, cq.query, t); return; }
-        const er = await resolveEntity(t, this.working);
+        // construct domains (rocket, chair, marble run…) are designed
+        // experience pipelines — they keep precedence over the generic
+        // entity resolver, which would otherwise hijack e.g. "rocket lab"
+        // into a spec for the company Rocket Lab
+        const er = domainFor(t) ? null : await resolveEntity(t, this.working);
         if (er && await this.beginGrounding(er.query, er.via)) return;
       }
       const plan = planSpatialCommand(t, this.working);

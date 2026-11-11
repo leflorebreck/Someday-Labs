@@ -1,5 +1,5 @@
 {
-  "at": "2026-11-10T18:27:10.415Z",
+  "at": "2026-11-11T20:09:45.196Z",
   "vlm": "gemini-3.5-flash-lite",
   "rows": [
     {
@@ -1149,42 +1149,17 @@
       "id": "shaker-chair",
       "prompt": "a Shaker rocking chair",
       "cat": "furniture",
-      "rung": "retrieval",
-      "objects": 27,
-      "subject": "Shaker Rocking Chair",
-      "ground": {
-        "dimsSource": "class",
-        "dimsFrom": null,
-        "comps": 21,
-        "verification": [
-          {
-            "key": "length",
-            "passed": true,
-            "detail": "length: built 0.62 m; spec 0.62 m; tolerance ≤15%."
-          },
-          {
-            "key": "height",
-            "passed": true,
-            "detail": "height: built 1.05005563023149 m; spec 1.05 m; tolerance ≤15%."
-          },
-          {
-            "key": "width",
-            "passed": true,
-            "detail": "width: built 0.5994447107500568 m; spec 0.6 m; tolerance ≤15%."
-          }
-        ],
-        "buildStatus": "built",
-        "buildReason": null,
-        "entity": "Shaker Rocking Chair",
-        "status": "built"
-      },
+      "rung": "assemble/free",
+      "objects": 22,
+      "subject": "shaker rocking chair",
+      "ground": null,
       "iou": {
         "fitToInput": null,
         "heldOut": null
       },
       "vlm": {
         "recognizability": {
-          "mean": 2.5,
+          "mean": 3,
           "spread": 0
         },
         "proportions": {
@@ -1192,12 +1167,12 @@
           "spread": 0
         },
         "features": {
-          "mean": 2.25,
+          "mean": 2,
           "spread": 0
         },
         "materials": {
-          "mean": 3,
-          "spread": 0
+          "mean": 2.6666666666666665,
+          "spread": 1
         },
         "artifacts": {
           "mean": 2.25,

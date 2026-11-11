@@ -1,6 +1,6 @@
 # Build benchmark — Phase 1 baseline
 
-Generated 2026-11-10T18:27:10.415Z · judge: gemini-3.5-flash-lite · deterministic renders, 4 fixed views/prompt (front/side/top/¾)
+Generated 2026-11-11T20:09:45.196Z · judge: gemini-3.5-flash-lite · deterministic renders, 4 fixed views/prompt (front/side/top/¾)
 
 **Scoring.** Silhouette IoU is fit-to-input where a single reference view exists (car photo, 747/Eiffel drawings) — labeled, **not** accuracy. No held-out reference views exist for any prompt, so the held-out accuracy column is honestly empty. VLM scores are 1–5 means over 3 samples per render across the 4 views (± = max spread within a view); they grade the build against the *prompt*, not a reference.
 
@@ -31,7 +31,7 @@ Generated 2026-11-10T18:27:10.415Z · judge: gemini-3.5-flash-lite · determinis
 | 23 | a Fender Stratocaster | instrument | retrieval | 20 | class | 3/3 | — | — | 1.25±0.00 | 1.17±1.00 | 1.25±0.00 | 2.00±1.00 | 3.08±1.00 |  |
 | 24 | a golden retriever | animal | retrieval→approximation | 16 | class | 2/3 | — | — | 1.00±0.00 | 1.00±0.00 | 1.00±0.00 | 2.00±0.00 | 1.83±1.00 | built 16 parts but verification failed: width — the envelope misses the spec dims |
 | 25 | Notre-Dame cathedral | building | retrieval | 19 | exact | 3/3 | — | — | 1.00±0.00 | 1.00±0.00 | 1.00±0.00 | 1.50±0.00 | 4.25±2.00 |  |
-| 26 | a Shaker rocking chair | furniture | retrieval | 27 | class | 3/3 | — | — | 2.50±0.00 | 2.50±0.00 | 2.25±0.00 | 3.00±0.00 | 2.25±0.00 |  |
+| 26 | a Shaker rocking chair | furniture | assemble/free | 22 | — | — | — | — | 3.00±0.00 | 2.50±0.00 | 2.00±0.00 | 2.67±1.00 | 2.25±0.00 |  |
 | 27 | a saguaro cactus | plant | retrieval | 15 | class | 3/3 | — | — | 1.08±1.00 | 1.25±0.00 | 1.00±0.00 | 2.67±1.00 | 2.33±2.00 |  |
 | 28 | a trebuchet | mechanism | retrieval | 23 | class | 3/3 | — | — | 3.83±1.00 | 3.25±0.00 | 3.00±1.00 | 2.83±1.00 | 4.25±0.00 |  |
 | 29 | a Sopwith Camel biplane | aircraft | retrieval | 20 | exact | 3/3 | — | — | 1.92±2.00 | 1.67±1.00 | 1.83±1.00 | 2.17±1.00 | 1.92±1.00 |  |
@@ -48,7 +48,6 @@ Generated 2026-11-10T18:27:10.415Z · judge: gemini-3.5-flash-lite · determinis
 | a Fender Stratocaster | Fender Stratocaster | class | 20 | built | length ✓, height ✓, width ✓ |
 | a golden retriever | Golden Retriever | class | 16 | approximation — built 16 parts but verification failed: width — the envelope misses the spec dims | length ✓, height ✓, width ✗ |
 | Notre-Dame cathedral | Notre-Dame cathedral | exact | 19 | built | length ✓, height ✓, width ✓ |
-| a Shaker rocking chair | Shaker Rocking Chair | class | 21 | built | length ✓, height ✓, width ✓ |
 | a saguaro cactus | Carnegiea gigantea | class | 15 | built | length ✓, height ✓, width ✓ |
 | a trebuchet | Trebuchet | class | 23 | built | length ✓, height ✓, width ✓ |
 | a Sopwith Camel biplane | Sopwith Camel | exact | 20 | built | length ✓, height ✓, width ✓ |
@@ -69,7 +68,7 @@ Generated 2026-11-10T18:27:10.415Z · judge: gemini-3.5-flash-lite · determinis
 | instrument | 1 | 1.25 | 1.17 | 1.25 | 2.00 | 3.08 | 1.75 |
 | animal | 1 | 1.00 | 1.00 | 1.00 | 2.00 | 1.83 | 1.37 |
 | building | 1 | 1.00 | 1.00 | 1.00 | 1.50 | 4.25 | 1.75 |
-| furniture | 1 | 2.50 | 2.50 | 2.25 | 3.00 | 2.25 | 2.50 |
+| furniture | 1 | 3.00 | 2.50 | 2.00 | 2.67 | 2.25 | 2.48 |
 | plant | 1 | 1.08 | 1.25 | 1.00 | 2.67 | 2.33 | 1.67 |
 | mechanism | 1 | 3.83 | 3.25 | 3.00 | 2.83 | 4.25 | 3.43 |
 | aircraft | 1 | 1.92 | 1.67 | 1.83 | 2.17 | 1.92 | 1.90 |

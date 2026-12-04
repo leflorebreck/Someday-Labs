@@ -5824,4 +5824,76 @@ console.log('\n═══ ACCURACY — Phase 2: silhouette extraction ═══')
     }
   }
 }
+
+console.log('\n═══ PHASE 4 — closed-loop refinement ═══');
+{
+  const { validateEdits, runRefineLoop } = await import('../src/accuracy/refine');
+  const { applyOp } = await import('../src/core/ops');
+  const { emptyWorld, applyIntents } = await import('../src/core/world');
+  const w0 = applyIntents(emptyWorld(1), [{ type: 'add-object', object: { kind: 'object', name: 'thing', descriptors: [] } }]);
+  const oid = w0.objects[0].id;
+
+  // apply dep — the real pure op path, same one executeOps uses
+  const applyEdits = async (w: any, edits: any[]) => {
+    let cur = w;
+    for (const e of edits) for (const op of e.ops) {
+      const r = applyOp(cur, op);
+      if (!r.changed) throw new Error(`op ${op.kind} changed nothing`);
+      cur = r.world;
+    }
+    return cur;
+  };
+
+  // allowlist: destructive + off-vocabulary ops are dropped, not applied
+  const v1 = validateEdits([
+    { rationale: 'nudge', ops: [{ kind: 'transform-entity', id: oid, delta: [0, 0.1, 0] }] },
+    { rationale: 'delete it', ops: [{ kind: 'delete-entity', id: oid }] },
+    { rationale: 'bad ref', ops: [{ kind: 'transform-entity', id: 'nope', scale: 2 }] },
+  ], w0);
+  ok('refine: transform allowed', v1.kept.length === 1 && v1.kept[0].rationale === 'nudge');
+  ok('refine: delete + missing id dropped', v1.dropped.length === 2);
+
+  // stated-constraint ledger: an overridden dim may not be contradicted
+  const { blankGrounding, overrideGrounding } = await import('../src/core/grounding');
+  const g0 = blankGrounding('mug');
+  g0.entity = { id: 'Q1', label: 'mug', kind: 'object' };
+  g0.properties = [
+    { key: 'height', label: 'height', unit: 'm', value: 0.12, origin: 'derived', confidence: .9, evidence: [], note: '', required: true, tolerance: .01 },
+    { key: 'width', label: 'width', unit: 'm', value: 0.08, origin: 'derived', confidence: .9, evidence: [], note: '', required: true, tolerance: .01 },
+    { key: 'length', label: 'length', unit: 'm', value: 0.08, origin: 'derived', confidence: .9, evidence: [], note: '', required: true, tolerance: .01 },
+  ];
+  const gStated = overrideGrounding(g0, 'height', 0.15);
+  const wS = applyIntents(emptyWorld(1), [{ type: 'set-grounding', grounding: gStated }]);
+  const badSpec = structuredClone(gStated); badSpec.properties.find((p) => p.key === 'height')!.value = 0.5;
+  const touchWidth = structuredClone(gStated); touchWidth.properties.find((p) => p.key === 'width')!.value = 0.09;
+  const v2 = validateEdits([
+    { rationale: 'change stated height', ops: [{ kind: 'set-grounding', grounding: badSpec }] },
+    { rationale: 'touch width only', ops: [{ kind: 'set-grounding', grounding: touchWidth }] },
+  ], wS);
+  ok('refine: stated dim contradiction dropped', v2.dropped.some((d) => d.reason.includes('stated')));
+  ok('refine: unstated edit kept', v2.kept.length === 1);
+
+  // the loop itself: accept-on-improve, revert-on-worse, budget, honest stops
+  const snap = (w: any) => structuredClone(w);
+  const deps = (scores: (number | null)[]) => {
+    let i = 0;
+    return {
+      render: async () => ({}),
+      critique: async () => { const s = scores[Math.min(i++, scores.length - 1)]; return s === null ? null : { overall: s, axes: {} }; },
+      propose: async (_s: any, _w: any, it: number) => it <= 2 ? [{ rationale: `edit ${it}`, ops: [{ kind: 'transform-entity', id: oid, scale: 1 + it * 0.01 }] }] : [],
+      apply: applyEdits,
+      snapshot: snap, restore: (s: any) => s,
+    };
+  };
+  // improving scores → accepts both iterations, stops on empty proposal
+  const r1 = await runRefineLoop(deps([2.0, 2.2, 2.4]) as any, w0, 'a mug', { maxIter: 4 });
+  ok('refine: accepts strict improvements', r1.bestScore === 2.4 && r1.iterations === 2 && r1.stopped === 'no-proposals');
+  ok('refine: accepted edits applied', (r1.world.objects[0].sizeScale ?? 1) > 1);
+  // worsening score → reverts, keeps the better world
+  const r2 = await runRefineLoop(deps([3.0, 1.0]) as any, w0, 'a mug', { maxIter: 4 });
+  ok('refine: rejects worse score + reverts', r2.bestScore === 3.0 && !r2.log[0].accepted);
+  // null critique → honest stop, world untouched
+  const r3 = await runRefineLoop(deps([null]) as any, w0, 'a mug', { maxIter: 4 });
+  ok('refine: unavailable critique stops honestly', r3.stopped === 'critique-unavailable' && r3.iterations === 0);
+}
 process.exit(failures ? 1 : 0);

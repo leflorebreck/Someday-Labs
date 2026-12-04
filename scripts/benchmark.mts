@@ -11,14 +11,14 @@ import { chromium } from '@playwright/test';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 
 const NO_VLM = process.argv.includes('--no-vlm');
-import { llmConfig, llmText } from '../src/generation/llm.ts';
+import { llmConfig } from '../src/generation/llm.ts';
+import { judgeFrame3 } from '../src/generation/judge.ts';
 const ONLY = process.argv.find((a) => a.startsWith('--only'))?.split('=')[1]?.split(',');
 const dotenv = Object.fromEntries([...readFileSync('.env', 'utf8').matchAll(/^([A-Z_]+)=(.*)$/gm)].map((m) => [m[1], m[2].trim()]));
 // judge quota is isolated from /api/imagine/assemble — IMAGINE_EVAL_*
 // selects provider, key and model so benchmark runs can't starve
 // product interpretation and can swap Gemini ↔ Anthropic
 const EVAL = llmConfig({ ...process.env, ...dotenv }, 'EVAL');
-const VLM_MODEL = EVAL.model;
 
 type Cat = 'ordinary-catalog' | 'ordinary-other' | 'organic' | 'scene' | 'vehicle' | 'landmark'
   | 'instrument' | 'animal' | 'building' | 'furniture' | 'plant' | 'mechanism' | 'aircraft' | 'artifact' | 'product' | 'watercraft';
@@ -108,55 +108,10 @@ async function harnessBuilds() {
   };
 }
 
-// ── VLM judge — 3 samples per render, mean + spread
-async function judge(dataUrl: string, prompt: string, view: string, untextured: boolean): Promise<Record<string, number> | null> {
-  if (!EVAL.key) return null;
-  const b64 = dataUrl.replace(/^data:image\/\w+;base64,/, '');
-  const rubric = `You are grading a 3D build against the request "${prompt}" (view: ${view}). ` +
-    (untextured ? 'The render is an untextured engineering mesh — judge the SHAPE only; give materials a null. ' : '') +
-    `Score each axis 1-5 (integers), judging only what is visible: ` +
-    `recognizability (reads as the requested thing at a glance), proportions (relative sizes correct), ` +
-    `features (defining details present — a kettle's spout, a bottle's neck), ` +
-    `materials (surfaces read as plausible real materials/colors), ` +
-    `artifacts (5 = clean; 1 = floating/clipped/broken geometry). ` +
-    `Strict JSON only: {"recognizability":n,"proportions":n,"features":n,"materials":n|null,"artifacts":n,"note":"one sentence"}`;
-  for (let attempt = 0; attempt < 5; attempt++) {
-    if (attempt) await sleep(attempt === 1 ? 6000 : 8000 * 2 ** (attempt - 2)); // 6s, 8s, 16s, 32s
-    const res = await llmText({ provider: EVAL.provider, key: EVAL.key!, model: VLM_MODEL,
-      system: 'You are a strict visual grader. Reply with a single JSON object and nothing else.',
-      user: rubric, images: [{ mimeType: 'image/jpeg', data: b64 }],
-      jsonMode: true, temperature: 0.2, maxTokens: 512, timeoutMs: 60000 });
-    if (!res.ok && (res.status === 429 || res.status >= 500 || res.status === 0)) { console.log(`    vlm ${res.error} (try ${attempt + 1})`); continue; }
-    if (!res.ok) { console.log(`    vlm ${res.error}`); return null; }
-    const j = JSON.parse(res.text) as Record<string, number | string | null>;
-    return {
-      recognizability: Number(j.recognizability) || 0,
-      proportions: Number(j.proportions) || 0,
-      features: Number(j.features) || 0,
-      materials: j.materials === null ? NaN : (Number(j.materials) || 0),
-      artifacts: Number(j.artifacts) || 0,
-    };
-  }
-  console.log('    vlm gave up after retries');
-  return null;
-}
-
-const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
-/** 3 samples → per-axis mean + spread (max-min) */
-async function judge3(dataUrl: string, prompt: string, view: string, untextured: boolean) {
-  const samples: (Record<string, number> | null)[] = [];
-  for (let i = 0; i < 3; i++) { samples.push(await judge(dataUrl, prompt, view, untextured)); if (i < 2) await sleep(1200); }
-  const ok = samples.filter((s): s is Record<string, number> => !!s);
-  if (!ok.length) return null;
-  if (ok.length < 3) console.log(`    vlm: only ${ok.length}/3 samples succeeded`);
-  const out: Record<string, { mean: number; spread: number }> = {};
-  for (const axis of ['recognizability', 'proportions', 'features', 'materials', 'artifacts']) {
-    const vals = ok.map((s) => s[axis]).filter((v) => Number.isFinite(v));
-    if (!vals.length) { out[axis] = { mean: NaN, spread: NaN }; continue; }
-    out[axis] = { mean: vals.reduce((a, b) => a + b, 0) / vals.length, spread: Math.max(...vals) - Math.min(...vals) };
-  }
-  return out;
-}
+// ── VLM judge — shared rubric (src/generation/judge.ts), 3 samples per
+//    render → mean + spread per axis
+const judge3 = (dataUrl: string, prompt: string, view: string, untextured: boolean) =>
+  judgeFrame3(dataUrl, prompt, view, untextured, EVAL, (m) => console.log(m));
 
 // ── main
 const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';

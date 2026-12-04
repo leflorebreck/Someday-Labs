@@ -130,8 +130,18 @@ async function refinePrompt(page: any, p: Prompt, maxIter: number) {
       return page.evaluate(`(() => JSON.parse(JSON.stringify((window).__imagine?.engine?.['working'])))()`) as Promise<WorldState>;
     },
     snapshot: (w) => structuredClone(w),
+    // revert assigns engine.working back to the best snapshot directly —
+    // that state is already a history commit, so a revert commit would
+    // only add noise. pushWorld remains the fallback if internals shift.
     restore: async (snap) => {
-      await page.evaluate(`(() => {
+      const direct = await page.evaluate(`(() => {
+        const e = (window).__imagine?.engine;
+        if (!e?.['working']) return false;
+        e['working'] = ${JSON.stringify(snap)};
+        e['notify']?.();
+        return true;
+      })()`);
+      if (!direct) await page.evaluate(`(() => {
         const e = (window).__imagine?.engine;
         e['pushWorld'](${JSON.stringify(snap)}, 'refine: revert to best');
       })()`);
@@ -152,14 +162,23 @@ async function refinePrompt(page: any, p: Prompt, maxIter: number) {
 const rows: Awaited<ReturnType<typeof refinePrompt>>[] = [];
 const exe = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const browser = await chromium.launch({ executablePath: existsSync(exe) ? exe : undefined, headless: true });
-const page = await browser.newPage();
+let page = await browser.newPage();
+// a vite dep re-optimize or renderer hiccup can destroy the JS context
+// mid-evaluate — log it, recreate the page, and keep the run honest
+process.on('unhandledRejection', (e) => console.log(`    unhandled: ${(e as Error).message.slice(0, 120)}`));
 for (const p of PROMPTS.filter((p) => !ONLY || ONLY.includes(p.id))) {
   console.log(`\n■ ${p.text}`);
   try {
     const r = await refinePrompt(page, p, MAX_ITER);
     rows.push(r);
     console.log(`  baseline ${r.baseline?.toFixed(2) ?? '—'} → final ${r.final?.toFixed(2) ?? '—'} · ${r.iterations} iters · ${r.stopped} · ${r.objects} objs`);
-  } catch (e) { rows.push({ id: p.id, prompt: p.text, baseline: null, final: null, iterations: 0, stopped: 'error', log: [], objects: 0, note: (e as Error).message.slice(0, 160) }); }
+  } catch (e) {
+    const msg = e instanceof Error ? e.message : String(e);
+    rows.push({ id: p.id, prompt: p.text, baseline: null, final: null, iterations: 0, stopped: 'error', log: [], objects: 0, note: msg.slice(0, 160) });
+    console.log(`  error: ${msg.slice(0, 120)}`);
+    await page.close().catch(() => {});
+    page = await browser.newPage();
+  }
 }
 await browser.close();
 

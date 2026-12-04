@@ -1,0 +1,50 @@
+{
+  "at": "2026-12-04T20:58:53.599Z",
+  "judge": "gemini:gemini-3.5-flash-lite",
+  "proposer": "gemini:gemini-3.5-flash-lite",
+  "rows": [
+    {
+      "id": "bookshelf",
+      "prompt": "a bookshelf",
+      "baseline": null,
+      "final": null,
+      "iterations": 0,
+      "stopped": "error",
+      "log": [],
+      "objects": 0,
+      "note": "Cannot read properties of undefined (reading 'length')"
+    },
+    {
+      "id": "kettle",
+      "prompt": "a kettle",
+      "baseline": 2.3166666666666664,
+      "final": 2.416666666666667,
+      "iterations": 1,
+      "stopped": "propose-unavailable",
+      "log": [
+        {
+          "iteration": 1,
+          "scoreBefore": 2.3166666666666664,
+          "scoreAfter": 2.416666666666667,
+          "accepted": true,
+          "edits": [
+            {
+              "rationale": "Enhance kettle materials to make them look more realistic and distinct.",
+              "ops": 3,
+              "applied": true
+            }
+          ]
+        },
+        {
+          "iteration": 2,
+          "scoreBefore": 2.416666666666667,
+          "scoreAfter": null,
+          "accepted": false,
+          "edits": []
+        }
+      ],
+      "objects": 12,
+      "note": "gemini HTTP 503"
+    }
+  ]
+}

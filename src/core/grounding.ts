@@ -38,8 +38,8 @@ export interface Grounding {
       exact = this entity's own published dims · parent = inherited from
       a parent/sibling record (labeled) · class = class-typical assumed
       values · stated = the user typed them. */
-  dimsSource?: 'exact' | 'parent' | 'class' | 'stated';
-  dimsFrom?: { entity: { id: string; label: string }; relation: 'parent'; sourceIds?: string[] };
+  dimsSource?: 'exact' | 'parent' | 'variant' | 'class' | 'stated';
+  dimsFrom?: { entity: { id: string; label: string }; relation: 'parent' | 'variant'; sourceIds?: string[] };
   /** Model-proposed component graph for the generic compiler — every
       part is assumed; the retrieved/assumed envelope gates it. */
   components?: import('./assembly').AssemblyComponent[];
@@ -354,7 +354,7 @@ export interface GroundResolution {
   candidates: Grounding['candidates'];
   sources: (GroundSource & { data: unknown })[];
   entity?: { id: string; label: string };
-  dimsFrom?: { entity: { id: string; label: string }; relation: 'parent'; sourceIds?: string[] };
+  dimsFrom?: { entity: { id: string; label: string }; relation: 'parent' | 'variant'; sourceIds?: string[] };
   errors?: string[];
 }
 
@@ -656,15 +656,16 @@ export function extractSpec(res: GroundResolution): Grounding {
   if (res.dimsFrom) {
     const parentIds = new Set(res.dimsFrom.sourceIds ?? []);
     const fromParent = (p: GroundProperty) => p.evidence.length > 0 && p.evidence.every((e) => parentIds.has(e.sourceId));
+    const rel = res.dimsFrom.relation === 'variant' ? 'model variant' : 'parent model';
     for (const p of g.properties)
       if (fromParent(p)) {
-        p.note = `${p.note ? `${p.note} ` : ''}From parent model “${res.dimsFrom.entity.label}” — this variant publishes no value of its own.`;
-        p.tolerance = 0.05;
+        p.note = `${p.note ? `${p.note} ` : ''}From ${rel} “${res.dimsFrom.entity.label}” — this record publishes no value of its own.`;
+        p.tolerance = res.dimsFrom.relation === 'variant' ? 0.1 : 0.05;
       }
     g.dimsFrom = res.dimsFrom;
-    g.dimsSource = g.properties.some(fromParent) ? 'parent' : 'exact';
-    if (g.dimsSource === 'parent')
-      g.notices.push(`Dimensions are from parent model “${res.dimsFrom.entity.label}” — “${res.entity?.label ?? res.query}” publishes none of its own.`);
+    g.dimsSource = g.properties.some(fromParent) ? (res.dimsFrom.relation === 'variant' ? 'variant' : 'parent') : 'exact';
+    if (g.dimsSource === 'parent' || g.dimsSource === 'variant')
+      g.notices.push(`Dimensions are from ${rel} “${res.dimsFrom.entity.label}” — “${res.entity?.label ?? res.query}” publishes none of its own.`);
   } else if (g.properties.some((p) => p.origin === 'sourced' && ['length', 'width', 'height'].includes(p.key))) {
     g.dimsSource = 'exact';
   }
@@ -710,9 +711,9 @@ export function groundingQuery(text: string, w: WorldState): { query: string; ex
   // still requires a precise retrieved identity; search rank is not proof.
   if (!explicit && /^(?:undo|redo|start over|save|photo|take|make it|give it|lap|drop|set |show |what |how )/i.test(text)) return null;
   // Grounded-by-default applies to NAMED real things — a year, a model
-  // code (MX-5), or a capitalized proper name. A generic "wooden chair"
-  // never triggers a retrieval round-trip.
-  if (!explicit && !/(?:19|20)\d{2}\b|\b[A-Z][A-Za-z0-9]+-\w+|\b[A-Z][a-zA-Z]+\s+[A-Z0-9]/.test(text)) return null;
+  // code (MX-5, mx-5, f-16), or a capitalized proper name. A generic
+  // "wooden chair" never triggers a retrieval round-trip.
+  if (!explicit && !/(?:19|20)\d{2}\b|\b[A-Z][A-Za-z0-9]+-\w+|\b[A-Z][a-zA-Z]+\s+[A-Z0-9]|\b[a-zA-Z]{1,8}-\d+[a-z0-9-]*\b/.test(text)) return null;
   const query = text.replace(/\b(?:to real specs|as it exists|exactly like|based on|grounded|re-ground)\b/gi, '')
     .replace(/^(?:build|create|imagine|ground)\s+(?:me\s+)?/i, '').replace(/^(?:a|an|the)\s+/i, '').trim();
   return query ? { query, explicit } : explicit && w.subject ? { query: w.grounding?.query ?? w.subject, explicit } : null;

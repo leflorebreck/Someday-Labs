@@ -28,7 +28,7 @@ export interface GroundResolution {
   entity?: { id: string; label: string };
   /** when set, the resolved entity's dimensions came from a different
       (parent/sibling) record — labeled "from parent model", never silent */
-  dimsFrom?: { entity: { id: string; label: string }; relation: 'parent'; sourceIds: string[] };
+  dimsFrom?: { entity: { id: string; label: string }; relation: 'parent' | 'variant'; sourceIds: string[] };
   /** honest diagnostics: which upstream failed and how */
   errors?: string[];
 }
@@ -72,10 +72,49 @@ function src(id: string, url: string, title: string, license: string, attributio
 }
 
 /** Named product/vehicle/place entity — Wikidata search + entity claims. */
+// Relevance gate — search rank is not identity. "mx-5" must not resolve
+// to "Hughes JB-3 Tiamat"; "MX-5 Miata" must not land on "MLM (IATA)".
+// A hit is relevant when the query's token sequence (or a contiguous
+// pair, or a single distinctive token) appears in its text on word
+// boundaries — "MX5000"/"MX518" fail the "mx" boundary, "JB-3 Tiamat"
+// shares nothing.
+function relevanceRes(query: string): RegExp[] {
+  const qParts = query.toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
+  const probes: string[][] = [];
+  if (qParts.length) {
+    probes.push(qParts);
+    for (let i = 0; i + 1 < qParts.length; i++) probes.push(qParts.slice(i, i + 2));
+    for (const p of qParts) if (p.length >= 2 && !/^\d+$/.test(p)) probes.push([p]);
+  }
+  return probes.map((ps) => new RegExp(`(?:^|[^a-z0-9])${ps.join('[^a-z0-9]*')}(?=$|[^a-z0-9])`, 'i'));
+}
+const relevant = (res: RegExp[], text: string) => res.some((re) => re.test(text));
+// among relevant titles/hits prefer the one that IS the query — "Golden
+// Retriever" over "A golden retriever with bilateral blepharospasm…".
+// Stable sort keeps upstream rank within each score.
+function rankByQueryFit<T extends string | { label?: string; title?: string }>(items: T[], query: string): T[] {
+  const qNorm = query.toLowerCase().replace(/[^a-z0-9]/g, '');
+  const name = (t: T) => (typeof t === 'string' ? t : (t.label ?? t.title ?? '')).toLowerCase().replace(/[^a-z0-9]/g, '');
+  const score = (t: T) => { const n = name(t); return n && qNorm && (n.endsWith(qNorm) || qNorm.endsWith(n)) ? 1 : 0 };
+  return [...items].sort((a, b) => score(b) - score(a));
+}
+// descriptions that name a buildable physical thing outrank cultural
+// works when labels tie — "golden retriever" the breed beats the game
+const OBJECTISH = /breed|model|vehicle|car|automobile|aircraft|airplane|ship|boat|train|locomotive|building|structure|device|product|species|statue|weapon|tool|instrument|furniture|machine|engine|rocket|satellite|bridge|tower|church|cathedral|castle|monument|temple|palace|station|airline|gun|missile|dam|tunnel|stadium|theat|museum|library|skyscraper|lighthouse|windmill|watermill|suspension|bicycle|motorcycle|tank|submarine|helicopter|glider|sailplane|airship|dirigible|canal|harbour|harbor|fort|bunker|observatory|pagoda|stupa|shrine|mausoleum|pyramid|obelisk|column|arch|viaduct|aqueduct|lighthouse|beacon|mast|crane|excavator|bulldozer|tractor|truck|van|bus|bike|scooter|skateboard|surfboard|canoe|kayak|raft|yacht|ferry|barge|submarine|tank|armored|artillery|cannon|rifle|pistol|sword|saber|dagger|axe|spear|bow|arrow|shield|armor|helmet|uniform|costume|mask|doll|teddy|plush|figurine|model kit|scale model/i;
+const ABSTRACTISH = /video ?game|song|album|band|musical|film|movie|novel|book|episode|season|software|magazine|journal|newspaper|pub|restaurant|episode|TV series|television|anime|manga|comic|play|operetta|podcast|website|blog|company|corporation|organization|political|movement|festival|award|prize|medal|coin|stamp|treaty|dynasty|mythology|deity|fictional|character|case report|veterinary|syndrome|disease|disorder|clinical|patient|virus|bacterium|asteroid|minor planet|exoplanet|meteor|comet|star |galaxy|nebula|constellation|satellite galaxy|crater|mountain range on|lunar|martian|asteroid belt|songwriter|musician|singer|actor|actress|director|producer|author|poet|artist|painter|sculptor|photographer|journalist|economist|physicist|chemist|biologist|mathematician|philosopher|historian|politician|president|king|queen|prince|princess|saint|pope|cardinal|bishop|monk|nun|imam|rabbi|guru|swami|yogi|psychic|medium|fortune|tarot|astrology|horoscope/i;
+function entityBonus(description: string): number {
+  return (OBJECTISH.test(description) ? 1 : 0) - (ABSTRACTISH.test(description) ? 1 : 0);
+}
+
 async function resolveWikidata(query: string): Promise<GroundResolution | null> {
   const search = `https://www.wikidata.org/w/api.php?action=wbsearchentities&search=${encodeURIComponent(query)}&language=en&format=json&limit=4&type=item`;
   const s = await fetchJson(search) as { search?: { id: string; label: string; description?: string }[] };
-  const hits = s.search ?? [];
+  const res = relevanceRes(query);
+  const hits = rankByQueryFit((s.search ?? []).filter((h) => relevant(res, `${h.label} ${h.description ?? ''}`)), query)
+    // same-label ties need a domain prior: a world-builder wants the dog
+    // breed over the video game, the siege engine over the magazine.
+    // Stable sort — fit order survives within each bonus tier.
+    .sort((a, b) => entityBonus(b.description ?? '') - entityBonus(a.description ?? ''));
   if (!hits.length) return null;
   const candidates = hits.map((h) => ({ id: h.id, label: h.label, description: h.description ?? '' }));
   // Ambiguity matters only when candidates are genuinely different things —
@@ -148,6 +187,19 @@ async function resolveWikidata(query: string): Promise<GroundResolution | null> 
       dimsFrom: { entity: { id: pid, label: pLabel }, relation: 'parent', sourceIds: pSources.map((s) => s.id) },
     };
   }
+  // Dims fallback rung 3 — model families publish no envelope of their
+  // own: "Mazda MX-5" covers four generations, each with real dims on its
+  // own article ("Mazda MX-5 (NA)"…). The family's article links them;
+  // the first variant carrying a dimensional infobox donates its spec,
+  // labeled as a variant — never silently exact.
+  if (sitelink) {
+    const vd = await variantDims(sitelink);
+    if (vd) return {
+      status: 'resolved', query, kind: isCar || /Infobox automobile/i.test(vd.wikitext) ? 'car' : 'object',
+      candidates: [candidates[0]], entity: { id: `enwiki:${sitelink}`, label: sitelink },
+      sources: [...sources, vd.source], dimsFrom: vd.dimsFrom,
+    };
+  }
   // Identity confirmed, no published dims anywhere up the chain — the
   // client fills class-typical values, honestly assumed.
   return {
@@ -209,17 +261,18 @@ async function fetchText(url: string, timeout = BUDGET_MS): Promise<string | nul
   return task;
 }
 
-async function wikitextFor(title: string): Promise<{ url: string; wikitext: string } | null> {
+async function wikitextFor(title: string): Promise<{ url: string; wikitext: string; title: string } | null> {
   const pageUrl = `https://en.wikipedia.org/w/index.php?title=${encodeURIComponent(title)}&action=raw`;
   const wikitext = await fetchText(pageUrl);
   if (!wikitext) return null;
   const redirect = /^#REDIRECT\s*\[\[([^\]]+)\]\]/i.exec(wikitext);
   if (redirect) {
-    const url = `https://en.wikipedia.org/w/index.php?title=${encodeURIComponent(redirect[1].trim())}&action=raw`;
+    const target = redirect[1].trim();
+    const url = `https://en.wikipedia.org/w/index.php?title=${encodeURIComponent(target)}&action=raw`;
     const next = await fetchText(url);
-    if (next) return { url, wikitext: next };
+    if (next) return { url, wikitext: next, title: target };
   }
-  return { url: pageUrl, wikitext };
+  return { url: pageUrl, wikitext, title };
 }
 
 /**
@@ -229,6 +282,28 @@ async function wikitextFor(title: string): Promise<{ url: string; wikitext: stri
  * hit until one carries dimension fields (a model-family article
  * has none; the generation article does).
  */
+type GroundSourceRow = GroundResolution['sources'][number];
+/** Model-family dims: the family's article links its generations/
+ *  variants ("Mazda MX-5 (NA)"). The first linked sub-article carrying a
+ *  dimensional infobox donates its spec — labeled 'variant', never
+ *  silently exact. Shared by the Wikidata and Wikipedia resolvers. */
+async function variantDims(articleTitle: string): Promise<{ source: GroundSourceRow; dimsFrom: NonNullable<GroundResolution['dimsFrom']>; wikitext: string } | null> {
+  const linkUrl = `https://en.wikipedia.org/w/api.php?action=query&prop=links&pllimit=500&plnamespace=0&titles=${encodeURIComponent(articleTitle)}&format=json&formatversion=2`;
+  const links = await fetchJson(linkUrl).catch(() => null) as { query?: { pages?: { links?: { title: string }[] }[] } } | null;
+  const variants = (links?.query?.pages?.[0]?.links ?? [])
+    .map((l) => l.title)
+    .filter((t) => t.startsWith(`${articleTitle} `))
+    .slice(0, 6);
+  for (const vt of variants) {
+    const wp = await wikitextFor(vt).catch(() => null);
+    if (!wp || !hasRealDims(wp.wikitext)) continue;
+    const vSrc = src(`enwiki-${vt}`, wp.url, `Wikipedia: ${vt}`, 'CC BY-SA 4.0', 'Wikipedia contributors', 'reference', { wikitext: wp.wikitext.slice(0, 80000) });
+    return { source: vSrc, wikitext: wp.wikitext,
+      dimsFrom: { entity: { id: `enwiki:${vt}`, label: vt }, relation: 'variant', sourceIds: [vSrc.id] } };
+  }
+  return null;
+}
+
 /** Title resolution: opensearch → REST v1 → the query as a title. */
 async function wpSearchTitles(query: string): Promise<{ titles: string[]; via: string }> {
   const osUrl = `https://en.wikipedia.org/w/api.php?action=opensearch&search=${encodeURIComponent(query)}&limit=4&namespace=0&format=json`;
@@ -246,18 +321,39 @@ async function wpSearchTitles(query: string): Promise<{ titles: string[]; via: s
 
 async function resolveWikipedia(query: string): Promise<GroundResolution | null> {
   const { titles, via } = await wpSearchTitles(query);
-  if (!titles.length) return null;
-  const sources = via ? [src('enwiki-search', via, 'Wikipedia search', 'CC BY-SA 4.0', 'Wikipedia contributors', 'reference', { titles })] : [];
+  // opensearch is fuzzier than wbsearchentities — "MX-5 Miata" returned
+  // "MLM (IATA)". Same relevance gate: a title must carry the query's
+  // tokens on word boundaries or it isn't the thing the user named.
+  const res = relevanceRes(query);
+  const good = rankByQueryFit(titles.filter((t) => relevant(res, t)), query);
+  if (!good.length) return null;
+  const sources = via ? [src('enwiki-search', via, 'Wikipedia search', 'CC BY-SA 4.0', 'Wikipedia contributors', 'reference', { titles: good })] : [];
   let identity = false;
-  for (const title of titles.slice(0, 3)) {
+  let identityTitle = '';
+  for (const title of good.slice(0, 3)) {
     const wp = await wikitextFor(title).catch(() => null);
     if (!wp || !/\{\{\s*Infobox/i.test(wp.wikitext)) continue;
-    if (!HAS_DIMS.test(wp.wikitext)) { identity = true; continue; }
-    sources.push(src(`enwiki-${title}`, wp.url, `Wikipedia: ${title}`, 'CC BY-SA 4.0', 'Wikipedia contributors', 'reference', { wikitext: wp.wikitext.slice(0, 80000) }));
+    const finalTitle = wp.title;
+    if (!HAS_DIMS.test(wp.wikitext)) {
+      // a model-family article ("Mazda MX-5", reached directly or via a
+      // redirect like "Miata") links its generations — donate a variant's
+      // real dims rather than stopping at bare identity
+      const vd = await variantDims(finalTitle).catch(() => null);
+      if (vd) {
+        sources.push(vd.source);
+        return {
+          status: 'resolved', query, kind: /Infobox automobile/i.test(vd.wikitext) ? 'car' : 'object',
+          candidates: good.map((t) => ({ id: `enwiki:${t}`, label: t, description: 'Wikipedia article' })),
+          entity: { id: `enwiki:${finalTitle}`, label: finalTitle }, sources, dimsFrom: vd.dimsFrom,
+        };
+      }
+      identity = true; identityTitle ||= finalTitle; continue;
+    }
+    sources.push(src(`enwiki-${finalTitle}`, wp.url, `Wikipedia: ${finalTitle}`, 'CC BY-SA 4.0', 'Wikipedia contributors', 'reference', { wikitext: wp.wikitext.slice(0, 80000) }));
     return {
       status: 'resolved', query, kind: /Infobox automobile/i.test(wp.wikitext) ? 'car' : 'object',
-      candidates: titles.map((t) => ({ id: `enwiki:${t}`, label: t, description: 'Wikipedia article' })),
-      entity: { id: `enwiki:${title}`, label: title },
+      candidates: good.map((t) => ({ id: `enwiki:${t}`, label: t, description: 'Wikipedia article' })),
+      entity: { id: `enwiki:${finalTitle}`, label: finalTitle },
       sources,
     };
   }
@@ -265,8 +361,8 @@ async function resolveWikipedia(query: string): Promise<GroundResolution | null>
   // identity confirmed, spec unknown.
   if (identity) return {
     status: 'identity', query,
-    candidates: titles.map((t) => ({ id: `enwiki:${t}`, label: t, description: 'Wikipedia article' })),
-    entity: { id: `enwiki:${titles[0]}`, label: titles[0] }, sources,
+    candidates: good.map((t) => ({ id: `enwiki:${t}`, label: t, description: 'Wikipedia article' })),
+    entity: { id: `enwiki:${identityTitle}`, label: identityTitle }, sources,
   };
   return null;
 }
@@ -288,9 +384,19 @@ export async function resolveGrounded(query: string): Promise<GroundResolution> 
 async function resolveGroundedUncached(query: string): Promise<GroundResolution> {
   const t0 = Date.now();
   const errors: string[] = [];
-  const variants = [query];
   const stripped = query.replace(/\b(19|20)\d{2}\b/g, '').replace(/\s{2,}/g, ' ').trim();
-  if (stripped && stripped !== query) variants.push(stripped);
+  // a leading article is syntax, not identity — "a Mazda MX-5" and
+  // "a golden retriever" must search "Mazda MX-5" / "golden retriever";
+  // the article word only poisons upstream search ranking
+  const base = stripped || query;
+  const noArt = base.replace(/^(?:a|an|the)\s+/i, '').trim() || base;
+  const variants = [noArt];
+  for (const v of [noArt, base]) {
+    const ys = v.replace(/\b(19|20)\d{2}\b/g, '').replace(/\s{2,}/g, ' ').trim();
+    if (ys && ys !== v && !variants.includes(ys)) variants.push(ys);
+  }
+  // `base` itself is never a variant — it differs from noArt only by
+  // stopwords, which only poison upstream ranking
   // Search APIs need near-exact titles — "Porsche Cayenne Coupe" misses
   // the "Porsche Cayenne" article and "Nike Air Jordan 1" resolves to
   // "Nike Air" (the tech) instead of "Air Jordan". Try every contiguous
@@ -298,7 +404,8 @@ async function resolveGroundedUncached(query: string): Promise<GroundResolution>
   // before any resolve is accepted, so a same-level identity outranks
   // a disjoint resolve. Each variant is still resolved strictly by
   // retrieved data; only the MATCH breadth is widened.
-  const words = (stripped || query).split(/\s+/);
+  const words = (noArt || stripped || query).split(/\s+/);
+  const STOP = new Set(['a', 'an', 'the', 'of', 'in', 'on', 'for', 'with', 'and', 'or', 'at', 'to']);
   const levels = new Map<number, string[]>();
   for (const q of variants) {
     const k = q.split(/\s+/).length;
@@ -306,8 +413,10 @@ async function resolveGroundedUncached(query: string): Promise<GroundResolution>
   }
   for (let len = words.length - 1; len >= 1; len--)
     for (let i = 0; i + len <= words.length; i++) {
-      const v = words.slice(i, i + len).join(' ');
-      if (!variants.includes(v)) (levels.get(len) ?? levels.set(len, []).get(len)!).push(v);
+      const span = words.slice(i, i + len).join(' ');
+      // stopword-only spans ("a", "the") are syntax, never entities
+      if (span.split(/\s+/).every((w) => STOP.has(w.toLowerCase()) || w.length < 2)) continue;
+      if (!variants.includes(span)) (levels.get(len) ?? levels.set(len, []).get(len)!).push(span);
     }
   // rate cap — a long query explodes combinatorially; cap the variant
   // count per level and overall so the ladder can't stampede upstream
@@ -336,7 +445,7 @@ async function resolveGroundedUncached(query: string): Promise<GroundResolution>
   // an entity the user actually named has its whole label inside the
   // query's words — 'Air Jordan' ⊆ "nike air jordan 1", 'Nike Air Max'
   // doesn't ('max' was never asked for). Rank competing hits by it.
-  const qWords = new Set(words.map((x) => x.toLowerCase()));
+  const qWords = new Set(words.flatMap((x) => x.toLowerCase().split(/[^a-z0-9]+/)).filter(Boolean));
   const coverage = (h: GroundResolution) => {
     const lw = (h.entity?.label ?? '').toLowerCase().split(/[^a-z0-9]+/).filter(Boolean);
     return lw.length ? lw.filter((x) => qWords.has(x)).length / lw.length : 0;
@@ -362,6 +471,11 @@ async function resolveGroundedUncached(query: string): Promise<GroundResolution>
     if (resolved && id) {
       const lbl = resolved.entity?.label ?? resolved.query;
       if (isPrefix(id.entity?.label ?? id.query, lbl) || isPrefix(id.query, lbl)) return asParent(id, resolved);
+      // same-level competition — an identity for a DIFFERENT, less-covered
+      // entity must not outrank a resolved hit that matches the query
+      // better ("MX-5 Miata": resolved "Mazda MX-5" beats identity
+      // "Miata Beysolow"). Coverage decides; ties keep the identity.
+      if (identity && coverage(resolved) > coverage(identity)) return resolved;
     }
     if (id) { identityHit ??= id; continue; }
     if (resolved) return resolved;

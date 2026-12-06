@@ -55,6 +55,7 @@ export function GroundingPanel({ engine, g }: { engine: ImagineEngine; g: Ground
         <div className={`ground-dims ${g.dimsSource}`} data-testid="ground-dims-source">
           dimensions · {g.dimsSource === 'exact' ? 'this entity’s published values'
             : g.dimsSource === 'parent' ? `from parent model — ${g.dimsFrom?.entity.label ?? 'parent entity'}`
+            : g.dimsSource === 'variant' ? `from model variant — ${g.dimsFrom?.entity.label ?? 'variant'}`
             : g.dimsSource === 'class' ? 'class-typical values (assumed)'
             : 'stated by you'}
         </div>

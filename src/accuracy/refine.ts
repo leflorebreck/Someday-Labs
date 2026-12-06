@@ -53,7 +53,8 @@ function opRefsExist(op: Op, ids: Set<string>): boolean {
   switch (op.kind) {
     case 'transform-entity': case 'set-material': case 'dimension-metric':
     case 'position-metric': case 'delete-entity': refs.push(op.id); break;
-    case 'place-on': case 'attach': case 'detach': refs.push(op.id, op.targetId); break;
+    case 'place-on': case 'attach': refs.push(op.id, op.targetId); break;
+    case 'detach': refs.push(op.id); break;
     case 'batch': return op.ops.every((o) => opRefsExist(o, ids));
     default: return true;
   }

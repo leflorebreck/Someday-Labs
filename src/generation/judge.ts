@@ -28,7 +28,7 @@ const sleep = (ms: number) => new Promise((r) => setTimeout(r, ms));
 /** One graded sample — null on provider failure after retries. */
 export async function judgeFrame(
   dataUrl: string, prompt: string, view: string, untextured: boolean,
-  cfg: JudgeConfig, samples = 1, log: (m: string) => void = () => {},
+  cfg: JudgeConfig, _samples = 1, log: (m: string) => void = () => {},
 ): Promise<JudgeScores | null> {
   if (!cfg.key) return null;
   const b64 = dataUrl.replace(/^data:image\/\w+;base64,/, '');

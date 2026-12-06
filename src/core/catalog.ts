@@ -38,6 +38,8 @@ export interface CatalogComponent {
 
 export interface CatalogSpec {
   concept: string;
+  /** alternate phrasings that mean the same entry — 'bike' → bicycle */
+  aliases?: string[];
   label: string;
   /** typical real-world envelope, meters — origin 'assumed' */
   dims: { length: number; width: number; height: number };
@@ -167,6 +169,132 @@ export const CATALOG: CatalogSpec[] = [
       { name: 'display', shape: 'box', sizeFrac: [0.92, 0.85, 0.01], positionFrac: [0, 0.525, 0.36], rotation: [-0.26, 0, 0], material: 'glossy black plastic', note: 'the lit face' },
     ],
   },
+  {
+    concept: 'kettle', label: 'stovetop kettle',
+    dims: { length: 0.26, width: 0.18, height: 0.24 },
+    notes: ['belly sits low — the heat goes into the water, not the air', 'spout and handle oppose each other for a balanced pour'],
+    components: [
+      { name: 'body', shape: 'lathe', profile: [[0.06, 0], [0.44, 0.02], [0.5, 0.12], [0.52, 0.35], [0.5, 0.55], [0.42, 0.68], [0.3, 0.74], [0.27, 0.8]], positionFrac: [0, 0, 0], material: 'brushed steel', note: 'the water chamber' },
+      { name: 'lid', shape: 'cylinder', sizeFrac: [0.5, 0.06, 0.5], positionFrac: [0, 0.83, 0], material: 'steel' },
+      { name: 'knob', shape: 'sphere', size: [0.03, 0.03, 0.03], positionFrac: [0, 0.88, 0], material: 'black bakelite' },
+      { name: 'spout', shape: 'tube', size: [0.02, 0.02, 0.02], pathFrac: [[0.36, 0.55, 0], [0.44, 0.62, 0], [0.48, 0.72, 0]], positionFrac: [0, 0, 0], material: 'brushed steel', note: 'pours clear of the handle' },
+      { name: 'handle', shape: 'tube', size: [0.018, 0.018, 0.018], pathFrac: [[-0.34, 0.7, 0], [-0.42, 0.82, 0], [-0.4, 0.92, 0], [-0.24, 0.95, 0], [-0.16, 0.88, 0], [-0.18, 0.76, 0]], positionFrac: [0, 0, 0], material: 'black bakelite' },
+    ],
+  },
+  {
+    concept: 'bicycle', aliases: ['bike', 'road bike', 'mountain bike'], label: 'bicycle',
+    dims: { length: 1.7, width: 0.45, height: 1.0 },
+    notes: ['two wheels on the same plane — the frame triangulates between them', 'handlebar is the widest point; the saddle sits ~0.75 m up'],
+    components: [
+      { name: 'wheel front', shape: 'tube', size: [0.03, 0.03, 0.03], pathFrac: [[0.526, 0.35, 0], [0.466, 0.597, 0], [0.32, 0.7, 0], [0.174, 0.597, 0], [0.114, 0.35, 0], [0.174, 0.103, 0], [0.32, 0, 0], [0.466, 0.103, 0], [0.526, 0.35, 0]], positionFrac: [0, 0, 0], material: 'black rubber', note: '36-spoke rim, drawn as the tire' },
+      { name: 'wheel rear', shape: 'tube', size: [0.03, 0.03, 0.03], pathFrac: [[-0.114, 0.35, 0], [-0.174, 0.597, 0], [-0.32, 0.7, 0], [-0.466, 0.597, 0], [-0.526, 0.35, 0], [-0.466, 0.103, 0], [-0.32, 0, 0], [-0.174, 0.103, 0], [-0.114, 0.35, 0]], positionFrac: [0, 0, 0], material: 'black rubber' },
+      { name: 'frame', shape: 'tube', size: [0.03, 0.03, 0.03], pathFrac: [[0.3, 0.8, 0], [0.26, 0.6, 0], [-0.05, 0.35, 0], [-0.32, 0.35, 0]], positionFrac: [0, 0, 0], material: 'red steel', note: 'down tube + chain stay to the rear axle' },
+      { name: 'seat stays', shape: 'tube', size: [0.022, 0.022, 0.022], pathFrac: [[-0.12, 0.72, 0], [-0.32, 0.35, 0]], positionFrac: [0, 0, 0], material: 'red steel' },
+      { name: 'fork', shape: 'tube', size: [0.025, 0.025, 0.025], pathFrac: [[0.3, 0.8, 0], [0.32, 0.35, 0]], positionFrac: [0, 0, 0], material: 'red steel' },
+      { name: 'seat tube', shape: 'cylinder', size: [0.025, 0.35, 0.025], positionFrac: [-0.12, 0.55, 0], rotation: [0, 0, -0.35], material: 'red steel' },
+      { name: 'saddle', shape: 'box', sizeFrac: [0.14, 0.03, 0.09], positionFrac: [-0.16, 0.75, 0], bevel: 0.02, material: 'black leather' },
+      { name: 'stem', shape: 'cylinder', size: [0.02, 0.15, 0.02], positionFrac: [0.3, 0.78, 0], rotation: [0.3, 0, 0], material: 'chrome steel' },
+      { name: 'handlebar', shape: 'tube', size: [0.02, 0.02, 0.02], pathFrac: [[0.3, 0.86, -0.42], [0.3, 0.86, 0.42]], positionFrac: [0, 0, 0], material: 'chrome steel' },
+      { name: 'grip left', shape: 'cylinder', size: [0.03, 0.09, 0.03], positionFrac: [0.3, 0.86, -0.44], rotation: [Math.PI / 2, 0, 0], material: 'black rubber' },
+      { name: 'grip right', shape: 'cylinder', size: [0.03, 0.09, 0.03], positionFrac: [0.3, 0.86, 0.44], rotation: [Math.PI / 2, 0, 0], material: 'black rubber' },
+    ],
+  },
+  {
+    concept: 'acoustic guitar', label: 'acoustic guitar',
+    dims: { length: 0.42, width: 0.12, height: 1.0 },
+    notes: ['the body is the soundboard — a deep lower bout, pinched waist', 'neck runs the full upper two-thirds; the headstock carries the tuners'],
+    components: [
+      { name: 'body', shape: 'sphere', sizeFrac: [1, 0.62, 0.9], positionFrac: [0, 0.31, 0], material: 'warm wood', note: 'lower bout + waist, flattened' },
+      { name: 'sound hole', shape: 'cylinder', size: [0.035, 0.004, 0.035], positionFrac: [0, 0.36, -0.45], rotation: [Math.PI / 2, 0, 0], material: 'dark wood' },
+      { name: 'bridge', shape: 'box', sizeFrac: [0.16, 0.02, 0.05], positionFrac: [0, 0.22, -0.45], material: 'dark wood' },
+      { name: 'neck', shape: 'box', sizeFrac: [0.16, 0.52, 0.2], positionFrac: [0, 0.72, 0], bevel: 0.005, material: 'mahogany' },
+      { name: 'fingerboard', shape: 'box', sizeFrac: [0.13, 0.5, 0.012], positionFrac: [0, 0.73, -0.11], material: 'ebony' },
+      { name: 'headstock', shape: 'box', sizeFrac: [0.16, 0.08, 0.03], positionFrac: [0, 0.93, 0], bevel: 0.004, material: 'mahogany' },
+      { name: 'tuner 1', shape: 'cylinder', size: [0.008, 0.03, 0.008], positionFrac: [0.075, 0.9, 0.02], rotation: [0.4, 0, 0], material: 'chrome steel' },
+      { name: 'tuner 2', shape: 'cylinder', size: [0.008, 0.03, 0.008], positionFrac: [-0.075, 0.9, 0.02], rotation: [0.4, 0, 0], material: 'chrome steel' },
+      { name: 'strings', shape: 'box', sizeFrac: [0.02, 0.8, 0.004], positionFrac: [0, 0.55, -0.13], material: 'steel' },
+    ],
+  },
+  {
+    concept: 'floor lamp', label: 'floor lamp',
+    dims: { length: 0.35, width: 0.35, height: 1.6 },
+    notes: ['the shade does the lighting — it throws light down and out, never up', 'a weighted base keeps the reach honest'],
+    components: [
+      { name: 'base', shape: 'cylinder', sizeFrac: [1, 0.035, 1], positionFrac: [0, 0.017, 0], material: 'brushed steel' },
+      { name: 'pole', shape: 'cylinder', size: [0.02, 1.25, 0.02], positionFrac: [0, 0.42, 0], material: 'brushed steel' },
+      { name: 'socket', shape: 'cylinder', size: [0.03, 0.05, 0.03], positionFrac: [0, 0.81, 0], material: 'brass' },
+      { name: 'shade', shape: 'lathe', profile: [[0.32, 0], [0.36, 0.015], [0.28, 0.11], [0.22, 0.14]], positionFrac: [0, 0.825, 0], material: 'linen fabric', note: 'open drum, wider at the bottom' },
+      { name: 'bulb', shape: 'sphere', size: [0.05, 0.05, 0.05], positionFrac: [0, 0.875, 0], material: 'glowing frosted glass' },
+    ],
+  },
+  {
+    concept: 'potted plant', label: 'potted plant',
+    dims: { length: 0.35, width: 0.35, height: 0.9 },
+    notes: ['the pot is the container, not the plant — foliage starts above the rim', 'leaves cluster at branch tips, never fill the pot'],
+    components: [
+      { name: 'pot', shape: 'lathe', profile: [[0.28, 0], [0.38, 0.02], [0.42, 0.08], [0.44, 0.3], [0.46, 0.42], [0.48, 0.44]], positionFrac: [0, 0, 0], material: 'terracotta' },
+      { name: 'soil', shape: 'cylinder', sizeFrac: [0.78, 0.03, 0.78], positionFrac: [0, 0.42, 0], material: 'dark soil' },
+      { name: 'trunk', shape: 'cylinder', size: [0.025, 0.35, 0.025], positionFrac: [0, 0.58, 0], material: 'brown bark' },
+      { name: 'leaf cluster', shape: 'sphere', sizeFrac: [0.9, 0.4, 0.9], positionFrac: [0, 0.82, 0], material: 'leaf green' },
+      { name: 'leaf left', shape: 'sphere', size: [0.16, 0.1, 0.16], positionFrac: [-0.18, 0.72, 0.05], material: 'leaf green' },
+      { name: 'leaf right', shape: 'sphere', size: [0.15, 0.09, 0.15], positionFrac: [0.17, 0.76, -0.04], material: 'leaf green' },
+      { name: 'leaf top', shape: 'sphere', size: [0.14, 0.08, 0.14], positionFrac: [0.05, 0.9, 0.08], material: 'leaf green' },
+    ],
+  },
+  {
+    concept: 'toolbox', label: 'toolbox',
+    dims: { length: 0.5, width: 0.22, height: 0.28 },
+    notes: ['the lid is the expensive half — it carries the handle and the seal', 'latches sit at the front face, not the top'],
+    components: [
+      { name: 'body', shape: 'box', sizeFrac: [1, 0.68, 0.92], positionFrac: [0, 0.34, 0], bevel: 0.008, material: 'red steel' },
+      { name: 'lid', shape: 'box', sizeFrac: [1, 0.18, 0.96], positionFrac: [0, 0.82, 0], bevel: 0.008, material: 'red steel' },
+      { name: 'handle', shape: 'tube', size: [0.015, 0.015, 0.015], pathFrac: [[-0.14, 0.86, 0], [0, 0.92, 0], [0.14, 0.86, 0]], positionFrac: [0, 0, 0], material: 'black plastic' },
+      { name: 'latch left', shape: 'box', size: [0.03, 0.05, 0.015], positionFrac: [-0.15, 0.68, -0.46], material: 'steel' },
+      { name: 'latch right', shape: 'box', size: [0.03, 0.05, 0.015], positionFrac: [0.15, 0.68, -0.46], material: 'steel' },
+      { name: 'corner left', shape: 'box', size: [0.04, 0.06, 0.04], positionFrac: [-0.24, 0.03, -0.4], material: 'black rubber' },
+      { name: 'corner right', shape: 'box', size: [0.04, 0.06, 0.04], positionFrac: [0.24, 0.03, -0.4], material: 'black rubber' },
+    ],
+  },
+  {
+    concept: 'suitcase', label: 'suitcase',
+    dims: { length: 0.4, width: 0.24, height: 0.65 },
+    notes: ['upright orientation — the long axis runs the height', 'wheels and telescoping handle live on the back face'],
+    components: [
+      { name: 'shell', shape: 'box', sizeFrac: [1, 0.94, 0.92], positionFrac: [0, 0.5, 0], bevel: 0.03, material: 'charcoal polycarbonate' },
+      { name: 'zipper', shape: 'tube', size: [0.008, 0.008, 0.008], pathFrac: [[-0.48, 0.55, -0.46], [0.48, 0.55, -0.46]], positionFrac: [0, 0, 0], material: 'black zipper' },
+      { name: 'handle grip', shape: 'box', sizeFrac: [0.18, 0.04, 0.06], positionFrac: [0, 0.9, 0], bevel: 0.015, material: 'black plastic' },
+      { name: 'handle stem', shape: 'cylinder', size: [0.012, 0.16, 0.012], positionFrac: [0, 0.8, 0], material: 'aluminum' },
+      { name: 'wheel left', shape: 'cylinder', size: [0.04, 0.03, 0.04], positionFrac: [-0.12, 0.03, -0.5], rotation: [Math.PI / 2, 0, 0], material: 'black rubber' },
+      { name: 'wheel right', shape: 'cylinder', size: [0.04, 0.03, 0.04], positionFrac: [0.12, 0.03, -0.5], rotation: [Math.PI / 2, 0, 0], material: 'black rubber' },
+      { name: 'strap', shape: 'box', sizeFrac: [0.5, 0.06, 0.02], positionFrac: [0, 0.5, -0.47], material: 'black webbing' },
+    ],
+  },
+  {
+    concept: 'helmet', label: 'bicycle helmet',
+    dims: { length: 0.28, width: 0.28, height: 0.2 },
+    notes: ['the dome is the safety part — coverage wraps past the temples', 'the visor shades the eyes without blocking the brow'],
+    components: [
+      { name: 'dome', shape: 'sphere', sizeFrac: [1, 0.7, 1], positionFrac: [0, 0.52, 0], material: 'red polycarbonate', note: 'the shell' },
+      { name: 'rim', shape: 'cylinder', sizeFrac: [1.02, 0.04, 1.02], positionFrac: [0, 0.19, 0], material: 'black rubber' },
+      { name: 'visor', shape: 'box', sizeFrac: [0.8, 0.08, 0.06], positionFrac: [0, 0.6, -0.52], rotation: [-0.35, 0, 0], material: 'clear polycarbonate' },
+      { name: 'vent', shape: 'box', size: [0.05, 0.008, 0.03], positionFrac: [0, 0.85, 0.05], material: 'black vent' },
+      { name: 'strap', shape: 'box', sizeFrac: [0.04, 0.5, 0.02], positionFrac: [0, 0.25, -0.4], rotation: [0.2, 0, 0], material: 'black webbing' },
+    ],
+  },
+  {
+    concept: 'camera', label: 'mirrorless camera',
+    dims: { length: 0.14, width: 0.12, height: 0.08 },
+    notes: ['the lens is the point — it protrudes past the body on the front face', 'the grip is shaped for a right hand, not a box'],
+    components: [
+      { name: 'body', shape: 'box', sizeFrac: [1, 0.7, 0.85], positionFrac: [0, 0.42, 0], bevel: 0.008, material: 'black magnesium' },
+      { name: 'grip', shape: 'box', sizeFrac: [0.22, 0.66, 0.9], positionFrac: [0.39, 0.4, 0], bevel: 0.02, material: 'black leatherette' },
+      { name: 'lens barrel', shape: 'cylinder', size: [0.055, 0.05, 0.055], positionFrac: [-0.05, 0.45, -0.42], rotation: [Math.PI / 2, 0, 0], material: 'black metal' },
+      { name: 'lens glass', shape: 'cylinder', size: [0.042, 0.005, 0.042], positionFrac: [-0.05, 0.45, -0.64], rotation: [Math.PI / 2, 0, 0], material: 'glass lens' },
+      { name: 'prism', shape: 'box', sizeFrac: [0.3, 0.25, 0.7], positionFrac: [0.05, 0.8, 0.1], bevel: 0.01, material: 'black magnesium' },
+      { name: 'screen', shape: 'box', sizeFrac: [0.6, 0.4, 0.02], positionFrac: [-0.1, 0.35, 0.45], rotation: [-0.2, 0, 0], material: 'glossy black glass' },
+      { name: 'shutter', shape: 'cylinder', size: [0.012, 0.012, 0.012], positionFrac: [0.28, 0.78, -0.2], material: 'silver metal' },
+    ],
+  },
 ];
 
 /** Stated dimensions in the utterance — "60cm tall", "a 2 m table".
@@ -242,7 +370,8 @@ const CATALOG_QUALIFIER = new Set(('tall high wide across long deep thick short 
   'little tiny narrow broad slim fat low shallow open closed empty single double twin round square ' +
   'rectangular oval modern antique vintage old new classic simple basic plain standard typical sturdy ' +
   'elegant minimalist scandinavian rustic normal sized two-seat three-seat corner standing freestanding ' +
-  'dining side coffee bedside work patio outdoor indoor').split(' '));
+  'dining side coffee bedside work patio outdoor indoor bicycle bike motorcycle acoustic electric ' +
+  'upright tabletop handheld portable rolling carry-on').split(' '));
 const isSpecWord = (w: string) =>
   CATALOG_FILLER.has(w) || CATALOG_QUALIFIER.has(w) || w in MATERIALS ||
   /^\d+(?:\.\d+)?(?:mm|cm|m|in|ft|inch|inches|feet|foot|meter|meters|litre|liter|oz)?$/.test(w) ||
@@ -257,15 +386,22 @@ export function catalogQuery(text: string, w: { subject?: string | null; groundi
   if (/\bimagine freely\b/i.test(text) || w.grounding?.mode === 'free') return null;
   if (w.subject) return null;
   if (/^(?:undo|redo|start over|save|photo|take|make it|give it|lap|drop|set |show |what |how |where|the |this |that |move |tilt|turn|spin|attach|detach|release|put |place |add )/i.test(text)) return null;
-  // longest concept match wins ("wine bottle" beats "bottle")
+  // longest concept match wins ("wine bottle" beats "bottle"); aliases
+  // count as the concept for matching and residue-stripping
   const t = text.toLowerCase();
-  const entry = [...CATALOG].sort((a, b) => b.concept.length - a.concept.length)
-    .find((e) => new RegExp(`\\b${e.concept.replace(/ /g, '\\s+')}\\b`).test(t));
+  const phrases = (e: CatalogSpec) => [e.concept, ...(e.aliases ?? [])];
+  let entry: CatalogSpec | undefined;
+  outer: for (const e of [...CATALOG].sort((a, b) => b.concept.length - a.concept.length)) {
+    const hit = phrases(e).sort((a, b) => b.length - a.length).find((p) => new RegExp(`\\b${p.replace(/ /g, '\\s+')}\\b`).test(t));
+    if (!hit) continue;
+    // the residue around the concept must be spec words only — a hit
+    // whose residue isn't clean yields to the next candidate, so
+    // 'a bicycle helmet' lands on helmet, not bicycle
+    const residue = t.replace(new RegExp(`\\b${hit.replace(/ /g, '\\s+')}\\b`), '')
+      .replace(/[.,!?;:]+/g, ' ').replace(/\s+/g, ' ').trim();
+    if (residue.split(' ').filter(Boolean).every((w) => isSpecWord(w))) { entry = e; break outer; }
+  }
   if (!entry) return null;
-  // the residue around the concept must be spec words only
-  const residue = t.replace(new RegExp(`\\b${entry.concept.replace(/ /g, '\\s+')}\\b`), '')
-    .replace(/[.,!?;:]+/g, ' ').replace(/\s+/g, ' ').trim();
-  if (residue.split(' ').filter(Boolean).some((w) => !isSpecWord(w))) return null;
   return { entry, query: text.replace(/^(?:build|create|imagine|make|give me|show me)\s+(?:me\s+)?/i, '').replace(/^(?:a|an|the)\s+/i, '').trim() };
 }
 
@@ -298,7 +434,11 @@ export function catalogGrounding(query: string, entry: CatalogSpec, stated: Part
       key, label: key, unit: 'm', value: user ? stated[key]! : v,
       origin: 'assumed', confidence: user ? 1 : 0.5, evidence: [],
       note: user ? 'User stated in the request.' : 'Typical catalog value — not measured or retrieved.',
-      required: true, tolerance: 0.01, overridden: user || undefined,
+      required: true,
+      // typicals are class knowledge, not measurements — the same 15%
+      // envelope the dims ladder grants class-typical dims; a stated
+      // value is exact and keeps the tight gate
+      tolerance: user ? 0.01 : 0.15, overridden: user || undefined,
     };
   };
   g.properties = [
@@ -334,6 +474,8 @@ export function catalogObjects(g: Grounding): WorldObject[] {
     const profile = c.profile?.map(([r, y]) => [r * w, y * h] as [number, number]);
     const path = c.pathFrac?.map(([x, y, z]) => [x * l, y * h, z * w] as [number, number, number]);
     if (!c.size && !c.sizeFrac && !profile?.length && !path?.length) throw new Error(`catalog component "${c.name}" has no size`);
+    if (path?.some((p) => p.some((v) => !Number.isFinite(v))) || profile?.some((p) => p.some((v) => !Number.isFinite(v))))
+      throw new Error(`catalog component "${c.name}" has malformed profile/path fractions`);
     const size = (c.size ?? c.sizeFrac?.map((f, j) => f * [l, h, w][j])
       ?? (() => { const r = Math.max(...profile!.map(([x]) => x)); const ys = profile!.map(([, y]) => y);
         return [r * 2, Math.max(...ys) - Math.min(...ys), r * 2]; })()) as [number, number, number];

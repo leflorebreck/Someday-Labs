@@ -22,8 +22,46 @@ export interface LlmRequest {
   temperature?: number;
   maxTokens?: number;
   timeoutMs?: number;
+  /** lane tag for cap+failure accounting ('RESOLVE','PROPOSE','EVAL') */
+  lane?: string;
+  env?: Record<string, string | undefined>;
 }
-export interface LlmResult { ok: boolean; status: number; text: string; error?: string }
+export interface LlmResult { ok: boolean; status: number; text: string; error?: string; lane?: string }
+
+/** Why a lane call failed — eval runs report these tags; a `quota`
+    failure is never counted as a logic failure. */
+export type LaneFailure = 'quota' | 'provider_error' | 'timeout' | 'logic';
+export function laneFailureOf(r: LlmResult): LaneFailure | null {
+  if (r.ok) return null;
+  const e = `${r.error ?? ''} ${r.status}`;
+  if (r.status === 429 || /quota|rate.limit|resource.exhaust|429/i.test(e)) return 'quota';
+  if (r.status === 0 || /timed? ?out|abort/i.test(e)) return 'timeout';
+  if (r.status >= 500 || r.status === 401 || r.status === 403 || /HTTP \d/i.test(e)) return 'provider_error';
+  return 'logic';
+}
+
+/** Per-lane daily call cap — IMAGINE_{TAG}_DAILY_CAP. Counts are
+    in-process, date-rolled; the dev server owns this file's process.
+    Cap hit → ok:false + lane:'quota' so callers fail honestly. */
+const laneCalls = new Map<string, { day: string; count: number }>();
+function laneCap(env: Record<string, string | undefined>, tag: string): number {
+  const v = parseInt(env[`IMAGINE_${tag}_DAILY_CAP`] ?? '', 10);
+  return Number.isFinite(v) && v > 0 ? v : 0;   // 0 = uncapped
+}
+export function laneRecord(tag: string) {
+  const day = new Date().toISOString().slice(0, 10);
+  const c = laneCalls.get(tag);
+  if (!c || c.day !== day) laneCalls.set(tag, { day, count: 1 });
+  else c.count++;
+}
+export function laneCallsToday(tag: string): number {
+  const c = laneCalls.get(tag);
+  return c?.day === new Date().toISOString().slice(0, 10) ? c.count : 0;
+}
+export function laneCapHit(env: Record<string, string | undefined>, tag: string): boolean {
+  const cap = laneCap(env, tag);
+  return cap > 0 && laneCallsToday(tag) >= cap;
+}
 
 export const DEFAULT_MODEL: Record<LlmProvider, string> = {
   gemini: 'gemini-3.1-flash-lite',
@@ -33,14 +71,14 @@ export const DEFAULT_MODEL: Record<LlmProvider, string> = {
 /** Env lookup for a callsite family: IMAGINE_{TAG}_{PROVIDER|KEY|MODEL},
     falling back to the shared GEMINI_API_KEY only when no dedicated key
     is set. `tag` is e.g. 'RESOLVE', 'EVAL', 'PROPOSE'. */
-export function llmConfig(env: Record<string, string | undefined>, tag: string): { provider: LlmProvider; key?: string; model: string } {
+export function llmConfig(env: Record<string, string | undefined>, tag: string): { provider: LlmProvider; key?: string; model: string; env: Record<string, string | undefined> } {
   const pick = (k: string) => env[`IMAGINE_${tag}_${k}`];
   const provider: LlmProvider = pick('PROVIDER') === 'anthropic' ? 'anthropic' : 'gemini';
   const key = pick('KEY')
     || (provider === 'anthropic' ? env.ANTHROPIC_API_KEY : env.GEMINI_API_KEY)
     || env.GEMINI_API_KEY;
   const model = pick('MODEL') || DEFAULT_MODEL[provider];
-  return { provider, key, model };
+  return { provider, key, model, env };
 }
 
 async function geminiCall(r: LlmRequest): Promise<LlmResult> {
@@ -90,6 +128,12 @@ async function anthropicCall(r: LlmRequest): Promise<LlmResult> {
 }
 
 export async function llmText(r: LlmRequest): Promise<LlmResult> {
-  try { return r.provider === 'anthropic' ? await anthropicCall(r) : await geminiCall(r) }
-  catch (e) { return { ok: false, status: 0, text: '', error: (e as Error).message } }
+  if (r.lane && laneCapHit(r.env ?? {}, r.lane))
+    return { ok: false, status: 429, text: '', error: `lane ${r.lane} daily cap reached`, ...{ lane: r.lane } };
+  if (r.lane) laneRecord(r.lane);
+  try {
+    const res = r.provider === 'anthropic' ? await anthropicCall(r) : await geminiCall(r);
+    return { ...res, ...(r.lane ? { lane: r.lane } : {}) } as LlmResult;
+  }
+  catch (e) { return { ok: false, status: 0, text: '', error: (e as Error).message, ...(r.lane ? { lane: r.lane } : {}) } as LlmResult; }
 }

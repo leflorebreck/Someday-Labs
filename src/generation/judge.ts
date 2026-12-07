@@ -35,7 +35,7 @@ export async function judgeFrame(
   const rubric = judgeRubric(prompt, view, untextured);
   for (let attempt = 0; attempt < 5; attempt++) {
     if (attempt) await sleep(attempt === 1 ? 6000 : 8000 * 2 ** (attempt - 2));
-    const res = await llmText({ provider: cfg.provider, key: cfg.key, model: cfg.model,
+    const res = await llmText({ provider: cfg.provider, key: cfg.key, model: cfg.model, lane: 'EVAL', env: cfg.env,
       system: 'You are a strict visual grader. Reply with a single JSON object and nothing else.',
       user: rubric, images: [{ mimeType: 'image/jpeg', data: b64 }],
       jsonMode: true, temperature: 0.2, maxTokens: 512, timeoutMs: 60000 });

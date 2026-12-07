@@ -56,7 +56,7 @@ async function proposeEdits(world: WorldState, prompt: string, score: RefineScor
   const user = `Request: "${prompt}"\nCurrent critique: ${JSON.stringify(score)}\nObjects: ${JSON.stringify(objs)}\n` +
     (world.grounding ? `Spec: ${JSON.stringify({ entity: world.grounding.entity, dimsSource: world.grounding.dimsSource, properties: world.grounding.properties.map((p) => ({ key: p.key, value: p.value, overridden: !!p.overridden })) })}\n` : '') +
     `Propose bounded edits that would most improve the weakest axis.`;
-  const res = await llmText({ provider: PROPOSE.provider, key: PROPOSE.key, model: PROPOSE.model,
+  const res = await llmText({ provider: PROPOSE.provider, key: PROPOSE.key, model: PROPOSE.model, lane: 'PROPOSE', env: { ...process.env, ...dotenv },
     system: REFINE_INSTRUCTION, user, jsonMode: true, temperature: 0.3, maxTokens: 1200, timeoutMs: 45000 });
   if (!res.ok) { lastProposeError = res.error ?? 'propose failed'; console.log(`    propose ${res.error}`); return []; }
   try {

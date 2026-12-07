@@ -53,7 +53,8 @@ function geminiBody(prompt: string, reference?: { data: string; mimeType: string
 }
 
 function imagineProxy(env: Record<string, string>): Plugin {
-  const key = () => env.GEMINI_API_KEY || env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || ''
+  const key = () => env.IMAGINE_IMAGE_KEY || process.env.IMAGINE_IMAGE_KEY
+    || env.GEMINI_API_KEY || env.GOOGLE_API_KEY || process.env.GEMINI_API_KEY || process.env.GOOGLE_API_KEY || ''
   const model = () => env.IMAGINE_GEMINI_MODEL || process.env.IMAGINE_GEMINI_MODEL || DEFAULT_MODEL
 
   const status = (_req: IncomingMessage, res: ServerResponse) => {
@@ -184,7 +185,7 @@ function imagineProxy(env: Record<string, string>): Plugin {
     resolveCalls++
     let upstream: LlmResult | null = null
     for (let attempt = 0; attempt < 3; attempt++) {
-      upstream = await llmText({ provider: cfg.provider, key: cfg.key, model: cfg.model, system: RESOLVE_INSTRUCTION,
+      upstream = await llmText({ provider: cfg.provider, key: cfg.key, model: cfg.model, lane: 'RESOLVE', env, system: RESOLVE_INSTRUCTION,
         user: utterance, jsonMode: true, temperature: 0.1, maxTokens: 200, timeoutMs: 30000 })
       if (upstream.ok || (upstream.status < 500 && upstream.status !== 429 && upstream.status !== 0) || attempt === 2) break
       console.error(`[resolve] ${upstream.error} — retrying`)
@@ -225,7 +226,7 @@ function imagineProxy(env: Record<string, string>): Plugin {
     proposeCalls++
     let upstream: LlmResult | null = null
     for (let attempt = 0; attempt < 3; attempt++) {
-      upstream = await llmText({ provider: cfg.provider, key: cfg.key, model: cfg.model, system: PROPOSE_INSTRUCTION,
+      upstream = await llmText({ provider: cfg.provider, key: cfg.key, model: cfg.model, lane: 'PROPOSE', env, system: PROPOSE_INSTRUCTION,
         user, jsonMode: true, temperature: 0.35, maxTokens: 16000, timeoutMs: 90000 })
       if (upstream.ok || (upstream.status < 500 && upstream.status !== 429 && upstream.status !== 0) || attempt === 2) break
       console.error(`[propose] ${upstream.error} — retrying`)

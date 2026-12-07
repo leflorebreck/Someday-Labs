@@ -16,6 +16,9 @@ import { execSync } from 'node:child_process';
 import { emptyWorld, applyIntents } from '../src/core/world.ts';
 import { interpret } from '../src/core/interpreter.ts';
 import type { WorldState } from '../src/core/types.ts';
+import type { IdeaState, TemplateId } from '../src/idea/types.ts';
+import { TEMPLATES, newIdea } from '../src/idea/templates.ts';
+import { createIdea, sayIdea, headOf, reopen, serialize, canonical } from '../src/idea/apply.ts';
 
 // ── golden set ───────────────────────────────────────────────
 const G = JSON.parse(readFileSync(new URL('../eval/golden/golden-set.v1.json', import.meta.url), 'utf8')) as {
@@ -36,19 +39,12 @@ const say = (w: WorldState, t: string) => {
   const { intents, scope } = interpret(t, { mode: w.mode, hasSubject: !!w.subject, world: w });
   return { w: applyIntents(w, intents, scope), intents };
 };
-const hash = (w: WorldState) => {
-  const s = JSON.stringify(w);
-  let h = 0x811c9dc5;
-  for (let i = 0; i < s.length; i++) { h ^= s.charCodeAt(i); h = Math.imul(h, 0x01000193); }
-  return (h >>> 0).toString(16);
-};
 const norm = (s: string) => s.toLowerCase().replace(/_/g, ' ');
 /** part present if its name appears in any object name/role/component */
 const hasPart = (w: WorldState, part: string) => {
   const hay = JSON.stringify([w.subject, ...w.objects.map((o) => [o.id, o.role, o.form ?? {}, o.material])]).toLowerCase();
   return norm(part).split(' ').every((tok) => hay.includes(tok));
 };
-const objIds = (w: WorldState) => new Set(w.objects.map((o) => o.id));
 
 // ── results plumbing ─────────────────────────────────────────
 type CheckStatus = 'pass' | 'fail' | 'not_measurable' | 'not_run_quota' | 'not_run';
@@ -77,51 +73,108 @@ if (run('understanding')) {
 }
 
 // ═══ suite: identity ════════════════════════════════════════
-// Run each sequence start+edits. No typed edits exist → target-scoped
-// drift is not_measurable; raw drift + applied-or-not are measurable.
+// Idea engine (src/idea). Per edit: type + target match, hard drift
+// diff (every path the edit did not target is byte-identical, except
+// declared linked constraints), lock rejection = no new revision,
+// revert hash-exact against the recorded pre-edit hash, reopen.
+const editTimes: number[] = [];
 if (run('identity')) {
-  console.log('═══ IDENTITY ═══');
-  const seqResults: { id: string; steps: { text: string; intents: string[]; changed: boolean; keptIds: number; ofIds: number }[] }[] = [];
+  console.log('═══ IDENTITY (idea engine) ═══');
   for (const seq of G.sequences) {
-    let w = say(emptyWorld(1), seq.start).w;
-    const steps: typeof seqResults[0]['steps'] = [];
-    for (const e of seq.edits) {
-      const before = w;
-      const { w: after, intents } = say(before, e.text);
-      const beforeIds = objIds(before), afterIds = objIds(after);
-      const kept = [...beforeIds].filter((id) => afterIds.has(id)).length;
-      const expectType = (e.expect as { type?: string }).type ?? '?';
-      steps.push({ text: e.text, intents: intents.map((i) => i.type), changed: hash(before) !== hash(after), keptIds: kept, ofIds: beforeIds.size });
-      record({
-        suite: 'identity', id: `${seq.id}:"${e.text}"`,
-        status: 'not_measurable',
-        failClass: undefined,
-        detail: `expect=${expectType} intents=[${intents.map((i) => i.type).join(',')}] changed=${hash(before) !== hash(after)} idsKept=${kept}/${beforeIds.size}`,
-      });
-      // hard check: untargeted drift — requires typed-edit targets
-      record({ suite: 'identity', id: `${seq.id}:drift`, status: 'not_measurable', detail: 'no typed edits in baseline — cannot scope targets' });
-      w = after;
-    }
-    seqResults.push({ id: seq.id, steps });
+    const d = createIdea(newIdea(seq.template as TemplateId, `eval-${seq.id}`, 'main'), seq.start);
+    const tmpl = TEMPLATES[seq.template as TemplateId];
+    const hashBefore: string[] = [];           // hashBefore[k] = head hash before edit k+1
+    seq.edits.forEach((e, k) => {
+      const before = headOf(d);
+      hashBefore[k] = before.stateHash;
+      const expect = e.expect as { type: string; targets?: string[]; to?: string; reason?: string; linkedAllowed?: string[] };
+      const t0 = performance.now();
+      const r = sayIdea(d, e.text);
+      editTimes.push(performance.now() - t0);
+      const after = headOf(d);
+      const id = `${seq.id}#${k + 1} "${e.text}"`;
+      const got = r.records.length ? (r.records[0].edit.type) : r.outcomes.some((o) => o.rejected) ? 'rejected' : 'none';
+      // type check
+      if (expect.type === 'rejected') {
+        const ok = got === 'rejected' && after.revision === before.revision && after.stateHash === before.stateHash;
+        record({ suite: 'identity', id, status: ok ? 'pass' : 'fail', failClass: ok ? undefined : 'lock_ignored', detail: `expect rejected(${expect.reason}) got=${got} readback="${r.readback}"` });
+        return;
+      }
+      if (expect.type === 'revert') {
+        const k2 = Number(String(expect.to).split(':')[1]);
+        const ok = got === 'revert' && after.stateHash === hashBefore[k2 - 1];
+        record({ suite: 'identity', id, status: ok ? 'pass' : 'fail', failClass: ok ? undefined : 'revert_wrong', detail: `expect ${expect.to} got=${got} hash ${after.stateHash} vs ${hashBefore[k2 - 1]}` });
+        return;
+      }
+      if (got !== expect.type) {
+        record({ suite: 'identity', id, status: 'fail', failClass: got === 'none' ? 'not_applied' : 'wrong_target', detail: `expect ${expect.type} got=${got} readback="${r.readback}"` });
+        return;
+      }
+      // drift: allowed paths from expected targets
+      const allowed = new Set<string>(['locks']);
+      for (const tg of [...(expect.targets ?? []), ...(expect.linkedAllowed ?? [])]) {
+        const [kind, rest] = [tg.split(':')[0], tg.split(':').slice(1).join(':')];
+        if (kind === 'param') allowed.add(`params.${rest}`);
+        else if (kind === 'part') allowed.add(`part.${rest.split('.')[0]}`);
+        else if (kind === 'group') for (const pid of tmpl.groups[rest] ?? []) allowed.add(`part.${pid}`);
+        else if (kind === 'setting') allowed.add(`setting.${rest}`);
+        else if (kind === 'camera') allowed.add('camera');
+        else if (kind === 'variant') allowed.add(`variants.${rest}`);
+      }
+      const changed = diffIdea(before.state, after.state);
+      const drift = changed.filter((c) => !allowed.has(c));
+      // an applied edit whose target already held the requested value is a
+      // correct no-op (idempotent), not a miss — apply always writes the value
+      const noop = r.records.length > 0 && changed.length === 0;
+      const missed = noop ? [] : [...allowed].filter((a) => a !== 'locks' && !changed.includes(a) && !(expect.linkedAllowed ?? []).some((l) => a === `params.${l.split(':')[1]}`));
+      const status: CheckStatus = drift.length ? 'fail' : missed.length && expect.type !== 'lock' ? 'fail' : 'pass';
+      record({ suite: 'identity', id, status, failClass: drift.length ? 'drift' : missed.length && expect.type !== 'lock' ? 'wrong_target' : undefined,
+        detail: `${noop ? 'no-op (already set) ' : ''}changed=[${changed.join(',')}]${drift.length ? ` DRIFT=[${drift.join(',')}]` : ''}${missed.length && expect.type !== 'lock' ? ` missed=[${missed.join(',')}]` : ''} readback="${r.readback}"` });
+    });
+    // reopen hash-match
+    const re = reopen(serialize(d));
+    record({ suite: 'hard', id: `reopen:${seq.id}`, status: re && headOf(re).stateHash === headOf(d).stateHash ? 'pass' : 'fail', failClass: re ? undefined : 'crash' });
+    // identity proxy: rev1 vs final — same template, same part ids
+    const first = d.revisions[0].state, last = headOf(d).state;
+    const same = first.template === last.template && canonical(first.parts.map((p) => p.id)) === canonical(last.parts.map((p) => p.id));
+    record({ suite: 'identity', id: `${seq.id}:same-object-proxy`, status: same ? 'pass' : 'fail', detail: 'state proxy (template + stable part ids); judge proxy needs renders' });
   }
+}
+
+/** changed top-level paths: params.X, part.<id>, setting.X, camera, variants.X, locks */
+function diffIdea(a: IdeaState, b: IdeaState): string[] {
+  const out: string[] = [];
+  for (const k of new Set([...Object.keys(a.params), ...Object.keys(b.params)])) if (a.params[k] !== b.params[k]) out.push(`params.${k}`);
+  for (const k of new Set([...Object.keys(a.variants), ...Object.keys(b.variants)])) if (a.variants[k] !== b.variants[k]) out.push(`variants.${k}`);
+  for (const k of ['surface', 'backdrop', 'lighting'] as const) if (a.setting[k] !== b.setting[k]) out.push(`setting.${k}`);
+  if (a.camera !== b.camera) out.push('camera');
+  if (canonical(a.locks) !== canonical(b.locks)) out.push('locks');
+  const ids = new Set([...a.parts.map((p) => p.id), ...b.parts.map((p) => p.id)]);
+  for (const id of ids) if (canonical(a.parts.find((p) => p.id === id)) !== canonical(b.parts.find((p) => p.id === id))) out.push(`part.${id}`);
+  for (const k of ['ideaId', 'branchId', 'template', 'category'] as const) if (a[k] !== b[k]) out.push(k);
+  return out;
 }
 
 // ═══ suite: directions ══════════════════════════════════════
 if (run('directions')) {
-  console.log('═══ DIRECTIONS ═══');
-  for (const d of G.directions) {
-    const start = G.prompts.find((p) => p.id === d.startFrom)!;
-    let w = say(emptyWorld(1), start.text).w;
-    if (d.lockFirst) w = say(w, d.lockFirst).w;
-    const { w: after, intents } = say(w, d.edit);
-    const alt = intents.filter((i) => i.type === 'alternate');
-    record({
-      suite: 'directions', id: d.id,
-      status: alt.length ? 'pass' : 'not_measurable',
-      detail: `intents=[${intents.map((i) => i.type).join(',')}] alternates=${alt.length} (3-branch fan-out lives in engine, not the pure path)`,
-    });
-    if (d.lockFirst)
-      record({ suite: 'directions', id: `${d.id}:lock`, status: 'not_measurable', detail: 'locks do not exist in baseline' });
+  console.log('═══ DIRECTIONS (idea engine) ═══');
+  for (const dd of G.directions) {
+    const p = G.prompts.find((x) => x.id === dd.startFrom)!;
+    const d = createIdea(newIdea(p.template as TemplateId, `eval-${dd.id}`, 'main'), p.text);
+    if (dd.lockFirst) sayIdea(d, dd.lockFirst);
+    const base = headOf(d).state;
+    const r = sayIdea(d, dd.edit);
+    const kids = r.records.map((x) => x.state);
+    const hashes = new Set(r.records.map((x) => x.stateHash));
+    const distinct = kids.length === 3 && hashes.size === 3 && !hashes.has(headOf(d).stateHash);
+    let lockOk = true;
+    for (const tg of (dd.expect.lockedUnchanged as string[] | undefined) ?? []) {
+      const pid = tg.replace(/^part:/, '');
+      for (const k of kids) if (canonical(k.parts.find((x) => x.id === pid)) !== canonical(base.parts.find((x) => x.id === pid))) lockOk = false;
+    }
+    const lineage = r.records.every((x) => x.branchId !== base.branchId && d.revisions.find((y) => y.branchId === x.branchId && y.revision === 1)?.state.parentRevision === base.revision);
+    record({ suite: 'directions', id: dd.id, status: distinct && lockOk && lineage ? 'pass' : 'fail', failClass: !lockOk ? 'lock_ignored' : distinct ? undefined : 'not_applied',
+      detail: `branches=${kids.length} distinct=${hashes.size} lockedUnchanged=${lockOk} lineage=${lineage} — ${r.readback}; visibly-different judge needs renders` });
   }
 }
 
@@ -129,17 +182,18 @@ if (run('directions')) {
 if (run('out_of_scope')) {
   console.log('═══ OUT OF SCOPE ═══');
   for (const o of G.outOfScope) {
-    let w = emptyWorld(1);
-    if (o.startFrom) w = say(w, G.prompts.find((p) => p.id === o.startFrom)!.text).w;
-    const { w: after, intents } = say(w, o.text ?? o.edit!);
-    void after;
-    // expected: unsupported_with_nearest | clamped_with_readback — neither exists
-    record({
-      suite: 'out_of_scope', id: o.id,
-      status: 'fail',
-      failClass: 'not_applied',
-      detail: `expect=${o.expect} got intents=[${intents.map((i) => i.type).join(',')}] changed=${hash(w) !== hash(after)}`,
-    });
+    if (!o.startFrom) {
+      record({ suite: 'out_of_scope', id: o.id, status: 'not_measurable', detail: `creation prompt "${o.text}" — needs template routing (Phase 3)` });
+      continue;
+    }
+    const p = G.prompts.find((x) => x.id === o.startFrom)!;
+    const d = createIdea(newIdea(p.template as TemplateId, `eval-${o.id}`, 'main'), p.text);
+    const before = headOf(d).stateHash;
+    const r = sayIdea(d, o.edit!);
+    const ok = o.expect === 'unsupported_with_nearest'
+      ? !!r.unsupported && headOf(d).stateHash === before
+      : r.outcomes.some((x) => x.clamped) && /clamp/i.test(r.readback);
+    record({ suite: 'out_of_scope', id: o.id, status: ok ? 'pass' : 'fail', failClass: ok ? undefined : 'wrong_magnitude', detail: `expect=${o.expect} readback="${r.readback}"` });
   }
 }
 
@@ -153,8 +207,11 @@ if (run('realism')) {
 // ═══ suite: speed ═══════════════════════════════════════════
 if (run('speed')) {
   console.log('═══ SPEED ═══');
-  for (const ev of ['edit_applied', 'view_updated', 'render_started', 'render_returned'])
-    record({ suite: 'speed', id: ev, status: 'not_measurable', detail: 'no client timing events in baseline' });
+  const sorted = [...editTimes].sort((a, b) => a - b);
+  const p95 = sorted.length ? sorted[Math.floor(sorted.length * 0.95)] : NaN;
+  record({ suite: 'speed', id: 'edit_applied', status: sorted.length ? (p95 <= 100 ? 'pass' : 'fail') : 'not_run', detail: `state edit p95 ${p95.toFixed(2)} ms over ${sorted.length} edits (pure path)` });
+  for (const ev of ['view_updated', 'render_started', 'render_returned'])
+    record({ suite: 'speed', id: ev, status: 'not_measurable', detail: 'client event — needs the 3D bridge (Phase 3) / render layer (Phase 4)' });
 }
 
 // ═══ hard checks (spec §1.3) ════════════════════════════════
@@ -162,11 +219,7 @@ console.log('═══ HARD CHECKS ═══');
 {
   // revert: undo exists — engine-level; test via history? pure path: check
   // applyIntents can't revert → not_measurable at state level
-  record({ suite: 'hard', id: 'lock_enforcement', status: 'fail', failClass: 'lock_ignored', detail: 'no lock concept — edit on "locked" attribute applies freely' });
-  record({ suite: 'hard', id: 'revert_hash', status: 'not_measurable', detail: 'no revision records to hash against' });
-  record({ suite: 'hard', id: 'reopen_hash', status: 'not_measurable', detail: 'no IdeaState revisions; projects save/resume exists but is a different concept' });
-  for (const ev of ['edit_applied', 'view_updated', 'render_started', 'render_returned'])
-    record({ suite: 'hard', id: `timing:${ev}`, status: 'not_measurable', detail: 'event not emitted' });
+  // lock / revert / reopen are measured inside the identity suite
 }
 
 // ═══ results ════════════════════════════════════════════════

@@ -1,0 +1,3 @@
+#!/bin/sh
+# Object Slice v1 — run hard checks before every push.
+npm run eval:quick || exit 1

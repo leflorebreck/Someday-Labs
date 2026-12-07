@@ -1,0 +1,1084 @@
+{
+  "commit": "0f1876e",
+  "date": "2026-12-07",
+  "quick": true,
+  "counts": {
+    "pass": 3,
+    "fail": 36,
+    "not_measurable": 111,
+    "not_run": 20,
+    "not_run_quota": 0
+  },
+  "taxonomy": [
+    {
+      "class": "wrong_target",
+      "count": 19
+    },
+    {
+      "class": "not_applied",
+      "count": 16
+    },
+    {
+      "class": "lock_ignored",
+      "count": 1
+    }
+  ],
+  "checks": [
+    {
+      "suite": "understanding",
+      "id": "esp-1",
+      "status": "fail",
+      "failClass": "wrong_target",
+      "detail": "template=espresso_machine intents=[set-scale,add-object] objects=1 missing=[body,group_head,portafilter,drip_tray,gauge]"
+    },
+    {
+      "suite": "understanding",
+      "id": "esp-2",
+      "status": "fail",
+      "failClass": "wrong_target",
+      "detail": "template=espresso_machine intents=[describe,add-object] objects=1 missing=[body,group_head,portafilter,knob]"
+    },
+    {
+      "suite": "understanding",
+      "id": "esp-3",
+      "status": "fail",
+      "failClass": "wrong_target",
+      "detail": "template=espresso_machine intents=[describe,add-object] objects=1 missing=[body,portafilter,portafilter_handle,drip_tray]"
+    },
+    {
+      "suite": "understanding",
+      "id": "esp-4",
+      "status": "fail",
+      "failClass": "wrong_target",
+      "detail": "template=espresso_machine intents=[set-location,add-object] objects=1 missing=[body,portafilter,steam_wand,water_tank]"
+    },
+    {
+      "suite": "understanding",
+      "id": "esp-5",
+      "status": "fail",
+      "failClass": "not_applied",
+      "detail": "template=espresso_machine intents=[use-material] objects=0 missing=[body,group_head,portafilter,drip_tray]"
+    },
+    {
+      "suite": "understanding",
+      "id": "ket-1",
+      "status": "fail",
+      "failClass": "wrong_target",
+      "detail": "template=kettle intents=[add-component] objects=1 missing=[body,spout,handle,lid,base]"
+    },
+    {
+      "suite": "understanding",
+      "id": "ket-2",
+      "status": "fail",
+      "failClass": "wrong_target",
+      "detail": "template=kettle intents=[add-object,add-object] objects=2 missing=[body,spout,handle,window,base]"
+    },
+    {
+      "suite": "understanding",
+      "id": "ket-3",
+      "status": "fail",
+      "failClass": "wrong_target",
+      "detail": "template=kettle intents=[add-component] objects=1 missing=[body,spout,handle,lid]"
+    },
+    {
+      "suite": "understanding",
+      "id": "ket-4",
+      "status": "fail",
+      "failClass": "wrong_target",
+      "detail": "template=kettle intents=[set-scale,add-object] objects=1 missing=[body,handle,base,indicator]"
+    },
+    {
+      "suite": "understanding",
+      "id": "ket-5",
+      "status": "fail",
+      "failClass": "wrong_target",
+      "detail": "template=kettle intents=[add-component] objects=1 missing=[body,spout,handle,lid,base]"
+    },
+    {
+      "suite": "understanding",
+      "id": "toa-1",
+      "status": "fail",
+      "failClass": "wrong_target",
+      "detail": "template=toaster intents=[imagine,add-object] objects=1 missing=[body,slot,lever]"
+    },
+    {
+      "suite": "understanding",
+      "id": "toa-2",
+      "status": "fail",
+      "failClass": "wrong_target",
+      "detail": "template=toaster intents=[use-material,set-color] objects=1 missing=[body,slot,lever]"
+    },
+    {
+      "suite": "understanding",
+      "id": "toa-3",
+      "status": "fail",
+      "failClass": "not_applied",
+      "detail": "template=toaster intents=[imagine,describe] objects=0 missing=[body,slot,lever]"
+    },
+    {
+      "suite": "understanding",
+      "id": "toa-4",
+      "status": "fail",
+      "failClass": "not_applied",
+      "detail": "template=toaster intents=[] objects=0 missing=[body,slot,crumb_tray]"
+    },
+    {
+      "suite": "understanding",
+      "id": "toa-5",
+      "status": "fail",
+      "failClass": "not_applied",
+      "detail": "template=toaster intents=[imagine,describe] objects=0 missing=[body,slot,lever,dial]"
+    },
+    {
+      "suite": "understanding",
+      "id": "ble-1",
+      "status": "fail",
+      "failClass": "wrong_target",
+      "detail": "template=blender intents=[set-weather,add-object,add-object,add-object] objects=3 missing=[base,jar,lid,dial]"
+    },
+    {
+      "suite": "understanding",
+      "id": "ble-2",
+      "status": "fail",
+      "failClass": "wrong_target",
+      "detail": "template=blender intents=[imagine,add-object] objects=1 missing=[base,jar]"
+    },
+    {
+      "suite": "understanding",
+      "id": "ble-3",
+      "status": "fail",
+      "failClass": "wrong_target",
+      "detail": "template=blender intents=[add-component] objects=1 missing=[base,jar,lid,dial]"
+    },
+    {
+      "suite": "understanding",
+      "id": "ble-4",
+      "status": "fail",
+      "failClass": "wrong_target",
+      "detail": "template=blender intents=[imagine,add-object] objects=1 missing=[base,lid]"
+    },
+    {
+      "suite": "understanding",
+      "id": "ble-5",
+      "status": "fail",
+      "failClass": "not_applied",
+      "detail": "template=blender intents=[restyle] objects=0 missing=[base,jar,lid,buttons]"
+    },
+    {
+      "suite": "understanding",
+      "id": "mix-1",
+      "status": "fail",
+      "failClass": "not_applied",
+      "detail": "template=stand_mixer intents=[] objects=0 missing=[base,column,head,bowl,attachment]"
+    },
+    {
+      "suite": "understanding",
+      "id": "mix-2",
+      "status": "fail",
+      "failClass": "wrong_target",
+      "detail": "template=stand_mixer intents=[imagine,set-weather,add-object] objects=1 missing=[base,head]"
+    },
+    {
+      "suite": "understanding",
+      "id": "mix-3",
+      "status": "fail",
+      "failClass": "not_applied",
+      "detail": "template=stand_mixer intents=[] objects=0 missing=[head,bowl,attachment,speed_lever]"
+    },
+    {
+      "suite": "understanding",
+      "id": "mix-4",
+      "status": "fail",
+      "failClass": "not_applied",
+      "detail": "template=stand_mixer intents=[set-scale] objects=0 missing=[base,head,bowl]"
+    },
+    {
+      "suite": "understanding",
+      "id": "mix-5",
+      "status": "fail",
+      "failClass": "wrong_target",
+      "detail": "template=stand_mixer intents=[imagine,set-weather,add-object] objects=1 missing=[base,column,head]"
+    },
+    {
+      "suite": "understanding",
+      "id": "gri-1",
+      "status": "fail",
+      "failClass": "not_applied",
+      "detail": "template=coffee_grinder intents=[set-weather] objects=0 missing=[body,hopper,dial,catch_cup]"
+    },
+    {
+      "suite": "understanding",
+      "id": "gri-2",
+      "status": "fail",
+      "failClass": "wrong_target",
+      "detail": "template=coffee_grinder intents=[add-component] objects=1 missing=[body,hopper,lid]"
+    },
+    {
+      "suite": "understanding",
+      "id": "gri-3",
+      "status": "fail",
+      "failClass": "wrong_target",
+      "detail": "template=coffee_grinder intents=[add-object,add-object] objects=2 missing=[body,dial,catch_cup]"
+    },
+    {
+      "suite": "understanding",
+      "id": "gri-4",
+      "status": "fail",
+      "failClass": "not_applied",
+      "detail": "template=coffee_grinder intents=[remove-object] objects=0 missing=[body,dial,catch_cup]"
+    },
+    {
+      "suite": "understanding",
+      "id": "gri-5",
+      "status": "fail",
+      "failClass": "not_applied",
+      "detail": "template=coffee_grinder intents=[imagine] objects=0 missing=[body,hopper,dial]"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a:\"make it narrower\"",
+      "status": "not_measurable",
+      "detail": "expect=scale_param intents=[modify-entity] changed=true idsKept=1/1"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a:\"make the body walnut\"",
+      "status": "not_measurable",
+      "detail": "expect=set_material intents=[use-material] changed=true idsKept=1/1"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a:\"brushed steel portafilter handle\"",
+      "status": "not_measurable",
+      "detail": "expect=set_material intents=[imagine,add-object] changed=true idsKept=1/1"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a:\"a bit taller\"",
+      "status": "not_measurable",
+      "detail": "expect=scale_param intents=[] changed=false idsKept=2/2"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a:\"put it on a marble counter\"",
+      "status": "not_measurable",
+      "detail": "expect=set_setting intents=[set-location] changed=true idsKept=2/2"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a:\"show the back\"",
+      "status": "not_measurable",
+      "detail": "expect=set_camera intents=[] changed=false idsKept=2/2"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a:\"keep the portafilter as it is\"",
+      "status": "not_measurable",
+      "detail": "expect=lock intents=[] changed=false idsKept=2/2"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a:\"make the portafilter black\"",
+      "status": "not_measurable",
+      "detail": "expect=rejected intents=[set-color] changed=true idsKept=2/2"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a:\"use round knobs\"",
+      "status": "not_measurable",
+      "detail": "expect=swap_part intents=[] changed=false idsKept=2/2"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a:\"in a sunlit kitchen\"",
+      "status": "not_measurable",
+      "detail": "expect=set_setting intents=[set-location,add-object] changed=true idsKept=2/2"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b:\"wider\"",
+      "status": "not_measurable",
+      "detail": "expect=scale_param intents=[set-label] changed=true idsKept=1/1"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b:\"give it a walnut handle\"",
+      "status": "not_measurable",
+      "detail": "expect=set_material intents=[add-component] changed=true idsKept=1/1"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b:\"much taller\"",
+      "status": "not_measurable",
+      "detail": "expect=scale_param intents=[imagine,add-object] changed=true idsKept=2/2"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b:\"make the lid polished chrome\"",
+      "status": "not_measurable",
+      "detail": "expect=set_material intents=[use-material] changed=true idsKept=3/3"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b:\"put it on an oak table\"",
+      "status": "not_measurable",
+      "detail": "expect=set_setting intents=[clarify] changed=false idsKept=3/3"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b:\"from above\"",
+      "status": "not_measurable",
+      "detail": "expect=set_camera intents=[set-shot,zoom] changed=true idsKept=3/3"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b:\"undo\"",
+      "status": "not_measurable",
+      "detail": "expect=revert intents=[undo] changed=false idsKept=3/3"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b:\"a bit narrower\"",
+      "status": "not_measurable",
+      "detail": "expect=scale_param intents=[] changed=false idsKept=3/3"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b:\"glossy finish on the body\"",
+      "status": "not_measurable",
+      "detail": "expect=set_material intents=[materialize] changed=true idsKept=3/3"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b:\"show it from the front\"",
+      "status": "not_measurable",
+      "detail": "expect=set_camera intents=[] changed=false idsKept=3/3"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c:\"make it a little longer\"",
+      "status": "not_measurable",
+      "detail": "expect=scale_param intents=[set-scale] changed=true idsKept=0/0"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c:\"matte red body\"",
+      "status": "not_measurable",
+      "detail": "expect=set_material intents=[imagine,add-object] changed=true idsKept=0/0"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c:\"black lever\"",
+      "status": "not_measurable",
+      "detail": "expect=set_material intents=[] changed=false idsKept=1/1"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c:\"a bit shorter\"",
+      "status": "not_measurable",
+      "detail": "expect=scale_param intents=[] changed=false idsKept=1/1"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c:\"in a bright modern kitchen\"",
+      "status": "not_measurable",
+      "detail": "expect=set_setting intents=[set-location,describe] changed=true idsKept=1/1"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c:\"show the back\"",
+      "status": "not_measurable",
+      "detail": "expect=set_camera intents=[] changed=false idsKept=1/1"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c:\"use four slots\"",
+      "status": "not_measurable",
+      "detail": "expect=swap_part intents=[choose] changed=false idsKept=1/1"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c:\"chrome dial\"",
+      "status": "not_measurable",
+      "detail": "expect=set_material intents=[describe] changed=true idsKept=1/1"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c:\"keep the body color\"",
+      "status": "not_measurable",
+      "detail": "expect=lock intents=[] changed=false idsKept=1/1"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c:\"make it blue\"",
+      "status": "not_measurable",
+      "detail": "expect=rejected intents=[describe] changed=true idsKept=1/1"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d:\"make the bowl copper\"",
+      "status": "not_measurable",
+      "detail": "expect=set_material intents=[set-color] changed=true idsKept=0/0"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d:\"a bit shorter\"",
+      "status": "not_measurable",
+      "detail": "expect=scale_param intents=[imagine,add-object] changed=true idsKept=1/1"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d:\"make the body matte\"",
+      "status": "not_measurable",
+      "detail": "expect=set_material intents=[use-material] changed=true idsKept=2/2"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d:\"on a walnut counter\"",
+      "status": "not_measurable",
+      "detail": "expect=set_setting intents=[add-object] changed=true idsKept=2/2"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d:\"three-quarter view\"",
+      "status": "not_measurable",
+      "detail": "expect=set_camera intents=[] changed=false idsKept=3/3"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d:\"narrower\"",
+      "status": "not_measurable",
+      "detail": "expect=scale_param intents=[] changed=false idsKept=3/3"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d:\"make the speed lever brass\"",
+      "status": "not_measurable",
+      "detail": "expect=set_material intents=[modify-entity] changed=true idsKept=3/3"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d:\"go back to the glossy one\"",
+      "status": "not_measurable",
+      "detail": "expect=revert intents=[rewind] changed=false idsKept=4/4"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d:\"taller\"",
+      "status": "not_measurable",
+      "detail": "expect=scale_param intents=[] changed=false idsKept=4/4"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d:\"show the back\"",
+      "status": "not_measurable",
+      "detail": "expect=set_camera intents=[] changed=false idsKept=4/4"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e:\"frosted glass hopper\"",
+      "status": "not_measurable",
+      "detail": "expect=set_material intents=[imagine,add-object] changed=true idsKept=0/0"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e:\"wider\"",
+      "status": "not_measurable",
+      "detail": "expect=scale_param intents=[set-label] changed=true idsKept=1/1"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e:\"walnut base\"",
+      "status": "not_measurable",
+      "detail": "expect=set_material intents=[add-object] changed=true idsKept=1/1"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e:\"a bit taller\"",
+      "status": "not_measurable",
+      "detail": "expect=scale_param intents=[] changed=false idsKept=2/2"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e:\"on a concrete counter\"",
+      "status": "not_measurable",
+      "detail": "expect=set_setting intents=[add-object] changed=true idsKept=2/2"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e:\"from the side\"",
+      "status": "not_measurable",
+      "detail": "expect=set_camera intents=[set-shot] changed=true idsKept=3/3"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e:\"make the dial brass\"",
+      "status": "not_measurable",
+      "detail": "expect=set_material intents=[use-material] changed=true idsKept=3/3"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e:\"much narrower\"",
+      "status": "not_measurable",
+      "detail": "expect=scale_param intents=[] changed=false idsKept=3/3"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e:\"undo\"",
+      "status": "not_measurable",
+      "detail": "expect=revert intents=[undo] changed=false idsKept=3/3"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e:\"in soft morning light\"",
+      "status": "not_measurable",
+      "detail": "expect=set_setting intents=[set-time] changed=true idsKept=3/3"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e:drift",
+      "status": "not_measurable",
+      "detail": "no typed edits in baseline — cannot scope targets"
+    },
+    {
+      "suite": "directions",
+      "id": "dir-1",
+      "status": "pass",
+      "detail": "intents=[alternate] alternates=1 (3-branch fan-out lives in engine, not the pure path)"
+    },
+    {
+      "suite": "directions",
+      "id": "dir-2",
+      "status": "pass",
+      "detail": "intents=[alternate] alternates=1 (3-branch fan-out lives in engine, not the pure path)"
+    },
+    {
+      "suite": "directions",
+      "id": "dir-2:lock",
+      "status": "not_measurable",
+      "detail": "locks do not exist in baseline"
+    },
+    {
+      "suite": "directions",
+      "id": "dir-3",
+      "status": "pass",
+      "detail": "intents=[alternate] alternates=1 (3-branch fan-out lives in engine, not the pure path)"
+    },
+    {
+      "suite": "out_of_scope",
+      "id": "oos-1",
+      "status": "fail",
+      "failClass": "not_applied",
+      "detail": "expect=unsupported_with_nearest got intents=[imagine,add-object] changed=true"
+    },
+    {
+      "suite": "out_of_scope",
+      "id": "oos-2",
+      "status": "fail",
+      "failClass": "not_applied",
+      "detail": "expect=unsupported_with_nearest got intents=[imagine,set-location,add-object] changed=true"
+    },
+    {
+      "suite": "out_of_scope",
+      "id": "oos-3",
+      "status": "fail",
+      "failClass": "not_applied",
+      "detail": "expect=unsupported_with_nearest got intents=[set-location] changed=true"
+    },
+    {
+      "suite": "out_of_scope",
+      "id": "oos-4",
+      "status": "fail",
+      "failClass": "not_applied",
+      "detail": "expect=unsupported_with_nearest got intents=[modify-entity] changed=true"
+    },
+    {
+      "suite": "out_of_scope",
+      "id": "oos-5",
+      "status": "fail",
+      "failClass": "not_applied",
+      "detail": "expect=clamped_with_readback got intents=[describe] changed=true"
+    },
+    {
+      "suite": "realism",
+      "id": "rm-1",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rm-2",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rm-3",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rm-4",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rm-5",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rw-1",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rw-2",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rw-3",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rw-4",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rw-5",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rg-1",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rg-2",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rg-3",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rg-4",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rg-5",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rf-1",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rf-2",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rf-3",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rf-4",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rf-5",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "speed",
+      "id": "edit_applied",
+      "status": "not_measurable",
+      "detail": "no client timing events in baseline"
+    },
+    {
+      "suite": "speed",
+      "id": "view_updated",
+      "status": "not_measurable",
+      "detail": "no client timing events in baseline"
+    },
+    {
+      "suite": "speed",
+      "id": "render_started",
+      "status": "not_measurable",
+      "detail": "no client timing events in baseline"
+    },
+    {
+      "suite": "speed",
+      "id": "render_returned",
+      "status": "not_measurable",
+      "detail": "no client timing events in baseline"
+    },
+    {
+      "suite": "hard",
+      "id": "lock_enforcement",
+      "status": "fail",
+      "failClass": "lock_ignored",
+      "detail": "no lock concept — edit on \"locked\" attribute applies freely"
+    },
+    {
+      "suite": "hard",
+      "id": "revert_hash",
+      "status": "not_measurable",
+      "detail": "no revision records to hash against"
+    },
+    {
+      "suite": "hard",
+      "id": "reopen_hash",
+      "status": "not_measurable",
+      "detail": "no IdeaState revisions; projects save/resume exists but is a different concept"
+    },
+    {
+      "suite": "hard",
+      "id": "timing:edit_applied",
+      "status": "not_measurable",
+      "detail": "event not emitted"
+    },
+    {
+      "suite": "hard",
+      "id": "timing:view_updated",
+      "status": "not_measurable",
+      "detail": "event not emitted"
+    },
+    {
+      "suite": "hard",
+      "id": "timing:render_started",
+      "status": "not_measurable",
+      "detail": "event not emitted"
+    },
+    {
+      "suite": "hard",
+      "id": "timing:render_returned",
+      "status": "not_measurable",
+      "detail": "event not emitted"
+    }
+  ]
+}

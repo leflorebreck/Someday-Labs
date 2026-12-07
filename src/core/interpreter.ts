@@ -714,10 +714,11 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   }
 
   // removals — "remove the bar", "take out the fireplace", "no chairs"
-  const rm = match(t, /\b(?:remove|take out|take away|get rid of|delete|lose|drop)\s+(?:the\s+|a\s+|an\s+)?(.+)/)
-    ?? match(t, /\bno\s+(more\s+)?(?:the\s+)?(.+?)$/);
-  if (rm && !/\bpeople|that|it|everything\b/.test(rm[1]) && !/^(i|we|you|he|she|they)\b/.test(rm[1].trim())) {
-    const name = rm[1].trim().replace(/\bplease\b/, '').replace(/s$/, '');
+  const rm1 = match(t, /\b(?:remove|take out|take away|get rid of|delete|lose|drop)\s+(?:the\s+|a\s+|an\s+)?(.+)/);
+  const rm2 = rm1 ? null : match(t, /\bno\s+(?:more\s+)?(?:the\s+)?(.+?)$/);
+  const rmText = (rm1?.[1] ?? rm2?.[1])?.trim();
+  if (rmText && !/\bpeople|that|it|everything\b/.test(rmText) && !/^(i|we|you|he|she|they)\b/.test(rmText)) {
+    const name = rmText.replace(/\bplease\b/, '').replace(/s$/, '');
     intents.push({ type: 'remove-object', match: name });
     return `removed ${name}`;
   }

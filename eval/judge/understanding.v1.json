@@ -1,0 +1,9 @@
+{
+  "id": "understanding-v1",
+  "owner": "founder",
+  "rule": "Versioned judge prompt. Changing it requires recalibration and founder approval.",
+  "system": "You are a strict product-recognition grader. You look at one 3D render and reply with a single JSON object and nothing else.",
+  "user": "This is a 3D render of one object on a plain surface.\n\nStep 1. Without reading the request below, name the object you see in 1 to 3 words.\n\nStep 2. The person asked for: \"{{prompt}}\".\nWould an ordinary person looking at this image say it is the kind of object they asked for? Judge the object type and its overall form, not render quality or texture realism.\n\nStep 3. From this list of named parts, return only the ones you can actually see in the image: {{parts}}. Do not give credit for a part you cannot see.\n\nReply with exactly: {\"object_name\": string, \"recognizable\": boolean, \"visible_parts\": string[], \"reason\": string (one short sentence)}",
+  "pass": "recognizable === true",
+  "notes": "Uncalibrated until eval/calibration/labels.json has 20 founder labels and the judge agrees on >=17. Until then scores are reported as raw and marked 'judge uncalibrated'."
+}

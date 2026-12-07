@@ -11,13 +11,13 @@
 // Suites: understanding, identity, directions, out_of_scope, realism,
 // speed. Writes eval/results/<commit>.json + eval/reports/<date>-<commit>.md.
 
-import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
+import { readFileSync, writeFileSync, mkdirSync, existsSync } from 'node:fs';
 import { execSync } from 'node:child_process';
-import { emptyWorld, applyIntents } from '../src/core/world.ts';
-import { interpret } from '../src/core/interpreter.ts';
-import type { WorldState } from '../src/core/types.ts';
+import { chromium } from '@playwright/test';
+import { llmText, llmConfig, laneFailureOf } from '../src/generation/llm.ts';
+import { emptyWorld } from '../src/core/world.ts';
 import type { IdeaState, TemplateId } from '../src/idea/types.ts';
-import { TEMPLATES, newIdea } from '../src/idea/templates.ts';
+import { TEMPLATES, newIdea, templateFor } from '../src/idea/templates.ts';
 import { createIdea, sayIdea, headOf, reopen, serialize, canonical } from '../src/idea/apply.ts';
 import { ideaToWorld } from '../src/idea/compile.ts';
 import { buildScene } from '../src/space/scene.ts';
@@ -37,41 +37,145 @@ const ONLY = [...args].find((a) => a.startsWith('--suite='))?.split('=')[1];
 const run = (s: string) => !ONLY || ONLY === s;
 
 // ── helpers ──────────────────────────────────────────────────
-const say = (w: WorldState, t: string) => {
-  const { intents, scope } = interpret(t, { mode: w.mode, hasSubject: !!w.subject, world: w });
-  return { w: applyIntents(w, intents, scope), intents };
-};
-const norm = (s: string) => s.toLowerCase().replace(/_/g, ' ');
-/** part present if its name appears in any object name/role/component */
-const hasPart = (w: WorldState, part: string) => {
-  const hay = JSON.stringify([w.subject, ...w.objects.map((o) => [o.id, o.role, o.form ?? {}, o.material])]).toLowerCase();
-  return norm(part).split(' ').every((tok) => hay.includes(tok));
-};
-
 // ── results plumbing ─────────────────────────────────────────
 type CheckStatus = 'pass' | 'fail' | 'not_measurable' | 'not_run_quota' | 'not_run';
-interface Check { suite: string; id: string; status: CheckStatus; detail?: string; failClass?: string }
+interface Check { suite: string; id: string; status: CheckStatus; detail?: string; failClass?: string; raw?: unknown }
 const checks: Check[] = [];
 const record = (c: Check) => { checks.push(c); console.log(`  ${c.status === 'pass' ? '✓' : c.status === 'fail' ? '✗' : '—'} ${c.suite}/${c.id} ${c.status}${c.detail ? ` — ${c.detail}` : ''}`); };
 
 const commit = (() => { try { return execSync('git rev-parse --short HEAD').toString().trim(); } catch { return 'nogit'; } })();
 
+// dotenv-lite — same pattern as other scripts
+const envFile = (() => {
+  try { return Object.fromEntries([...readFileSync(new URL('../.env', import.meta.url), 'utf8').matchAll(/^([A-Z_]+)=(.*)$/gm)].map((m) => [m[1], m[2].trim()])); }
+  catch { return {} as Record<string, string>; }
+})();
+const env = { ...envFile, ...process.env };
+
+/** strongest-first Gemini model list on this key: prefer pro, else non-lite flash.
+    Env override: IMAGINE_EVAL_JUDGE_MODEL. */
+async function listGeminiModels(key: string): Promise<string[]> {
+  if (env.IMAGINE_EVAL_JUDGE_MODEL) return env.IMAGINE_EVAL_JUDGE_MODEL;
+  try {
+    const res = await fetch('https://generativelanguage.googleapis.com/v1beta/models', { headers: { 'x-goog-api-key': key } });
+    const data = await res.json() as { models?: { name: string; supportedGenerationMethods?: string[] }[] };
+    const usable = (data.models ?? [])
+      .filter((m) => (m.supportedGenerationMethods ?? []).includes('generateContent'))
+      .map((m) => m.name.replace(/^models\//, ''))
+      .filter((n) => /gemini/.test(n) && !/lite|image|tts|live|customtools|computer|robotics|nano|embedding|aqa/.test(n));
+    const pref = [/pro-preview/, /pro-latest/, /-pro\b|\bpro/, /3\.5-flash/, /2\.5-flash/, /flash-latest/, /flash/];
+    return pref.map((re) => usable.find((n) => re.test(n))).filter(Boolean) as string[];
+  } catch { return ['gemini-3.5-flash', 'gemini-flash-latest']; }
+}
+
+/** walk the preference list with a 1-token probe — quota differs per
+    model on a shared key, so a dead "pro" falls to a live "flash". */
+async function pickJudgeModel(key: string, provider: 'gemini' | 'anthropic'): Promise<string> {
+  if (env.IMAGINE_EVAL_JUDGE_MODEL) return env.IMAGINE_EVAL_JUDGE_MODEL;
+  const candidates = provider === 'gemini' ? await listGeminiModels(key) : [];
+  for (const model of candidates.length ? candidates : ['gemini-3.5-flash']) {
+    const probe = await llmText({ provider, key, model, system: 'probe', user: 'reply with the single word ok', maxTokens: 8, temperature: 0, env });
+    if (probe.ok) return model;
+    console.log(`  — judge candidate ${model} unavailable (${probe.error ?? probe.status})`);
+  }
+  return candidates.at(-1) ?? 'gemini-3.5-flash';
+}
+
+let judgeInfo: { model: string; status: string; calls: number } | undefined;
+
 // ═══ suite: understanding ═══════════════════════════════════
-// Week-1 scoring (per spec): parsed template + required parts present.
+// Phase 3: idea-engine route — templateFor routing, hard checks on
+// visible idea-<part> objects, then a vision judge on a real render.
+// Judge prompt is eval/judge/understanding.v1.json verbatim; suite is
+// reported as "judge uncalibrated" until the calibration set lands.
 if (run('understanding')) {
-  console.log('═══ UNDERSTANDING (parsed state, week-1 rule) ═══');
+  console.log('═══ UNDERSTANDING (idea engine + judge — judge uncalibrated) ═══');
+  const NO_JUDGE = QUICK || args.has('--no-judge');
+  const judge = JSON.parse(readFileSync(new URL('../eval/judge/understanding.v1.json', import.meta.url), 'utf8')) as { system: string; user: string };
+  const renderDir = new URL(`../eval/renders/${commit}/`, import.meta.url).pathname;
+
+  // judge lane setup (skipped entirely under --quick/--no-judge)
+  const cfg = llmConfig(env, 'EVAL');
+  let page: import('@playwright/test').Page | undefined;
+  let browser: Awaited<ReturnType<typeof chromium.launch>> | undefined;
+  let judgeModel = '';
+  if (!NO_JUDGE) {
+    if (!cfg.key) console.log('  — no EVAL key configured; judge skipped');
+    else {
+      judgeModel = await pickJudgeModel(cfg.key, cfg.provider);
+      const chrome = env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+      browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'], ...(existsSync(chrome) ? { executablePath: chrome } : {}) });
+      page = await browser.newPage();
+      await page.goto('http://localhost:5199/play');
+      await page.waitForSelector('body', { timeout: 15000 });
+    }
+    judgeInfo = { model: judgeModel || 'none', status: 'judge uncalibrated', calls: 0 };
+  }
+  let quotaHit = false;
   for (const p of G.prompts) {
-    const { w, intents } = say(emptyWorld(1), p.text);
-    const missing = p.requiredParts.filter((r) => !hasPart(w, r));
-    const forbidden = (p.forbiddenParts ?? []).filter((r) => hasPart(w, r));
-    const recognizable = missing.length === 0 && forbidden.length === 0 && w.objects.length > 0;
+    if (quotaHit) { record({ suite: 'understanding', id: p.id, status: 'not_run_quota', detail: 'EVAL lane quota — remaining prompts skipped' }); continue; }
+    const tpl = templateFor(p.text);
+    if (tpl !== p.template) {
+      record({ suite: 'understanding', id: p.id, status: 'fail', failClass: 'wrong_target', detail: `templateFor→${tpl} want ${p.template}` });
+      continue;
+    }
+    const d = createIdea(newIdea(tpl, `eval-${p.id}`, 'main'), p.text);
+    const world = ideaToWorld({ ...headOf(d).state, camera: 'three_quarter' }, emptyWorld(1));
+    const ids = world.objects.map((o) => o.id);
+    const missing = p.requiredParts.filter((r) => !ids.includes(`idea-${r}`));
+    const forbidden = (p.forbiddenParts ?? []).filter((r) => ids.includes(`idea-${r}`));
+    if (missing.length || forbidden.length) {
+      record({ suite: 'understanding', id: p.id, status: 'fail', failClass: missing.length ? 'wrong_target' : 'drift',
+        detail: `hard check: missing=[${missing.join(',')}] forbidden=[${forbidden.join(',')}]` });
+      continue;
+    }
+    if (!page || !judgeModel) {
+      record({ suite: 'understanding', id: p.id, status: 'pass', detail: 'hard checks pass; judge skipped (--quick/--no-judge or no key)' });
+      continue;
+    }
+    const dataUrl: string = await page.evaluate(async (s) => {
+      const { ideaToWorld } = await import('/src/idea/compile.ts');
+      const { emptyWorld } = await import('/src/core/world.ts');
+      const { renderSceneSnapshot } = await import('/src/space/render.ts');
+      return renderSceneSnapshot(ideaToWorld(s, emptyWorld(1)), 900, 700);
+    }, { ...headOf(d).state, camera: 'three_quarter' });
+    const mime = dataUrl.slice(5, dataUrl.indexOf(';'));
+    const b64 = dataUrl.split(',')[1];
+    mkdirSync(renderDir, { recursive: true });
+    writeFileSync(`${renderDir}${p.id}.png`, Buffer.from(b64, 'base64'));
+    const ask = () => llmText({
+      provider: cfg.provider, key: cfg.key!, model: judgeModel,
+      system: judge.system,
+      user: judge.user.replace('{{prompt}}', p.text).replace('{{parts}}', p.requiredParts.join(', ')),
+      images: [{ data: b64, mimeType: mime }],
+      jsonMode: true, temperature: 0, lane: 'EVAL', env,
+    });
+    await new Promise((r) => setTimeout(r, 1500)); // free-tier RPM spacing
+    let res = await ask();
+    if (judgeInfo) judgeInfo.calls++;
+    if (!res.ok && laneFailureOf(res) === 'quota') {
+      console.log(`  — ${p.id} hit 429; backing off 30s for one retry`);
+      await new Promise((r) => setTimeout(r, 30000));
+      res = await ask();
+      if (judgeInfo) judgeInfo.calls++;
+    }
+    if (!res.ok) {
+      const lane = laneFailureOf(res) ?? 'logic';
+      if (lane === 'quota') { quotaHit = true; record({ suite: 'understanding', id: p.id, status: 'not_run_quota', failClass: lane, detail: res.error }); }
+      else record({ suite: 'understanding', id: p.id, status: 'not_run', failClass: lane, detail: res.error });
+      continue;
+    }
+    let verdict: { object_name?: string; recognizable?: boolean; visible_parts?: string[]; reason?: string } = {};
+    try { verdict = JSON.parse(res.text); } catch { /* jsonMode should hold; treat as fail below */ }
     record({
       suite: 'understanding', id: p.id,
-      status: recognizable ? 'pass' : 'fail',
-      failClass: w.objects.length === 0 ? 'not_applied' : missing.length ? 'wrong_target' : 'drift',
-      detail: `template=${p.template} intents=[${intents.map((i) => i.type).join(',')}] objects=${w.objects.length} missing=[${missing.join(',')}]${forbidden.length ? ` forbidden=[${forbidden.join(',')}]` : ''}`,
+      status: verdict.recognizable === true ? 'pass' : 'fail',
+      failClass: verdict.recognizable === true ? undefined : 'not_recognizable',
+      detail: `${verdict.object_name ?? '?'} | recognizable=${verdict.recognizable} | parts=[${(verdict.visible_parts ?? []).join(',')}] | ${verdict.reason ?? res.text.slice(0, 120)}`,
+      raw: verdict,
     });
   }
+  if (browser) await browser.close();
 }
 
 // ═══ suite: identity ════════════════════════════════════════
@@ -190,7 +294,14 @@ if (run('out_of_scope')) {
   console.log('═══ OUT OF SCOPE ═══');
   for (const o of G.outOfScope) {
     if (!o.startFrom) {
-      record({ suite: 'out_of_scope', id: o.id, status: 'not_measurable', detail: `creation prompt "${o.text}" — needs template routing (Phase 3)` });
+      // creation probe: the template must build AND surface unsupported + nearest
+      const tpl = templateFor(o.text!);
+      if (!tpl) { record({ suite: 'out_of_scope', id: o.id, status: 'fail', failClass: 'wrong_target', detail: 'no template routed' }); continue; }
+      const d = createIdea(newIdea(tpl, `eval-${o.id}`, 'main'), o.text!);
+      const rec = headOf(d);
+      const ok = (rec.unsupported?.length ?? 0) > 0 && rec.state.parts.length > 0;
+      record({ suite: 'out_of_scope', id: o.id, status: ok ? 'pass' : 'fail', failClass: ok ? undefined : 'not_applied',
+        detail: `readback="${rec.readback}"` });
       continue;
     }
     const p = G.prompts.find((x) => x.id === o.startFrom)!;
@@ -241,13 +352,13 @@ const tax = new Map<string, number>();
 for (const c of checks) if (c.failClass) tax.set(c.failClass, (tax.get(c.failClass) ?? 0) + 1);
 const taxonomy = [...tax.entries()].sort((a, b) => b[1] - a[1]).map(([cls, n]) => ({ class: cls, count: n }));
 
-const result = { commit, date, quick: QUICK, counts, taxonomy, checks };
+const result = { commit, date, quick: QUICK, counts, taxonomy, checks, ...(judgeInfo ? { judge: judgeInfo } : {}) };
 mkdirSync(new URL('../eval/results', import.meta.url), { recursive: true });
 mkdirSync(new URL('../eval/reports', import.meta.url), { recursive: true });
 writeFileSync(new URL(`../eval/results/${commit}.json`, import.meta.url), JSON.stringify(result, null, 2));
 
 const md = [
-  `# Eval — ${date} — ${commit}${QUICK ? ' (quick)' : ''}`,
+  `# Eval — ${date} — ${commit}${QUICK ? ' (quick)' : ''}${judgeInfo ? ` — judge ${judgeInfo.model} (${judgeInfo.status}, ${judgeInfo.calls} calls)` : ''}`,
   '',
   `| status | n |`, `|---|---|`,
   ...Object.entries(counts).filter(([, n]) => n).map(([k, n]) => `| ${k} | ${n} |`),

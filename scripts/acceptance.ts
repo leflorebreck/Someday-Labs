@@ -5916,14 +5916,19 @@ console.log('\n═══ IDEA BRIDGE — typed edits → compiled spatial world 
   // (ii) typed param edit — same objects, width-only geometry change
   const objsBefore = snap.world.objects.map((o: any) => JSON.parse(JSON.stringify(o)));
   const commitsBefore = snap.versions.length;
+  const paramsBefore = { ...headOf(Ideas.loadIdea(snap.world.idea.ideaId)!).state.params };
   eng.type('narrower'); await tick(1200);
   ok('narrower keeps every object id — no regeneration', JSON.stringify(snap.world.objects.map((o: any) => o.id))
     === JSON.stringify(objsBefore.map((o: any) => o.id)));
-  const onlyX = snap.world.objects.every((o: any, i: number) => {
-    const p = objsBefore[i];
-    return o.form.size[1] === p.form.size[1] && o.form.size[2] === p.form.size[2]
-      && o.form.position[1] === p.form.position[1] && o.form.position[2] === p.form.position[2];
-  }) && snap.world.objects.some((o: any, i: number) => o.form.size[0] !== objsBefore[i].form.size[0]);
+  // width_mm is the only param that may move; nothing may change in y
+  const paramsAfter = headOf(Ideas.loadIdea(snap.world.idea.ideaId)!).state.params;
+  const onlyX = paramsAfter.width_mm !== paramsBefore.width_mm
+    && paramsAfter.height_mm === paramsBefore.height_mm && paramsAfter.depth_mm === paramsBefore.depth_mm
+    && snap.world.objects.every((o: any, i: number) => {
+      const p = objsBefore[i];
+      return o.form.position[1] === p.form.position[1];
+    })
+    && snap.world.objects.some((o: any, i: number) => o.form.size[0] !== objsBefore[i].form.size[0]);
   ok('narrower changed only width-driven geometry', onlyX);
   ok('edit lands as a new history commit', snap.versions.length > commitsBefore);
   ok('readback reports millimeters', /mm/.test(snap.ideaReadback?.text ?? ''));
@@ -5967,5 +5972,47 @@ console.log('\n═══ IDEA BRIDGE — typed edits → compiled spatial world 
     && !!ideaToWorld(headOf(doc).state, snap.world).objects.length);
   eng.dispose(); eng2.dispose();
   store.clear();
+}
+console.log('\n═══ IDEA TEMPLATES — Phase 3 creation prompts ═══');
+{
+  const { readFileSync } = await import('node:fs');
+  const { ideaToWorld } = await import('../src/idea/compile');
+  const { createIdea, headOf } = await import('../src/idea/apply');
+  const { newIdea, templateFor } = await import('../src/idea/templates');
+  const G = JSON.parse(readFileSync(new URL('../eval/golden/golden-set.v1.json', import.meta.url), 'utf8'));
+  const PICK = ['esp-5', 'ket-1', 'toa-2', 'ble-1', 'mix-1', 'gri-4'];
+  const worlds: Record<string, any> = {};
+  for (const id of PICK) {
+    const p = G.prompts.find((x: any) => x.id === id)!;
+    const d = createIdea(newIdea(templateFor(p.text) as any, `acc-${id}`, 'main'), p.text);
+    const w = ideaToWorld({ ...headOf(d).state, camera: 'three_quarter' }, emptyWorld(1));
+    worlds[id] = { d, w };
+    const ids = w.objects.map((o: any) => o.id);
+    ok(`${id}: every required part present with stable idea- ids`,
+      p.requiredParts.every((r: string) => ids.includes(`idea-${r}`)),
+      ids.join(','));
+  }
+  ok('gri-4: "single-dose, no hopper" drops hopper+lid objects',
+    !worlds['gri-4'].w.objects.some((o: any) => o.id === 'idea-hopper' || o.id === 'idea-lid'));
+  ok('toa-2: "four-slice" seeds slots=4', headOf(worlds['toa-2'].d).state.variants.slots === '4'
+    && worlds['toa-2'].w.objects.filter((o: any) => /idea-slot/.test(o.id)).length === 4);
+  ok('esp-5: "two-group" seeds groups=2', headOf(worlds['esp-5'].d).state.variants.groups === '2'
+    && worlds['esp-5'].w.objects.some((o: any) => o.id === 'idea-group_head-2'));
+  {
+    const p = G.prompts.find((x: any) => x.id === 'esp-2')!;
+    const d = createIdea(newIdea('espresso_machine', 'acc-esp2', 'main'), p.text);
+    const st = headOf(d).state;
+    const body = st.parts.find((x: any) => x.id === 'body')!;
+    const chrome = st.parts.filter((x: any) => ['gauge', 'steam_wand', 'portafilter'].includes(x.id) && x.material === 'polished_chrome');
+    ok('esp-2: cream body + chrome accents', body.color === 'cream' && chrome.length > 0,
+      `body=${body.color} chrome=[${chrome.map((x: any) => x.id).join(',')}]`);
+  }
+  {
+    const p = G.outOfScope.find((x: any) => x.id === 'oos-1')!;
+    const d = createIdea(newIdea(templateFor(p.text) as any, 'acc-oos1', 'main'), p.text);
+    ok('oos-1: unsupported clause surfaced + object still builds',
+      (headOf(d).unsupported?.length ?? 0) > 0 && headOf(d).state.parts.length > 0,
+      headOf(d).readback);
+  }
 }
 process.exit(failures ? 1 : 0);

@@ -5,7 +5,9 @@
 // Validation lives in apply.ts.
 
 import type { Edit, IdeaState, MaterialId, Finish, SurfaceId, BackdropId, LightingId } from './types.ts';
-import { TEMPLATES, resolveTarget } from './templates.ts';
+import { MATERIALS } from './types.ts';
+import { TEMPLATES, ACCENTS, resolveTarget } from './templates.ts';
+import type { TemplateDef } from './templates.ts';
 
 export const INTERPRETER_VERSION = 'idea-rules-v1';
 
@@ -181,9 +183,10 @@ export function interpretEdit(text: string, idea: IdeaState): Interpreted {
     && (tgt || /\bmake (it|the body)|body|give it\b/.test(t) || (mat.color && !/\bcounter|table|surface\b/.test(t)));
   if (wantsMaterialEdit && !edits.some((e) => e.type === 'swap_part')) {
     const isGroup = tgt && TEMPLATES[idea.template].groups[tgt.name.replace(/\s/g, '_')];
-    const ids = isGroup ? [tgt.name.replace(/\s/g, '_')] : tgt ? tgt.ids : [TEMPLATES[idea.template].parts[0].id];
+    const fallback = TEMPLATES[idea.template].groups.body ? 'group:body' : `part:${TEMPLATES[idea.template].parts[0].id}`;
+    const ids = isGroup ? [`group:${tgt.name.replace(/\s/g, '_')}`] : tgt ? tgt.ids.map((i) => `part:${i}`) : [fallback];
     for (const id of ids) {
-      edits.push({ type: 'set_material', target: `${isGroup ? 'group' : 'part'}:${id}`, material: mat.material, finish: mat.finish, color: mat.color });
+      edits.push({ type: 'set_material', target: id, material: mat.material, finish: mat.finish, color: mat.color });
       reads.push(`${tgt?.name ?? 'body'}: ${[mat.material?.replace(/_/g, ' '), mat.finish, mat.color].filter(Boolean).join(' ')}`);
     }
   }
@@ -204,4 +207,112 @@ export function interpretEdit(text: string, idea: IdeaState): Interpreted {
 
   const confidence = edits.length ? (tgt || edits.every((e) => e.type !== 'set_material') ? 0.85 : 0.7) : 0.4;
   return { edits, readback: reads.join('; ') || 'no change', confidence: alternate ? Math.min(confidence, 0.6) : confidence, unsupported, alternate };
+}
+
+// ── creation-seeding vocabulary ──────────────────────────────
+// Words a creation prompt uses that the edit grammar doesn't cover —
+// run per clause by seedFromPrompt, never during conversational edits.
+
+/** part aliases a creation clause might use for a declared part id */
+const PART_ALIASES: Record<string, Record<string, string>> = {
+  blender: { cup: 'jar', jug: 'jar' },
+  kettle: { 'power light': 'indicator', light: 'indicator', 'water window': 'window' },
+  coffee_grinder: { 'bean hopper': 'hopper' },
+  espresso_machine: { 'steam arm': 'steam_wand', 'pressure dial': 'gauge' },
+};
+
+/** swap `alias` words for their part ids so targetIn/material land */
+export function aliasClause(template: string, clause: string): string {
+  let c = ` ${clause.toLowerCase()} `;
+  for (const [k, id] of Object.entries(PART_ALIASES[template] ?? {}))
+    c = c.replace(new RegExp(`\\b${k}\\b`, 'g'), id.replace(/_/g, ' '));
+  return c.trim();
+}
+
+const TEMPLATE_NOUN = /\b(?:machine|maker|kettle|toaster|blender|mixer|grinder|espresso|appliance)\b/;
+
+// creation-only words → declared variants (skipped when the template lacks them)
+const CREATION_VARIANTS: [RegExp, string, string][] = [
+  [/\b(?:single|one)[- ](?:group|head)\b/, 'groups', '1'],
+  [/\b(?:two|2|double)[- ](?:group|head)\b/, 'groups', '2'],
+  [/\b(?:four|4)[- ](?:slice|slot)s?\b/, 'slots', '4'],
+  [/\b(?:two|2)[- ](?:slice|slot)s?\b/, 'slots', '2'],
+  [/\bgooseneck\b/, 'spout', 'gooseneck'],
+  [/\b(?:extra[- ]wide|wide) slots?\b|bagels?\b/, 'slot_width', 'wide'],
+  [/\brounded edges?\b|rounded\b/, 'edges', 'rounded'],
+  [/\bsquare edges?\b/, 'edges', 'square'],
+  [/\bcontrols? (?:on the )?side\b/, 'controls', 'side'],
+  [/\bcontrols? (?:on the )?front\b/, 'controls', 'front'],
+  [/\bpersonal\b/, 'jar', 'personal'],
+  [/\bsquare jar\b/, 'jar_shape', 'square'],
+  [/\bround jar\b/, 'jar_shape', 'round'],
+  [/\bbowl[- ]lift\b/, 'lift', 'bowl_lift'],
+  [/\btilt[- ]head\b/, 'lift', 'tilt_head'],
+  [/\bdough hook\b/, 'attachment', 'dough_hook'],
+  [/\bwhisk\b/, 'attachment', 'whisk'],
+  [/\bbeater\b/, 'attachment', 'beater'],
+  [/\bsingle[- ]dose\b|\bno hopper\b|without (?:a |the )?hopper\b/, 'hopper', 'none'],
+  [/\bportafilter holder\b/, 'output', 'portafilter_holder'],
+  [/\bcatch cup\b/, 'output', 'catch_cup'],
+  [/\btall\b/, 'shape', 'tall'],
+  [/\b(?:round|squat)\b/, 'shape', 'round'],
+  [/\bsquare knobs?\b/, 'knob', 'square'],
+];
+
+const CREATION_PARAMS: [RegExp, string, 'up' | 'down'][] = [
+  [/\b(?:wide|long|broad|large|big)\b/, 'width_mm', 'up'],
+  [/\b(?:compact|small|slim|narrow)\b/, 'width_mm', 'down'],
+  [/\btall\b/, 'height_mm', 'up'],
+  [/\b(?:short|low|squat)\b/, 'height_mm', 'down'],
+];
+
+/** creation-word edits for one clause: variant swaps, "chrome accents",
+    param nudges (gated on the clause naming the appliance so "a small
+    power light" doesn't shrink the whole thing). */
+export function creationEdits(clause: string, tmpl: TemplateDef, idea?: IdeaState): Edit[] {
+  const t = ` ${clause.toLowerCase()} `;
+  const out: Edit[] = [];
+  // material-word clauses ("a copper kettle", "in polished chrome") carry no
+  // color or make/body marker, so the edit grammar skips them — seed them here.
+  if (idea) {
+    const mat = materialOf(t);
+    if (mat.material || mat.color || mat.finish) {
+      const tg = targetIn(t, idea);
+      const isGroup = tg && tmpl.groups[tg.name.replace(/\s/g, '_')];
+      const fallback = tmpl.groups.body ? 'group:body' : `part:${tmpl.parts[0].id}`;
+      const target = isGroup ? `group:${tg.name.replace(/\s/g, '_')}` : tg ? `part:${tg.ids[0]}` : fallback;
+      out.push({ type: 'set_material', target, material: mat.material, finish: mat.finish, color: mat.color });
+    }
+  }
+  for (const [re, variant, value] of CREATION_VARIANTS)
+    if (re.test(t) && tmpl.variants.some((v) => v.id === variant && v.options.includes(value)))
+      out.push({ type: 'swap_part', variant, value });
+  if (/\baccents?\b/.test(t)) {
+    const mat = materialOf(t.replace(/\baccents?\b/, '')).material ?? (t.match(/\b(\w[\w-]*)\s+accents?\b/)?.[1] as MaterialId | undefined);
+    if (mat && mat in MATERIALS) for (const id of ACCENTS[tmpl.id] ?? []) out.push({ type: 'set_material', target: `part:${id}`, material: mat });
+  }
+  if (TEMPLATE_NOUN.test(t))
+    for (const [re, param, dir] of CREATION_PARAMS) {
+      if (!re.test(t) || !(param in tmpl.params)) continue;
+      if (param === 'height_mm' && tmpl.variants.some((v) => v.id === 'shape')) continue; // kettle 'tall' → shape variant
+      out.push({ type: 'scale_param', param, dir, amount: 'default' });
+    }
+  return out;
+}
+
+const KNOWN_STOP = new Set(['the', 'a', 'an', 'and', 'with', 'that', 'its', 'it', 'for', 'out', 'of', 'off', 'on', 'in', 'at', 'very', 'really', 'showing', 'fitted', 'level', 'front', 'back', 'right', 'left', 'side', 'top', 'one', 'two', 'four', 'also', 'made', 'from']);
+
+/** does a clause name something the template can represent? Used to
+    decide whether a no-edit clause is unsupported or just description. */
+export function clauseKnown(clause: string, tmpl: TemplateDef): boolean {
+  const words = clause.toLowerCase().replace(/[^a-z-]+/g, ' ').split(/\s+/).filter((w) => w.length > 1 && !KNOWN_STOP.has(w));
+  const label = tmpl.label.split(/\s+/);
+  const generic = new Set(['machine', 'appliance', 'maker', 'countertop', 'electric', 'style', 'commercial', 'minimal', 'retro', 'power']);
+  for (const w of words) {
+    if (label.includes(w) || generic.has(w)) return true;
+    if (resolveTarget(tmpl, w.replace(/\s/g, '_'))) return true;
+    const u = w.replace(/[\s-]/g, '_');
+    if (tmpl.variants.some((v) => v.options.includes(u))) return true;
+  }
+  return false;
 }

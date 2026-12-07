@@ -1,0 +1,45 @@
+{
+  "commit": "19a46db",
+  "date": "2026-12-07",
+  "quick": false,
+  "counts": {
+    "pass": 5,
+    "fail": 0,
+    "not_measurable": 0,
+    "not_run": 0,
+    "not_run_quota": 0
+  },
+  "taxonomy": [],
+  "checks": [
+    {
+      "suite": "out_of_scope",
+      "id": "oos-1",
+      "status": "pass",
+      "detail": "readback=\"New espresso machine — not supported: bakes pizza (nearest: swap_part on a declared variant)\""
+    },
+    {
+      "suite": "out_of_scope",
+      "id": "oos-2",
+      "status": "pass",
+      "detail": "readback=\"New toaster — not supported: tv screen (nearest: swap_part on a declared variant)\""
+    },
+    {
+      "suite": "out_of_scope",
+      "id": "oos-3",
+      "status": "pass",
+      "detail": "expect=unsupported_with_nearest readback=\"Not supported: built-in milk fridge. Nearest: swap_part on a declared variant\""
+    },
+    {
+      "suite": "out_of_scope",
+      "id": "oos-4",
+      "status": "pass",
+      "detail": "expect=unsupported_with_nearest readback=\"Not supported: ice material. Nearest: frosted_glass\""
+    },
+    {
+      "suite": "out_of_scope",
+      "id": "oos-5",
+      "status": "pass",
+      "detail": "expect=clamped_with_readback readback=\"Wider by 26%, now 240 mm (clamped to the blender's max)\""
+    }
+  ]
+}

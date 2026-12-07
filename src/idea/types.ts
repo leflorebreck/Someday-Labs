@@ -68,6 +68,7 @@ export interface RevisionRecord {
   state: IdeaState;                  // full snapshot
   stateHash: string;
   createdAt: string;
+  unsupported?: { requested: string; nearest: string }[];   // creation clauses the template can't represent
 }
 
 // ── material library (14) — PBR params + fixed prompt phrase ──

@@ -1,0 +1,27 @@
+{
+  "note": "FOUNDER ONLY — do not show reviewers. Maps each side letter to the revision it renders.",
+  "run": "2026-12-07-19a46db",
+  "camera": "three_quarter",
+  "sequences": {
+    "seq-a": {
+      "rev1": "a",
+      "final": "b"
+    },
+    "seq-b": {
+      "rev1": "b",
+      "final": "a"
+    },
+    "seq-c": {
+      "rev1": "a",
+      "final": "b"
+    },
+    "seq-d": {
+      "rev1": "a",
+      "final": "b"
+    },
+    "seq-e": {
+      "rev1": "b",
+      "final": "a"
+    }
+  }
+}

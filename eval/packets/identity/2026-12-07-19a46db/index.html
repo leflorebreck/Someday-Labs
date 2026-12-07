@@ -1,0 +1,60 @@
+<!doctype html>
+<html><head><meta charset="utf-8"><title>identity packet — 2026-12-07-19a46db</title>
+<style>
+  body { font: 15px/1.5 system-ui, sans-serif; margin: 32px auto; max-width: 1000px; color: #222; }
+  h1 { font-size: 20px; } .muted { color: #777; font-size: 13px; }
+  .card { border: 1px solid #ddd; border-radius: 10px; padding: 16px 20px; margin: 20px 0; }
+  .imgs { display: flex; gap: 12px; } .imgs img { width: 49%; border-radius: 6px; background: #eee; }
+  .q { font-weight: 600; margin: 12px 0 4px; } label { margin-right: 18px; }
+  header input { padding: 6px 10px; font: inherit; width: 260px; }
+  button { padding: 8px 18px; font: inherit; font-weight: 600; cursor: pointer; }
+</style></head><body>
+  <header>
+    <h1>Are these the same object?</h1>
+    <p class="muted">Each card shows two renders. Answer yes/no per card, then export your answers. Run 2026-12-07-19a46db.</p>
+    <label>Reviewer: <input id="reviewer" placeholder="your name"></label>
+  </header>
+      <section class="card" data-seq="seq-a">
+        <div class="imgs"><img src="a-seq-a.png" alt=""><img src="b-seq-a.png" alt=""></div>
+        <p class="q">Are these the same object?</p>
+        <label><input type="radio" name="seq-a" value="yes"> Yes</label>
+        <label><input type="radio" name="seq-a" value="no"> No</label>
+      </section>
+      <section class="card" data-seq="seq-b">
+        <div class="imgs"><img src="a-seq-b.png" alt=""><img src="b-seq-b.png" alt=""></div>
+        <p class="q">Are these the same object?</p>
+        <label><input type="radio" name="seq-b" value="yes"> Yes</label>
+        <label><input type="radio" name="seq-b" value="no"> No</label>
+      </section>
+      <section class="card" data-seq="seq-c">
+        <div class="imgs"><img src="a-seq-c.png" alt=""><img src="b-seq-c.png" alt=""></div>
+        <p class="q">Are these the same object?</p>
+        <label><input type="radio" name="seq-c" value="yes"> Yes</label>
+        <label><input type="radio" name="seq-c" value="no"> No</label>
+      </section>
+      <section class="card" data-seq="seq-d">
+        <div class="imgs"><img src="a-seq-d.png" alt=""><img src="b-seq-d.png" alt=""></div>
+        <p class="q">Are these the same object?</p>
+        <label><input type="radio" name="seq-d" value="yes"> Yes</label>
+        <label><input type="radio" name="seq-d" value="no"> No</label>
+      </section>
+      <section class="card" data-seq="seq-e">
+        <div class="imgs"><img src="a-seq-e.png" alt=""><img src="b-seq-e.png" alt=""></div>
+        <p class="q">Are these the same object?</p>
+        <label><input type="radio" name="seq-e" value="yes"> Yes</label>
+        <label><input type="radio" name="seq-e" value="no"> No</label>
+      </section>
+  <button id="export">Export JSON</button>
+<script>
+document.getElementById('export').onclick = () => {
+  const answers = {};
+  document.querySelectorAll('.card').forEach((c) => {
+    const pick = c.querySelector('input[type=radio]:checked');
+    answers[c.dataset.seq] = pick ? pick.value : null;
+  });
+  const blob = new Blob([JSON.stringify({ reviewer: document.getElementById('reviewer').value, answers, run: "2026-12-07-19a46db" }, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob); a.download = 'identity-2026-12-07-19a46db.json'; a.click();
+};
+</script>
+</body></html>

@@ -6,7 +6,7 @@
 import type { Edit, EditOutcome, IdeaState, RevisionRecord } from './types.ts';
 import { MATERIALS, SURFACES, BACKDROPS, LIGHTING } from './types.ts';
 import { TEMPLATES, lockedByParent } from './templates.ts';
-import { interpretEdit, INTERPRETER_VERSION } from './interpret.ts';
+import { interpretEdit, INTERPRETER_VERSION, aliasClause, creationEdits, clauseKnown } from './interpret.ts';
 
 const STEP = { bit: 0.05, default: 0.10, much: 0.25, max: 10 } as const;
 
@@ -122,22 +122,43 @@ export interface IdeaDoc {
 const now = () => new Date().toISOString();
 
 /** the creation prompt's attributes ("glossy red", "no hopper",
-    "four slots") seed revision 1 — the person's words are in state
-    from the first revision. Rejections are skipped, not fatal. */
-export function seedFromPrompt(s: IdeaState, text: string): IdeaState {
-  const it = interpretEdit(text, s);
-  for (const e of it.edits) {
-    if (e.type === 'scale_param' || e.type === 'set_camera' || e.type === 'revert' || e.type === 'fork_directions' || e.type === 'lock') continue;
-    const r = applyEdit(s, e);
-    if (r.state) s = r.state;
+    "four slots", "a cream body, chrome accents") seed revision 1 —
+    the person's words are in state from the first revision. Clauses
+    split on , ; "and" "with" "that" so each part can take its own
+    material. Rejections are skipped, not fatal; unrepresentable
+    clauses come back as unsupported so the readback can say so. */
+export function seedFromPrompt(s: IdeaState, text: string): { state: IdeaState; unsupported: { requested: string; nearest: string }[] } {
+  const tmpl = TEMPLATES[s.template];
+  const unsupported: { requested: string; nearest: string }[] = [];
+  const clauses = text.split(/\s*(?:,|;|\band\b|\bwith\b|\bthat\b)\s*/i).map((c) => c.trim()).filter(Boolean);
+  const seen = new Set<string>();
+  for (const raw of clauses) {
+    const clause = aliasClause(s.template, raw);
+    const it = interpretEdit(clause, s);
+    const edits = [...it.edits, ...creationEdits(clause, tmpl, s)].filter((e) => {
+      const k = JSON.stringify(e);
+      if (seen.has(k)) return false;
+      seen.add(k);
+      return e.type !== 'set_camera' && e.type !== 'revert' && e.type !== 'fork_directions' && e.type !== 'lock';
+    });
+    for (const e of edits) {
+      const r = applyEdit(s, e);
+      if (r.state) s = r.state;
+    }
+    if (it.unsupported) unsupported.push(it.unsupported);
+    else if (!edits.length && !clauseKnown(clause, tmpl))
+      unsupported.push({ requested: raw.replace(/^(?:a|an|the|also|with|and|that|its)\s+/i, '').trim(), nearest: 'swap_part on a declared variant' });
   }
-  return s;
+  return { state: s, unsupported };
 }
 
 export function createIdea(initial: IdeaState, sourceText: string): IdeaDoc {
-  const state = { ...seedFromPrompt(clone(initial), sourceText), revision: 1, parentRevision: null };
+  const { state: seeded, unsupported } = seedFromPrompt(clone(initial), sourceText);
+  const state = { ...seeded, revision: 1, parentRevision: null };
+  const readback = `New ${TEMPLATES[state.template].label}` +
+    (unsupported.length ? ` — not supported: ${unsupported.map((u) => `${u.requested} (nearest: ${u.nearest})`).join('; ')}` : '');
   const rec: RevisionRecord = { revision: 1, branchId: state.branchId, edit: { type: 'revert', to: 'create' }, sourceText,
-    readback: `New ${TEMPLATES[state.template].label}`, interpreterVersion: INTERPRETER_VERSION, state, stateHash: stateHash(state), createdAt: now() };
+    readback, unsupported: unsupported.length ? unsupported : undefined, interpreterVersion: INTERPRETER_VERSION, state, stateHash: stateHash(state), createdAt: now() };
   return { ideaId: state.ideaId, head: { [state.branchId]: 1 }, current: state.branchId, revisions: [rec] };
 }
 

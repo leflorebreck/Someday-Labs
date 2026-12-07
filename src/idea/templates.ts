@@ -203,3 +203,14 @@ export function templateFor(text: string): TemplateId | null {
   for (const [re, id] of TEMPLATE_WORDS) if (re.test(t)) return id;
   return null;
 }
+
+/** accent parts — "chrome accents" in a creation prompt paints these.
+    Kept out of TemplateDef.groups: groups are founder-visible edit targets. */
+export const ACCENTS: Record<string, string[]> = {
+  espresso_machine: ['gauge', 'steam_wand', 'portafilter'],
+  kettle: ['lid', 'spout'],
+  toaster: ['lever', 'dial'],
+  blender: ['dial', 'lid'],
+  stand_mixer: ['speed_lever'],
+  coffee_grinder: ['dial', 'lid'],
+};

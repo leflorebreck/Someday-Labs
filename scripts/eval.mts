@@ -19,6 +19,8 @@ import type { WorldState } from '../src/core/types.ts';
 import type { IdeaState, TemplateId } from '../src/idea/types.ts';
 import { TEMPLATES, newIdea } from '../src/idea/templates.ts';
 import { createIdea, sayIdea, headOf, reopen, serialize, canonical } from '../src/idea/apply.ts';
+import { ideaToWorld } from '../src/idea/compile.ts';
+import { buildScene } from '../src/space/scene.ts';
 
 // ── golden set ───────────────────────────────────────────────
 const G = JSON.parse(readFileSync(new URL('../eval/golden/golden-set.v1.json', import.meta.url), 'utf8')) as {
@@ -78,6 +80,7 @@ if (run('understanding')) {
 // declared linked constraints), lock rejection = no new revision,
 // revert hash-exact against the recorded pre-edit hash, reopen.
 const editTimes: number[] = [];
+const viewTimes: number[] = [];
 if (run('identity')) {
   console.log('═══ IDENTITY (idea engine) ═══');
   for (const seq of G.sequences) {
@@ -91,6 +94,10 @@ if (run('identity')) {
       const t0 = performance.now();
       const r = sayIdea(d, e.text);
       editTimes.push(performance.now() - t0);
+      // the same idea→world→scene path the engine times as view_updated
+      const v0 = performance.now();
+      buildScene(ideaToWorld(headOf(d).state, emptyWorld(1)));
+      viewTimes.push(performance.now() - v0);
       const after = headOf(d);
       const id = `${seq.id}#${k + 1} "${e.text}"`;
       const got = r.records.length ? (r.records[0].edit.type) : r.outcomes.some((o) => o.rejected) ? 'rejected' : 'none';
@@ -210,8 +217,11 @@ if (run('speed')) {
   const sorted = [...editTimes].sort((a, b) => a - b);
   const p95 = sorted.length ? sorted[Math.floor(sorted.length * 0.95)] : NaN;
   record({ suite: 'speed', id: 'edit_applied', status: sorted.length ? (p95 <= 100 ? 'pass' : 'fail') : 'not_run', detail: `state edit p95 ${p95.toFixed(2)} ms over ${sorted.length} edits (pure path)` });
-  for (const ev of ['view_updated', 'render_started', 'render_returned'])
-    record({ suite: 'speed', id: ev, status: 'not_measurable', detail: 'client event — needs the 3D bridge (Phase 3) / render layer (Phase 4)' });
+  const vsorted = [...viewTimes].sort((a, b) => a - b);
+  const vp95 = vsorted.length ? vsorted[Math.floor(vsorted.length * 0.95)] : NaN;
+  record({ suite: 'speed', id: 'view_updated', status: vsorted.length ? (vp95 <= 100 ? 'pass' : 'fail') : 'not_run', detail: `ideaToWorld + buildScene p95 ${vp95.toFixed(2)} ms over ${vsorted.length} edits` });
+  for (const ev of ['render_started', 'render_returned'])
+    record({ suite: 'speed', id: ev, status: 'not_measurable', detail: 'client event — needs the render layer (Phase 4)' });
 }
 
 // ═══ hard checks (spec §1.3) ════════════════════════════════

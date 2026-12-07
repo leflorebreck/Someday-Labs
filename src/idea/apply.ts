@@ -200,7 +200,18 @@ export function revertTo(d: IdeaDoc, to: number | string | undefined, sourceText
   const head = headOf(d);
   let target: RevisionRecord | undefined;
   if (typeof to === 'number') target = branch.find((r) => r.revision === to);
-  else if (!to || to === 'before') target = branch.find((r) => r.revision === head.state.parentRevision);
+  else if (!to || to === 'before') {
+    // a revert revision's content came from an earlier one — undo steps
+    // back from that source, so "undo, undo" keeps walking back
+    let src = head;
+    for (let guard = 0; guard < 1000 && src.revision > 1 && src.edit.type === 'revert' && typeof src.edit.to === 'number'; guard++) {
+      const k = src.edit.to as number;
+      const nx = branch.find((r) => r.revision === k);
+      if (!nx) break;
+      src = nx;
+    }
+    target = branch.find((r) => r.revision === src.state.parentRevision);
+  }
   else target = [...branch].reverse().find((r) => r.revision < head.revision && (r.readback.toLowerCase().includes(String(to)) || canonical(r.state.parts).includes(`"${to}"`)) &&
     !canonical(head.state.parts).includes(`"${to}"`)) ?? [...branch].reverse().find((r) => r.revision < head.revision && canonical(r.state.parts).includes(`"${to}"`));
   if (!target) return null;

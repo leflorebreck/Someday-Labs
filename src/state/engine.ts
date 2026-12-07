@@ -15,6 +15,12 @@ import { evaluateExecution, planOperations, planSpatialCommand, type ExecutionPl
 import { extractSpec, groundingQuery, mergeGrounding, proposeComponents, readiness, resolveEntity, resolveGrounding, type Grounding } from '../core/grounding';
 import { catalogGrounding, catalogQuery, statedDims } from '../core/catalog';
 import { domainFor } from '../construct/domains';
+import { templateFor, newIdea } from '../idea/templates';
+import type { TemplateId } from '../idea/types';
+import { createIdea, sayIdea, headOf, type IdeaDoc } from '../idea/apply';
+import { ideaToWorld } from '../idea/compile';
+import * as Ideas from './ideas';
+import { buildScene } from '../space/scene';
 import * as H from '../core/history';
 import type { VersionNode } from '../core/history';
 import { compilePrompt, represent } from '../generation/prompt';
@@ -49,6 +55,8 @@ export interface Snapshot {
   renderError: string | null;
   caption: string | null;
   hint: string | null;
+  /** idea-path readback — what the typed edit did, with one-step undo */
+  ideaReadback?: { text: string; alternate?: string; canUndo: boolean } | null;
   transcript: string;
   listening: boolean;
   orbState: 'idle' | 'listening' | 'interpreting' | 'imagining' | 'error';
@@ -240,6 +248,9 @@ export class ImagineEngine {
   private latestJob: JobResult | null = null;   // newest ready image for the working subject
   private jobStatus: ImageJob['status'] | null = null;
   private selectedId: string | null = null;      // picked entity — UI state, not world state
+  private ideaReadback: Snapshot['ideaReadback'] = null;
+  /** perf log — edit_applied / view_updated per idea revision, bounded */
+  timings: { event: string; ms: number; revision: number }[] = [];
 
   private readonly resolveProvider: (needs?: ProviderCapability[]) => Promise<VisualProvider>;
 
@@ -296,6 +307,7 @@ export class ImagineEngine {
       renderError: this.renderError,
       caption: this.caption,
       hint: this.hint,
+      ideaReadback: this.working.idea ? this.ideaReadback : null,
       transcript: this.transcript,
       listening: this.listening,
       orbState: this.renderError ? 'error'
@@ -629,6 +641,86 @@ export class ImagineEngine {
     this.flashHint(result.caption, 6000);
   }
 
+  // ── Object Slice — typed idea edits → compiled world ──────
+  private markTiming(event: 'edit_applied' | 'view_updated', ms: number, revision: number) {
+    this.timings.push({ event, ms, revision });
+    if (this.timings.length > 500) this.timings.shift();
+    this.trace(event, `${ms.toFixed(1)} ms @r${revision}`);
+  }
+
+  /** the shared landing path: doc head → compiled world → undo →
+      commit (label = readback) → autosave → view. One utterance,
+      one commit — the idea doc is the state of record. */
+  private landIdea(doc: IdeaDoc, utterance: string, readback: string, alternate?: string) {
+    const head = headOf(doc);
+    this.flushCommit();
+    this.undoStack.push(this.working);
+    if (this.undoStack.length > 50) this.undoStack.shift();
+    this.redoStack = [];
+    const world = ideaToWorld(head.state, this.working);
+    world.idea = { ideaId: doc.ideaId, branchId: doc.current, revision: head.revision, stateHash: head.stateHash };
+    this.working = world;
+    this.caption = readback;
+    this.ideaReadback = { text: readback, alternate, canUndo: head.revision > 1 };
+    this.pendingLabel = readback;
+    Ideas.saveIdea(doc);
+    this.scheduleCommit(utterance);
+    const v0 = performance.now();
+    try { buildScene(world); } catch { /* headless — timing is best-effort */ }
+    this.markTiming('view_updated', performance.now() - v0, head.revision);
+    void this.render(world);
+    this.notify();
+  }
+
+  /** utterance → sayIdea → compiled world. Returns false only when the
+      doc can't answer AND the text is a fresh creation naming a
+      different object — every other outcome stops the ladder. */
+  private sayToIdea(text: string): boolean {
+    const ptr = this.working.idea!;
+    const doc = Ideas.loadIdea(ptr.ideaId);
+    if (!doc) return false;
+    // the world is what the person sees: if undo/history moved it, the
+    // doc head follows the pointer (revisions are immutable; only the
+    // head moves) so the next edit lands on the visible revision
+    if (doc.head[ptr.branchId] !== undefined && doc.revisions.some((r) => r.branchId === ptr.branchId && r.revision === ptr.revision)) {
+      if (doc.current !== ptr.branchId || doc.head[ptr.branchId] !== ptr.revision) {
+        doc.current = ptr.branchId;
+        doc.head[ptr.branchId] = ptr.revision;
+        Ideas.saveIdea(doc);
+      }
+    }
+    const t0 = performance.now();
+    const res = sayIdea(doc, text);
+    const head = headOf(doc);
+    this.markTiming('edit_applied', performance.now() - t0, head.revision);
+    this.trace('idea', `"${text}" → ${res.readback}`);
+    if (!res.records.length) {
+      if (!res.outcomes.length && !res.unsupported) {
+        const creation = /^\s*(?:imagine|create|make me|a |an )/i.test(text);
+        if (creation && templateFor(text) !== head.state.template) return false;
+      }
+      // rejected / unsupported / no edit: nothing lands — no commit
+      this.ideaReadback = { text: res.readback, alternate: res.alternate, canUndo: head.revision > 1 };
+      this.caption = res.readback;
+      this.notify();
+      return true;
+    }
+    this.landIdea(doc, text, res.readback, res.alternate);
+    return true;
+  }
+
+  private beginIdea(tpl: TemplateId, utterance: string) {
+    const id = `idea-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
+    const t0 = performance.now();
+    const doc = createIdea(newIdea(tpl, id, 'main'), utterance);
+    this.markTiming('edit_applied', performance.now() - t0, 1);
+    this.landIdea(doc, utterance, headOf(doc).readback);
+  }
+
+  /** one-step idea undo — 'undo' through the same sayIdea path so the
+      reverted revision is hash-exact in the doc too */
+  ideaUndo() { if (this.working.idea) this.sayToIdea('undo'); }
+
   private trace(kind: string, detail: string) {
     this.traceLog.push({ t: Date.now(), kind, detail });
     if (this.traceLog.length > 300) this.traceLog.shift();
@@ -694,6 +786,13 @@ export class ImagineEngine {
           this.flashHint('Free mode — the spec stays for reference; nothing is sourced.', 5000);
           return;
         }
+        // Object Slice — an idea-bearing world routes utterances to the
+        // typed-edit engine; falling through is what causes drift
+        if (this.working.idea && this.sayToIdea(t)) return;
+        // templates rank ahead of retrieval and the catalog (kettle exists
+        // in both). Creation only — never hijacks an edit on another world.
+        const tpl = templateFor(t);
+        if (tpl && (!this.working.subject || this.working.idea || /^\s*(?:imagine|create|make me|a |an )/i.test(t))) { this.beginIdea(tpl, t); return; }
         const gq = groundingQuery(t, this.working);
         if (gq && await this.beginGrounding(gq.query)) return;
         const cq = catalogQuery(t, this.working);

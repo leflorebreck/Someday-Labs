@@ -62,5 +62,10 @@ const fresh = (tpl: TemplateId, prompt = '') => createIdea(newIdea(tpl, 't', 'ma
   const r = sayIdea(d, 'make it blue and wider');
   ok('atomic: rejected edit blocks the whole sentence', headOf(d).stateHash === h, r.readback); }
 
+{ // regression (not one of the 60): "undo, undo" keeps walking back
+  const d = fresh('kettle'); const h1 = headOf(d).stateHash; sayIdea(d, 'wider'); sayIdea(d, 'taller');
+  sayIdea(d, 'undo'); sayIdea(d, 'undo');
+  const ok2 = headOf(d).stateHash === h1; console.log(`  ${ok2 ? '✓' : '✗ FAIL'} undo twice returns to the creation revision`); if (!ok2) fails++; }
+
 console.log(`\n${n - fails}/${n} idea grammar tests`);
 if (fails) process.exit(1);

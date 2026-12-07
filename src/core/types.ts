@@ -361,6 +361,9 @@ export interface ImaginationState {
   development?: DevelopmentState; // "make it real" analysis — derived, persisted, branch-scoped
   seed: number;                 // per-version variation seed for generation
   stateVersion?: number;        // monotonic — bumped on every world mutation
+  /** canonical pointer into the idea doc (Object Slice) — the full
+      revision graph lives in the device-local idea store */
+  idea?: { ideaId: string; branchId: string; revision: number; stateHash: string };
 
   // ── world-engine sections (§3.2) — present on generated worlds;
   //    absent on object-scale ideas. Plain JSON throughout. ──

@@ -5896,4 +5896,76 @@ console.log('\n═══ PHASE 4 — closed-loop refinement ═══');
   const r3 = await runRefineLoop(deps([null]) as any, w0, 'a mug', { maxIter: 4 });
   ok('refine: unavailable critique stops honestly', r3.stopped === 'critique-unavailable' && r3.iterations === 0);
 }
+
+console.log('\n═══ IDEA BRIDGE — typed edits → compiled spatial world ═══');
+{
+  const { ideaToWorld } = await import('../src/idea/compile');
+  const { reopen, serialize, headOf } = await import('../src/idea/apply');
+  const Ideas = await import('../src/state/ideas');
+  const eng = new ImagineEngine();
+  eng.startFresh();
+  let snap!: any;
+  eng.subscribe((s) => (snap = s));
+
+  // (i) creation — the appliance template wins over the catalog
+  eng.type('a kettle in matte white'); await tick(1200);
+  ok('idea pointer set after template creation', !!snap.world.idea);
+  ok('all objects carry stable idea- ids', snap.world.objects.length > 0
+    && snap.world.objects.every((o: any) => o.id.startsWith('idea-')));
+
+  // (ii) typed param edit — same objects, width-only geometry change
+  const objsBefore = snap.world.objects.map((o: any) => JSON.parse(JSON.stringify(o)));
+  const commitsBefore = snap.versions.length;
+  eng.type('narrower'); await tick(1200);
+  ok('narrower keeps every object id — no regeneration', JSON.stringify(snap.world.objects.map((o: any) => o.id))
+    === JSON.stringify(objsBefore.map((o: any) => o.id)));
+  const onlyX = snap.world.objects.every((o: any, i: number) => {
+    const p = objsBefore[i];
+    return o.form.size[1] === p.form.size[1] && o.form.size[2] === p.form.size[2]
+      && o.form.position[1] === p.form.position[1] && o.form.position[2] === p.form.position[2];
+  }) && snap.world.objects.some((o: any, i: number) => o.form.size[0] !== objsBefore[i].form.size[0]);
+  ok('narrower changed only width-driven geometry', onlyX);
+  ok('edit lands as a new history commit', snap.versions.length > commitsBefore);
+  ok('readback reports millimeters', /mm/.test(snap.ideaReadback?.text ?? ''));
+
+  // (iii) targeted material edit — only idea-handle changes
+  const handle = snap.world.objects.find((o: any) => o.id === 'idea-handle');
+  const matBefore = new Map(snap.world.objects.map((o: any) => [o.id, o.material]));
+  const hashPreWalnut = Ideas.loadIdea(snap.world.idea.ideaId)!.revisions.at(-1)!.stateHash;
+  eng.type('make the handle walnut'); await tick(1200);
+  ok('only idea-handle material changed', snap.world.objects.every((o: any) =>
+    (o.id === 'idea-handle') === (o.material !== matBefore.get(o.id)))
+    && /walnut/.test(handle && snap.world.objects.find((o: any) => o.id === 'idea-handle').material));
+
+  // (iv) spoken undo — doc revert is hash-exact against the prior head
+  eng.type('undo'); await tick(1200);
+  ok('undo restores the pre-walnut revision hash', Ideas.loadIdea(snap.world.idea.ideaId)!
+    .revisions.filter((r: any) => r.branchId === snap.world.idea.branchId).at(-1)!.stateHash === hashPreWalnut);
+
+  // (v) lock then edit — rejected, world byte-identical
+  eng.type('keep the handle as it is'); await tick(1200);
+  const worldAtLock = JSON.stringify(snap.world.objects);
+  eng.type('make the handle black'); await tick(1200);
+  ok('locked-part edit is rejected and world unchanged', JSON.stringify(snap.world.objects) === worldAtLock
+    && /lock/i.test(snap.ideaReadback?.text ?? ''));
+
+  // (vi) idea doc store round-trip — reopen is hash-validated
+  const doc = Ideas.loadIdea(snap.world.idea.ideaId)!;
+  const re = reopen(serialize(doc));
+  ok('idea doc reload hash-matches', !!re && headOf(re).stateHash === headOf(doc).stateHash);
+
+  // (vii) variant visibility — no hopper removes hopper and lid objects
+  const eng2 = new ImagineEngine();
+  eng2.startFresh();
+  let snap2!: any;
+  eng2.subscribe((s) => (snap2 = s));
+  eng2.type('a coffee grinder with no hopper'); await tick(1200);
+  ok('no-hopper grinder drops hopper and lid', !!snap2.world.idea
+    && !snap2.world.objects.some((o: any) => o.id === 'idea-hopper' || o.id === 'idea-lid')
+    && snap2.world.objects.some((o: any) => o.id === 'idea-catch_cup'));
+  ok('ideaToWorld compiles a spatial world', snap2.world.objects.length > 0
+    && !!ideaToWorld(headOf(doc).state, snap.world).objects.length);
+  eng.dispose(); eng2.dispose();
+  store.clear();
+}
 process.exit(failures ? 1 : 0);

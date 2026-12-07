@@ -16,7 +16,8 @@
     "test:browser": "tsx scripts/browser.ts",
     "eval": "tsx scripts/eval.mts",
     "eval:quick": "tsx scripts/eval.mts --quick",
-    "prepare": "git config core.hooksPath .githooks || true"
+    "prepare": "git config core.hooksPath .githooks || true",
+    "eval:packet:identity": "tsx scripts/identity-packet.mts"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

@@ -880,7 +880,8 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
 
         {/* command bar */}
         <div className="command">
-          {cmdResult && <div className="command-result"><Chip tone="spark">{cmdResult.text} {cmdResult.undoable && <button onClick={() => engine.undo()} style={{ color: 'var(--spark-b)', fontWeight: 600 }}>Undo</button>}</Chip></div>}
+          {cmdResult && <div className="command-result" style={snap?.ideaReadback ? { bottom: 'calc(100% + 44px)' } : undefined}><Chip tone="spark">{cmdResult.text} {cmdResult.undoable && <button onClick={() => engine.undo()} style={{ color: 'var(--spark-b)', fontWeight: 600 }}>Undo</button>}</Chip></div>}
+          {snap?.ideaReadback && <div className="command-result"><Chip tone="spark">{snap.ideaReadback.text}{snap.ideaReadback.alternate ? ` · or ${snap.ideaReadback.alternate}` : ''} {snap.ideaReadback.canUndo && <button onClick={() => engine.ideaUndo()} style={{ color: 'var(--spark-b)', fontWeight: 600 }}>Undo</button>}</Chip></div>}
           <div className="glass command-inner">
             <I.ICommand />
             <input ref={cmdRef} placeholder="Tell Someday what to change…" aria-label="Command"

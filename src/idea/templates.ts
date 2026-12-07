@@ -186,3 +186,20 @@ export function lockedByParent(idea: IdeaState, t: TemplateDef, partId: string):
   }
   return covered.has(partId);
 }
+
+/** utterance → appliance template. Word-boundary keyword routing —
+    used by the engine's creation ladder; a template hit wins over
+    the generic catalog. */
+const TEMPLATE_WORDS: [RegExp, TemplateId][] = [
+  [/\bespresso\s+machine|espresso\s+maker|espresso\b/, 'espresso_machine'],
+  [/\bkettle\b/, 'kettle'],
+  [/\btoaster\b/, 'toaster'],
+  [/\bblender\b/, 'blender'],
+  [/\bstand\s+mixer|mixer\b/, 'stand_mixer'],
+  [/\bcoffee\s+grinder|burr\s+grinder|grinder\b/, 'coffee_grinder'],
+];
+export function templateFor(text: string): TemplateId | null {
+  const t = ' ' + text.toLowerCase() + ' ';
+  for (const [re, id] of TEMPLATE_WORDS) if (re.test(t)) return id;
+  return null;
+}

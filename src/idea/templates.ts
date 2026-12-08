@@ -169,6 +169,7 @@ export const TEMPLATES: Record<TemplateId, TemplateDef> = {
       ...WHD([480, 780, 620], [880, 1280, 1060], [1750, 2550, 2150]),
       { id: 'wheelbase_mm', min: 1180, max: 1750, initial: 1470 },
       { id: 'wheel_diameter_mm', min: 430, max: 690, initial: 560 },
+      { id: 'front_wheel_mm', min: 430, max: 780, initial: 560 },
       { id: 'seat_height_mm', min: 700, max: 940, initial: 810 },
     ],
     variants: [
@@ -272,7 +273,7 @@ const SCALE_PARAM: Record<string, Record<string, string>> = {
   stand_mixer: { base: 'width_mm', column: 'height_mm', head: 'height_mm', bowl: 'width_mm', attachment: 'height_mm' },
   coffee_grinder: { body: 'width_mm', hopper: 'height_mm', catch_cup: 'height_mm', base: 'width_mm', portafilter_holder: 'width_mm' },
   motorcycle: {
-    front_wheel: 'wheel_diameter_mm', rear_wheel: 'wheel_diameter_mm',
+    front_wheel: 'front_wheel_mm', rear_wheel: 'wheel_diameter_mm',
     seat: 'seat_height_mm', frame: 'height_mm', front_fork: 'height_mm',
     swingarm: 'wheelbase_mm', handlebar: 'width_mm', headlight: 'height_mm',
     battery_pack: 'depth_mm', motor: 'depth_mm',

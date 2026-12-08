@@ -1,0 +1,2418 @@
+{
+  "generatedAt": "2026-12-08T07:54:53.902Z",
+  "method": "interpret→applyIntents→buildScene (DOM-free, emptyWorld seed=1); engine routing gates replayed without network",
+  "summary": {
+    "prompts": 30,
+    "distinctSceneSignatures": 18,
+    "signatureGroups": [
+      {
+        "hash": "7t9xhp",
+        "ids": [
+          1
+        ]
+      },
+      {
+        "hash": "3st8ii",
+        "ids": [
+          2,
+          23
+        ]
+      },
+      {
+        "hash": "j5q3hz",
+        "ids": [
+          3,
+          5,
+          8,
+          9,
+          19,
+          20,
+          22,
+          25,
+          27,
+          28,
+          29
+        ]
+      },
+      {
+        "hash": "88tlk5",
+        "ids": [
+          4,
+          16
+        ]
+      },
+      {
+        "hash": "1xjnzj9",
+        "ids": [
+          6
+        ]
+      },
+      {
+        "hash": "r8tlfx",
+        "ids": [
+          7
+        ]
+      },
+      {
+        "hash": "ev1mxf",
+        "ids": [
+          10
+        ]
+      },
+      {
+        "hash": "v6ygm9",
+        "ids": [
+          11
+        ]
+      },
+      {
+        "hash": "3416pl",
+        "ids": [
+          12
+        ]
+      },
+      {
+        "hash": "1tgbkcl",
+        "ids": [
+          13
+        ]
+      },
+      {
+        "hash": "xfypkz",
+        "ids": [
+          14
+        ]
+      },
+      {
+        "hash": "1dcm1wg",
+        "ids": [
+          15
+        ]
+      },
+      {
+        "hash": "sl5ukg",
+        "ids": [
+          17
+        ]
+      },
+      {
+        "hash": "qpcnet",
+        "ids": [
+          18
+        ]
+      },
+      {
+        "hash": "zmif1w",
+        "ids": [
+          21
+        ]
+      },
+      {
+        "hash": "jgnstf",
+        "ids": [
+          24
+        ]
+      },
+      {
+        "hash": "1mzm99v",
+        "ids": [
+          26
+        ]
+      },
+      {
+        "hash": "7ygtbc",
+        "ids": [
+          30
+        ]
+      }
+    ],
+    "legacyRoomIds": [
+      1,
+      2,
+      3,
+      4,
+      5,
+      6,
+      8,
+      9,
+      10,
+      15,
+      16,
+      17,
+      18,
+      19,
+      20,
+      21,
+      22,
+      23,
+      24,
+      25,
+      27,
+      28,
+      29,
+      30
+    ],
+    "channels": {
+      "image": [
+        1,
+        3,
+        4,
+        5,
+        8,
+        15,
+        16,
+        21,
+        24,
+        25,
+        27,
+        29,
+        30
+      ],
+      "spatial": [
+        2,
+        6,
+        7,
+        9,
+        10,
+        11,
+        12,
+        13,
+        14,
+        17,
+        18,
+        19,
+        20,
+        22,
+        23,
+        26,
+        28
+      ]
+    },
+    "kinds": {
+      "null/scene": [
+        1,
+        3,
+        15,
+        29,
+        30
+      ],
+      "business/scene": [
+        2,
+        6,
+        9,
+        10,
+        17,
+        18,
+        20,
+        23
+      ],
+      "character/character": [
+        4
+      ],
+      "scene/scene": [
+        5,
+        8,
+        16,
+        21,
+        24,
+        25,
+        27
+      ],
+      "object/object": [
+        7,
+        11,
+        12,
+        13,
+        14,
+        26
+      ],
+      "place/scene": [
+        19,
+        22,
+        28
+      ]
+    },
+    "ms": {
+      "min": 0.4,
+      "max": 49.1,
+      "mean": 4.6
+    }
+  },
+  "results": [
+    {
+      "id": 1,
+      "category": "single-room",
+      "text": "A cozy reading room with a fireplace.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": null,
+      "intents": [
+        "set-scale",
+        "describe",
+        "set-atmosphere",
+        "add-object"
+      ],
+      "caption": null,
+      "subject": null,
+      "subjectKind": null,
+      "representation": "scene",
+      "channel": "image",
+      "objects": [
+        "fireplace"
+      ],
+      "scene": {
+        "room": {
+          "width": 4.800000000000001,
+          "depth": 4.800000000000001,
+          "height": 2.5600000000000005,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 5,
+        "inferredNodes": 4,
+        "nodeNames": [
+          "fireplace",
+          "bar",
+          "table",
+          "chair",
+          "chair"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 4
+      },
+      "signatureHash": "7t9xhp",
+      "signature": {
+        "room": [
+          4.800000000000001,
+          4.800000000000001,
+          2.5600000000000005
+        ],
+        "nodes": [
+          "bar",
+          "chair",
+          "chair",
+          "fireplace",
+          "table"
+        ],
+        "mats": [
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#8a7360||0",
+          "#a87840||0.9"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 49.1
+    },
+    {
+      "id": 2,
+      "category": "single-room",
+      "text": "A speakeasy bar for 30 people.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": null,
+      "intents": [
+        "imagine"
+      ],
+      "caption": "speakeasy bar for 30 people.",
+      "subject": "speakeasy bar for 30 people.",
+      "subjectKind": "business",
+      "representation": "scene",
+      "channel": "spatial",
+      "objects": [],
+      "scene": {
+        "room": {
+          "width": 6,
+          "depth": 6,
+          "height": 3.2,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 14,
+        "inferredNodes": 14,
+        "nodeNames": [
+          "bar",
+          "table",
+          "chair",
+          "chair",
+          "table",
+          "chair",
+          "chair",
+          "table",
+          "chair",
+          "chair",
+          "pendant",
+          "pendant",
+          "pendant",
+          "window"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 5
+      },
+      "signatureHash": "3st8ii",
+      "signature": {
+        "room": [
+          6,
+          6,
+          3.2
+        ],
+        "nodes": [
+          "bar",
+          "chair",
+          "chair",
+          "chair",
+          "chair",
+          "chair",
+          "chair",
+          "pendant",
+          "pendant",
+          "pendant",
+          "table",
+          "table",
+          "table",
+          "window"
+        ],
+        "mats": [
+          "#2e2c2a||0.7",
+          "#3a3a38||0",
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#5a5248||0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#a87840||0.9",
+          "#cfd8dc||0",
+          "#ffd9a0||0"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 43.2
+    },
+    {
+      "id": 3,
+      "category": "single-room",
+      "text": "A Scandinavian bedroom with morning light.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": "9:00",
+      "intents": [
+        "set-time",
+        "describe"
+      ],
+      "caption": "morning",
+      "subject": null,
+      "subjectKind": null,
+      "representation": "scene",
+      "channel": "image",
+      "objects": [],
+      "scene": {
+        "room": {
+          "width": 6,
+          "depth": 6,
+          "height": 3.2,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 4,
+        "inferredNodes": 4,
+        "nodeNames": [
+          "bar",
+          "table",
+          "chair",
+          "chair"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 4
+      },
+      "signatureHash": "j5q3hz",
+      "signature": {
+        "room": [
+          6,
+          6,
+          3.2
+        ],
+        "nodes": [
+          "bar",
+          "chair",
+          "chair",
+          "table"
+        ],
+        "mats": [
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#a87840||0.9"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 5.3
+    },
+    {
+      "id": 4,
+      "category": "single-room",
+      "text": "A chef's kitchen with an island.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": "terrain → islands",
+      "intents": [
+        "imagine",
+        "add-object"
+      ],
+      "caption": "chef's kitchen with an island.",
+      "subject": "chef's kitchen with an island.",
+      "subjectKind": "character",
+      "representation": "character",
+      "channel": "image",
+      "objects": [
+        "kitchen"
+      ],
+      "scene": {
+        "room": {
+          "width": 6,
+          "depth": 6,
+          "height": 3.2,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 5,
+        "inferredNodes": 4,
+        "nodeNames": [
+          "kitchen",
+          "bar",
+          "table",
+          "chair",
+          "chair"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 4
+      },
+      "signatureHash": "88tlk5",
+      "signature": {
+        "room": [
+          6,
+          6,
+          3.2
+        ],
+        "nodes": [
+          "bar",
+          "chair",
+          "chair",
+          "kitchen",
+          "table"
+        ],
+        "mats": [
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#8a7360||0",
+          "#a87840||0.9"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 1.8
+    },
+    {
+      "id": 5,
+      "category": "single-room",
+      "text": "A spa treatment room.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": null,
+      "intents": [
+        "imagine"
+      ],
+      "caption": "spa treatment room.",
+      "subject": "spa treatment room.",
+      "subjectKind": "scene",
+      "representation": "scene",
+      "channel": "image",
+      "objects": [],
+      "scene": {
+        "room": {
+          "width": 6,
+          "depth": 6,
+          "height": 3.2,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 4,
+        "inferredNodes": 4,
+        "nodeNames": [
+          "bar",
+          "table",
+          "chair",
+          "chair"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 4
+      },
+      "signatureHash": "j5q3hz",
+      "signature": {
+        "room": [
+          6,
+          6,
+          3.2
+        ],
+        "nodes": [
+          "bar",
+          "chair",
+          "chair",
+          "table"
+        ],
+        "mats": [
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#a87840||0.9"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 2
+    },
+    {
+      "id": 6,
+      "category": "single-room",
+      "text": "A minimalist home office.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": null,
+      "intents": [
+        "imagine",
+        "describe"
+      ],
+      "caption": "minimalist home office.",
+      "subject": "minimalist home office.",
+      "subjectKind": "business",
+      "representation": "scene",
+      "channel": "spatial",
+      "objects": [],
+      "scene": {
+        "room": {
+          "width": 6,
+          "depth": 6,
+          "height": 3.2,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 6,
+        "inferredNodes": 6,
+        "nodeNames": [
+          "table",
+          "chair",
+          "chair",
+          "table",
+          "chair",
+          "chair"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 5
+      },
+      "signatureHash": "1xjnzj9",
+      "signature": {
+        "room": [
+          6,
+          6,
+          3.2
+        ],
+        "nodes": [
+          "chair",
+          "chair",
+          "chair",
+          "chair",
+          "table",
+          "table"
+        ],
+        "mats": [
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 2.4
+    },
+    {
+      "id": 7,
+      "category": "single-room",
+      "text": "A 1970s conversation pit.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": null,
+      "intents": [
+        "imagine",
+        "set-era",
+        "add-object"
+      ],
+      "caption": "1970s conversation pit.",
+      "subject": "1970s conversation pit.",
+      "subjectKind": "object",
+      "representation": "object",
+      "channel": "spatial",
+      "objects": [
+        "pit"
+      ],
+      "scene": {
+        "room": null,
+        "legacyRoom": false,
+        "nodeCount": 2,
+        "inferredNodes": 0,
+        "nodeNames": [
+          "1970s conversation pit.",
+          "pit"
+        ],
+        "ground": "studio",
+        "mood": "day",
+        "lights": 4
+      },
+      "signatureHash": "r8tlfx",
+      "signature": {
+        "room": null,
+        "nodes": [
+          "1970s conversation pit.",
+          "pit"
+        ],
+        "mats": [
+          "#d8d4cc||0",
+          "#e8e4dc||0"
+        ],
+        "mood": "day",
+        "ground": "studio"
+      },
+      "ms": 2.5
+    },
+    {
+      "id": 8,
+      "category": "single-room",
+      "text": "A Kyoto tea room.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": null,
+      "intents": [
+        "imagine"
+      ],
+      "caption": "kyoto tea room.",
+      "subject": "kyoto tea room.",
+      "subjectKind": "scene",
+      "representation": "scene",
+      "channel": "image",
+      "objects": [],
+      "scene": {
+        "room": {
+          "width": 6,
+          "depth": 6,
+          "height": 3.2,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 4,
+        "inferredNodes": 4,
+        "nodeNames": [
+          "bar",
+          "table",
+          "chair",
+          "chair"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 4
+      },
+      "signatureHash": "j5q3hz",
+      "signature": {
+        "room": [
+          6,
+          6,
+          3.2
+        ],
+        "nodes": [
+          "bar",
+          "chair",
+          "chair",
+          "table"
+        ],
+        "mats": [
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#a87840||0.9"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 1.1
+    },
+    {
+      "id": 9,
+      "category": "single-room",
+      "text": "A luxury hotel bathroom with a soaking tub.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": null,
+      "intents": [
+        "imagine",
+        "describe"
+      ],
+      "caption": "luxury hotel bathroom with a soaking tub.",
+      "subject": "luxury hotel bathroom with a soaking tub.",
+      "subjectKind": "business",
+      "representation": "scene",
+      "channel": "spatial",
+      "objects": [],
+      "scene": {
+        "room": {
+          "width": 6,
+          "depth": 6,
+          "height": 3.2,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 4,
+        "inferredNodes": 4,
+        "nodeNames": [
+          "bar",
+          "table",
+          "chair",
+          "chair"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 5
+      },
+      "signatureHash": "j5q3hz",
+      "signature": {
+        "room": [
+          6,
+          6,
+          3.2
+        ],
+        "nodes": [
+          "bar",
+          "chair",
+          "chair",
+          "table"
+        ],
+        "mats": [
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#a87840||0.9"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 1.4
+    },
+    {
+      "id": 10,
+      "category": "single-room",
+      "text": "A record shop.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": null,
+      "intents": [
+        "imagine",
+        "add-object"
+      ],
+      "caption": "record shop.",
+      "subject": "record shop.",
+      "subjectKind": "business",
+      "representation": "scene",
+      "channel": "spatial",
+      "objects": [
+        "record"
+      ],
+      "scene": {
+        "room": {
+          "width": 6,
+          "depth": 6,
+          "height": 3.2,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 4,
+        "inferredNodes": 3,
+        "nodeNames": [
+          "record",
+          "shelf",
+          "shelf",
+          "bar"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 5
+      },
+      "signatureHash": "ev1mxf",
+      "signature": {
+        "room": [
+          6,
+          6,
+          3.2
+        ],
+        "nodes": [
+          "bar",
+          "record",
+          "shelf",
+          "shelf"
+        ],
+        "mats": [
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#6b5b4a|wood|0",
+          "#8a7360||0",
+          "#a87840||0.9"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 1.5
+    },
+    {
+      "id": 11,
+      "category": "vibe-only",
+      "text": "Moody, warm, expensive.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": null,
+      "intents": [
+        "imagine",
+        "describe",
+        "add-object"
+      ],
+      "caption": "moody, warm, expensive.",
+      "subject": "moody, warm, expensive.",
+      "subjectKind": "object",
+      "representation": "object",
+      "channel": "spatial",
+      "objects": [
+        "expensive"
+      ],
+      "scene": {
+        "room": null,
+        "legacyRoom": false,
+        "nodeCount": 2,
+        "inferredNodes": 0,
+        "nodeNames": [
+          "moody, warm, expensive.",
+          "expensive"
+        ],
+        "ground": "studio",
+        "mood": "day",
+        "lights": 4
+      },
+      "signatureHash": "v6ygm9",
+      "signature": {
+        "room": null,
+        "nodes": [
+          "expensive",
+          "moody, warm, expensive."
+        ],
+        "mats": [
+          "#d8d4cc||0",
+          "#e8e4dc||0"
+        ],
+        "mood": "day",
+        "ground": "studio"
+      },
+      "ms": 2.8
+    },
+    {
+      "id": 12,
+      "category": "vibe-only",
+      "text": "Bright, calm, coastal.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": "water · mood → calm",
+      "intents": [
+        "imagine",
+        "describe",
+        "add-object"
+      ],
+      "caption": "bright, calm, coastal.",
+      "subject": "bright, calm, coastal.",
+      "subjectKind": "object",
+      "representation": "object",
+      "channel": "spatial",
+      "objects": [
+        "coastal"
+      ],
+      "scene": {
+        "room": null,
+        "legacyRoom": false,
+        "nodeCount": 2,
+        "inferredNodes": 0,
+        "nodeNames": [
+          "bright, calm, coastal.",
+          "coastal"
+        ],
+        "ground": "studio",
+        "mood": "day",
+        "lights": 4
+      },
+      "signatureHash": "3416pl",
+      "signature": {
+        "room": null,
+        "nodes": [
+          "bright, calm, coastal.",
+          "coastal"
+        ],
+        "mats": [
+          "#d8d4cc||0",
+          "#e8e4dc||0"
+        ],
+        "mood": "day",
+        "ground": "studio"
+      },
+      "ms": 2.4
+    },
+    {
+      "id": 13,
+      "category": "vibe-only",
+      "text": "Brutalist but soft.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": null,
+      "intents": [
+        "imagine",
+        "describe",
+        "add-object"
+      ],
+      "caption": "brutalist but soft.",
+      "subject": "brutalist but soft.",
+      "subjectKind": "object",
+      "representation": "object",
+      "channel": "spatial",
+      "objects": [
+        "soft"
+      ],
+      "scene": {
+        "room": null,
+        "legacyRoom": false,
+        "nodeCount": 2,
+        "inferredNodes": 0,
+        "nodeNames": [
+          "brutalist but soft.",
+          "soft"
+        ],
+        "ground": "studio",
+        "mood": "day",
+        "lights": 4
+      },
+      "signatureHash": "1tgbkcl",
+      "signature": {
+        "room": null,
+        "nodes": [
+          "brutalist but soft.",
+          "soft"
+        ],
+        "mats": [
+          "#d8d4cc||0",
+          "#e8e4dc||0"
+        ],
+        "mood": "day",
+        "ground": "studio"
+      },
+      "ms": 5
+    },
+    {
+      "id": 14,
+      "category": "vibe-only",
+      "text": "Like a ski lodge at midnight.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": "21:00",
+      "intents": [
+        "imagine",
+        "set-time",
+        "add-object"
+      ],
+      "caption": "night",
+      "subject": "like a ski lodge",
+      "subjectKind": "object",
+      "representation": "object",
+      "channel": "spatial",
+      "objects": [
+        "lodge"
+      ],
+      "scene": {
+        "room": null,
+        "legacyRoom": false,
+        "nodeCount": 2,
+        "inferredNodes": 0,
+        "nodeNames": [
+          "like a ski lodge",
+          "lodge"
+        ],
+        "ground": "studio",
+        "mood": "night",
+        "lights": 5
+      },
+      "signatureHash": "xfypkz",
+      "signature": {
+        "room": null,
+        "nodes": [
+          "like a ski lodge",
+          "lodge"
+        ],
+        "mats": [
+          "#d8d4cc||0",
+          "#e8e4dc||0"
+        ],
+        "mood": "night",
+        "ground": "studio"
+      },
+      "ms": 1.6
+    },
+    {
+      "id": 15,
+      "category": "vibe-only",
+      "text": "Japandi with a little speakeasy.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": null,
+      "intents": [
+        "set-scale"
+      ],
+      "caption": null,
+      "subject": null,
+      "subjectKind": null,
+      "representation": "scene",
+      "channel": "image",
+      "objects": [],
+      "scene": {
+        "room": {
+          "width": 4.800000000000001,
+          "depth": 4.800000000000001,
+          "height": 2.5600000000000005,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 4,
+        "inferredNodes": 4,
+        "nodeNames": [
+          "bar",
+          "table",
+          "chair",
+          "chair"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 4
+      },
+      "signatureHash": "1dcm1wg",
+      "signature": {
+        "room": [
+          4.800000000000001,
+          4.800000000000001,
+          2.5600000000000005
+        ],
+        "nodes": [
+          "bar",
+          "chair",
+          "chair",
+          "table"
+        ],
+        "mats": [
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#a87840||0.9"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 0.6
+    },
+    {
+      "id": 16,
+      "category": "multi-room",
+      "text": "A two-bedroom apartment with an open kitchen.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": null,
+      "intents": [
+        "imagine",
+        "add-object"
+      ],
+      "caption": "kitchen",
+      "subject": "kitchen",
+      "subjectKind": "scene",
+      "representation": "scene",
+      "channel": "image",
+      "objects": [
+        "kitchen"
+      ],
+      "scene": {
+        "room": {
+          "width": 6,
+          "depth": 6,
+          "height": 3.2,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 5,
+        "inferredNodes": 4,
+        "nodeNames": [
+          "kitchen",
+          "bar",
+          "table",
+          "chair",
+          "chair"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 4
+      },
+      "signatureHash": "88tlk5",
+      "signature": {
+        "room": [
+          6,
+          6,
+          3.2
+        ],
+        "nodes": [
+          "bar",
+          "chair",
+          "chair",
+          "kitchen",
+          "table"
+        ],
+        "mats": [
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#8a7360||0",
+          "#a87840||0.9"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 1.4
+    },
+    {
+      "id": 17,
+      "category": "multi-room",
+      "text": "A boutique hotel lobby with a bar and a library.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": null,
+      "intents": [
+        "imagine",
+        "add-object"
+      ],
+      "caption": "boutique hotel lobby with a bar and a library.",
+      "subject": "boutique hotel lobby with a bar and a library.",
+      "subjectKind": "business",
+      "representation": "scene",
+      "channel": "spatial",
+      "objects": [
+        "bar"
+      ],
+      "scene": {
+        "room": {
+          "width": 6,
+          "depth": 6,
+          "height": 3.2,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 14,
+        "inferredNodes": 13,
+        "nodeNames": [
+          "bar",
+          "table",
+          "chair",
+          "chair",
+          "table",
+          "chair",
+          "chair",
+          "table",
+          "chair",
+          "chair",
+          "pendant",
+          "pendant",
+          "pendant",
+          "window"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 5
+      },
+      "signatureHash": "sl5ukg",
+      "signature": {
+        "room": [
+          6,
+          6,
+          3.2
+        ],
+        "nodes": [
+          "bar",
+          "chair",
+          "chair",
+          "chair",
+          "chair",
+          "chair",
+          "chair",
+          "pendant",
+          "pendant",
+          "pendant",
+          "table",
+          "table",
+          "table",
+          "window"
+        ],
+        "mats": [
+          "#2e2c2a||0.7",
+          "#3a3a38||0",
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#5a5248||0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#8a7360||0",
+          "#a87840||0.9",
+          "#cfd8dc||0",
+          "#ffd9a0||0"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 0.6
+    },
+    {
+      "id": 18,
+      "category": "multi-room",
+      "text": "A café with a back patio.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": null,
+      "intents": [
+        "imagine",
+        "add-object"
+      ],
+      "caption": "café with a back patio.",
+      "subject": "café with a back patio.",
+      "subjectKind": "business",
+      "representation": "scene",
+      "channel": "spatial",
+      "objects": [
+        "patio"
+      ],
+      "scene": {
+        "room": {
+          "width": 6,
+          "depth": 6,
+          "height": 3.2,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 15,
+        "inferredNodes": 14,
+        "nodeNames": [
+          "patio",
+          "bar",
+          "table",
+          "chair",
+          "chair",
+          "table",
+          "chair",
+          "chair",
+          "table",
+          "chair",
+          "chair",
+          "pendant",
+          "pendant",
+          "pendant",
+          "window"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 5
+      },
+      "signatureHash": "qpcnet",
+      "signature": {
+        "room": [
+          6,
+          6,
+          3.2
+        ],
+        "nodes": [
+          "bar",
+          "chair",
+          "chair",
+          "chair",
+          "chair",
+          "chair",
+          "chair",
+          "patio",
+          "pendant",
+          "pendant",
+          "pendant",
+          "table",
+          "table",
+          "table",
+          "window"
+        ],
+        "mats": [
+          "#2e2c2a||0.7",
+          "#3a3a38||0",
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#5a5248||0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#8a7360||0",
+          "#a87840||0.9",
+          "#cfd8dc||0",
+          "#ffd9a0||0"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 1
+    },
+    {
+      "id": 19,
+      "category": "multi-room",
+      "text": "A mountain cabin with a loft.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": "terrain → mountains",
+      "intents": [
+        "imagine"
+      ],
+      "caption": "mountain cabin with a loft.",
+      "subject": "mountain cabin with a loft.",
+      "subjectKind": "place",
+      "representation": "scene",
+      "channel": "spatial",
+      "objects": [],
+      "scene": {
+        "room": {
+          "width": 6,
+          "depth": 6,
+          "height": 3.2,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 4,
+        "inferredNodes": 4,
+        "nodeNames": [
+          "bar",
+          "table",
+          "chair",
+          "chair"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 4
+      },
+      "signatureHash": "j5q3hz",
+      "signature": {
+        "room": [
+          6,
+          6,
+          3.2
+        ],
+        "nodes": [
+          "bar",
+          "chair",
+          "chair",
+          "table"
+        ],
+        "mats": [
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#a87840||0.9"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 1.1
+    },
+    {
+      "id": 20,
+      "category": "multi-room",
+      "text": "A gallery with three connected rooms.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": null,
+      "intents": [
+        "imagine"
+      ],
+      "caption": "gallery with three connected rooms.",
+      "subject": "gallery with three connected rooms.",
+      "subjectKind": "business",
+      "representation": "scene",
+      "channel": "spatial",
+      "objects": [],
+      "scene": {
+        "room": {
+          "width": 6,
+          "depth": 6,
+          "height": 3.2,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 4,
+        "inferredNodes": 4,
+        "nodeNames": [
+          "bar",
+          "table",
+          "chair",
+          "chair"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 5
+      },
+      "signatureHash": "j5q3hz",
+      "signature": {
+        "room": [
+          6,
+          6,
+          3.2
+        ],
+        "nodes": [
+          "bar",
+          "chair",
+          "chair",
+          "table"
+        ],
+        "mats": [
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#a87840||0.9"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 0.4
+    },
+    {
+      "id": 21,
+      "category": "multi-room",
+      "text": "A small restaurant with an open kitchen.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": null,
+      "intents": [
+        "imagine",
+        "set-scale",
+        "add-object"
+      ],
+      "caption": "kitchen",
+      "subject": "kitchen",
+      "subjectKind": "scene",
+      "representation": "scene",
+      "channel": "image",
+      "objects": [
+        "kitchen"
+      ],
+      "scene": {
+        "room": {
+          "width": 4.800000000000001,
+          "depth": 4.800000000000001,
+          "height": 2.5600000000000005,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 5,
+        "inferredNodes": 4,
+        "nodeNames": [
+          "kitchen",
+          "bar",
+          "table",
+          "chair",
+          "chair"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 4
+      },
+      "signatureHash": "zmif1w",
+      "signature": {
+        "room": [
+          4.800000000000001,
+          4.800000000000001,
+          2.5600000000000005
+        ],
+        "nodes": [
+          "bar",
+          "chair",
+          "chair",
+          "kitchen",
+          "table"
+        ],
+        "mats": [
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#8a7360||0",
+          "#a87840||0.9"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 1
+    },
+    {
+      "id": 22,
+      "category": "multi-room",
+      "text": "A glass house on a cliff, facing east.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": null,
+      "intents": [
+        "imagine"
+      ],
+      "caption": "glass house on a cliff, facing east.",
+      "subject": "glass house on a cliff, facing east.",
+      "subjectKind": "place",
+      "representation": "scene",
+      "channel": "spatial",
+      "objects": [],
+      "scene": {
+        "room": {
+          "width": 6,
+          "depth": 6,
+          "height": 3.2,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 4,
+        "inferredNodes": 4,
+        "nodeNames": [
+          "bar",
+          "table",
+          "chair",
+          "chair"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 4
+      },
+      "signatureHash": "j5q3hz",
+      "signature": {
+        "room": [
+          6,
+          6,
+          3.2
+        ],
+        "nodes": [
+          "bar",
+          "chair",
+          "chair",
+          "table"
+        ],
+        "mats": [
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#a87840||0.9"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 0.8
+    },
+    {
+      "id": 23,
+      "category": "multi-room",
+      "text": "A ski lodge with a lobby, a bar and ten rooms.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": null,
+      "intents": [
+        "imagine"
+      ],
+      "caption": "ski lodge with a lobby, a bar and ten rooms.",
+      "subject": "ski lodge with a lobby, a bar and ten rooms.",
+      "subjectKind": "business",
+      "representation": "scene",
+      "channel": "spatial",
+      "objects": [],
+      "scene": {
+        "room": {
+          "width": 6,
+          "depth": 6,
+          "height": 3.2,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 14,
+        "inferredNodes": 14,
+        "nodeNames": [
+          "bar",
+          "table",
+          "chair",
+          "chair",
+          "table",
+          "chair",
+          "chair",
+          "table",
+          "chair",
+          "chair",
+          "pendant",
+          "pendant",
+          "pendant",
+          "window"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 5
+      },
+      "signatureHash": "3st8ii",
+      "signature": {
+        "room": [
+          6,
+          6,
+          3.2
+        ],
+        "nodes": [
+          "bar",
+          "chair",
+          "chair",
+          "chair",
+          "chair",
+          "chair",
+          "chair",
+          "pendant",
+          "pendant",
+          "pendant",
+          "table",
+          "table",
+          "table",
+          "window"
+        ],
+        "mats": [
+          "#2e2c2a||0.7",
+          "#3a3a38||0",
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#5a5248||0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#a87840||0.9",
+          "#cfd8dc||0",
+          "#ffd9a0||0"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 0.4
+    },
+    {
+      "id": 24,
+      "category": "worlds",
+      "text": "A mountain village at night in the snow.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": "terrain → mountains",
+      "intents": [
+        "imagine",
+        "set-time",
+        "set-weather"
+      ],
+      "caption": "night",
+      "subject": "mountain village",
+      "subjectKind": "scene",
+      "representation": "scene",
+      "channel": "image",
+      "objects": [],
+      "scene": {
+        "room": {
+          "width": 6,
+          "depth": 6,
+          "height": 3.2,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 4,
+        "inferredNodes": 4,
+        "nodeNames": [
+          "bar",
+          "table",
+          "chair",
+          "chair"
+        ],
+        "ground": "room",
+        "mood": "night",
+        "lights": 5
+      },
+      "signatureHash": "jgnstf",
+      "signature": {
+        "room": [
+          6,
+          6,
+          3.2
+        ],
+        "nodes": [
+          "bar",
+          "chair",
+          "chair",
+          "table"
+        ],
+        "mats": [
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#a87840||0.9"
+        ],
+        "mood": "night",
+        "ground": "room"
+      },
+      "ms": 1
+    },
+    {
+      "id": 25,
+      "category": "worlds",
+      "text": "A desert oasis town.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": "terrain → mesa · biomes → desert",
+      "intents": [
+        "imagine"
+      ],
+      "caption": "desert oasis town.",
+      "subject": "desert oasis town.",
+      "subjectKind": "scene",
+      "representation": "scene",
+      "channel": "image",
+      "objects": [],
+      "scene": {
+        "room": {
+          "width": 6,
+          "depth": 6,
+          "height": 3.2,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 4,
+        "inferredNodes": 4,
+        "nodeNames": [
+          "bar",
+          "table",
+          "chair",
+          "chair"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 4
+      },
+      "signatureHash": "j5q3hz",
+      "signature": {
+        "room": [
+          6,
+          6,
+          3.2
+        ],
+        "nodes": [
+          "bar",
+          "chair",
+          "chair",
+          "table"
+        ],
+        "mats": [
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#a87840||0.9"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 0.5
+    },
+    {
+      "id": 26,
+      "category": "worlds",
+      "text": "A floating archipelago at sunrise.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": "terrain → floating-islands",
+      "intents": [
+        "imagine",
+        "set-time",
+        "add-object"
+      ],
+      "caption": "dawn",
+      "subject": "floating archipelago",
+      "subjectKind": "object",
+      "representation": "object",
+      "channel": "spatial",
+      "objects": [
+        "archipelago"
+      ],
+      "scene": {
+        "room": null,
+        "legacyRoom": false,
+        "nodeCount": 2,
+        "inferredNodes": 0,
+        "nodeNames": [
+          "floating archipelago",
+          "archipelago"
+        ],
+        "ground": "studio",
+        "mood": "golden",
+        "lights": 4
+      },
+      "signatureHash": "1mzm99v",
+      "signature": {
+        "room": null,
+        "nodes": [
+          "archipelago",
+          "floating archipelago"
+        ],
+        "mats": [
+          "#d8d4cc||0",
+          "#e8e4dc||0"
+        ],
+        "mood": "golden",
+        "ground": "studio"
+      },
+      "ms": 1
+    },
+    {
+      "id": 27,
+      "category": "worlds",
+      "text": "A coastal town on cliffs.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": "water",
+      "intents": [
+        "imagine"
+      ],
+      "caption": "coastal town",
+      "subject": "coastal town",
+      "subjectKind": "scene",
+      "representation": "scene",
+      "channel": "image",
+      "objects": [],
+      "scene": {
+        "room": {
+          "width": 6,
+          "depth": 6,
+          "height": 3.2,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 4,
+        "inferredNodes": 4,
+        "nodeNames": [
+          "bar",
+          "table",
+          "chair",
+          "chair"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 4
+      },
+      "signatureHash": "j5q3hz",
+      "signature": {
+        "room": [
+          6,
+          6,
+          3.2
+        ],
+        "nodes": [
+          "bar",
+          "chair",
+          "chair",
+          "table"
+        ],
+        "mats": [
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#a87840||0.9"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 0.5
+    },
+    {
+      "id": 28,
+      "category": "worlds",
+      "text": "A forest with a hidden tea house.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": "biomes → temperate",
+      "intents": [
+        "imagine"
+      ],
+      "caption": "forest with a hidden tea house.",
+      "subject": "forest with a hidden tea house.",
+      "subjectKind": "place",
+      "representation": "scene",
+      "channel": "spatial",
+      "objects": [],
+      "scene": {
+        "room": {
+          "width": 6,
+          "depth": 6,
+          "height": 3.2,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 4,
+        "inferredNodes": 4,
+        "nodeNames": [
+          "bar",
+          "table",
+          "chair",
+          "chair"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 4
+      },
+      "signatureHash": "j5q3hz",
+      "signature": {
+        "room": [
+          6,
+          6,
+          3.2
+        ],
+        "nodes": [
+          "bar",
+          "chair",
+          "chair",
+          "table"
+        ],
+        "mats": [
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#a87840||0.9"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 0.7
+    },
+    {
+      "id": 29,
+      "category": "worlds",
+      "text": "A future city with gardens on every roof.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": null,
+      "intents": [
+        "scenario",
+        "set-era"
+      ],
+      "caption": "possible future",
+      "subject": null,
+      "subjectKind": null,
+      "representation": "scene",
+      "channel": "image",
+      "objects": [],
+      "scene": {
+        "room": {
+          "width": 6,
+          "depth": 6,
+          "height": 3.2,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 4,
+        "inferredNodes": 4,
+        "nodeNames": [
+          "bar",
+          "table",
+          "chair",
+          "chair"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 4
+      },
+      "signatureHash": "j5q3hz",
+      "signature": {
+        "room": [
+          6,
+          6,
+          3.2
+        ],
+        "nodes": [
+          "bar",
+          "chair",
+          "chair",
+          "table"
+        ],
+        "mats": [
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#a87840||0.9"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 1.2
+    },
+    {
+      "id": 30,
+      "category": "worlds",
+      "text": "Telluride's box canyon with a new hotel on the ridge.",
+      "route": "interpreter",
+      "resolverEligible": true,
+      "worldCommandWouldHandle": "terrain → canyon",
+      "intents": [
+        "add-character",
+        "add-object"
+      ],
+      "caption": "Telluride",
+      "subject": null,
+      "subjectKind": null,
+      "representation": "scene",
+      "channel": "image",
+      "objects": [
+        "box"
+      ],
+      "scene": {
+        "room": {
+          "width": 6,
+          "depth": 6,
+          "height": 3.2,
+          "wallMaterial": {
+            "color": "#d8cfbf",
+            "roughness": 0.85,
+            "texture": "plaster"
+          },
+          "floorMaterial": {
+            "color": "#6b5138",
+            "roughness": 0.6,
+            "texture": "wood"
+          }
+        },
+        "legacyRoom": true,
+        "nodeCount": 6,
+        "inferredNodes": 4,
+        "nodeNames": [
+          "box",
+          "bar",
+          "table",
+          "chair",
+          "chair",
+          "Telluride"
+        ],
+        "ground": "room",
+        "mood": "day",
+        "lights": 4
+      },
+      "signatureHash": "7ygtbc",
+      "signature": {
+        "room": [
+          6,
+          6,
+          3.2
+        ],
+        "nodes": [
+          "Telluride",
+          "bar",
+          "box",
+          "chair",
+          "chair",
+          "table"
+        ],
+        "mats": [
+          "#3a3a38||0.5",
+          "#3a3a38||0.6",
+          "#4a3b2e|wood|0",
+          "#4a3d33|wood|0",
+          "#5a5248||0",
+          "#5c4a38|wood|0",
+          "#7a5c42|wood|0",
+          "#8a7360||0",
+          "#a87840||0.9"
+        ],
+        "mood": "day",
+        "ground": "room"
+      },
+      "ms": 2.7
+    }
+  ]
+}

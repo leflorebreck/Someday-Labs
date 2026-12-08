@@ -97,12 +97,13 @@ function buildNodes(idea: IdeaState, W: number, H: number, D: number): Node[] {
         [-0.36 * W, 0.85 * H, 0], [-0.5 * W, 0.8 * H, 0], [-0.55 * W, 0.55 * H, 0], [-0.55 * W, 0.32 * H, 0], [-0.4 * W, 0.22 * H, 0],
       ] });
       if (v.spout === 'gooseneck')
-        add('spout', { shape: 'tube', size: [0.024, 0.024, 0.024], pos: [0, 0, 0], path: [
-          [0.36 * W, 0.16 * H, 0], [0.56 * W, 0.2 * H, 0], [0.68 * W, 0.42 * H, 0], [0.64 * W, 0.7 * H, 0], [0.48 * W, 0.8 * H, 0],
+        add('spout', { shape: 'tube', size: [0.016, 0.016, 0.016], pos: [0, 0, 0], path: [
+          [0.3 * W, 0.14 * H, 0], [0.52 * W, 0.18 * H, 0], [0.66 * W, 0.45 * H, 0],
+          [0.66 * W, 0.8 * H, 0], [0.55 * W, 0.97 * H, 0], [0.42 * W, 1.0 * H, 0], [0.38 * W, 0.92 * H, 0],
         ] });
       else
-        add('spout', { shape: 'lathe', pos: [0.62 * W, 0.3 * H, 0], rotate: [0, 0, -1.05], profile: [
-          [0.1 * W, 0], [0.11 * W, 0.03 * H], [0.06 * W, 0.22 * H], [0.02 * W, 0.28 * H],
+        add('spout', { shape: 'lathe', pos: [0.5 * W, 0.48 * H, 0], rotate: [0, 0, -0.95], profile: [
+          [0.14 * W, 0], [0.14 * W, 0.02 * H], [0.08 * W, 0.26 * H], [0.035 * W, 0.36 * H], [0.025 * W, 0.4 * H],
         ] });
       { const lidPart = idea.parts.find((q) => q.id === 'lid');
         if (lidPart) extra('lid-knob', lidPart.role, lidPart, 'lid', { shape: 'sphere', size: [0.07 * W, 0.05 * H, 0.07 * W], pos: [0, 0.965 * H, 0] }); }
@@ -230,44 +231,46 @@ function buildNodes(idea: IdeaState, W: number, H: number, D: number): Node[] {
       const WB = p.wheelbase_mm / 1000, WD = p.wheel_diameter_mm / 1000;
       const SH = p.seat_height_mm / 1000;
       const R = WD / 2;
+      const FR = ((p.front_wheel_mm ?? p.wheel_diameter_mm) / 1000) / 2;  // front wheel radius
       const Fx = WB / 2, Rx = -WB / 2;                  // axle x positions
       const rake = 0.52;                                // steering slope dx/dy
       const hy = 0.86 * H;                              // steering-head height
-      const hx = Fx - (hy - R) * rake;                  // steering-head x
+      const hx = Fx - (hy - FR) * rake;                 // steering-head x
       const pivX = Rx + 0.14 * WB, pivY = R * 1.0;      // swingarm pivot
       const overhang = Math.max(0, (D - WB) / 2);       // body length beyond the axles
       const zf = 0.055;                                 // fork/swingarm half-spread
 
       // ── wheels: tire lathe (axis z) + disc/spoked rim + hub, all
       //    parented to the wheel so a wheelbase edit carries them ──
-      const wheel = (id: string, cx: number, tw: number) => {
+      const wheel = (id: string, cx: number, tw: number, r: number) => {
         const part = idea.parts.find((q) => q.id === id)!;
-        const pos: [number, number, number] = [cx, R, 0];
+        const pos: [number, number, number] = [cx, r, 0];
         add(id, { shape: 'lathe', pos, rotate: FACE, profile: [
-          [0.72 * R, -tw / 2], [0.9 * R, -tw * 0.55], [R, 0],
-          [0.9 * R, tw * 0.55], [0.72 * R, tw / 2],
+          [0.72 * r, -tw / 2], [0.9 * r, -tw * 0.55], [r, 0],
+          [0.9 * r, tw * 0.55], [0.72 * r, tw / 2],
         ] });
         if (v.wheels === 'spoked') {
-          extra(`${id}-rim`, part.role, part, id, { shape: 'ring', size: [1.32 * R, tw * 0.45, 1.32 * R], pos, rotate: FACE });
+          extra(`${id}-rim`, part.role, part, id, { shape: 'ring', size: [1.32 * r, tw * 0.45, 1.32 * r], pos, rotate: FACE });
           for (let i = 0; i < 3; i++)
             extra(`${id}-spoke-${i + 1}`, part.role, part, id, {
-              shape: 'box', size: [0.018, 1.3 * R, tw * 0.4], pos, rotate: [0, 0, i * Math.PI / 3],
+              shape: 'box', size: [0.018, 1.3 * r, tw * 0.4], pos, rotate: [0, 0, i * Math.PI / 3],
             });
         } else {
-          extra(`${id}-rim`, part.role, part, id, { shape: 'cylinder', size: [1.3 * R, tw * 0.5, 1.3 * R], pos, rotate: FACE });
+          extra(`${id}-rim`, part.role, part, id, { shape: 'cylinder', size: [1.3 * r, tw * 0.5, 1.3 * r], pos, rotate: FACE });
         }
+        extra(`${id}-brake`, part.role, { ...part, material: 'painted_metal', finish: 'gloss' }, id, { shape: 'cylinder', size: [0.92 * r, tw * 0.95, 0.92 * r], pos: [cx, r, tw * 0.3], rotate: FACE });
         extra(`${id}-hub`, part.role, part, id, { shape: 'cylinder', size: [0.16, tw * 0.85, 0.16], pos, rotate: FACE });
       };
-      wheel('front_wheel', Fx, 0.095);
-      wheel('rear_wheel', Rx, 0.12);
+      wheel('front_wheel', Fx, 0.095, FR);
+      wheel('rear_wheel', Rx, 0.12, R);
 
       // ── front fork: legs from each axle up to the steering head ──
       add('front_fork', { shape: 'tube', size: [0.024, 0.024, 0.024], pos: [0, 0, 0], path: [
-        [Fx, R * 0.95, zf], [hx, hy, zf * 0.8],
+        [Fx, FR * 0.95, zf], [hx, hy, zf * 0.8],
       ] });
       const forkPart = idea.parts.find((q) => q.id === 'front_fork')!;
       extra('front_fork-r', forkPart.role, forkPart, 'front_fork', { shape: 'tube', size: [0.024, 0.024, 0.024], pos: [0, 0, 0], path: [
-        [Fx, R * 0.95, -zf], [hx, hy, -zf * 0.8],
+        [Fx, FR * 0.95, -zf], [hx, hy, -zf * 0.8],
       ] });
       extra('front_fork-clamp', forkPart.role, forkPart, 'front_fork', { shape: 'box', size: [0.05, 0.035, 2 * zf + 0.05], pos: [hx, hy, 0], bevel: 0.006 });
 
@@ -346,16 +349,16 @@ function buildNodes(idea: IdeaState, W: number, H: number, D: number): Node[] {
       extra('headlight-housing', 'headlight', framePart, undefined, { shape: 'cylinder', size: [0.17, 0.07, 0.17], pos: [hx + 0.1, 0.8 * H, 0], rotate: SIDE });
 
       // ── fenders: thin arcs hugging each wheel ──
-      const fender = (id: string, cx: number, a0: number, a1: number) => {
+      const fender = (id: string, cx: number, a0: number, a1: number, r: number) => {
         const pts: [number, number, number][] = [];
         for (let i = 0; i <= 4; i++) {
           const a = (a0 + (a1 - a0) * i / 4) * Math.PI / 180;
-          pts.push([cx + 1.12 * R * Math.cos(a), R + 1.12 * R * Math.sin(a), 0]);
+          pts.push([cx + 1.12 * r * Math.cos(a), r + 1.12 * r * Math.sin(a), 0]);
         }
         add(id, { shape: 'tube', size: [0.035, 0.035, 0.035], pos: [0, 0, 0], path: pts });
       };
-      fender('front_fender', Fx, 152, 34);
-      fender('rear_fender', Rx, 158, 78);
+      fender('front_fender', Fx, 152, 34, FR);
+      fender('rear_fender', Rx, 158, 78, R);
       break;
     }
   }

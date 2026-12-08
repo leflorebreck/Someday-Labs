@@ -693,6 +693,12 @@ function cameraFor(w: WorldState, roomScale: number): SceneSpec['camera'] {
 // ── environment/grounding from location ──────────────────────
 function groundFor(w: WorldState): Ground {
   const loc = (w.environment.location ?? '').toLowerCase();
+  // an idea backdrop ("a kettle in a garage") is part of the setting —
+  // indoor backdrops read as room floors before the object-studio default
+  const bd = (w.environment.backdrop ?? '').toLowerCase();
+  if (/garage|workshop|studio\b/.test(bd)) return 'wood';
+  if (/outdoor|garden|patio|camping|street|terrace/.test(bd)) return 'street';
+  if (/kitchen|counter/.test(bd)) return 'counter';
   if (/marble counter|marble/.test(loc)) return 'marble';
   if (/counter|bar\b/.test(loc)) return 'counter';
   if (/shelf|grocery|store|market|supermarket/.test(loc)) return 'shelf';

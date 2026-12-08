@@ -60,6 +60,16 @@ export function Library() {
                 <div className="thumb">{p.frame ? <img src={p.frame} alt="" /> : <span>◌</span>}</div>
                 <strong>{p.name}</strong>
                 <small>{p.mode} · {new Date(p.updatedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</small>
+                {p.project.world?.remix && (
+                  <span className="chip" title={`Remixed from ${p.project.world.remix.label ?? 'a shared idea'}${p.project.world.remix.by ? ` — credit: ${p.project.world.remix.by}` : ''}`}>
+                    remix{p.project.world.remix.by ? ` of ${p.project.world.remix.by}` : ''}
+                  </span>
+                )}
+                {p.project.world?.twin && (
+                  <span className="chip" title={p.project.world.twin.photo ? 'Built from a photo — silhouette-verified when the gate passed' : 'Built from an extraction'}>
+                    photo twin
+                  </span>
+                )}
                 <div style={{ display: 'flex', gap: 4 }} onClick={(e) => e.stopPropagation()}>
                   <Btn variant="icon" tip="Open" onClick={() => navigate(`/play/${p.id}`)} aria={`Open ${p.name}`}><I.IPlay /></Btn>
                   <Btn variant="icon" tip="Delete" onClick={() => del(p)} aria={`Delete ${p.name}`}><I.IDelete /></Btn>

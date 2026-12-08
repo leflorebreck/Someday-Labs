@@ -4,6 +4,7 @@ import type { IncomingMessage, ServerResponse } from 'node:http'
 import { writeFileSync } from 'node:fs'
 import { ASSEMBLY_INSTRUCTION, PROPOSE_INSTRUCTION, parseAssembly } from './src/core/assembly.ts'
 import { llmConfig, llmText, type LlmResult } from './src/generation/llm.ts'
+import { TWIN_INSTRUCTION, validateTwin } from './src/idea/twinSchema.ts'
 import { createCinematicHandlers } from './src/generation/cinematic-server.ts'
 import { groundResponse } from './src/generation/grounding-server.ts'
 
@@ -245,6 +246,51 @@ function imagineProxy(env: Record<string, string>): Plugin {
     return send(res, 200, result)
   }
 
+  // photo→twin — a real photo in, a validated object extraction out.
+  // The EVAL lane credential (IMAGINE_EVAL_*) is shared with the eval
+  // suite; vision input rides llmText's images[] parts. The response
+  // must pass the twin schema — a miss is a 502 with an honest error,
+  // never a fabricated object.
+  const twinCache = new Map<string, unknown>()
+  let twinCalls = 0
+  const twin = async (req: IncomingMessage, res: ServerResponse) => {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method not allowed' })
+    const cfg = llmConfig({ ...env, ...process.env }, 'EVAL')
+    if (!cfg.key) return send(res, 503, { error: 'photo twin is not connected — set GEMINI_API_KEY (or IMAGINE_EVAL_KEY) on the server' })
+    let body: { image?: string }
+    try { body = JSON.parse(await readBody(req)) } catch { return send(res, 400, { error: 'invalid request' }) }
+    const m = typeof body.image === 'string' && /^data:([\w/+.-]+);base64,([A-Za-z0-9+/=]+)$/.exec(body.image)
+    if (!m) return send(res, 400, { error: 'image required — a data URL of a photo' })
+    const mimeType = m[1], data = m[2]
+    if (!/^image\//.test(mimeType)) return send(res, 400, { error: 'only image data URLs are accepted' })
+    if (data.length > 14e6) return send(res, 413, { error: 'image too large' })
+    const cacheKey = `${cfg.provider}:${cfg.model}:${data.slice(0, 2048)}:${data.length}`
+    if (twinCache.has(cacheKey)) return send(res, 200, twinCache.get(cacheKey))
+    if (twinCalls >= 20) return send(res, 429, { error: 'Session photo-twin budget reached' })
+    twinCalls++
+    let upstream: LlmResult | null = null
+    for (let attempt = 0; attempt < 2; attempt++) {
+      upstream = await llmText({ provider: cfg.provider, key: cfg.key, model: cfg.model, lane: 'EVAL', env,
+        system: TWIN_INSTRUCTION, user: 'Identify the object in this photo and reply with the JSON extraction only.',
+        images: [{ data, mimeType }], jsonMode: true, temperature: 0.1, maxTokens: 1200, timeoutMs: 45000 })
+      if (upstream.ok || (upstream.status < 500 && upstream.status !== 429 && upstream.status !== 0) || attempt === 1) break
+      console.error(`[twin] ${upstream.error} — retrying`)
+      await new Promise((r) => setTimeout(r, 1200))
+    }
+    if (!upstream?.ok) { console.error(`[twin] upstream final ${upstream?.error}`); return send(res, upstream?.status || 502, { error: 'Photo twin service unavailable' }) }
+    let parsed: unknown = null
+    try { parsed = JSON.parse(upstream.text) } catch { parsed = null }
+    const extraction = validateTwin(parsed)
+    if (!extraction) {
+      writeFileSync('/tmp/twin-fail.json', upstream.text)
+      console.error('[twin] extraction did not pass validation — raw at /tmp/twin-fail.json')
+      return send(res, 502, { error: 'The photo could not be read as an object — try a clearer shot of one thing' })
+    }
+    const result = { extraction }
+    twinCache.set(cacheKey, result)
+    return send(res, 200, result)
+  }
+
   // cinematic seam — Runway image-to-video behind the same server-side
   // credential pattern. Disabled unless IMAGINE_RUNWAY=1 AND RUNWAY_API_KEY
   // are both set; the key is never bundled. Handlers are pure and unit-tested.
@@ -271,6 +317,7 @@ function imagineProxy(env: Record<string, string>): Plugin {
     middlewares.use('/api/imagine/assemble', (req, res) => void assemble(req, res).catch((e) => { console.error('[assemble]', e); send(res, 502, { error: 'Product interpretation unavailable' }) }))
     middlewares.use('/api/imagine/resolve', (req, res) => void resolve(req, res).catch((e) => { console.error('[resolve]', e); send(res, 502, { error: 'Entity resolver unavailable' }) }))
     middlewares.use('/api/imagine/propose', (req, res) => void propose(req, res).catch((e) => { console.error('[propose]', e); send(res, 502, { error: 'Component proposer unavailable' }) }))
+    middlewares.use('/api/imagine/twin', (req, res) => void twin(req, res).catch((e) => { console.error('[twin]', e); send(res, 502, { error: 'Photo twin service unavailable' }) }))
     middlewares.use('/api/imagine/status', (req, res) => void status(req, res))
     middlewares.use('/api/imagine/cinematic/status', (req, res) => void cinematicStatus(req, res).catch((e) => { console.error('[cinematic]', e); send(res, 502, { error: 'Cinematic service unavailable' }) }))
     middlewares.use('/api/imagine/cinematic/task', (req, res) => void cinematicPoll(req, res).catch((e) => { console.error('[cinematic]', e); send(res, 502, { error: 'Cinematic service unavailable' }) }))

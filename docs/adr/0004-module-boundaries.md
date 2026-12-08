@@ -57,3 +57,19 @@ fixtures and displays reports/overlays/overrides. The direction stays
 downward — UI consumes measurement output; `accuracy` itself still
 imports no UI/state/generation and remains DOM-free. The QA surface is
 read-only: it never writes canonical state.
+
+## Amendment — Phase 3b (photo→twin reach)
+
+- `accuracy` gains `idea` in its allowed layers: `idea-silhouette.ts`
+  (the photo→twin verification gate) compiles an `IdeaState` through
+  `ideaToWorld` + `buildScene` and measures it with the same mask
+  machinery every other accuracy check uses. The direction stays
+  downward — measurement consumes idea output; `idea` never imports
+  the harness.
+- `state` gains `accuracy`: `ImagineEngine.twinFromPhoto` runs the
+  silhouette gate inline — verification is part of orchestration, not
+  a UI concern.
+- `data` layer added for static curated content (`starting-points.ts`,
+  the 100-prompt grid). Allowed imports: `core`, `idea` (types only —
+  the file currently imports nothing). `shell` gains `data` for the
+  home grid.

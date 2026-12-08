@@ -27,7 +27,16 @@ export const ACCURACY_CAPTION: Record<AccuracyLabel, string> = {
 };
 
 export function accuracyLabel(w: ImaginationState): AccuracyLabel | null {
-  if (w.idea) return 'makeable';
+  // idea worlds: a photo-seeded twin is 'measured' ONLY when a real
+  // photo reference went through the vision lane AND the front+side
+  // silhouette gate passed; photo without verification → grounded;
+  // extraction without real bytes → grounded; ordinary idea → makeable.
+  if (w.idea) {
+    const t = w.twin;
+    if (t?.photo && (t.overlap?.front ?? 0) >= 0.9 && (t.overlap?.side ?? 0) >= 0.9) return 'measured';
+    if (t) return 'grounded';
+    return 'makeable';
+  }
   const g = w.grounding;
   if (g?.status === 'built') {
     const dims = ['length', 'height', 'width'].map((k) => g.properties.find((p) => p.key === k));

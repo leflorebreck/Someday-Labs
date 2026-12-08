@@ -8,6 +8,7 @@ import { Link } from './router';
 import { useRoute } from './route';
 import { WORLD_PRESETS } from '../world/presets';
 import { listProjects, projectToHistory, saveProject } from '../state/projects';
+import { STARTING_POINTS, STARTING_POINT_DOMAINS } from '../data/starting-points';
 import { toast } from './toast';
 
 const PROMPTS = [
@@ -49,6 +50,7 @@ export function Home() {
   const { navigate } = useRoute();
   const [text, setText] = useState('');
   const [ph, setPh] = useState(0);
+  const [domain, setDomain] = useState<string | null>(null);
   const [worlds] = useState(() => listProjects().sort((a, b) => b.updatedAt - a.updatedAt));
   const timer = useRef<ReturnType<typeof setInterval> | null>(null);
 
@@ -165,6 +167,25 @@ export function Home() {
             <strong>Library</strong>
             <small>everything you have saved</small>
           </button>
+        </div>
+
+        {/* a hundred real starting points — every prompt runs the
+            actual pipeline (templates, catalog, construct, reach) */}
+        <h2 className="lane-title">A hundred starting points</h2>
+        <div className="home-chips" role="group" aria-label="Filter by kind">
+          <button className={`chip actionable ${domain === null ? 'spark' : ''}`} onClick={() => setDomain(null)}>all</button>
+          {STARTING_POINT_DOMAINS.map((d) => (
+            <button key={d} className={`chip actionable ${domain === d ? 'spark' : ''}`} onClick={() => setDomain((cur) => cur === d ? null : d)}>{d}</button>
+          ))}
+        </div>
+        <div className="card-grid">
+          {STARTING_POINTS.filter((s) => !domain || s.domains.includes(domain)).map((s) => (
+            <button key={s.id} className="card" onClick={() => go(s.prompt)}>
+              <div className="thumb"><span>◈</span></div>
+              <strong>{s.label}</strong>
+              <small>{s.domains.join(' · ')}</small>
+            </button>
+          ))}
         </div>
       </div>
     </div>

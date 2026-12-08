@@ -459,5 +459,9 @@ export function ideaToWorld(idea: IdeaState, base: WorldState): WorldState {
     backdrop: BACKDROPS[idea.setting.backdrop]?.prompt,
     timeOfDay: TIME[idea.setting.lighting],
   };
+  // photo→twin provenance + remix lineage ride the compiled world —
+  // the accuracy label and library cards read them from here
+  if (idea.twin) w.twin = { ...idea.twin };
+  if (idea.origin) w.remix = { by: idea.origin.by, label: idea.origin.label, ideaId: idea.origin.ideaId };
   return w;
 }

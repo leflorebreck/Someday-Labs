@@ -26,15 +26,16 @@ const LAYERS: Record<string, string[]> = {
   optimize: ['core', 'sim'],
   motion: ['core', 'construct'],
   space: ['core', 'construct', 'motion'],
-  state: ['core', 'develop', 'sim', 'construct', 'generation', 'motion', 'space', 'speech', 'collab', 'validation', 'optimize', 'idea', 'domains'],
-  shell: ['core', 'state', 'sim', 'space', 'speech', 'collab', 'generation', 'world', 'accuracy', 'idea', 'domains'],
+  state: ['core', 'develop', 'sim', 'construct', 'generation', 'motion', 'space', 'speech', 'collab', 'validation', 'optimize', 'idea', 'domains', 'accuracy'],  // +accuracy (Phase 3b): engine runs the twin silhouette gate — ADR 0004 note
+  shell: ['core', 'state', 'sim', 'space', 'speech', 'collab', 'generation', 'world', 'accuracy', 'idea', 'domains', 'data'],
   // world-engine layers (M3+): generators are pure over core
   world: ['core', 'avatar', 'space'],   // the renderer drives the pure avatar controller + reuses the entity→mesh factory for placed objects
   avatar: ['core'],
   reality: ['core', 'world', 'generation', 'space'],
   packs: ['core', 'world'],
-  accuracy: ['core', 'space'],
+  accuracy: ['core', 'space', 'idea'],   // +idea (Phase 3b): the twin comparator measures an idea's compiled world — ADR 0004 note
   idea: ['core'],               // Object Slice idea state + edit grammar — pure, no DOM, no view   // measurement harness — consumes canonical types + the real mesh factory, pure/deterministic, no DOM
+  data: ['core', 'idea'],       // static curated content (starting points) — no runtime imports needed beyond types
   domains: ['core', 'idea'],    // DomainRegistry — domain intelligence modules, pure
   sdk: ['core', 'state'],
   app: ['core', 'state', 'sim', 'space', 'speech', 'collab', 'generation', 'shell', 'develop', 'motion', 'validation'],

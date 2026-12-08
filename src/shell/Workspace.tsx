@@ -27,6 +27,7 @@ import { settlementSites } from '../world/settlements';
 import { naturalHeight } from '../world/terrain';
 import { challengeVerdict } from '../core/challenge';
 import { transportKind, setPresence, identity } from '../collab/session';
+import { loadIdea } from '../state/ideas';
 import { loadComfort, saveComfort, COMFORT_PRESET, type ComfortPrefs } from './prefs';
 import { ambience } from './ambience';
 import { listProjects } from '../state/projects';
@@ -503,8 +504,34 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const share = () => {
     if (!world) { toast('Imagine something first'); return; }
     try {
-      setShareLink(`${location.origin}/s/${encodeShare(title || 'untitled', world)}`);
+      // an idea world carries its doc — the receiver can remix with
+      // real lineage (revision graph), not just a world snapshot
+      const doc = world.idea ? loadIdea(world.idea.ideaId) ?? undefined : undefined;
+      const me = identity();
+      const by = me.name && me.name !== 'You' ? me.name : undefined;
+      setShareLink(`${location.origin}/s/${encodeShare(title || 'untitled', world, { doc, by })}`);
     } catch { toast("Couldn't build the link", { tone: 'warn' }); }
+  };
+
+  // photo → twin: a real photo file seeds an idea doc via the vision
+  // lane (/api/imagine/twin) — or drops back to the MeshProvider
+  // ladder for unknown objects. Every failure answers honestly.
+  const photoFileRef = useRef<HTMLInputElement>(null);
+  const photoToTwin = (file: File) => {
+    if (!file.type.startsWith('image/')) { toast('That file is not an image', { tone: 'warn' }); return; }
+    const rd = new FileReader();
+    rd.onload = () => {
+      toast('Reading the photo — building a twin…');
+      void engine.twinFromPhoto(String(rd.result));
+    };
+    rd.onerror = () => toast("Couldn't read that image", { tone: 'warn' });
+    rd.readAsDataURL(file);
+  };
+  const onPhotoDrop = (e: React.DragEvent) => {
+    const f = e.dataTransfer?.files?.[0];
+    if (!f) return;
+    e.preventDefault();
+    photoToTwin(f);
   };
 
   const [spaceLink, setSpaceLink] = useState<string | null>(null);
@@ -551,7 +578,11 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       <div className="viewport" ref={stageRef}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
         onPointerLeave={() => { viewRef.current?.cancelDrag(); dragRef.current = null; }}
-        role="application" aria-label="Imagination viewport — drag to orbit, click an object to select">
+        onDragOver={(e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); }}
+        onDrop={onPhotoDrop}
+        role="application" aria-label="Imagination viewport — drag to orbit, click an object to select, drop a photo to twin it">
+        <input ref={photoFileRef} type="file" accept="image/*" hidden aria-hidden="true" tabIndex={-1}
+          onChange={(e) => { const f = e.target.files?.[0]; if (f) photoToTwin(f); e.target.value = ''; }} />
         <canvas ref={canvasRef} className="spatial-canvas" aria-label="3D scene" />
         {viewErr && <div className="view-fallback">
           {snap?.frame ? <img src={snap.frame} alt="latest render" /> : null}
@@ -607,6 +638,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
             <Btn variant="icon" tip="Redo" kbd="⇧⌘Z" disabled={!snap?.canRedo} onClick={() => engine.redo()} aria="Redo"><I.IRedo /></Btn>
             <Btn variant="icon" tip="Library" onClick={() => navigate('/library')} aria="Library"><I.ILibrary /></Btn>
             <Btn variant="icon" tip="Save" kbd="" onClick={save} aria="Save"><I.ISave /></Btn>
+            <Btn variant="icon" tip="Photo → twin — drop a photo or pick one" onClick={() => photoFileRef.current?.click()} aria="Photo to twin"><I.ICamera /></Btn>
             <Btn variant="icon" tip="Share & export" active={!!shareLink} onClick={() => shareLink ? setShareLink(null) : share()} aria="Share and export"><I.IShare /></Btn>
             <Btn variant="icon" tip="Together" active={together || !!snap?.collab} onClick={() => setTogether((t) => !t)} aria="Together"><I.IPeers /></Btn>
             <Btn variant="icon" tip="Details" active={details} onClick={() => setDetails((d) => !d)} aria="Details"><I.IDetails /></Btn>
@@ -615,7 +647,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
           {shareLink && <div className="glass sharepop" role="dialog" aria-label="Share and export">
             <div className="sharepop-head"><strong>Share a copy</strong>
               <button className="btn icon" aria-label="Close" onClick={() => setShareLink(null)}><I.IClose /></button></div>
-            <p className="sharepop-note">Anyone with this link opens a read-only copy of <em>{title || 'this idea'}</em> — “open a copy” gives them their own editable version. Nothing is uploaded; the idea travels inside the link itself.</p>
+            <p className="sharepop-note">Anyone with this link opens a read-only copy of <em>{title || 'this idea'}</em> — “open a copy” gives them their own editable version, “remix” forks it with credit back to you. Nothing is uploaded; the idea travels inside the link itself.</p>
             <div className="sharepop-link">
               <input readOnly value={shareLink} onFocus={(e) => e.target.select()} aria-label="Share link" />
               <Btn variant="primary" onClick={() => void navigator.clipboard?.writeText(shareLink).then(() => toast('Link copied'), () => toast('Select and copy the link above', { tone: 'warn' }))}>Copy</Btn>

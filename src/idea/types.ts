@@ -27,7 +27,20 @@ export interface IdeaState {
   branchId: string;
   revision: number;
   parentRevision: number | null;
-  origin?: { ideaId: string; branchId: string; revision: number }; // remix credit (reserved)
+  /** remix lineage — the source idea this doc was forked from.
+      `by`/`label` are display credit ("remixed from Kai's kettle");
+      ideaId/branchId/revision are the verifiable pointer. */
+  origin?: { ideaId: string; branchId: string; revision: number; by?: string; label?: string };
+  /** photo→twin provenance — set when the idea was seeded from a
+      vision extraction. `photo` is true ONLY when real image bytes
+      went through the vision lane; `overlap` carries the silhouette
+      gate scores (front+side) when the comparator ran. */
+  twin?: {
+    source: 'photo' | 'extraction';
+    photo?: boolean;
+    overlap?: { front?: number; side?: number };
+    extracted?: string;   // the object the vision lane reported
+  };
   category: 'small_appliance' | 'vehicle';
   template: TemplateId;
   variants: Record<string, string>;
@@ -116,7 +129,7 @@ export const MATERIAL_IDS = Object.keys(MATERIALS) as MaterialId[];
 
 // ── setting library (Phase 3 §Setting library) ───────────────
 export type SurfaceId = 'marble' | 'walnut' | 'oak' | 'concrete' | 'linen_tablecloth' | 'white_studio';
-export type BackdropId = 'modern_kitchen' | 'sunlit_kitchen' | 'cafe' | 'studio';
+export type BackdropId = 'modern_kitchen' | 'sunlit_kitchen' | 'cafe' | 'studio' | 'garage' | 'workshop' | 'outdoor';
 export type LightingId = 'soft_morning' | 'golden_hour' | 'studio' | 'bright_daylight';
 
 export const SURFACES: Record<SurfaceId, { scene: string; prompt: string }> = {
@@ -132,6 +145,9 @@ export const BACKDROPS: Record<BackdropId, { prompt: string }> = {
   sunlit_kitchen: { prompt: 'sunlit kitchen with window light' },
   cafe:           { prompt: 'café interior, soft background' },
   studio:         { prompt: 'neutral studio backdrop' },
+  garage:         { prompt: 'dim garage interior, concrete floor, tool cabinets' },
+  workshop:       { prompt: 'workshop interior, workbench, pegboard tools' },
+  outdoor:        { prompt: 'outdoor setting, natural daylight' },
 };
 export const LIGHTING: Record<LightingId, { prompt: string }> = {
   soft_morning:    { prompt: 'soft morning light' },

@@ -56,6 +56,8 @@ const SURFACE_WORDS: [RegExp, SurfaceId][] = [
 const BACKDROP_WORDS: [RegExp, BackdropId][] = [
   [/\bsunlit kitchen\b/, 'sunlit_kitchen'], [/\bmodern kitchen|bright.*kitchen\b/, 'modern_kitchen'],
   [/\bcafe|café\b/, 'cafe'], [/\bkitchen\b/, 'modern_kitchen'], [/\bstudio\b/, 'studio'],
+  [/\bgarage\b/, 'garage'], [/\bworkshop\b|\btool ?shed\b/, 'workshop'],
+  [/\boutside\b|\boutdoors?\b|\bgarden\b|\bdriveway\b|\bbackyard\b|\bpark\b/, 'outdoor'],
 ];
 const LIGHT_WORDS: [RegExp, LightingId][] = [
   [/\bsoft morning|morning light\b/, 'soft_morning'], [/\bgolden hour\b/, 'golden_hour'],
@@ -158,6 +160,41 @@ function materialOf(t: string): { material?: MaterialId; finish?: Finish; color?
   for (const [re, f] of FINISH_WORDS) if (re.test(t)) { out.finish = f; break; }
   for (const [re, c] of COLOR_WORDS) if (re.test(t)) { out.color = c; break; }
   return out;
+}
+
+/** material/finish/color a free-text phrase resolves to — exported for
+    the photo→twin mapper (vision output words → library MaterialId) */
+export function materialFor(text: string): { material?: MaterialId; finish?: Finish; color?: string } {
+  return materialOf(' ' + text.toLowerCase() + ' ');
+}
+
+/** typed setting edits a place phrase produces — "a garage" → backdrop,
+    "a marble counter" → surface, "golden hour" → lighting. Shared by the
+    edit interpreter and the "build X in Y" placement path. */
+export function settingEditsFor(place: string): Edit[] {
+  const t = ' ' + place.toLowerCase() + ' ';
+  const edits: Edit[] = [];
+  const onM = t.match(/\bon (?:a|an|the)?\s*(.+?)\s*(?:counter|table|surface|slab|tablecloth|desk)\b/);
+  if (onM) for (const [re, s] of SURFACE_WORDS) if (re.test(onM[1])) { edits.push({ type: 'set_setting', field: 'surface', value: s }); break; }
+  for (const [re, s] of SURFACE_WORDS)
+    if (!edits.length && /\bcounter|table|surface|slab|tablecloth|desk\b/.test(t) && re.test(t)) { edits.push({ type: 'set_setting', field: 'surface', value: s }); break; }
+  for (const [re, b] of BACKDROP_WORDS) if (re.test(t)) { edits.push({ type: 'set_setting', field: 'backdrop', value: b }); break; }
+  if (/\bin (?:a|an|the)\s|\bwith\b|\bunder\b|\bat\b/.test(t) || LIGHT_WORDS.some(([re]) => re.test(t)))
+    for (const [re, l] of LIGHT_WORDS) if (re.test(t)) { edits.push({ type: 'set_setting', field: 'lighting', value: l }); break; }
+  return edits;
+}
+
+/** "build X in Y" — splits a placement utterance into the thing being
+    placed and the setting it lands in. Verb forms ("put my kettle in a
+    garage") and bare forms ("kettle in a sunlit kitchen") both match;
+    returns null when there's no `in/on` split. */
+export function placementIn(text: string): { thing: string; place: string; verb: boolean } | null {
+  const s = text.trim();
+  const v = s.match(/^(?:build|rebuild|put|place|set|sit|stand|move|show|see|render)\s+(?:me\s+|my\s+|the\s+|a\s+|an\s+|our\s+|that\s+|this\s+)*(.+?)\s+(in|on)\s+(?:a\s+|an\s+|the\s+|my\s+|our\s+)*(.+)$/i);
+  if (v) return { thing: v[1].trim(), place: `${v[2] === 'on' ? 'on ' : ''}${v[3].trim()}`, verb: true };
+  const b = s.match(/^(?:my\s+|the\s+|a\s+|an\s+|our\s+)*(.+?)\s+(in|on)\s+(?:a\s+|an\s+|the\s+|my\s+|our\s+)*(.+)$/i);
+  if (b) return { thing: b[1].trim(), place: `${b[2] === 'on' ? 'on ' : ''}${b[3].trim()}`, verb: false };
+  return null;
 }
 
 // ── the interpreter ──────────────────────────────────────────

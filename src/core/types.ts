@@ -373,6 +373,13 @@ export interface ImaginationState {
       "must have a gauge", "no chrome", "keep the walnut".
       References inspire; they never literal-copy a spec. */
   references?: import('./references').Reference[];
+  /** photo→twin provenance — compiled from IdeaState.twin. The
+      accuracy label reads it: measured only when a real photo
+      reference existed AND the silhouette gate passed. */
+  twin?: { source: 'photo' | 'extraction'; photo?: boolean; overlap?: { front?: number; side?: number }; extracted?: string };
+  /** remix lineage — stamped when the world was forked from a shared
+      link ("remixed from Kai's kettle"). Credit, never a claim. */
+  remix?: { by?: string; label?: string; ideaId?: string };
 
   // ── world-engine sections (§3.2) — present on generated worlds;
   //    absent on object-scale ideas. Plain JSON throughout. ──

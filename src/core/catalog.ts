@@ -405,6 +405,20 @@ export function catalogQuery(text: string, w: { subject?: string | null; groundi
   return { entry, query: text.replace(/^(?:build|create|imagine|make|give me|show me)\s+(?:me\s+)?/i, '').replace(/^(?:a|an|the)\s+/i, '').trim() };
 }
 
+/** Loose concept matcher for asset/provider paths — `text` is an object
+    name (or vision-extraction result), not an utterance, so none of
+    catalogQuery's utterance gates apply. Longest concept/alias match
+    wins; null when no catalog entry covers it. */
+export function catalogConceptFor(text: string): CatalogSpec | null {
+  const t = ' ' + text.toLowerCase().trim() + ' ';
+  for (const e of [...CATALOG].sort((a, b) => b.concept.length - a.concept.length)) {
+    for (const p of [e.concept, ...(e.aliases ?? [])].sort((a, b) => b.length - a.length)) {
+      if (new RegExp(`\\b${p.replace(/ /g, '\\s+')}\\b`).test(t)) return e;
+    }
+  }
+  return null;
+}
+
 /** Resolve a catalog concept into the same structured spec retrieval
     produces — a ready Grounding whose values are honestly 'assumed'
     (typical catalog knowledge) or user-stated overrides. Zero sources:

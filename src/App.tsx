@@ -306,6 +306,7 @@ export default function App() {
   const [quiet, setQuiet] = useState(false);
   const quietTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  const photoRef = useRef<HTMLInputElement>(null);
   const priorParticipants = useRef(1);
 
   useEffect(() => {
@@ -344,6 +345,16 @@ export default function App() {
     engine.type(draft); setDraft(''); setSurface(null); inputRef.current?.blur();
   };
   const express = (text: string) => { setSurface(null); engine.type(text); };
+  // photo → twin — a real photo file seeds an idea doc via the vision
+  // lane; unknown objects answer honestly through the MeshProvider
+  // ladder instead of drawing a made-up shape
+  const photoTwin = (f: File | undefined) => {
+    if (!f) return;
+    if (!f.type.startsWith('image/')) return;
+    const rd = new FileReader();
+    rd.onload = () => void engine.twinFromPhoto(String(rd.result));
+    rd.readAsDataURL(f);
+  };
   const changeEntity = (name: string) => { setSurface(null); setDraft(`Make the ${name} `); inputRef.current?.focus(); };
 
   if (!snap) return null;
@@ -359,7 +370,11 @@ export default function App() {
     download(lines.join('\n'), 'text/plain', 'a-thought.txt');
   };
 
-  return <main className={`app ${isRocketAssembly(w) ? 'rocket-workspace' : ''} ${empty ? 'is-empty' : 'has-thought'} ${hasImage ? 'has-image' : ''} ${snap.devOpen ? 'is-developing' : ''} ${snap.simOpen && snap.simulation?.trajectory ? 'is-flying' : ''} ${snap.alternates ? 'is-exploring' : ''} ${quiet && !typing && !surface && !snap.devOpen && !snap.alternates ? 'is-quiet' : ''}`}>
+  return <main className={`app ${isRocketAssembly(w) ? 'rocket-workspace' : ''} ${empty ? 'is-empty' : 'has-thought'} ${hasImage ? 'has-image' : ''} ${snap.devOpen ? 'is-developing' : ''} ${snap.simOpen && snap.simulation?.trajectory ? 'is-flying' : ''} ${snap.alternates ? 'is-exploring' : ''} ${quiet && !typing && !surface && !snap.devOpen && !snap.alternates ? 'is-quiet' : ''}`}
+    onDragOver={(e) => { if (e.dataTransfer?.types?.includes('Files')) e.preventDefault(); }}
+    onDrop={(e) => { const f = e.dataTransfer?.files?.[0]; if (f) { e.preventDefault(); photoTwin(f); } }}>
+    <input ref={photoRef} type="file" accept="image/*" hidden aria-hidden="true" tabIndex={-1}
+      onChange={(e) => { photoTwin(e.target.files?.[0]); e.target.value = ''; }} />
     {snap.channel === 'spatial'
       ? <SpatialStage world={w} poster={hasImage || snap.frameKind === 'sketch' ? snap.frame : null} selected={snap.selected} selectedId={snap.selectedId} pose={snap.pose} playback={snap.playback} ghost={snap.ghostPose} onReturnToDesign={() => engine.stopSim()}
           onSelect={(id) => engine.selectEntity(id)}
@@ -395,6 +410,8 @@ export default function App() {
           onChange={(e) => setDraft(e.target.value)} onFocus={() => setTyping(true)} onBlur={() => setTyping(false)}
           onKeyDown={(e) => { if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) { e.preventDefault(); submit(); } }} />
         <div className="thought-tools"><Orb state={snap.orbState} supported={snap.micSupported} onClick={() => snap.micSupported ? engine.toggleMic() : inputRef.current?.focus()} />
+          <button className="express photo" type="button" aria-label="Twin a photo — drop or pick an image" title="Twin a photo — drop an image anywhere, or pick one"
+            onClick={() => photoRef.current?.click()}>◈</button>
           {draft.trim() && <button className="express" type="submit" aria-label="Express thought">↗</button>}</div>
       </div>
       {empty && <p className="invitation-foot">Give a thought a little room. Type, or speak.</p>}

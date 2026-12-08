@@ -203,6 +203,32 @@ export function createIdea(initial: IdeaState, sourceText: string, hints: SeedHi
   return { ideaId: state.ideaId, head: { [state.branchId]: 1 }, current: state.branchId, revisions: [rec] };
 }
 
+/** doc whose revision 1 carries a pre-seeded state — the photo→twin
+    lane (extraction already applied through applyEdit) and the remix
+    lane (forked state with origin stamped). No prompt re-parsing:
+    the state is already the truth; sourceText + readback record
+    where it came from. */
+export function docFromState(state: IdeaState, sourceText: string, readback?: string): IdeaDoc {
+  const st = { ...clone(state), revision: 1, parentRevision: null };
+  const rec: RevisionRecord = { revision: 1, branchId: st.branchId, edit: { type: 'revert', to: 'create' }, sourceText,
+    readback: readback ?? `New ${TEMPLATES[st.template].label}`,
+    interpreterVersion: INTERPRETER_VERSION, state: st, stateHash: stateHash(st), createdAt: now() };
+  return { ideaId: st.ideaId, head: { [st.branchId]: 1 }, current: st.branchId, revisions: [rec] };
+}
+
+/** fork a doc into a NEW idea with remix lineage — origin points back
+    to the source doc's head revision and carries the sharer's label.
+    Everything else (params, parts, branches) is cloned verbatim. */
+export function remixDoc(src: IdeaDoc, newIdeaId: string, by?: string): IdeaDoc {
+  const head = headOf(src);
+  const st = clone(head.state);
+  st.ideaId = newIdeaId;
+  st.branchId = 'main';
+  st.origin = { ideaId: src.ideaId, branchId: head.branchId, revision: head.revision,
+    by, label: TEMPLATES[src.revisions[0]?.state.template ?? st.template]?.label };
+  return docFromState(st, `remixed from ${src.ideaId}`, `Remixed ${TEMPLATES[st.template].label}${by ? ` — credit: ${by}` : ''}`);
+}
+
 export const headOf = (d: IdeaDoc, branch = d.current) =>
   d.revisions.find((r) => r.branchId === branch && r.revision === d.head[branch])!;
 

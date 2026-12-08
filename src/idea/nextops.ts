@@ -67,8 +67,9 @@ export function assumedForIdea(state: IdeaState, unsupported: { requested: strin
     `depth ${state.params.depth_mm} mm`,
     `${MATERIALS[hero.material].label} ${hero.role.replace(/_/g, ' ')}`,
     `${state.setting.surface.replace(/_/g, ' ')} counter`,
+    `${state.setting.backdrop.replace(/_/g, ' ')} backdrop`,
     `${state.setting.lighting.replace(/_/g, ' ')} light`,
   ];
   for (const u of unsupported.slice(0, 2)) out.push(`not supported: ${u.requested} → ${u.nearest}`);
-  return out.slice(0, 6);
+  return out.slice(0, 7);
 }

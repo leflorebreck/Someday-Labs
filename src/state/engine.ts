@@ -18,10 +18,16 @@ import { domainFor } from '../construct/domains';
 import { templateFor, newIdea, TEMPLATES } from '../idea/templates';
 import type { TemplateId, MaterialId, IdeaState } from '../idea/types';
 import { MATERIALS } from '../idea/types';
-import { createIdea, sayIdea, applyEdits, headOf, reinterpretIdea, operationOfEdit, forkDirections, type IdeaDoc } from '../idea/apply';
+import { createIdea, sayIdea, applyEdits, headOf, reinterpretIdea, operationOfEdit, forkDirections, docFromState, type IdeaDoc } from '../idea/apply';
 import { ideaToWorld } from '../idea/compile';
 import { ideaDragEdits, ideaDragLabel } from '../idea/gesture';
 import { nextOpsForIdea, assumedForIdea } from '../idea/nextops';
+import { placementIn, settingEditsFor } from '../idea/interpret';
+import { ideaFromExtraction } from '../idea/twin';
+import { validateTwin } from '../idea/twinSchema';
+import { overlapOfIdea, gateVerdict, maskFromRGBA } from '../accuracy/idea-silhouette';
+import { pickMeshProvider, proceduralFallbackProvider } from '../space/assets';
+import { catalogConceptFor } from '../core/catalog';
 import { refreshDNA, type SeedOpts } from '../core/dna';
 import { selectDomains, getDomain } from '../domains/registry';
 import { referencesOf, mergeReferences, avoidWords, type Reference } from '../core/references';
@@ -779,6 +785,21 @@ export class ImagineEngine {
 
   /** resolve "like my kettle" / "inspired by my toaster" against saved
       idea docs first, then saved projects — deterministic name match */
+  /** the named-saved-idea half of resolveIdeaReference, returning the
+      doc itself — "put my kettle in a garage" needs the doc, not just
+      its inspiration snapshot */
+  private findIdeaDoc(name: string): IdeaDoc | null {
+    const norm = name.toLowerCase().replace(/^(?:my|the|a|an|our|old)\s+/g, '').trim();
+    if (!norm) return null;
+    for (const doc of Ideas.listIdeas()) {
+      const st = headOf(doc).state;
+      const label = TEMPLATES[st.template].label;
+      if (norm === label || norm === st.template.replace(/_/g, ' ') || label.includes(norm) || norm.includes(label))
+        return doc;
+    }
+    return null;
+  }
+
   private resolveIdeaReference(name: string):
     { label: string; designLanguage: string[]; materials: string[]; heroMaterial?: MaterialId } | null {
     const norm = name.toLowerCase().replace(/^(?:my|the|a|an|our|old)\s+/g, '').trim();
@@ -992,6 +1013,104 @@ export class ImagineEngine {
       reverted revision is hash-exact in the doc too */
   ideaUndo() { if (this.working.idea) this.sayToIdea('undo'); }
 
+  /** "build/put X in Y" — resolve X to a saved idea doc and apply the
+      setting edits to it, or create a fresh template placed in the
+      named setting. Returns false when the normal ladder should
+      answer instead (unknown setting, the named thing is the open
+      idea, or X isn't a saved doc or template). */
+  private placeIdea(p: { thing: string; place: string }, text: string): boolean {
+    const edits = settingEditsFor(p.place);
+    if (!edits.length) return false;
+    const doc = this.findIdeaDoc(p.thing);
+    if (doc) {
+      if (this.working.idea?.ideaId === doc.ideaId) return false; // the open idea — sayToIdea owns it
+      const res = applyEdits(doc, edits, text);
+      this.landIdea(doc, text, res.readback);
+      return true;
+    }
+    const tpl = templateFor(p.thing);
+    if (!tpl) return false;
+    const openTpl = this.working.idea ? Ideas.loadIdea(this.working.idea.ideaId) : null;
+    if (openTpl && headOf(openTpl).state.template === tpl) return false; // same object — edit path
+    const id = `idea-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
+    const created = createIdea(newIdea(tpl, id, 'main'), text);
+    const res = applyEdits(created, edits, text);
+    this.landIdea(created, text, res.readback);
+    return true;
+  }
+
+  /** photo → twin: POST the image to /api/imagine/twin, validate the
+      extraction, seed a doc via docFromState (twin provenance stamped),
+      land it. Unknown objects go to the MeshProvider ladder (procedural
+      catalog composer) instead of inventing geometry. Every failure
+      path is an honest hint, never a silent default. */
+  async twinFromPhoto(imageDataUrl: string): Promise<void> {
+    let extraction = null;
+    try {
+      const res = await fetch('/api/imagine/twin', {
+        method: 'POST', headers: { 'content-type': 'application/json' },
+        body: JSON.stringify({ image: imageDataUrl }),
+      });
+      const j = await res.json().catch(() => ({}));
+      extraction = validateTwin(j.extraction ?? j);
+      if (!res.ok || !extraction) {
+        this.flashHint(j.error ?? 'The photo twin service could not read that image', 9000);
+        this.notify();
+        return;
+      }
+    } catch {
+      this.flashHint('Photo twin service unreachable — nothing was changed', 8000);
+      return;
+    }
+    const id = `idea-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
+    const mapped = ideaFromExtraction(extraction, id, { photo: true });
+    if ('open' in mapped) {
+      // no template covers the object — the MeshProvider ladder:
+      // registered AI-3D provider first, procedural catalog composer
+      // always last. A miss answers honestly instead of drawing a
+      // made-up shape.
+      const provider = await pickMeshProvider();
+      const asset = await provider.generate({ entityId: id, prompt: mapped.object, imageUri: imageDataUrl });
+      if (!asset?.spec) {
+        this.flashHint(`I can't twin a "${mapped.object}" yet — no template or catalog concept covers it`, 9000);
+        return;
+      }
+      if (provider === proceduralFallbackProvider) {
+        const entry = catalogConceptFor(mapped.object);
+        if (entry) { this.beginCatalog(entry, mapped.object, `photo twin of a ${mapped.object}`); return; }
+      }
+      this.flashHint(`${provider.name} produced a mesh — sketch accuracy, an approximation only`, 9000);
+      return;
+    }
+    const notes: string[] = [];
+    // the silhouette gate runs only when the reference photo decodes —
+    // 'measured' is earned, never assumed (needs front + side ≥ 0.9)
+    try {
+      const img = new Image();
+      img.src = imageDataUrl;
+      await img.decode();
+      const cv = document.createElement('canvas');
+      cv.width = img.naturalWidth; cv.height = img.naturalHeight;
+      const cx = cv.getContext('2d')!;
+      cx.drawImage(img, 0, 0);
+      const { data, width, height } = cx.getImageData(0, 0, cv.width, cv.height);
+      const ref = maskFromRGBA(data, width, height);
+      const view = extraction.view === 'side' || extraction.view === 'front' ? extraction.view : null;
+      if (ref && view) {
+        const raw = await overlapOfIdea(mapped.state, { [view]: ref });
+        const overlap = { ...(raw.front != null ? { front: raw.front } : {}), ...(raw.side != null ? { side: raw.side } : {}) };
+        const prev = mapped.state.twin ?? { source: 'photo' as const };
+        mapped.state.twin = { ...prev, overlap };
+        const v = gateVerdict(raw);
+        notes.push(`silhouette vs photo (${view}): ${v.detail}${v.passed ? '' : ' — below the 0.9 gate, so this is grounded, not measured'}`);
+      }
+    } catch { /* headless or undecodable — provenance stays honest */ }
+    const sourceText = `photo twin of a ${extraction.object}`;
+    const readback = `${TEMPLATES[mapped.state.template].label} — matched from your photo${notes.length ? '. ' + notes.join('. ') : ''}`;
+    const doc = docFromState(mapped.state, sourceText, readback);
+    this.landIdea(doc, sourceText, readback);
+  }
+
   /** record an operation: lands in opLog always and on the next
       history commit (pendingOperation consumed by commitNow). */
   private opRecord(kind: OperationKind, source: RecordedOperation['source'], revision?: number) {
@@ -1066,6 +1185,12 @@ export class ImagineEngine {
           this.flashHint('Free mode — the spec stays for reference; nothing is sourced.', 5000);
           return;
         }
+        // "build/put X in Y" — reach: X names a saved idea doc (apply
+        // set_setting edits to THAT doc) or a template to create in a
+        // named setting. Must run before sayToIdea so naming a
+        // different doc isn't swallowed as an edit on the open idea.
+        const pl = placementIn(t);
+        if (pl && this.placeIdea(pl, t)) return;
         // Object Slice — an idea-bearing world routes utterances to the
         // typed-edit engine; falling through is what causes drift
         if (this.working.idea && this.sayToIdea(t)) return;

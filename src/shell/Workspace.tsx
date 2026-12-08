@@ -882,6 +882,23 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         <div className="command">
           {cmdResult && <div className="command-result" style={snap?.ideaReadback ? { bottom: 'calc(100% + 44px)' } : undefined}><Chip tone="spark">{cmdResult.text} {cmdResult.undoable && <button onClick={() => engine.undo()} style={{ color: 'var(--spark-b)', fontWeight: 600 }}>Undo</button>}</Chip></div>}
           {snap?.ideaReadback && <div className="command-result"><Chip tone="spark">{snap.ideaReadback.text}{snap.ideaReadback.alternate ? ` · or ${snap.ideaReadback.alternate}` : ''} {snap.ideaReadback.canUndo && <button onClick={() => engine.ideaUndo()} style={{ color: 'var(--spark-b)', fontWeight: 600 }}>Undo</button>}</Chip></div>}
+          {/* what the build assumed — visible defaults the person can change */}
+          {!!snap?.assumed?.length && (
+            <div className="assumed-line" title="defaults the build assumed — say the word to change any of them">
+              assumed: {snap.assumed.join(' · ')}
+            </div>
+          )}
+          {/* the system proposes next ops — each chip is a real utterance */}
+          {!!snap?.nextOps?.length && (
+            <div className="nextops" role="group" aria-label="Next steps">
+              {snap.accuracyLabel && (
+                <span className={`chip acc-${snap.accuracyLabel}`} title="how the dimensions were produced">{snap.accuracyLabel}</span>
+              )}
+              {snap.nextOps.map((op) => (
+                <button key={op} className="chip actionable" onClick={() => { runCommand(op); }}>{op}</button>
+              ))}
+            </div>
+          )}
           <div className="glass command-inner">
             <I.ICommand />
             <input ref={cmdRef} placeholder="Tell Someday what to change…" aria-label="Command"

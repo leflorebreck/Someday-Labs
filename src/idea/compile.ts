@@ -218,7 +218,7 @@ export function ideaToWorld(idea: IdeaState, base: WorldState): WorldState {
   w.representation = 'object';
   w.descriptors = [];          // descriptor words scale the whole assembly — params own the geometry
   w.lighting = [];
-  w.style = [];
+  w.style = [...(idea.style ?? [])];   // design-language words ride through to the world → DNA
 
   const nodes = buildNodes(idea, W, H, D);
   const byId = new Map(nodes.map((nd) => [nd.id, nd]));

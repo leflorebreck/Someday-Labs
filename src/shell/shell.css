@@ -247,6 +247,13 @@
 .command-inner input::placeholder { color: var(--fg-2); }
 .command-hint { font: var(--t-12)/1 var(--font-mono); color: var(--fg-2); padding-right: var(--s-3); white-space: nowrap; }
 .command-result { position: absolute; bottom: calc(100% + 8px); left: 50%; transform: translateX(-50%); animation: toastIn var(--dur-2) var(--spring); }
+.nextops { display: flex; flex-wrap: wrap; justify-content: center; gap: var(--s-1); margin-bottom: var(--s-2); }
+.nextops .chip { cursor: pointer; background: var(--surface-1); backdrop-filter: var(--glass-blur); }
+.assumed-line { margin-bottom: var(--s-1); text-align: center; font: var(--t-12)/1.4 var(--font-mono); color: var(--fg-2); max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.acc-makeable { border-color: rgba(79,223,168,.4); color: var(--ok); }
+.acc-measured { border-color: rgba(79,223,168,.55); color: var(--ok); }
+.acc-grounded { border-color: rgba(255,180,84,.4); color: var(--warn); }
+.acc-sketch { border-color: var(--hairline); color: var(--fg-2); }
 
 /* physics dock — bottom-left panel, clear of the centered command bar */
 .dockwrap { position: absolute; left: var(--s-3); bottom: var(--s-4); z-index: 24; display: flex; flex-direction: column; gap: var(--s-2); align-items: flex-start; max-width: min(340px, 46vw); }

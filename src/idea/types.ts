@@ -35,6 +35,9 @@ export interface IdeaState {
   setting: { surface: SurfaceId; backdrop: BackdropId; lighting: LightingId };
   camera: 'front' | 'back' | 'side' | 'three_quarter' | 'top' | 'custom';
   locks: Lock[];
+  /** design-language words the person asked for ("minimal", "brutalist") —
+      they compile into world.style and the DNA's designLanguage */
+  style?: string[];
 }
 
 export type Edit =
@@ -45,6 +48,7 @@ export type Edit =
   | { type: 'swap_part'; variant: string; value: string }
   | { type: 'lock' | 'unlock'; target: string }
   | { type: 'fork_directions'; axes?: string[] }
+  | { type: 'set_style'; word: string; on: boolean }   // design-language op — "make it more minimal"
   | { type: 'revert'; to?: number | string };
 
 export interface EditOutcome {

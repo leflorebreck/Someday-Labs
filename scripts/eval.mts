@@ -18,7 +18,7 @@ import { llmText, llmConfig, laneFailureOf } from '../src/generation/llm.ts';
 import { emptyWorld } from '../src/core/world.ts';
 import type { IdeaState, TemplateId } from '../src/idea/types.ts';
 import { TEMPLATES, newIdea, templateFor } from '../src/idea/templates.ts';
-import { createIdea, sayIdea, headOf, reopen, serialize, canonical } from '../src/idea/apply.ts';
+import { createIdea, sayIdea, headOf, reopen, serialize, canonical, forkDirections } from '../src/idea/apply.ts';
 import { ideaToWorld } from '../src/idea/compile.ts';
 import { buildScene } from '../src/space/scene.ts';
 import { seedDNA, refreshDNA, intentDrift } from '../src/core/dna.ts';
@@ -347,6 +347,23 @@ if (run('speed')) {
   const vsorted = [...viewTimes].sort((a, b) => a - b);
   const vp95 = vsorted.length ? vsorted[Math.floor(vsorted.length * 0.95)] : NaN;
   record({ suite: 'speed', id: 'view_updated', status: vsorted.length ? (vp95 <= 100 ? 'pass' : 'fail') : 'not_run', detail: `ideaToWorld + buildScene p95 ${vp95.toFixed(2)} ms over ${vsorted.length} edits` });
+  // directions speed gate (§Phase 2): first prompt → four compiled
+  // direction branches must land under 2 s on the pure path
+  {
+    const times: number[] = [];
+    for (let k = 0; k < 25; k++) {
+      const t0 = performance.now();
+      const d = createIdea(newIdea('espresso_machine', `eval-spd-${k}`, 'main'), 'a walnut espresso machine');
+      const recs = forkDirections(d, 'a walnut espresso machine', 4);
+      for (const r of recs) buildScene(ideaToWorld(r.state, emptyWorld(1)));
+      times.push(performance.now() - t0);
+      if (recs.length !== 4) { record({ suite: 'speed', id: 'directions_count', status: 'fail', detail: `got ${recs.length} directions, want 4` }); break; }
+    }
+    const ds = times.sort((a, b) => a - b);
+    const p50 = ds[Math.floor(ds.length * 0.5)], p95 = ds[Math.floor(ds.length * 0.95)];
+    record({ suite: 'speed', id: 'directions_p50', status: p50 <= 2000 ? 'pass' : 'fail', detail: `create → 4 directions + compile p50 ${p50?.toFixed(1)} ms` });
+    record({ suite: 'speed', id: 'directions_p95', status: p95 <= 2000 ? 'pass' : 'fail', detail: `create → 4 directions + compile p95 ${p95?.toFixed(1)} ms` });
+  }
   for (const ev of ['render_started', 'render_returned'])
     record({ suite: 'speed', id: ev, status: 'not_measurable', detail: 'client event — needs the render layer (Phase 4)' });
 }

@@ -134,6 +134,7 @@ export interface SeedOpts {
   principles?: string[];       // domain design principles
   functional?: string[];
   geometry?: string[];
+  designLanguage?: string[];   // style words + inspired language ("mid-century", "inspired by my kettle")
 }
 
 /** seed the intent fields at creation. Structural fields are always
@@ -142,7 +143,7 @@ export function seedDNA(world: ImaginationState, opts: SeedOpts = {}): DesignDNA
   const dna = emptyDNA(opts.identity ?? world.subject ?? '');
   dna.purpose = opts.prompt ?? world.meta?.originalIntent ?? '';
   dna.domains = opts.domains ?? [];
-  dna.designLanguage = uniq([...world.style, ...(world.direction ? [world.direction] : [])]);
+  dna.designLanguage = uniq([...world.style, ...(world.direction ? [world.direction] : []), ...(opts.designLanguage ?? [])]);
   dna.functional = opts.functional ?? [];
   dna.geometry = opts.geometry ?? uniq(world.objects.map((o) => o.name));
   dna.performance = uniq([...(world.requirements ?? [])]);

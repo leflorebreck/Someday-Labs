@@ -448,7 +448,14 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         w.camera.shot = w.camera.zoom > 0.75 ? 'close' : w.camera.zoom > 0.5 ? 'medium' : 'wide';
         break;
       case 'restyle':
-        w.style = [i.style];
+        if (i.language) {
+          // a design-language op ("make it more minimal") — appends to
+          // style + designDNA.designLanguage and shifts real finishes
+          if (!w.style.includes(i.style)) w.style.push(i.style);
+          if (w.designDNA && !w.designDNA.designLanguage.includes(i.style))
+            w.designDNA.designLanguage = [...w.designDNA.designLanguage, i.style];
+          restyleProductComponents(w, i.style);
+        } else w.style = [i.style];
         break;
       case 'replace': {
         // correction — swap a location/object/descriptor

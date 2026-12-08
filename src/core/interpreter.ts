@@ -73,6 +73,13 @@ const matSpec = (s: string): string | null => {
 
 const STYLE_RE = /\b(french|italian|japanese|mediterranean|scandinavian|moroccan|mexican|american|european|english|parisian|tuscan|nordic|minimal|minimalist|modern|contemporary|brutalist|industrial|rustic|vintage|retro|art ?deco|mid-?century|victorian|gothic|colonial|bauhaus|wabi-?sabi|futurist|cyberpunk|cozy|cosy|luxurious|luxury|elegant|moody|airy|bright)\b/g;
 
+/** the style/design-language words in a text — seeds Design DNA's
+    designLanguage at creation and enriches reference records */
+export function styleWordsOf(text: string): string[] {
+  const re = new RegExp(STYLE_RE.source, 'gi');
+  return [...new Set([...text.matchAll(re)].map((m) => m[1].toLowerCase().replace(/\s+/g, ' ')))];
+}
+
 const SCALE_WORDS: Array<[RegExp, 'smaller' | 'larger' | 'intimate' | 'grand']> = [
   [/\b(smaller|tiny|small|compact|little)\b/, 'smaller'],
   [/\b(bigger|larger|huge|vast|enormous|massive|expansive)\b/, 'larger'],
@@ -315,12 +322,23 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     return 'direction removed';
   }
   if (/\b(another version|other version|different version|try again|reimagine|something else|another possible|directions?|options|alternatives|other (?:building|one|design|concept|idea)|variation|architectures?|approaches?|configurations?)\b|\bbranch (?:from here|off|this)\b/.test(t)) {
-    const count = /\bthree\b/.test(t) ? 3 : /\btwo\b/.test(t) ? 2 : /\bfour\b/.test(t) ? 4 : 1;
+    // a plural request with no number wants the full spread — four
+    // readings; a singular "another version"/"try again" wants one
+    const count = /\bthree\b/.test(t) ? 3 : /\btwo\b/.test(t) ? 2 : /\bfour\b/.test(t) ? 4
+      : /\b(directions|options|alternatives|versions|variations|approaches|configurations)\b/.test(t) ? 4 : 1;
     const named = [...t.matchAll(/\b(?:one|a)\s+(?:that'?s\s+|is\s+)?([a-z-]+(?:\s[a-z-]+)?)/g)]
       .map((m) => m[1].trim())
       .filter((d) => d.length > 2 && !/^(version|direction|option|way|that|like)$/.test(d));
-    intents.push({ type: 'alternate', count: Math.max(count, Math.min(named.length, 3) || 1), directions: named.length ? named : undefined });
+    intents.push({ type: 'alternate', count: Math.max(count, Math.min(named.length, 4) || 1), directions: named.length ? named : undefined });
     return named.length > 1 ? `branched: ${named.join(' · ')}` : count > 1 ? `branched ${count} directions` : 'branched a new version';
+  }
+  // design-language op — "make it more minimal / brutalist / retro…"
+  // restyle with language:true appends to style + designDNA, recorded
+  // as 'modify'. Fires alongside the style-word describe below.
+  {
+    const langM = match(t, /\bmake\s+(?:it|the\s+\w+(?:\s+\w+)?)\s+(?:more\s+|a bit more\s+|somewhat\s+|feel\s+)?(minimal|minimalist|retro|brutalist|mid-?century|industrial|scandinavian|japandi|bauhaus|art\s+deco|victorian|futuristic|organic|utilitarian|maximalist|ornate|playful|luxe|sleek|cozy)\b/)
+      ?? match(t, /\b(?:more|less)\s+(minimal|minimalist|retro|brutalist|mid-?century|industrial|scandinavian|japandi|bauhaus|art\s+deco|victorian|futuristic|organic|utilitarian|maximalist|ornate|playful|luxe|sleek|cozy)\b/);
+    if (langM && !/\bless\b/.test(t)) intents.push({ type: 'restyle', style: langM[1].replace(/\s+/g, ' '), language: true });
   }
   if (/\bmore (expensive|upscale|luxurious|premium|high-?end|fancy|elaborate|ambitious)\s+(version|one)?\b/.test(t)) {
     intents.push({ type: 'describe', descriptors: ['upscale', 'luxurious'] });

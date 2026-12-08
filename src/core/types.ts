@@ -368,6 +368,10 @@ export interface ImaginationState {
       creation, structural fields refreshed on every applied change,
       versioned with every revision */
   designDNA?: import('./dna').DesignDNA;
+  /** typed references the person named — "inspired by my kettle",
+      "must have a gauge", "no chrome", "keep the walnut".
+      References inspire; they never literal-copy a spec. */
+  references?: import('./references').Reference[];
 
   // ── world-engine sections (§3.2) — present on generated worlds;
   //    absent on object-scale ideas. Plain JSON throughout. ──
@@ -427,7 +431,7 @@ export type Intent =
   | { type: 'set-scale'; scale: 'smaller' | 'larger' | 'intimate' | 'grand' }
   | { type: 'set-shot'; shot: ShotType; zoom?: number }
   | { type: 'zoom'; direction: 'in' | 'out' }
-  | { type: 'restyle'; style: string }
+  | { type: 'restyle'; style: string; language?: boolean }  // language: design-language shift ("make it more minimal") — appends to style + designDNA.designLanguage instead of replacing the render style
   | { type: 'replace'; what: string; withWhat: string }   // "actually, he goes to New York"
   | { type: 'replace-object'; match?: string; id?: string; with: string } // "replace the chair with a stool" — same slot, new occupant
   | { type: 'reinterpret' }                            // "try an entirely different interpretation" — fork + rebuild

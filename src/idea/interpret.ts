@@ -5,9 +5,10 @@
 // Validation lives in apply.ts.
 
 import type { Edit, IdeaState, MaterialId, Finish, SurfaceId, BackdropId, LightingId } from './types.ts';
-import { MATERIALS } from './types.ts';
+import { MATERIALS, MATERIAL_IDS } from './types.ts';
 import { TEMPLATES, ACCENTS, resolveTarget } from './templates.ts';
 import type { TemplateDef } from './templates.ts';
+import { referencesOf } from '../core/references.ts';
 
 export const INTERPRETER_VERSION = 'idea-rules-v1';
 
@@ -77,6 +78,35 @@ const CAMERA_WORDS: [RegExp, IdeaState['camera']][] = [
 const AMOUNT = (t: string): 'bit' | 'much' | 'default' =>
   /\bmuch|way|a lot|really|very\b/.test(t) ? 'much' : /\ba bit|a little|slightly|somewhat\b/.test(t) ? 'bit' : 'default';
 
+/** design-language vocabulary — "make it more minimal" is a typed op,
+    not a material guess. Canonical word on the right. */
+const STYLE_CANON: Record<string, string> = {
+  minimal: 'minimal', minimalist: 'minimal', retro: 'retro', brutalist: 'brutalist',
+  industrial: 'industrial', scandinavian: 'scandinavian', bauhaus: 'bauhaus',
+  'art deco': 'art deco', deco: 'art deco', 'mid-century': 'mid-century', midcentury: 'mid-century',
+  victorian: 'victorian', organic: 'organic', futuristic: 'futuristic', maximalist: 'maximalist',
+  ornate: 'ornate', playful: 'playful', luxe: 'luxe', luxurious: 'luxe', sleek: 'sleek',
+  utilitarian: 'utilitarian', cozy: 'cozy', japandi: 'japandi', 'wabi sabi': 'wabi sabi',
+  'wabi-sabi': 'wabi sabi',
+};
+/** a stated language shift lands as a visible surface shift too —
+    deterministic, small: the hero part's finish follows the word */
+const STYLE_FINISH: Record<string, Finish> = {
+  minimal: 'matte', brutalist: 'matte', industrial: 'brushed', utilitarian: 'brushed',
+  luxe: 'gloss', sleek: 'gloss', retro: 'gloss',
+};
+
+/** the material an avoid-reference swaps in — the next library
+    material, cycling past anything else avoided */
+export function nextMaterial(current: MaterialId, avoid: Set<MaterialId>): MaterialId {
+  const i = MATERIAL_IDS.indexOf(current);
+  for (let k = 1; k <= MATERIAL_IDS.length; k++) {
+    const cand = MATERIAL_IDS[(i + k) % MATERIAL_IDS.length];
+    if (cand !== current && !avoid.has(cand)) return cand;
+  }
+  return current;
+}
+
 /** part-name candidates mentioned in `t`, longest match first */
 function targetIn(t: string, idea: IdeaState): { name: string; ids: string[] } | null {
   const tmpl = TEMPLATES[idea.template];
@@ -130,10 +160,25 @@ export function interpretEdit(text: string, idea: IdeaState): Interpreted {
     return { edits, readback: reads.join('; '), confidence: tgt ? 0.9 : 0.6 };
   }
 
-  // fork
-  if (/\bthree directions|three options|three versions|give me .*directions\b/.test(t)) {
+  // style op — "make it (more|less) minimal/brutalist/retro…" records a
+  // design-language word on the idea; a mapped hero finish lands with it
+  const styleM = t.match(/\bmake (?:it|the \w+(?:\s+\w+)?) (?:more\s+|a bit more\s+|somewhat\s+|feel\s+)?([a-z][\w-]*(?:\s+[a-z][\w-]*)?)\b/)
+    ?? t.match(/\b(?:more|less)\s+([a-z][\w-]*(?:\s+[a-z][\w-]*)?)\b/);
+  if (styleM) {
+    const canon = STYLE_CANON[styleM[1]] ?? STYLE_CANON[styleM[1].replace(/\s+/g, '-')] ?? STYLE_CANON[styleM[1].replace(/-/g, ' ')];
+    if (canon) {
+      const on = !/\bless\b|\bnot\b/.test(t);
+      edits.push({ type: 'set_style', word: canon, on });
+      reads.push(`design language ${on ? '+' : '−'}${canon}`);
+      const fin = on && STYLE_FINISH[canon];
+      if (fin) { edits.push({ type: 'set_material', target: `part:${tmpl.parts[0].id}`, finish: fin }); reads.push(`${tmpl.parts[0].id.replace(/_/g, ' ')}: ${fin}`); }
+    }
+  }
+
+  // fork — four readings by default; a stated count wins
+  if (/\b(?:(?:four|three|two)\s+)?directions\b|\b(?:four|three|two)\s+(?:options|versions)\b|\bgive me\s+.*(?:directions|options|versions)\b|\banother (?:version|option|direction|take|reading)\b/.test(t)) {
     edits.push({ type: 'fork_directions' });
-    reads.push('three directions');
+    reads.push('directions');
   }
 
   // camera
@@ -176,9 +221,30 @@ export function interpretEdit(text: string, idea: IdeaState): Interpreted {
     if (re.test(t)) { edits.push({ type: 'scale_param', param: d.param, dir: d.dir, amount: AMOUNT(t) }); reads.push(`${d.param.replace('_mm', '')} ${d.dir === 'up' ? 'up' : 'down'}`); break; }
   }
 
+  // avoid references — "no chrome", "without plastic", "not brass".
+  // Scoped when the clause names a part ("no plastic handle" → the
+  // handle only); the avoided material swaps to the next library
+  // material — an honest substitution, never a silent delete.
+  const avoids = referencesOf(text).filter((r) => r.kind === 'avoid');
+  const avoidTerms = new Set(avoids.flatMap((r) => r.text.toLowerCase().split(/\s+/)));
+  const avoidMats = new Set(MATERIAL_WORDS
+    .filter(([re]) => [...avoidTerms].some((w) => re.test(` ${w} `)))
+    .map(([, m]) => m));
+  if (avoidMats.size) {
+    const scoped = new Set<string>();
+    for (const w of avoidTerms) (resolveTarget(tmpl, w) ?? []).forEach((id) => scoped.add(id));
+    for (const p of idea.parts) {
+      if (!avoidMats.has(p.material) || (scoped.size && !scoped.has(p.id))) continue;
+      const next = nextMaterial(p.material, avoidMats);
+      edits.push({ type: 'set_material', target: `part:${p.id}`, material: next });
+      reads.push(`${p.id.replace(/_/g, ' ')}: ${MATERIALS[p.material].label} → ${MATERIALS[next].label}`);
+    }
+  }
+
   // set_material / finish / color on a part (or body by default)
   const tgt = targetIn(t, idea);
   const mat = materialOf(t);
+  if (mat.material && avoidMats.has(mat.material)) delete mat.material;   // "no chrome" must not apply chrome
   const wantsMaterialEdit = (mat.material || mat.finish || mat.color)
     && (tgt || /\bmake (it|the body)|body|give it\b/.test(t) || (mat.color && !/\bcounter|table|surface\b/.test(t)));
   if (wantsMaterialEdit && !edits.some((e) => e.type === 'swap_part')) {

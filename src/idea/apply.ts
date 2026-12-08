@@ -3,11 +3,12 @@
 // applies; invalid → rejected with a reason, never half-applied.
 // Every applied edit appends an immutable RevisionRecord.
 
-import type { Edit, EditOutcome, IdeaState, RevisionRecord } from './types.ts';
+import type { Edit, EditOutcome, IdeaState, MaterialId, RevisionRecord } from './types.ts';
 import type { OperationKind } from '../core/operations.ts';
 import { MATERIALS, SURFACES, BACKDROPS, LIGHTING } from './types.ts';
 import { TEMPLATES, lockedByParent } from './templates.ts';
 import { interpretEdit, INTERPRETER_VERSION, aliasClause, creationEdits, clauseKnown } from './interpret.ts';
+import { referencesOf } from '../core/references.ts';
 
 const STEP = { bit: 0.05, default: 0.10, much: 0.25, max: 10 } as const;
 
@@ -107,6 +108,16 @@ export function applyEdit(s: IdeaState, e: Edit): { state?: IdeaState; outcome: 
       n.locks = n.locks.filter((x) => x.target !== e.target);
       return { state: n, outcome: { ok: true, edit: e, confidence: 0.9, readback: `Unlocked ${e.target.replace(/^part:/, '')}` } };
     }
+    case 'set_style': {
+      const word = e.word.trim();
+      if (!word) return reject('no style word given');
+      const cur = n.style ?? [];
+      if (e.on === cur.includes(word))
+        return reject(`design language ${e.on ? 'already has' : 'does not have'} "${word}"`);
+      n.style = e.on ? [...cur, word] : cur.filter((w) => w !== word);
+      return { state: n, outcome: { ok: true, edit: e, confidence: 0.85,
+        readback: `design language ${e.on ? '+' : '−'}${word}` } };
+    }
     default:
       return reject(`${e.type} is handled by the idea store`);
   }
@@ -122,13 +133,21 @@ export interface IdeaDoc {
 
 const now = () => new Date().toISOString();
 
+/** creation hints — things the prompt carries that aren't clause
+    attributes: a referenced idea's hero material ("like my kettle")
+    seeds the hero part only when the prompt didn't state a material. */
+export interface SeedHints { inspiredMaterial?: MaterialId }
+
 /** the creation prompt's attributes ("glossy red", "no hopper",
     "four slots", "a cream body, chrome accents") seed revision 1 —
     the person's words are in state from the first revision. Clauses
     split on , ; "and" "with" "that" so each part can take its own
-    material. Rejections are skipped, not fatal; unrepresentable
-    clauses come back as unsupported so the readback can say so. */
-export function seedFromPrompt(s: IdeaState, text: string): { state: IdeaState; unsupported: { requested: string; nearest: string }[] } {
+    material. Reference clauses ("no chrome", "inspired by X") are
+    understood, never reported unsupported — avoids land as material
+    substitutions inside interpretEdit. Rejections are skipped, not
+    fatal; unrepresentable clauses come back as unsupported so the
+    readback can say so. */
+export function seedFromPrompt(s: IdeaState, text: string, hints: SeedHints = {}): { state: IdeaState; unsupported: { requested: string; nearest: string }[] } {
   const tmpl = TEMPLATES[s.template];
   const unsupported: { requested: string; nearest: string }[] = [];
   const clauses = text.split(/\s*(?:,|;|\band\b|\bwith\b|\bthat\b)\s*/i).map((c) => c.trim()).filter(Boolean);
@@ -147,14 +166,23 @@ export function seedFromPrompt(s: IdeaState, text: string): { state: IdeaState; 
       if (r.state) s = r.state;
     }
     if (it.unsupported) unsupported.push(it.unsupported);
-    else if (!edits.length && !clauseKnown(clause, tmpl))
+    // a clause that's entirely a reference ("no chrome", "inspired by
+    // mid-century design") is understood — never unsupported
+    else if (!edits.length && !clauseKnown(clause, tmpl) && !referencesOf(raw).length)
       unsupported.push({ requested: raw.replace(/^(?:a|an|the|also|with|and|that|its)\s+/i, '').trim(), nearest: 'swap_part on a declared variant' });
+  }
+  // "inspired by my kettle" — the referenced hero material lands on
+  // this hero only when the prompt didn't state a material for it
+  if (hints.inspiredMaterial && hints.inspiredMaterial !== s.parts[0].material
+    && s.parts[0].material === tmpl.parts[0].material) {
+    const r = applyEdit(s, { type: 'set_material', target: `part:${tmpl.parts[0].id}`, material: hints.inspiredMaterial });
+    if (r.state) s = r.state;
   }
   return { state: s, unsupported };
 }
 
-export function createIdea(initial: IdeaState, sourceText: string): IdeaDoc {
-  const { state: seeded, unsupported } = seedFromPrompt(clone(initial), sourceText);
+export function createIdea(initial: IdeaState, sourceText: string, hints: SeedHints = {}): IdeaDoc {
+  const { state: seeded, unsupported } = seedFromPrompt(clone(initial), sourceText, hints);
   const state = { ...seeded, revision: 1, parentRevision: null };
   const readback = `New ${TEMPLATES[state.template].label}` +
     (unsupported.length ? ` — not supported: ${unsupported.map((u) => `${u.requested} (nearest: ${u.nearest})`).join('; ')}` : '');
@@ -196,7 +224,7 @@ export function sayIdea(d: IdeaDoc, text: string): SayResult {
   }
   if (it.edits.some((e) => e.type === 'fork_directions')) {
     const recs = forkDirections(d, text);
-    return { outcomes: [{ ok: true, confidence: 0.85, readback: 'Three directions' }], records: recs, readback: `Three directions: ${recs.map((r) => r.readback).join(' · ')}`, confidence: 0.85 };
+    return { outcomes: [{ ok: true, confidence: 0.85, readback: `${recs.length} directions` }], records: recs, readback: `${recs.length === 4 ? 'Four' : recs.length === 3 ? 'Three' : 'Two'} directions: ${recs.map((r) => r.readback).join(' · ')}`, confidence: 0.85 };
   }
 
   let s = head.state;
@@ -254,7 +282,8 @@ export function branchFrom(d: IdeaDoc, revision: number, branchId: string, branc
 }
 
 /** the named directions reinterpret/alternate pick from — kept
-    small on purpose; each is a genuinely different reading */
+    small on purpose; each is a genuinely different reading on a
+    declared axis: proportion / material family / finish / size */
 function directionRecipes(head: RevisionRecord): { name: string; edits: Edit[] }[] {
   const t = TEMPLATES[head.state.template];
   const hero = t.parts[0].id;
@@ -262,14 +291,21 @@ function directionRecipes(head: RevisionRecord): { name: string; edits: Edit[] }
     { name: 'proportion', edits: [{ type: 'scale_param', param: 'height_mm', dir: 'up', amount: 'much' }, { type: 'scale_param', param: 'width_mm', dir: 'down', amount: 'default' }] },
     { name: 'material', edits: [{ type: 'set_material', target: `part:${hero}`, material: head.state.parts[0].material === 'walnut' ? 'brushed_steel' : 'walnut' }] },
     { name: 'finish', edits: [{ type: 'set_material', target: `part:${hero}`, finish: head.state.parts[0].finish === 'gloss' ? 'matte' : 'gloss', color: head.state.parts[0].color === 'black' ? 'cream' : 'black' }] },
+    { name: 'size', edits: [{ type: 'scale_param', param: 'width_mm', dir: 'up', amount: 'default' }, { type: 'scale_param', param: 'depth_mm', dir: 'up', amount: 'default' }, { type: 'scale_param', param: 'height_mm', dir: 'down', amount: 'default' }] },
   ];
 }
 
-/** three child branches differing on proportion / material family /
-    finish; locks hold (edits on locked targets are skipped). */
-export function forkDirections(d: IdeaDoc, sourceText: string): RevisionRecord[] {
+/** how many readings a directions request wants — four by default,
+    a stated number wins ("give me three directions" → three) */
+export function directionCount(text: string): number {
+  return /\bfour\b/.test(text) ? 4 : /\bthree\b/.test(text) ? 3 : /\btwo\b/.test(text) ? 2 : 4;
+}
+
+/** child branches differing on proportion / material family /
+    finish / size; locks hold (edits on locked targets are skipped). */
+export function forkDirections(d: IdeaDoc, sourceText: string, count = directionCount(sourceText)): RevisionRecord[] {
   const head = headOf(d);
-  const recipes = directionRecipes(head);
+  const recipes = directionRecipes(head).slice(0, Math.max(1, count));
   const recs: RevisionRecord[] = [];
   const base = d.current;
   recipes.forEach((rc, i) => {
@@ -304,7 +340,7 @@ export function reinterpretIdea(d: IdeaDoc, sourceText: string): RevisionRecord 
   const bid = `${rev1.branchId}.reinterp${prior + 1}-${Date.now().toString(36)}`;
   branchFrom(d, rev1.revision, bid, rev1.branchId);
   let s = headOf(d, bid).state;
-  const recipe = directionRecipes(rev1)[prior % 3];
+  const recipe = directionRecipes(rev1)[prior % directionRecipes(rev1).length];
   const reads: string[] = [];
   for (const e of recipe.edits) { const r = applyEdit(s, e); if (r.state) { s = r.state; reads.push(r.outcome.readback); } }
   const rec = append(d, s, recipe.edits[0], sourceText,
@@ -319,7 +355,7 @@ export function reinterpretIdea(d: IdeaDoc, sourceText: string): RevisionRecord 
 export function operationOfEdit(e: Edit): OperationKind {
   switch (e.type) {
     case 'scale_param': return 'resize';
-    case 'set_material': case 'set_setting': case 'lock': case 'unlock': return 'modify';
+    case 'set_material': case 'set_setting': case 'set_style': case 'lock': case 'unlock': return 'modify';
     case 'set_camera': return 'inspect';
     case 'swap_part': return 'replace';
     case 'fork_directions': case 'revert': return 'branch';

@@ -7,7 +7,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { WorldState, Mode, Intent, FailureKind, RenderOperation, RepresentationRecord, Simulation } from '../core/types';
-import { interpret } from '../core/interpreter';
+import { interpret, styleWordsOf } from '../core/interpreter';
 import { semanticInterpret, activeInterpreterId } from '../core/semantic';
 import { applyIntents, emptyWorld, cloneWorld, restyleProductComponents } from '../core/world';
 import { opIntents, diffWorlds, type Op } from '../core/ops';
@@ -15,12 +15,17 @@ import { evaluateExecution, planOperations, planSpatialCommand, type ExecutionPl
 import { extractSpec, groundingQuery, mergeGrounding, proposeComponents, readiness, resolveEntity, resolveGrounding, type Grounding } from '../core/grounding';
 import { catalogGrounding, catalogQuery, statedDims } from '../core/catalog';
 import { domainFor } from '../construct/domains';
-import { templateFor, newIdea } from '../idea/templates';
-import type { TemplateId } from '../idea/types';
-import { createIdea, sayIdea, headOf, reinterpretIdea, operationOfEdit, type IdeaDoc } from '../idea/apply';
+import { templateFor, newIdea, TEMPLATES } from '../idea/templates';
+import type { TemplateId, MaterialId, IdeaState } from '../idea/types';
+import { MATERIALS } from '../idea/types';
+import { createIdea, sayIdea, headOf, reinterpretIdea, operationOfEdit, forkDirections, type IdeaDoc } from '../idea/apply';
 import { ideaToWorld } from '../idea/compile';
+import { nextOpsForIdea, assumedForIdea } from '../idea/nextops';
 import { refreshDNA, type SeedOpts } from '../core/dna';
-import { selectDomains } from '../domains/registry';
+import { selectDomains, getDomain } from '../domains/registry';
+import { referencesOf, mergeReferences, avoidWords, type Reference } from '../core/references';
+import { accuracyLabel, type AccuracyLabel } from '../core/accuracy';
+import { nextOpsFor, assumedForWorld } from '../core/nextops';
 import { applyWithReport, operationOf, operationOfBatch, type OperationKind, type RecordedOperation } from '../core/operations';
 import { reinterpretDNA } from '../core/dna';
 import * as Ideas from './ideas';
@@ -76,6 +81,16 @@ export interface Snapshot {
   providerName: string;
   interpreterId: string;
   assumptions: string[];
+  /** the defaults the build assumed — 'width 340 mm', 'brushed steel
+      body', 'studio lighting' — visible, changeable by speaking */
+  assumed: string[];
+  /** deterministic next suggested operations — real utterances the
+      interpreter honors, one click each; recomputed per applied op */
+  nextOps: string[];
+  /** honesty label — how this world's dimensions were produced */
+  accuracyLabel: AccuracyLabel | null;
+  /** typed references the person named ("inspired by my kettle", "no chrome") */
+  references: Reference[];
   direction?: string;
   participants: { name: string; role: string }[];
   development?: import('../develop/types').DevelopmentState;
@@ -229,6 +244,9 @@ export class ImagineEngine {
   readonly opLog: RecordedOperation[] = [];       // every applied op, bounded 200
   lastRejected: { type: string; kind: OperationKind; reason: string }[] = [];
   private alternates: VersionNode[] | null = null;
+  /** idea state at the working world's pointer — cached on the
+      pointer key so snap() never reparses the store */
+  private ideaCache: { key: string; state: IdeaState; unsupported?: { requested: string; nearest: string }[] } | null = null;
   private playbackSession: { runId: string; clock: ReturnType<typeof createPlayback> } | null = null;
   private playbackRaf = 0;
   private playbackLast = 0;
@@ -316,11 +334,30 @@ export class ImagineEngine {
     }
   }
 
+  /** the idea state the working world points at (revision-precise) —
+      feeds snapshot projections: nextOps, assumed defaults */
+  private ideaStateFor(): { state: IdeaState; unsupported?: { requested: string; nearest: string }[] } | null {
+    const ptr = this.working.idea;
+    if (!ptr) return null;
+    const key = `${ptr.ideaId}:${ptr.branchId}:${ptr.revision}`;
+    if (this.ideaCache?.key === key) return this.ideaCache;
+    const doc = Ideas.loadIdea(ptr.ideaId);
+    const rec = doc?.revisions.find((r) => r.branchId === ptr.branchId && r.revision === ptr.revision)
+      ?? (doc ? headOf(doc, ptr.branchId) : undefined);
+    if (!rec) { this.ideaCache = null; return null; }
+    this.ideaCache = {
+      key, state: rec.state,
+      unsupported: doc?.revisions.find((r) => r.branchId === ptr.branchId && r.revision === 1)?.unsupported ?? doc?.revisions[0]?.unsupported,
+    };
+    return this.ideaCache;
+  }
+
   private snap(): Snapshot {
     const tl = H.timeline(this.history);
     const headId = this.history.headId;
     const brs = H.branches(this.history);
     const headNode = H.head(this.history);
+    const idea = this.ideaStateFor();
     return {
       world: this.working,
       frame: this.frame,
@@ -349,6 +386,10 @@ export class ImagineEngine {
       providerName: this.providerName,
       interpreterId: activeInterpreterId(),
       assumptions: this.working.scenario?.assumptions ?? [],
+      assumed: idea ? assumedForIdea(idea.state, idea.unsupported) : assumedForWorld(this.working),
+      nextOps: idea ? nextOpsForIdea(idea.state) : nextOpsFor(this.working),
+      accuracyLabel: accuracyLabel(this.working),
+      references: this.working.references ?? [],
       direction: headNode?.world.direction ?? this.working.direction,
       participants: this.working.participants.map((p) => ({ name: p.name, role: p.role })),
       development: this.devOpen ? this.working.development : undefined,
@@ -607,7 +648,7 @@ export class ImagineEngine {
    * Returns true when the utterance was handled; false hands control
    * back to the normal interpreter (the honest Free-mode fallback).
    */
-  private async beginGrounding(query: string, via?: string): Promise<boolean> {
+  private async beginGrounding(query: string, via?: string, utterance?: string): Promise<boolean> {
     this.interpreting = true;
     this.notify();
     let fresh: Grounding;
@@ -643,6 +684,7 @@ export class ImagineEngine {
     const ops: Op[] = [{ kind: 'set-grounding', grounding: g }];
     if (readiness(g) === 'ready') ops.push({ kind: 'build-grounded' });
     const result = this.executeOps(ops, `grounded · ${g.entity.label}`);
+    if (utterance) this.working = this.applyReferences(this.working, utterance);
     this.interpreting = false;
     const br = this.working.grounding?.buildResult;
     this.flashHint(br && br.status !== 'built' ? `${result.caption} — ${br.reason ?? br.status}` : result.caption, 8000);
@@ -661,14 +703,88 @@ export class ImagineEngine {
       { kind: 'set-grounding', grounding: g },
       { kind: 'build-grounded' },
     ], `catalog · ${g.entity.label}`);
+    this.working = this.applyReferences(this.working, utterance);
     this.flashHint(result.caption, 6000);
   }
 
   // ── Object Slice — typed idea edits → compiled world ──────
-  private markTiming(event: 'edit_applied' | 'view_updated', ms: number, revision: number) {
+  private markTiming(event: 'edit_applied' | 'view_updated' | 'directions', ms: number, revision: number) {
     this.timings.push({ event, ms, revision });
     if (this.timings.length > 500) this.timings.shift();
     this.trace(event, `${ms.toFixed(1)} ms @r${revision}`);
+  }
+
+  /** design-language words the prompt carries — its own style words
+      plus what resolved inspiration references contribute */
+  private designLanguageFor(text: string): string[] {
+    const words = styleWordsOf(text);
+    for (const r of referencesOf(text)) {
+      if (r.kind !== 'inspiration') continue;
+      const hit = this.resolveIdeaReference(r.text);
+      if (hit) words.push(`inspired by ${hit.label}`, ...hit.designLanguage);
+      else words.push(...styleWordsOf(r.text));
+    }
+    return [...new Set(words)];
+  }
+
+  /** SeedOpts shared by every creation lane — domains + their real
+      principles + the prompt's design-language words */
+  private seedFor(text: string): SeedOpts {
+    const domains = selectDomains(text).map((d) => d.id);
+    return {
+      prompt: text, domains,
+      principles: [...new Set(domains.flatMap((id) => getDomain(id)?.principles ?? []))].slice(0, 6),
+      designLanguage: this.designLanguageFor(text),
+    };
+  }
+
+  /** resolve "like my kettle" / "inspired by my toaster" against saved
+      idea docs first, then saved projects — deterministic name match */
+  private resolveIdeaReference(name: string):
+    { label: string; designLanguage: string[]; materials: string[]; heroMaterial?: MaterialId } | null {
+    const norm = name.toLowerCase().replace(/^(?:my|the|a|an|our|old)\s+/g, '').trim();
+    if (!norm) return null;
+    for (const doc of Ideas.listIdeas()) {
+      const st = headOf(doc).state;
+      const label = TEMPLATES[st.template].label;
+      if (norm === label || norm === st.template.replace(/_/g, ' ') || label.includes(norm) || norm.includes(label))
+        return { label, designLanguage: [...(st.style ?? []), label],
+          materials: st.parts.map((p) => MATERIALS[p.material].label), heroMaterial: st.parts[0]?.material };
+    }
+    for (const p of Projects.listProjects()) {
+      const hay = `${p.name} ${p.world.subject ?? ''}`.toLowerCase();
+      if (!hay.includes(norm)) continue;
+      return { label: p.world.subject ?? p.name,
+        designLanguage: p.world.designDNA?.designLanguage ?? [],
+        materials: p.world.designDNA?.materials ?? [] };
+    }
+    return null;
+  }
+
+  /** typed references for an utterance, with 'idea' sources resolved */
+  private resolveReferences(text: string): Reference[] {
+    return referencesOf(text).map((r) =>
+      r.kind === 'inspiration' && r.source !== 'idea' && this.resolveIdeaReference(r.text)
+        ? { ...r, source: 'idea' as const } : r);
+  }
+
+  /** merge the utterance's references into the canonical world +
+      suppress avoid-words from seeded descriptors/style/materials.
+      Returns the new working world (unchanged when nothing landed). */
+  private applyReferences(w: WorldState, text: string): WorldState {
+    const refs = this.resolveReferences(text);
+    if (!refs.length) return w;
+    const next = cloneWorld(w);
+    next.references = mergeReferences(next.references, refs);
+    const bad = avoidWords(refs);
+    if (bad.size) {
+      next.descriptors = next.descriptors.filter((d) => !bad.has(d.toLowerCase()));
+      next.style = next.style.filter((s) => !bad.has(s.toLowerCase()));
+      for (const o of next.objects) {
+        if (o.material && [...bad].some((w) => o.material!.toLowerCase().includes(w))) o.material = 'wood';
+      }
+    }
+    return next;
   }
 
   /** Design DNA — structural fields refresh on every applied change
@@ -694,7 +810,17 @@ export class ImagineEngine {
     const world = ideaToWorld(head.state, this.working);
     world.idea = { ideaId: doc.ideaId, branchId: doc.current, revision: head.revision, stateHash: head.stateHash };
     this.working = this.withDNA(world, readback,
-      head.revision === 1 ? { prompt: utterance, domains: selectDomains(utterance).map((d) => d.id) } : undefined);
+      head.revision === 1 ? this.seedFor(utterance) : undefined);
+    // typed references ride the canonical world — "no chrome" is
+    // already suppressed inside the doc; the record lands here
+    const refs = this.resolveReferences(utterance);
+    if (refs.length) this.working = { ...this.working, references: mergeReferences(this.working.references, refs) };
+    // idea style words are design language — the set_style op wrote
+    // them into state; the DNA's intent field reflects them
+    if (head.state.style?.length && this.working.designDNA) {
+      const dna = this.working.designDNA;
+      this.working = { ...this.working, designDNA: { ...dna, designLanguage: [...new Set([...dna.designLanguage, ...head.state.style])] } };
+    }
     this.caption = readback;
     this.ideaReadback = { text: readback, alternate, canUndo: head.revision > 1 };
     this.pendingLabel = readback;
@@ -734,7 +860,7 @@ export class ImagineEngine {
       this.working = { ...this.working,
         designDNA: reinterpretDNA(this.working.designDNA, this.working,
           { revision: rec.revision, text },
-          { prompt: creation, domains: selectDomains(creation).map((d) => d.id) }) };
+          this.seedFor(creation)) };
       // landIdea recorded the recipe's edit kind — reinterpret is the op
       this.pendingOperation = { kind: 'reinterpret', revision: rec.revision, source: 'sentence' };
       this.opLog[this.opLog.length - 1] = this.pendingOperation;
@@ -758,15 +884,69 @@ export class ImagineEngine {
       return true;
     }
     this.landIdea(doc, text, res.readback, res.alternate);
+    // "give me four directions" — the doc now holds direction branches;
+    // land them as history alternates so they render as options
+    if (res.records.length > 1 && res.records.some((r) => r.branchId !== head.branchId)) {
+      this.flushCommit(text);
+      const base = H.head(this.history);
+      if (base) this.commitIdeaAlternates(doc, text, base, res.records);
+    }
     return true;
   }
 
   private beginIdea(tpl: TemplateId, utterance: string) {
     const id = `idea-${Date.now().toString(36)}-${Math.floor(Math.random() * 1e6).toString(36)}`;
+    // "like my kettle" — a resolved inspiration reference seeds the
+    // hero material only when the prompt didn't state one
+    const inspired = referencesOf(utterance)
+      .filter((r) => r.kind === 'inspiration')
+      .map((r) => this.resolveIdeaReference(r.text)).find((x) => x?.heroMaterial);
     const t0 = performance.now();
-    const doc = createIdea(newIdea(tpl, id, 'main'), utterance);
+    const doc = createIdea(newIdea(tpl, id, 'main'), utterance,
+      inspired?.heroMaterial ? { inspiredMaterial: inspired.heroMaterial } : undefined);
     this.markTiming('edit_applied', performance.now() - t0, 1);
     this.landIdea(doc, utterance, headOf(doc).readback);
+    // a first prompt returns four readings — declared axes
+    // (proportion / material / finish / size) as real branches,
+    // committed to history + rendered; measured by the speed gate
+    this.forkIdeaDirections(doc, utterance, 4);
+  }
+
+  /** fork `count` direction branches inside the doc, compile each to a
+      world, commit them as history alternates, render their frames —
+      same shape the 'alternate' control produces on the free path */
+  private forkIdeaDirections(doc: IdeaDoc, utterance: string, count: number) {
+    this.flushCommit(utterance);
+    const base = H.head(this.history);
+    if (!base) return;
+    const t0 = performance.now();
+    const recs = forkDirections(doc, utterance, count);
+    Ideas.saveIdea(doc);
+    this.markTiming('directions', performance.now() - t0, headOf(doc).revision);
+    this.commitIdeaAlternates(doc, utterance, base, recs);
+  }
+
+  /** direction records → history alternates + tray + frames. `base`
+      is the committed world each direction forks from; head returns
+      to it so the working world is unchanged until the person picks */
+  private commitIdeaAlternates(doc: IdeaDoc, utterance: string, base: VersionNode, recs: IdeaDoc['revisions']) {
+    this.alternates = [];
+    for (const rec of recs) {
+      const bw = ideaToWorld(rec.state, this.working);
+      bw.idea = { ideaId: doc.ideaId, branchId: rec.branchId, revision: rec.revision, stateHash: rec.stateHash };
+      bw.direction = rec.readback.split(':')[0];
+      const branchId = H.fork(this.history);
+      const node = H.commit(this.history, this.withDNA(bw, rec.readback), utterance, bw.direction,
+        { branch: branchId, forkFromId: base.id, operation: { kind: 'branch', revision: rec.revision, source: 'sentence' } });
+      this.alternates.push(node);
+    }
+    this.history.headId = base.id;
+    H.persist(this.history);
+    this.notify();
+    const options = [...this.alternates];
+    void (async () => { for (const nd of options) {
+      if (this.alternates !== null && this.history.nodes.has(nd.id)) await this.render(nd.world, nd.id);
+    } })();
   }
 
   /** one-step idea undo — 'undo' through the same sayIdea path so the
@@ -855,7 +1035,7 @@ export class ImagineEngine {
         const tpl = templateFor(t);
         if (tpl && (!this.working.subject || this.working.idea || /^\s*(?:imagine|create|make me|a |an )/i.test(t))) { this.beginIdea(tpl, t); return; }
         const gq = groundingQuery(t, this.working);
-        if (gq && await this.beginGrounding(gq.query)) return;
+        if (gq && await this.beginGrounding(gq.query, undefined, t)) return;
         const cq = catalogQuery(t, this.working);
         if (cq) { this.beginCatalog(cq.entry, cq.query, t); return; }
         // construct domains (rocket, chair, marble run…) are designed
@@ -863,7 +1043,7 @@ export class ImagineEngine {
         // entity resolver, which would otherwise hijack e.g. "rocket lab"
         // into a spec for the company Rocket Lab
         const er = domainFor(t) ? null : await resolveEntity(t, this.working);
-        if (er && await this.beginGrounding(er.query, er.via)) return;
+        if (er && await this.beginGrounding(er.query, er.via, t)) return;
       }
       const plan = planSpatialCommand(t, this.working);
       if (plan) {
@@ -935,7 +1115,10 @@ export class ImagineEngine {
         if (this.undoStack.length > 50) this.undoStack.shift();
         this.redoStack = [];
         this.working = this.withDNA(next, t,
-          prev.designDNA ? undefined : { prompt: t, domains: selectDomains(t).map((d) => d.id) });
+          prev.designDNA ? undefined : this.seedFor(t));
+        // typed references — "inspired by X", "no chrome" — merge into
+        // the canonical world; avoid-words never land as attributes
+        this.working = this.applyReferences(this.working, t);
         // selection safety — a deleted/replaced entity can't stay
         // scoped; point the cursor back at nothing rather than a ghost
         if (this.selectedId && this.selectedId !== next.subjectId
@@ -1012,7 +1195,7 @@ export class ImagineEngine {
         const creation = variant.meta?.originalIntent ?? utterance;
         variant.designDNA = reinterpretDNA(base.world.designDNA, variant,
           { revision: variant.stateVersion ?? 0, text: utterance || `reinterpret → ${nextName}` },
-          { prompt: creation, domains: selectDomains(creation).map((d) => d.id) });
+          this.seedFor(creation));
         const node = H.commit(this.history, variant, utterance || 'reinterpret', `reinterpreted — ${nextName}`,
           { branch: branchId, forkFromId: base.id, operation: { kind: 'reinterpret', revision: variant.stateVersion ?? 0, source: 'sentence' } });
         this.pendingOperation = undefined;   // committed inline above
@@ -1131,8 +1314,8 @@ export class ImagineEngine {
         if (!base) { this.flashHint('imagine something first'); break; }
         this.alternates = [];
         const names = i.directions?.length ? i.directions : [];
-        const n = Math.max(Math.min(i.count, 3), Math.min(names.length, 3));
-        const fallback = ['classic', 'modern', 'unexpected'];
+        const n = Math.max(Math.min(i.count, 4), Math.min(names.length, 4));
+        const fallback = ['classic', 'modern', 'unexpected', 'rustic'];
         for (let k = 0; k < Math.max(n, 1); k++) {
           const direction = names[k] ?? fallback[k];
           const branchId = H.fork(this.history);

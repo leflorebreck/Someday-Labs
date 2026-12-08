@@ -21,6 +21,12 @@ export function loadIdea(ideaId: string): IdeaDoc | null {
   return raw ? reopen(raw) : null;
 }
 
+/** every saved idea doc — "like my kettle" resolution reads this.
+    Hash-validated; corrupt entries are skipped, not trusted. */
+export function listIdeas(): IdeaDoc[] {
+  return Object.values(readAll()).map((raw) => reopen(raw)).filter((d): d is IdeaDoc => !!d);
+}
+
 export function saveIdea(doc: IdeaDoc): boolean {
   try {
     const all = readAll();

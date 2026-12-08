@@ -1013,7 +1013,7 @@ function ChallengeChip({ world }: { world: import('../core/types').WorldState })
   return (
     <div className="world-stats challenge" aria-label="Challenge" title={c.label ?? ''}>
       goal {c.metric} {dir} {fmt(c.target)}
-      {v ? ` · ${v.met ? 'met ✓' : `best ${fmt(v.value)}`}` : ' · no run yet'}
+      {v ? ` · ${v.met ? 'met ✓' : `top ${fmt(v.value)}`}` : ' · no run yet'}
     </div>
   );
 }

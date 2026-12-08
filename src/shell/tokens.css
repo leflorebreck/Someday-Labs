@@ -1,80 +1,117 @@
 /* ─────────────────────────────────────────────────────────────
-   OBSIDIAN STUDIO — design tokens. Single source for the new
-   shell; legacy screens keep src/index.css until parity.
+   SOMEDAY — design tokens. Single source for the shell; legacy
+   screens keep src/index.css until parity.
+
+   Palette (the directive): Night, Graphite, Titanium, Silver,
+   Ivory — plus First Light, the only warm accent, reserved for
+   the commitment action and the reveal. Type is the system
+   stack — never bundled (SF reaches Apple, Inter is named as a
+   fallback only). Depth comes from blur and light: no drop
+   shadows, no gradients except First Light.
    ───────────────────────────────────────────────────────────── */
-@import '@fontsource-variable/geist';
-@import '@fontsource/instrument-serif/latin-400.css';
-@import '@fontsource/instrument-serif/latin-400-italic.css';
-@import '@fontsource-variable/jetbrains-mono';
 
 :root {
-  /* background ramp — near-black ink, never flat */
-  --bg-0: #06070B;
-  --bg-1: #0B0D14;
-  --bg-2: #12151F;
-  --vignette: radial-gradient(120% 90% at 50% 38%, rgba(38,44,66,.42) 0%, rgba(11,13,20,0) 62%);
+  /* ── brand palette ── */
+  --night: #0B0B0D;            /* canvas bg */
+  --graphite: #1C1C1F;         /* panels */
+  --titanium: #8A8D93;         /* secondary text, hairlines */
+  --silver: #D9DBDF;           /* borders (light) */
+  --ivory: #F6F4EF;            /* documents, receipts, primary text */
+  --first-light: linear-gradient(100deg, #F3C98B, #F7E6CF);
+  /* --first-light may ONLY be consumed by .btn.commitment and the
+     intro's reveal (.intro-horizon) — enforced by scripts/firstlight.mts */
 
-  /* glass surfaces */
-  --surface-1: rgba(18,21,31,.62);
-  --surface-2: rgba(24,28,42,.72);
-  --surface-solid: #12151F;
-  --hairline: rgba(255,255,255,.08);
-  --hairline-hi: rgba(255,255,255,.05);
-  --glass-blur: blur(22px) saturate(140%);
+  /* background ramp — mapped onto Night/Graphite */
+  --bg-0: var(--night);
+  --bg-1: #111114;
+  --bg-2: var(--graphite);
+
+  /* glass surfaces — Graphite at 72%, blur 24px, 8% white hairline */
+  --surface-1: rgba(28, 28, 31, .66);
+  --surface-2: rgba(28, 28, 31, .78);
+  --surface-solid: var(--graphite);
+  --hairline: rgba(255, 255, 255, .08);
+  --hairline-hi: rgba(255, 255, 255, .14);
+  --glass-blur: blur(24px);
+  --glass-hi: rgba(255, 255, 255, .06);
+  --glass: rgba(28, 28, 31, .72);
 
   /* text */
-  --fg-0: #F4F6FB;
-  --fg-1: #A7AEC2;
-  --fg-2: #6B7390;
-  --fg-dim: #4A5168;
+  --fg-0: var(--ivory);
+  --fg-1: #B9BBC1;
+  --fg-2: var(--titanium);
+  --fg-dim: #62666D;
 
-  /* spark — the only saturated accent */
-  --spark-a: #7C5CFF;           /* electric violet */
-  --spark-b: #38D6F5;           /* cyan */
-  --spark: linear-gradient(120deg, var(--spark-a), var(--spark-b));
-  --spark-soft: rgba(124,92,255,.18);
-  --spark-ring: 0 0 0 1.5px rgba(124,92,255,.55), 0 0 18px rgba(56,214,245,.22);
-  --amber: #FFB454;             /* energy events — launch, impact, success */
-  --amber-soft: rgba(255,180,84,.16);
+  /* focus / selection — titanium hairline + a quiet ring */
+  --ring: 0 0 0 1px rgba(138, 141, 147, .75), 0 0 0 4px rgba(138, 141, 147, .16);
+  --sel-soft: rgba(138, 141, 147, .14);
 
-  /* semantic */
-  --ok: #4FDFA8;
-  --ok-soft: rgba(79,223,168,.13);
-  --warn: #FFB454;
-  --warn-soft: rgba(255,180,84,.13);
-  --err: #FF7A6E;
-  --err-soft: rgba(255,122,110,.13);
+  /* semantic — functional, not brand */
+  --ok: #7BC79A;
+  --ok-soft: rgba(123, 199, 154, .12);
+  --warn: #D9A45B;
+  --warn-soft: rgba(217, 164, 91, .12);
+  --err: #D97E72;
+  --err-soft: rgba(217, 126, 114, .12);
 
-  /* radius */
+  /* radius — 20 panels / 12 controls / full pills */
   --r-8: 8px;
-  --r-12: 12px;
-  --r-20: 20px;
+  --r-12: 12px;   --r-control: var(--r-12);
+  --r-20: 20px;   --r-panel: var(--r-20);
   --r-pill: 999px;
 
-  /* spacing — strict 4pt grid */
+  /* spacing — 8pt grid (4px half-steps for fine layout) */
   --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px;
   --s-5: 20px; --s-6: 24px; --s-8: 32px; --s-10: 40px; --s-12: 48px;
 
-  /* elevation — three levels only */
-  --elev-1: 0 2px 10px rgba(0,0,0,.28);
-  --elev-2: 0 8px 28px rgba(0,0,0,.4);
-  --elev-3: 0 18px 60px rgba(0,0,0,.55), inset 0 1px 0 var(--hairline-hi);
+  /* motion — UI springs 250–350ms; hero 600–900ms */
+  --dur-1: 250ms; --dur-2: 300ms; --dur-3: 350ms; --dur-hero: 700ms; --dur-fade: 220ms;
+  --ease: cubic-bezier(.22, .9, .26, 1);
+  --spring: cubic-bezier(.34, 1.35, .44, 1);   /* spring approximation */
+  --spring-settle: cubic-bezier(.3, 1.2, .4, 1);
 
-  /* motion */
-  --dur-1: 120ms; --dur-2: 200ms; --dur-3: 320ms;
-  --ease: cubic-bezier(.2,.8,.2,1);
-  --spring: cubic-bezier(.34,1.35,.44,1);
-
-  /* type */
-  --font-ui: 'Geist Variable', 'Geist', system-ui, -apple-system, sans-serif;
-  --font-serif: 'Instrument Serif', Georgia, serif;
-  --font-mono: 'JetBrains Mono Variable', 'JetBrains Mono', ui-monospace, monospace;
-  --t-12: 12px; --t-13: 13px; --t-14: 14px; --t-16: 16px;
-  --t-20: 20px; --t-28: 28px; --t-44: 44px; --t-64: 64px;
-  --lh-tight: 1.12; --lh-body: 1.5;
+  /* type — the system stack, never bundled. Scale: display
+     56/60 (−1% tracking), title 32/38, body 17/26, caption 13/18 */
+  --font-ui: -apple-system, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
+  --font-sans: var(--font-ui);
+  --font-serif: "New York", ui-serif, Georgia, serif;
+  --font-mono: ui-monospace, "SF Mono", Menlo, Consolas, monospace;
+  --t-display: 56px; --t-display-lh: 60px;
+  --t-title: 32px;   --t-title-lh: 38px;
+  --t-body: 17px;    --t-body-lh: 26px;
+  --t-caption: 13px; --t-caption-lh: 18px;
+  /* legacy aliases revalued onto the scale */
+  --t-10: 10px; --t-11: 11px; --t-12: 12px; --t-13: var(--t-caption);
+  --t-14: 14px; --t-16: 16px; --t-20: 20px;
+  --t-28: var(--t-title); --t-44: 44px; --t-64: var(--t-display);
+  --lh-tight: 1.07; --lh-body: 1.53;
   --track-wide: .16em;
 }
 
+/* ── light mode — Ivory field, Silver hairlines, Night ink ── */
+[data-theme="light"] {
+  --bg-0: var(--ivory);
+  --bg-1: #ECEAE4;
+  --bg-2: #FFFFFF;
+  --surface-1: rgba(255, 255, 255, .66);
+  --surface-2: rgba(255, 255, 255, .8);
+  --surface-solid: #FFFFFF;
+  --hairline: rgba(11, 11, 13, .10);
+  --hairline-hi: rgba(11, 11, 13, .16);
+  --glass-hi: rgba(11, 11, 13, .05);
+  --glass: rgba(255, 255, 255, .72);
+  --fg-0: var(--night);
+  --fg-1: #3C3E43;
+  --fg-2: #5F6268;   /* titanium darkened to hold 4.5:1 on Ivory */
+  --fg-dim: #9A9DA4;
+  --ring: 0 0 0 1px rgba(138, 141, 147, .8), 0 0 0 4px rgba(138, 141, 147, .2);
+  --sel-soft: rgba(138, 141, 147, .18);
+  --ok: #2E7D52; --ok-soft: rgba(46, 125, 82, .12);
+  --warn: #9A6B1F; --warn-soft: rgba(154, 107, 31, .12);
+  --err: #A8463B; --err-soft: rgba(168, 70, 59, .12);
+}
+
 @media (prefers-reduced-motion: reduce) {
-  :root { --dur-1: 1ms; --dur-2: 1ms; --dur-3: 1ms; }
+  /* crossfades only — springs collapse, fades may still run */
+  :root { --dur-1: 1ms; --dur-2: 1ms; --dur-3: 1ms; --dur-hero: 1ms; }
 }

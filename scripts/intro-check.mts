@@ -114,8 +114,25 @@ console.log('═══ JOURNEY 2 · enter → transition → CTAs ═══');
   else ok('intro payload under 1.5 MB', preBytes < 1_500_000, `${(preBytes / 1024).toFixed(0)} KB`);
   if (stats) ok('draw calls within 150', stats.drawCalls <= 150, `${stats.drawCalls}`);
 
-  // CTA 3 first — scroll into the sections
-  await page.locator('.intro-cta', { hasText: 'See what' }).click();
+  // the three doorways — Create / Made / Makers
+  ok('doorway: Create', (await page.locator('.intro-cta.primary strong').textContent())?.includes('Create') ?? false);
+  ok('doorway: Made', await page.locator('.intro-cta', { hasText: 'Made' }).isVisible());
+  ok('doorway: Makers', await page.locator('.intro-cta', { hasText: 'Makers' }).isVisible());
+
+  // Made — honest designs-only state until something is delivered
+  await page.locator('.intro-cta', { hasText: 'Made' }).click();
+  await page.waitForSelector('.intro-made', { timeout: 4000 });
+  const madeText = await page.locator('.intro-made-card').textContent();
+  ok('Made shows designs, not delivered pieces', /designs/.test(madeText ?? ''), (madeText ?? '').slice(0, 60));
+  await page.screenshot({ path: `${OUT}/03b-made.png` });
+  await page.locator('.intro-made-close').click();
+  await page.locator('.intro-cta', { hasText: 'Makers' }).click();
+  await page.waitForSelector('.intro-made', { timeout: 4000 });
+  ok('Makers is an honest placeholder', /soon/i.test((await page.locator('.intro-made-card').textContent()) ?? ''));
+  await page.locator('.intro-made-close').click();
+
+  // scroll is the camera — the sections sit under the doorways
+  await page.evaluate('document.querySelector(".intro")?.scrollTo({ top: innerHeight * 1.5 })');
   await page.waitForTimeout(1400);
   const scrolled = await page.evaluate('document.querySelector(".intro")?.scrollTop ?? 0');
   ok('SEE scrolls the world', scrolled > 0, `${scrolled | 0}px`);
@@ -141,7 +158,8 @@ console.log('═══ JOURNEY 2 · enter → transition → CTAs ═══');
   const { page, errs, ctx } = await newPage();
   await page.goto(URL);
   await page.locator('.intro-skip').click();
-  await page.locator('.intro-cta', { hasText: 'Explore a world' }).click();
+  await page.evaluate('document.querySelector(".intro")?.scrollTo({ top: 99999 })');
+  await page.locator('.intro-card', { hasText: 'Floating Isles' }).click();
   await page.waitForSelector('.worldbar, canvas.spatial-canvas, .command input', { timeout: 25000 });
   const u = page.url();
   ok('EXPLORE reaches a real preset world', /world=floating-isles/.test(u), u);

@@ -122,7 +122,9 @@ export async function createIntroWorld(T: THREE, canvas: HTMLCanvasElement,
   renderer.outputColorSpace = T.SRGBColorSpace;
 
   const scene = new T.Scene();
-  scene.fog = new T.FogExp2(0x131c46, 0.0035);
+  // dawn haze — light enough that distance reads as atmosphere,
+  // not a black wall (the old deep-navy fog swallowed the isles)
+  scene.fog = new T.FogExp2(0x3a3f5c, 0.0026);
 
   // sky — the same painted gradient is the dome AND the env map
   const skyC = skyCanvas();
@@ -132,14 +134,20 @@ export async function createIntroWorld(T: THREE, canvas: HTMLCanvasElement,
   scene.background = skyTex;
   scene.environment = skyTex;
   scene.backgroundIntensity = 0.9;
-  scene.environmentIntensity = 0.7;
+  scene.environmentIntensity = 0.8;
 
-  scene.add(new T.HemisphereLight(0x4a5aa8, 0x0a0d1a, 0.55));
-  const key = new T.DirectionalLight(0xffb36a, 1.5); // the warm horizon sun
-  key.position.set(-140, 30, -420);
+  // dawn light: a low warm sun behind the spire, cool shadows in
+  // the hemisphere, a soft frontal fill so faces toward the camera
+  // don't read as unlit discs
+  scene.add(new T.HemisphereLight(0x7a86c8, 0x1a1420, 0.75));
+  const key = new T.DirectionalLight(0xffb36a, 2.4); // the low warm sun
+  key.position.set(-140, 26, -420);
   scene.add(key);
-  const rim = new T.DirectionalLight(0x59d8ff, 0.5); // cool cyan fill from behind camera
-  rim.position.set(80, 120, 180);
+  const fill = new T.DirectionalLight(0x8d9bd8, 0.55); // cool dawn fill, camera side
+  fill.position.set(90, 60, 280);
+  scene.add(fill);
+  const rim = new T.DirectionalLight(0xffc890, 0.9); // warm rim off the horizon
+  rim.position.set(-60, 90, 200);
   scene.add(rim);
 
   // ── THE SPIRE — the landmark. faceted monolith through the cloud deck ──
@@ -272,13 +280,23 @@ export async function createIntroWorld(T: THREE, canvas: HTMLCanvasElement,
   beacons.count = tall.length;
   scene.add(beacons);
 
-  // ── floating isles — rocky flat-shaded masses, warm-lit beneath ──
+  // ── floating isles — rocky flat-shaded masses, warm-lit beneath.
+  //    The "dark discs" defect was threefold: deep-navy fog ate the
+  //    distance cue, the key sun sat fully behind them, and the
+  //    material carried no lit edge. Dawn fog + frontal fill + a
+  //    rim-caught edge pass fix all three. ──
   const ISLE_N = 9;
   const isleGeo = new T.DodecahedronGeometry(1, 0);
   isleGeo.scale(1, 0.72, 1);
   isleGeo.computeVertexNormals();
   const isles = new T.InstancedMesh(isleGeo,
-    new T.MeshStandardMaterial({ color: 0x323a58, roughness: 0.8, metalness: 0.2, flatShading: true, emissive: 0x4a2a10, emissiveIntensity: 0.3 }), ISLE_N);
+    new T.MeshStandardMaterial({ color: 0x5a6284, roughness: 0.75, metalness: 0.15, flatShading: true, emissive: 0x7a4520, emissiveIntensity: 0.35 }), ISLE_N);
+  // warm lit edges — the silhouette reads as a place, not a hole
+  const isleEdges = new T.InstancedMesh(
+    new T.EdgesGeometry(isleGeo, 18),
+    new T.LineBasicMaterial({ color: 0xffcf9a, transparent: true, opacity: 0.55 }),
+    ISLE_N,
+  );
   const isleTops: [number, number, number, number][] = [];
   for (let i = 0; i < ISLE_N; i++) {
     const a = rnd() * Math.PI * 2, d = 130 + rnd() * 240;
@@ -287,9 +305,10 @@ export async function createIntroWorld(T: THREE, canvas: HTMLCanvasElement,
     s3.set(r, r * 0.85, r); q.setFromAxisAngle(new T.Vector3(0, 1, 0), rnd() * Math.PI);
     m4.compose(v, q, s3);
     isles.setMatrixAt(i, m4);
+    isleEdges.setMatrixAt(i, m4);
     isleTops.push([v.x, v.y + r * 0.6, v.z, r]);
   }
-  scene.add(isles);
+  scene.add(isles, isleEdges);
   // underglow — the horizon light catching each isle's underside.
   // billboards: an underside glow must face the camera to be seen
   const glowTex = softSprite(T, 0.3, 0.8, 0.9, 0.35);
@@ -566,8 +585,8 @@ export async function createIntroWorld(T: THREE, canvas: HTMLCanvasElement,
     }
 
     const r = Math.min(1, reveal);
-    renderer.toneMappingExposure = 0.15 + r * 0.9;
-    (scene.fog as InstanceType<THREE['FogExp2']>).density = 0.0085 - r * 0.005;
+    renderer.toneMappingExposure = 0.15 + r * 0.95;
+    (scene.fog as InstanceType<THREE['FogExp2']>).density = 0.006 - r * 0.0034;
     scene.backgroundIntensity = 0.12 + r * 0.78;
 
     if (lensOn()) {
@@ -585,6 +604,8 @@ export async function createIntroWorld(T: THREE, canvas: HTMLCanvasElement,
       renderer.render(scene, camera);
       drawCalls = renderer.info.render.calls;
     }
+    // perf overlay hook — renderers report draw calls here
+    (window as unknown as { __PERF?: { draws?: (n: number) => void } }).__PERF?.draws?.(drawCalls);
   };
 
   const loop = () => {

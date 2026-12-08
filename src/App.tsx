@@ -951,9 +951,9 @@ function OptCard({ opt, sims, engine }: { opt: NonNullable<Snapshot['opt']>; sim
       </button>)}
     </div>
     {best
-      ? <div className="opt-best"><strong>best feasible — {best.name} · {fmtV(best.opt?.objective)}</strong>
+      ? <div className="opt-best"><strong>top feasible — {best.name} · {fmtV(best.opt?.objective)}</strong>
           {engine && <button onClick={() => engine.type('restore the best')}>Use this design</button>}</div>
       : <p className="opt-none">no feasible candidate inside the declared bounds — the baseline stands</p>}
-    <p className="opt-note">best within the searched bounds — not a proven global optimum, not engineering verification</p>
+    <p className="opt-note">top within the searched bounds — not a proven global optimum, not engineering verification</p>
   </div>;
 }

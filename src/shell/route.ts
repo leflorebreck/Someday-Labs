@@ -10,6 +10,8 @@ export type Route =
   | { name: 'share'; payload: string }
   | { name: 'embed'; payload: string }
   | { name: 'accuracy' }
+  | { name: 'design' }
+  | { name: 'perf' }
   | { name: 'legacy' };
 
 // /accuracy is a dev/QA route — unreachable in production builds unless
@@ -23,6 +25,8 @@ const ACCURACY_ROUTE = (() => {
 export function matchRoute(path: string): Route {
   if (path === '/' || path === '') return { name: 'home' };
   if (path === '/library') return { name: 'library' };
+  if (path === '/design') return { name: 'design' };
+  if (path === '/perf') return { name: 'perf' };
   if (path === '/legacy') return { name: 'legacy' };
   if (path === '/accuracy') return ACCURACY_ROUTE ? { name: 'accuracy' } : { name: 'home' };
   const play = path.match(/^\/play(?:\/([^/?#]+))?\/?$/);

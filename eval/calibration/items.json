@@ -1,0 +1,102 @@
+{
+ "cal-01": {
+  "src": "eval/renders/19a46db/ket-2.png",
+  "prompt": "a stainless steel kettle with a glass window showing the water level",
+  "kind": "render"
+ },
+ "cal-02": {
+  "src": "eval/renders/19a46db/esp-1.png",
+  "prompt": "a compact single-group espresso machine in brushed steel with a pressure gauge on the front",
+  "kind": "render"
+ },
+ "cal-03": {
+  "src": "eval/benchmark/ladder-front.jpg",
+  "prompt": "a toaster",
+  "kind": "real"
+ },
+ "cal-04": {
+  "src": "eval/benchmark/longship-three4.jpg",
+  "prompt": "a stand mixer",
+  "kind": "real"
+ },
+ "cal-05": {
+  "src": "eval/renders/19a46db/ble-1.png",
+  "prompt": "a countertop blender with a clear glass jar and a brushed steel base",
+  "kind": "render"
+ },
+ "cal-06": {
+  "src": "eval/benchmark/cat-top.jpg",
+  "prompt": "a coffee grinder",
+  "kind": "real"
+ },
+ "cal-07": {
+  "src": "eval/benchmark/car-front.jpg",
+  "prompt": "a kettle",
+  "kind": "real"
+ },
+ "cal-08": {
+  "src": "eval/renders/19a46db/toa-2.png",
+  "prompt": "a long four-slice toaster in matte red",
+  "kind": "render"
+ },
+ "cal-09": {
+  "src": "eval/benchmark/wine-bottle-side.jpg",
+  "prompt": "a toaster",
+  "kind": "real"
+ },
+ "cal-10": {
+  "src": "eval/renders/19a46db/mix-2.png",
+  "prompt": "a matte black stand mixer with a clear glass bowl",
+  "kind": "render"
+ },
+ "cal-11": {
+  "src": "eval/benchmark/guitar-front.jpg",
+  "prompt": "a kettle",
+  "kind": "real"
+ },
+ "cal-12": {
+  "src": "eval/renders/19a46db/ket-4.png",
+  "prompt": "a tall cordless kettle on a black base with a small power light",
+  "kind": "render"
+ },
+ "cal-13": {
+  "src": "eval/renders/19a46db/ble-4.png",
+  "prompt": "a blender with a tall square jar and a wooden tamper beside it",
+  "kind": "render"
+ },
+ "cal-14": {
+  "src": "eval/renders/19a46db/gri-2.png",
+  "prompt": "a small conical burr grinder in brushed steel with a walnut lid",
+  "kind": "render"
+ },
+ "cal-15": {
+  "src": "eval/benchmark/cafe-front.jpg",
+  "prompt": "a blender",
+  "kind": "real"
+ },
+ "cal-16": {
+  "src": "eval/benchmark/bicycle-front.jpg",
+  "prompt": "a espresso machine",
+  "kind": "real"
+ },
+ "cal-17": {
+  "src": "eval/benchmark/bookshelf-front.jpg",
+  "prompt": "a espresso machine",
+  "kind": "real"
+ },
+ "cal-18": {
+  "src": "eval/renders/19a46db/esp-2.png",
+  "prompt": "a retro espresso machine with a cream body, chrome accents and two knobs",
+  "kind": "render"
+ },
+ "cal-19": {
+  "src": "eval/renders/19a46db/toa-3.png",
+  "prompt": "a retro chrome toaster with rounded edges and a browning dial",
+  "kind": "render"
+ },
+ "cal-20": {
+  "src": "eval/benchmark/air-jordan-front.jpg",
+  "prompt": "a blender",
+  "kind": "real"
+ }
+}

@@ -1,5 +1,66 @@
 {
   "owner": "founder",
   "rule": "Founder labels eval/calibration/packet.html items. Judge scores count only when the judge agrees with >=17 of 20 labels.",
-  "labels": {}
+  "labels": {
+    "cal-01": {
+      "recognizable": null
+    },
+    "cal-02": {
+      "recognizable": null
+    },
+    "cal-03": {
+      "recognizable": null
+    },
+    "cal-04": {
+      "recognizable": null
+    },
+    "cal-05": {
+      "recognizable": null
+    },
+    "cal-06": {
+      "recognizable": null
+    },
+    "cal-07": {
+      "recognizable": null
+    },
+    "cal-08": {
+      "recognizable": null
+    },
+    "cal-09": {
+      "recognizable": null
+    },
+    "cal-10": {
+      "recognizable": null
+    },
+    "cal-11": {
+      "recognizable": null
+    },
+    "cal-12": {
+      "recognizable": null
+    },
+    "cal-13": {
+      "recognizable": null
+    },
+    "cal-14": {
+      "recognizable": null
+    },
+    "cal-15": {
+      "recognizable": null
+    },
+    "cal-16": {
+      "recognizable": null
+    },
+    "cal-17": {
+      "recognizable": null
+    },
+    "cal-18": {
+      "recognizable": null
+    },
+    "cal-19": {
+      "recognizable": null
+    },
+    "cal-20": {
+      "recognizable": null
+    }
+  }
 }

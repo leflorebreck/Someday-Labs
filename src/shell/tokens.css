@@ -5,8 +5,8 @@
    Palette (the directive): Night, Graphite, Titanium, Silver,
    Ivory — plus First Light, the only warm accent, reserved for
    the commitment action and the reveal. Type is the system
-   stack — never bundled (SF reaches Apple, Inter is named as a
-   fallback only). Depth comes from blur and light: no drop
+   stack — SF on Apple devices, bundled Inter (latin 400/500/600
+   via @fontsource) as the named fallback everywhere else. Depth comes from blur and light: no drop
    shadows, no gradients except First Light.
    ───────────────────────────────────────────────────────────── */
 
@@ -70,8 +70,8 @@
   --spring: cubic-bezier(.34, 1.35, .44, 1);   /* spring approximation */
   --spring-settle: cubic-bezier(.3, 1.2, .4, 1);
 
-  /* type — the system stack, never bundled. Scale: display
-     56/60 (−1% tracking), title 32/38, body 17/26, caption 13/18 */
+  /* type — SF on Apple, Inter bundled for everyone else. Scale:
+     display 56/60 (−1% tracking), title 32/38, body 17/26, caption 13/18 */
   --font-ui: -apple-system, "SF Pro Text", "Inter", "Segoe UI", Roboto, sans-serif;
   --font-sans: var(--font-ui);
   --font-serif: "New York", ui-serif, Georgia, serif;

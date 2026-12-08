@@ -20,6 +20,10 @@ export interface VersionNode {
   frameKind?: 'sketch' | 'final';
   saved?: boolean;
   createdAt: number;
+  /** the operation this commit performed (Master Directive §4.F);
+      absent on nodes written before the operations contract —
+      old nodes still load. */
+  operation?: { kind: string; revision: number; source: 'sentence' | 'gesture' | 'system' };
 }
 
 export interface History {
@@ -45,7 +49,7 @@ export function commit(
   world: WorldState,
   utterance: string,
   label?: string,
-  opts: { branch?: string; forkFromId?: string } = {},
+  opts: { branch?: string; forkFromId?: string; operation?: VersionNode['operation'] } = {},
 ): VersionNode {
   const parent = opts.forkFromId ? h.nodes.get(opts.forkFromId) ?? null : head(h);
   const hasFuture = parent && [...h.nodes.values()].some((n) => n.parentId === parent.id && n.branch === parent.branch);
@@ -60,6 +64,7 @@ export function commit(
     utterance,
     world: cloneWorld(world),
     createdAt: Date.now(),
+    ...(opts.operation ? { operation: opts.operation } : {}),
   };
   h.nodes.set(node.id, node);
   h.headId = node.id;

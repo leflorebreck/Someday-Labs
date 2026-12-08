@@ -1237,6 +1237,30 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     caption ??= `changed direction`;
   }
 
+  // object replacement — "replace the knob with a square knob",
+  // "swap the lamp for a pendant" (distinct from the narrative
+  // correction above: this swaps an entity in its slot)
+  const repObj = match(t, /\b(?:replace|swap)\s+(?:the\s+)?(.+?)\s+(?:with|for)\s+(?:a|an|the\s+)?(.+?)\s*$/)
+    ?? match(t, /\bchange\s+(?:the\s+)?(.+?)\s+(?:to|into)\s+(?:a|an|the\s+)?(.+?)\s*$/);
+  if (repObj && !/\b(light|lighting|color|colour|material|background|backdrop|weather|time|era|location)\b/.test(repObj[1])) {
+    // the noun extractor already queued both operands as adds — a
+    // replacement isn't two new objects; drop the redundant creates
+    const m1 = repObj[1].trim().replace(/^(?:the|a|an)\s+/, '');
+    const m2 = repObj[2].trim().replace(/^(?:the|a|an)\s+/, '');
+    for (let k = intents.length - 1; k >= 0; k--) {
+      const it = intents[k];
+      if (it.type === 'add-object' && (it.object.name === m1 || it.object.name === m2)) intents.splice(k, 1);
+    }
+    intents.push({ type: 'replace-object', match: repObj[1].trim(), with: repObj[2].trim() });
+    caption ??= `replaced the ${repObj[1].trim()}`;
+  }
+
+  // reinterpret — "try an entirely different interpretation", "reinterpret it"
+  if (/\breinterpret\b|\b(?:entirely|completely|totally|wholly|a)?\s*different\s+(?:interpretation|reading|take|approach)\b/.test(t)) {
+    intents.push({ type: 'reinterpret' });
+    caption ??= 'a different interpretation';
+  }
+
   // entity attributes — "make him taller", "make the bar bigger",
   // "make the bottle tall and white" (both adjectives apply).
   // Emit unconditionally: unknown entities get created in world.ts

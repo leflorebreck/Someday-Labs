@@ -17,8 +17,12 @@ import { catalogGrounding, catalogQuery, statedDims } from '../core/catalog';
 import { domainFor } from '../construct/domains';
 import { templateFor, newIdea } from '../idea/templates';
 import type { TemplateId } from '../idea/types';
-import { createIdea, sayIdea, headOf, type IdeaDoc } from '../idea/apply';
+import { createIdea, sayIdea, headOf, reinterpretIdea, operationOfEdit, type IdeaDoc } from '../idea/apply';
 import { ideaToWorld } from '../idea/compile';
+import { refreshDNA, type SeedOpts } from '../core/dna';
+import { selectDomains } from '../domains/registry';
+import { applyWithReport, operationOf, operationOfBatch, type OperationKind, type RecordedOperation } from '../core/operations';
+import { reinterpretDNA } from '../core/dna';
 import * as Ideas from './ideas';
 import { buildScene } from '../space/scene';
 import * as H from '../core/history';
@@ -28,9 +32,8 @@ import type { VisualProvider, ProviderCapability } from '../generation/provider'
 import { ProviderFailure } from '../generation/provider';
 import { selectProvider, registry as visualRegistry } from '../generation';
 import { paintWorld } from '../generation/procedural';
-import { representationChannel, isRocketAssembly, type Channel } from '../space/strategy';
-import { classifyMutation } from './router';
-import { ImageJobQueue, pickFromMask, type ImageJob, type JobResult } from './jobs';
+import { representationChannel, type Channel } from '../space/strategy';
+import { ImageJobQueue, type ImageJob, type JobResult } from './jobs';
 import { hybridEnabled, hybridSettleMs } from './flags';
 import { appearanceHash } from '../core/hash';
 import { createPlayback } from '../motion/playback';
@@ -55,6 +58,8 @@ export interface Snapshot {
   renderError: string | null;
   caption: string | null;
   hint: string | null;
+  /** intents the last utterance dropped, with reasons — never silent */
+  rejected: { type: string; kind: OperationKind; reason: string }[];
   /** idea-path readback — what the typed edit did, with one-step undo */
   ideaReadback?: { text: string; alternate?: string; canUndo: boolean } | null;
   transcript: string;
@@ -90,10 +95,10 @@ export interface Snapshot {
   simRuns: Simulation[];             // run history for the open panel
   simOpen: boolean;
   simDraft: { label: string; value: string }[]; // assumptions waiting to run
-  /** hybrid hero image: show photo only when 'ready' — else live 3D */
-  hero: 'none' | 'pending' | 'ready' | 'stale' | 'unavailable';
-  /** the photo itself — null unless a job resolved for this subject */
-  heroUrl: string | null;
+  /** generated-image captures — the ONLY place generated imagery
+      lives. Never drawn in or over the viewport; `current` marks the
+      capture whose stateHash is the working world's appearance hash */
+  captures: Capture[];
   /** name of the clicked entity — selection never mutates the world */
   selected: string | null;
   /** the picked entity's canonical id — the adornment and gesture
@@ -120,6 +125,16 @@ export interface Snapshot {
   hybrid: HybridVisualState | null;
 }
 
+export interface Capture {
+  id: string;
+  url: string | null;                    // null while pending or after failure
+  revision: number;                      // the stateVersion the image depicts
+  stateHash: string;                     // the appearance hash it was made from
+  createdAt: number;
+  status: 'pending' | 'ready' | 'ready_with_warning' | 'failed' | 'unavailable';
+  current: boolean;                      // stateHash matches the working world
+}
+
 export interface TalkLine { who: string; text: string; at: number; local: boolean }
 
 // One line in the observability log — what was said, inferred,
@@ -130,7 +145,7 @@ export interface TraceEntry { t: number; kind: string; detail: string }
 type Listener = (s: Snapshot) => void;
 
 const WORLD = (w: WorldState) => JSON.stringify(w);
-const CONTROL = new Set(['rewind', 'alternate', 'save', 'load', 'clear', 'undo', 'redo', 'explain', 'clarify', 'choose', 'combine', 'compare', 'develop-query', 'run-action', 'decide', 'rename-branch', 'delete-branch']);
+const CONTROL = new Set(['rewind', 'alternate', 'save', 'load', 'clear', 'undo', 'redo', 'explain', 'clarify', 'choose', 'combine', 'compare', 'develop-query', 'run-action', 'decide', 'rename-branch', 'delete-branch', 'reinterpret']);
 
 const FAILURE_TEXT: Record<string, string> = {
   provider_unauthorized: 'The image service denied the request — no authorized model is connected.',
@@ -210,6 +225,9 @@ export class ImagineEngine {
   private lastPrompt = '';
   private commitTimer: ReturnType<typeof setTimeout> | null = null;
   private pendingLabel: string | null = null;
+  private pendingOperation?: RecordedOperation;   // attached to the next commit
+  readonly opLog: RecordedOperation[] = [];       // every applied op, bounded 200
+  lastRejected: { type: string; kind: OperationKind; reason: string }[] = [];
   private alternates: VersionNode[] | null = null;
   private playbackSession: { runId: string; clock: ReturnType<typeof createPlayback> } | null = null;
   private playbackRaf = 0;
@@ -244,9 +262,13 @@ export class ImagineEngine {
     settleMs: hybridSettleMs,
     onJob: (j) => this.onJobUpdate(j),
     onResult: (r) => this.onJobResult(r),
+    // contract 2 — a result is only "latest" while the state it
+    // depicts is the working state; older captures stay under their
+    // own revision
+    currentHash: (id) => (id === this.working.subjectId ? appearanceHash(this.working) : ''),
   });
   private latestJob: JobResult | null = null;   // newest ready image for the working subject
-  private jobStatus: ImageJob['status'] | null = null;
+  private captures: Capture[] = [];             // the captures tray — bounded, device-memory only
   private selectedId: string | null = null;      // picked entity — UI state, not world state
   private ideaReadback: Snapshot['ideaReadback'] = null;
   /** perf log — edit_applied / view_updated per idea revision, bounded */
@@ -307,6 +329,7 @@ export class ImagineEngine {
       renderError: this.renderError,
       caption: this.caption,
       hint: this.hint,
+      rejected: [...this.lastRejected],
       ideaReadback: this.working.idea ? this.ideaReadback : null,
       transcript: this.transcript,
       listening: this.listening,
@@ -353,21 +376,20 @@ export class ImagineEngine {
       ghostPose: poseFor(this.working, this.ghostSim(), this.playbackSession?.clock.time ?? 0, this.compareAltitudeRef()),
       opt: this.simOpen ? this.working.optRuns?.at(-1) ?? null : null,
       simDraft: (this.working.simDraft ?? []).map((d) => ({ label: d.label, value: d.value })),
-      hero: this.heroState(),
-      heroUrl: this.latestJob && this.latestJob.job.entityId === this.working.subjectId ? this.latestJob.url : null,
+      captures: this.captures.map((c) => ({ ...c, current: c.stateHash === appearanceHash(this.working) })),
       selected: this.selectedName(),
       selectedId: this.selectedId,
       hybrid: hybridEnabled() ? hybridStateOf(this.working, this.latestJob, this.jobs.jobFor?.(this.working.subjectId ?? '') ?? null) : null,
     };
   }
 
-  private heroState(): Snapshot['hero'] {
-    if (!hybridEnabled() || !this.working.subjectId || isRocketAssembly(this.working)) return 'none';
-    if (this.latestJob && this.latestJob.job.entityId === this.working.subjectId)
-      return this.latestJob.job.stateHash === appearanceHash(this.working) ? 'ready' : 'stale';
-    if (this.jobStatus === 'unavailable' || this.jobStatus === 'failed') return 'unavailable';
-    if (this.jobStatus) return 'pending';
-    return 'none';
+  /** a requested capture enters the tray as pending and settles to
+      ready / warned / failed — same job id upserts, newest last */
+  private recordCapture(job: ImageJob, url: string | null, status: Capture['status']) {
+    const entry: Capture = { id: job.id, url, revision: job.stateVersion, stateHash: job.stateHash, createdAt: job.createdAt, status, current: false };
+    const i = this.captures.findIndex((c) => c.id === job.id);
+    if (i >= 0) this.captures[i] = entry; else this.captures.push(entry);
+    if (this.captures.length > 24) this.captures.splice(0, this.captures.length - 24);
   }
 
   private selectedName(): string | null {
@@ -435,7 +457,7 @@ export class ImagineEngine {
     this.undoStack.push(this.working);
     if (this.undoStack.length > 50) this.undoStack.shift();
     this.redoStack = [];
-    this.working = next;
+    this.working = this.withDNA(next, 'kept that version');
     this.caption = 'kept that version';
     this.pendingLabel = 'kept that version';
     this.trace('restore', `run ${index < 0 ? 'latest' : index + 1}`);
@@ -500,14 +522,13 @@ export class ImagineEngine {
     this.notify();
   }
 
-  /** a click on the photo — the stored ID mask maps the pixel back
-      to the entity that generated that region of the scene */
-  pickHero(fx: number, fy: number) {
-    const r = this.latestJob;
-    if (!r?.mask || !r.idMap) return;
-    if (r.job.entityId !== this.working.subjectId) return;
-    if (r.job.stateHash !== appearanceHash(this.working)) return;
-    this.selectEntity(pickFromMask(r.idMap, r.mask, fx, fy));
+  /** explicit user request — the only path that asks a provider for a
+      generated image. One 'final' job for the current revision; the
+      result lands in the captures tray, never in the viewport. */
+  capture() {
+    if (!hybridEnabled() || !this.working.subjectId) return;
+    const job = this.jobs.enqueue(this.working, 'final');
+    if (job) this.trace('capture', `${job.id} requested for rev ${job.stateVersion}`);
   }
 
   /** a released drag — the gesture's intents land through the same
@@ -522,7 +543,9 @@ export class ImagineEngine {
     this.undoStack.push(prev);
     if (this.undoStack.length > 50) this.undoStack.shift();
     this.redoStack = [];
-    this.working = next;
+    this.working = this.withDNA(next, label);
+    const gk = operationOfBatch(intents);
+    if (gk) this.opRecord(gk, 'gesture', next.stateVersion);
     // same surfacing the utterance path gives a recorded run
     const simGrew = (next.simulations?.length ?? 0) > (prev.simulations?.length ?? 0);
     if (simGrew) { this.simOpen = true; this.simViewId = next.simulations!.at(-1)!.id; }
@@ -648,6 +671,17 @@ export class ImagineEngine {
     this.trace(event, `${ms.toFixed(1)} ms @r${revision}`);
   }
 
+  /** Design DNA — structural fields refresh on every applied change
+      so they can never disagree with the geometry; intent fields
+      persist. `seed` fills intent fields only when the world has no
+      DNA yet (creation); `text` appends to modifications. */
+  private withDNA(next: WorldState, text?: string, seed?: SeedOpts): WorldState {
+    const revision = next.idea?.revision ?? next.stateVersion ?? 0;
+    const designDNA = refreshDNA(next.designDNA, next,
+      text ? { revision, text } : undefined, seed);
+    return { ...next, designDNA };
+  }
+
   /** the shared landing path: doc head → compiled world → undo →
       commit (label = readback) → autosave → view. One utterance,
       one commit — the idea doc is the state of record. */
@@ -659,11 +693,13 @@ export class ImagineEngine {
     this.redoStack = [];
     const world = ideaToWorld(head.state, this.working);
     world.idea = { ideaId: doc.ideaId, branchId: doc.current, revision: head.revision, stateHash: head.stateHash };
-    this.working = world;
+    this.working = this.withDNA(world, readback,
+      head.revision === 1 ? { prompt: utterance, domains: selectDomains(utterance).map((d) => d.id) } : undefined);
     this.caption = readback;
     this.ideaReadback = { text: readback, alternate, canUndo: head.revision > 1 };
     this.pendingLabel = readback;
     Ideas.saveIdea(doc);
+    this.opRecord(operationOfEdit(head.edit), 'sentence', head.revision);
     this.scheduleCommit(utterance);
     const v0 = performance.now();
     try { buildScene(world); } catch { /* headless — timing is best-effort */ }
@@ -688,6 +724,22 @@ export class ImagineEngine {
         doc.head[ptr.branchId] = ptr.revision;
         Ideas.saveIdea(doc);
       }
+    }
+    // reinterpret — a doc-level fork: new branch from the creation
+    // revision, rebuilt with a different reading; original branch intact
+    if (/\breinterpret\b|\b(?:entirely|completely|totally|wholly|a)?\s*different\s+(?:interpretation|reading|take|approach)\b/i.test(text)) {
+      const rec = reinterpretIdea(doc, text);
+      this.landIdea(doc, text, rec.readback);
+      const creation = doc.revisions[0]?.sourceText ?? text;
+      this.working = { ...this.working,
+        designDNA: reinterpretDNA(this.working.designDNA, this.working,
+          { revision: rec.revision, text },
+          { prompt: creation, domains: selectDomains(creation).map((d) => d.id) }) };
+      // landIdea recorded the recipe's edit kind — reinterpret is the op
+      this.pendingOperation = { kind: 'reinterpret', revision: rec.revision, source: 'sentence' };
+      this.opLog[this.opLog.length - 1] = this.pendingOperation;
+      this.notify();
+      return true;
     }
     const t0 = performance.now();
     const res = sayIdea(doc, text);
@@ -720,6 +772,15 @@ export class ImagineEngine {
   /** one-step idea undo — 'undo' through the same sayIdea path so the
       reverted revision is hash-exact in the doc too */
   ideaUndo() { if (this.working.idea) this.sayToIdea('undo'); }
+
+  /** record an operation: lands in opLog always and on the next
+      history commit (pendingOperation consumed by commitNow). */
+  private opRecord(kind: OperationKind, source: RecordedOperation['source'], revision?: number) {
+    const op: RecordedOperation = { kind, revision: revision ?? this.working.stateVersion ?? 0, source };
+    this.opLog.push(op);
+    if (this.opLog.length > 200) this.opLog.shift();
+    this.pendingOperation = op;
+  }
 
   private trace(kind: string, detail: string) {
     this.traceLog.push({ t: Date.now(), kind, detail });
@@ -842,7 +903,12 @@ export class ImagineEngine {
         ? `future·${this.history.counter}` : undefined;
 
       const prev = this.working;
-      const next = applyIntents(this.working, worldOps, scope);
+      const report = applyWithReport(this.working, worldOps, scope ?? [], (a, b) => WORLD(a) === WORLD(b));
+      const next = report.world;
+      this.lastRejected = report.rejected.map((r) => ({ type: r.intent.type, kind: operationOf(r.intent), reason: r.reason }));
+      if (this.lastRejected.length) this.trace('rejected', this.lastRejected.map((r) => `${r.type}: ${r.reason}`).join(' | '));
+      const batchKind = operationOfBatch(worldOps);
+      if (batchKind) this.opRecord(batchKind, 'sentence');
       // constraint-bearing words feed the feasibility models —
       // "carry 20 lb for 40 min" is a requirement, not a description.
       // pure sim utterances ("add 20 seats") are assumptions applied
@@ -868,7 +934,8 @@ export class ImagineEngine {
         this.undoStack.push(prev);
         if (this.undoStack.length > 50) this.undoStack.shift();
         this.redoStack = [];
-        this.working = next;
+        this.working = this.withDNA(next, t,
+          prev.designDNA ? undefined : { prompt: t, domains: selectDomains(t).map((d) => d.id) });
         // selection safety — a deleted/replaced entity can't stay
         // scoped; point the cursor back at nothing rather than a ghost
         if (this.selectedId && this.selectedId !== next.subjectId
@@ -883,7 +950,6 @@ export class ImagineEngine {
           H.persist(this.history);
         } else this.scheduleCommit(t);
         this.render(this.working);
-        this.maybeRouteJob(this.working, worldOps);
       } else if (this.frameKey !== this.visualKey(this.working) || this.materializing && this.frameKind === 'sketch') {
         void this.render(this.working);
       }
@@ -902,8 +968,10 @@ export class ImagineEngine {
   }
 
   private commitNow(utterance: string) {
-    const node = H.commit(this.history, this.working, utterance, this.pendingLabel ?? undefined);
+    const node = H.commit(this.history, this.working, utterance, this.pendingLabel ?? undefined,
+      this.pendingOperation ? { operation: this.pendingOperation } : undefined);
     this.pendingLabel = null;
+    this.pendingOperation = undefined;
     if (this.frame && this.frameKind && this.frameKey === this.visualKey(node.world)) H.attachFrame(this.history, node.id, this.frame, this.frameKind);
     if (!H.persist(this.history)) this.flashHint('Your idea is here, but browser storage is full. Keep this tab open.', 6000);
     this.notify();
@@ -925,7 +993,39 @@ export class ImagineEngine {
 
   private runControl(i: Intent, utterance: string) {
     this.trace('control', i.type);
+    // the op is recorded even when the control lands nothing — the
+    // ledger is about what was asked, not only what committed
+    this.opRecord(operationOf(i), 'sentence');
     switch (i.type) {
+      case 'reinterpret': {
+        // fork a branch and rebuild from the same creation text with
+        // a different reading — the original branch stays intact
+        const base = H.head(this.history);
+        if (!base || !this.working.subject) { this.flashHint('imagine something first'); break; }
+        const dirs = ['classic', 'modern', 'unexpected', 'rustic', 'luxurious', 'industrial'];
+        const cur = this.working.direction ?? '';
+        const nextName = dirs.find((d) => d !== cur) ?? 'modern';
+        const branchId = H.fork(this.history);
+        const variant = cloneWorld(base.world);
+        variant.seed = Math.floor(Math.random() * 1e6);
+        applyDirection(variant, nextName);
+        const creation = variant.meta?.originalIntent ?? utterance;
+        variant.designDNA = reinterpretDNA(base.world.designDNA, variant,
+          { revision: variant.stateVersion ?? 0, text: utterance || `reinterpret → ${nextName}` },
+          { prompt: creation, domains: selectDomains(creation).map((d) => d.id) });
+        const node = H.commit(this.history, variant, utterance || 'reinterpret', `reinterpreted — ${nextName}`,
+          { branch: branchId, forkFromId: base.id, operation: { kind: 'reinterpret', revision: variant.stateVersion ?? 0, source: 'sentence' } });
+        this.pendingOperation = undefined;   // committed inline above
+        this.undoStack.push(this.working);
+        if (this.undoStack.length > 50) this.undoStack.shift();
+        this.redoStack = [];
+        this.working = variant;
+        this.caption = `reinterpreted — ${nextName}`;
+        this.render(variant, node.id);
+        this.flashHint(`a different interpretation — ${nextName}`);
+        this.notify();
+        break;
+      }
       case 'rename-branch': {
         // name the direction the head node belongs to
         const head = H.head(this.history);
@@ -1083,8 +1183,9 @@ export class ImagineEngine {
           for (const c of p.world.characters) if (!merged.characters.some((x) => x.name === c.name)) merged.characters.push({ ...c });
         }
         const branchId = H.fork(this.history);
-        H.commit(this.history, merged, utterance, `combined ${i.indices.map((k) => k + 1).join(' + ')}`, { branch: branchId, forkFromId: picks[0].id });
-        this.working = cloneWorld(merged);
+        const mergedDna = this.withDNA(cloneWorld(merged), utterance);
+        H.commit(this.history, mergedDna, utterance, `combined ${i.indices.map((k) => k + 1).join(' + ')}`, { branch: branchId, forkFromId: picks[0].id });
+        this.working = mergedDna;
         this.alternates = null;
         this.render(merged);
         H.persist(this.history);
@@ -1373,6 +1474,7 @@ export class ImagineEngine {
   // shared world-update path: undo → commit → render
   private pushWorld(next: WorldState, label: string) {
     this.flushCommit();
+    next = this.withDNA(next, label);
     this.undoStack.push(this.working);
     if (this.undoStack.length > 50) this.undoStack.shift();
     this.redoStack = [];
@@ -1409,29 +1511,30 @@ export class ImagineEngine {
 
   private onJobUpdate(j: ImageJob) {
     if (j.entityId !== this.working.subjectId) return;
-    this.jobStatus = j.status;
+    if (j.status === 'pending' || j.status === 'failed' || j.status === 'unavailable')
+      this.recordCapture(j, null, j.status === 'pending' ? 'pending' : j.status);
     if (j.status !== 'pending') this.trace('job', `${j.id} ${j.tier} → ${j.status}${j.error ? ` (${j.error})` : ''}`);
     this.persistTrace();
-    if (j.status === 'unavailable') {
+    if (j.status === 'unavailable' || j.status === 'failed') {
       // the 3D frame already on screen stays the truth
       this.materializing = false;
-      this.renderError = `image unavailable — ${j.error ?? 'no provider'}. The scene is still live.`;
+      this.renderError = `capture ${j.status} — ${j.error ?? 'no provider'}. The scene is still live.`;
       this.notify();
     }
   }
 
   private onJobResult(r: JobResult) {
     if (r.job.entityId !== this.working.subjectId) return;
+    // every result lands in the captures tray under its own revision
+    // — contract 2: `current` is computed against the working world
+    // at snapshot time, an older capture is never shown as current
+    this.recordCapture(r.job, r.url, r.job.status === 'ready_with_warning' ? 'ready_with_warning' : 'ready');
     if (r.job.stateHash !== appearanceHash(this.working)) {
-      this.trace('job', `${r.job.id} landed after the state moved on — kept for cache, not shown`);
+      this.trace('job', `${r.job.id} landed after the state moved on — kept as an earlier-version capture`);
+      this.notify();
       return;
     }
     this.latestJob = r;
-    this.frame = r.url;
-    this.frameKind = 'final';
-    this.frameKey = this.visualKey(this.working);
-    this.lastPrompt = this.frameKey;
-    this.lastSubjectId = this.working.subjectId;
     this.materializing = false;
     this.renderError = null;
     this.providerName = r.providerId;
@@ -1442,20 +1545,9 @@ export class ImagineEngine {
       status: 'final',
       nodeId: this.history.headId ?? undefined,
     });
-    this.trace('frame', `final from ${r.providerId} (${r.job.conditioned})`);
+    this.trace('capture', `${r.job.id} final from ${r.providerId} (${r.job.conditioned})`);
     H.persist(this.history);
     this.notify();
-  }
-
-  /** queue an image job when the mutation warrants one — camera and
-      no-ops never do; everything else drafts after the settle */
-  private maybeRouteJob(w: WorldState, worldOps: Intent[]) {
-    if (!hybridEnabled() || isRocketAssembly(w)) return;
-    if (representationChannel(w) !== 'spatial' || !w.subjectId) return;
-    const cls = classifyMutation(worldOps);
-    if (cls === 'camera' || cls === 'none' || cls === 'direction') return;
-    const job = this.jobs.enqueue(w, 'draft');
-    if (job) this.trace('route', `${cls} → draft job ${job.id}`);
   }
 
   private async render(w: WorldState, nodeId?: string) {
@@ -1517,15 +1609,8 @@ export class ImagineEngine {
       if (done) return;              // real scene rendered — honest final frame
       // no WebGL here → fall through to the image providers, honestly
     }
-    // hybrid pipeline: an explicit image request on a product world is
-    // a final-tier job — the pass-conditioned provider call happens in
-    // the queue, and the photo lands when it resolves
-    if (!nodeId && hybridEnabled() && representationChannel(state) === 'image' && (state.subjectKind === 'object' || state.representation === 'object') && state.subjectId) {
-      this.materializing = true;
-      this.notify();
-      this.jobs.enqueue(state, 'final');
-      return;
-    }
+    // generated images are captures — made only on engine.capture(),
+    // never auto-rendered into the view (viewport rule)
     let gotFinal = false;
     let provider: VisualProvider | null = null;
     const attempted = new Set<string>();
@@ -1688,9 +1773,6 @@ export class ImagineEngine {
   chooseAlternate(id: string) {
     this.restoreVersion(id);
     this.alternates = null;
-    // directions render 3D thumbnails while browsing; the image job
-    // fires only for the variant the user picks
-    if (hybridEnabled() && this.working.subjectId && !isRocketAssembly(this.working)) this.jobs.enqueue(this.working, 'final');
     this.flashHint('exploring this direction');
   }
 

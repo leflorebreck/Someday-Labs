@@ -4,6 +4,7 @@
 // Every applied edit appends an immutable RevisionRecord.
 
 import type { Edit, EditOutcome, IdeaState, RevisionRecord } from './types.ts';
+import type { OperationKind } from '../core/operations.ts';
 import { MATERIALS, SURFACES, BACKDROPS, LIGHTING } from './types.ts';
 import { TEMPLATES, lockedByParent } from './templates.ts';
 import { interpretEdit, INTERPRETER_VERSION, aliasClause, creationEdits, clauseKnown } from './interpret.ts';
@@ -252,17 +253,23 @@ export function branchFrom(d: IdeaDoc, revision: number, branchId: string, branc
   return rec;
 }
 
-/** three child branches differing on proportion / material family /
-    finish; locks hold (edits on locked targets are skipped). */
-export function forkDirections(d: IdeaDoc, sourceText: string): RevisionRecord[] {
-  const head = headOf(d);
+/** the named directions reinterpret/alternate pick from — kept
+    small on purpose; each is a genuinely different reading */
+function directionRecipes(head: RevisionRecord): { name: string; edits: Edit[] }[] {
   const t = TEMPLATES[head.state.template];
   const hero = t.parts[0].id;
-  const recipes: { name: string; edits: Edit[] }[] = [
+  return [
     { name: 'proportion', edits: [{ type: 'scale_param', param: 'height_mm', dir: 'up', amount: 'much' }, { type: 'scale_param', param: 'width_mm', dir: 'down', amount: 'default' }] },
     { name: 'material', edits: [{ type: 'set_material', target: `part:${hero}`, material: head.state.parts[0].material === 'walnut' ? 'brushed_steel' : 'walnut' }] },
     { name: 'finish', edits: [{ type: 'set_material', target: `part:${hero}`, finish: head.state.parts[0].finish === 'gloss' ? 'matte' : 'gloss', color: head.state.parts[0].color === 'black' ? 'cream' : 'black' }] },
   ];
+}
+
+/** three child branches differing on proportion / material family /
+    finish; locks hold (edits on locked targets are skipped). */
+export function forkDirections(d: IdeaDoc, sourceText: string): RevisionRecord[] {
+  const head = headOf(d);
+  const recipes = directionRecipes(head);
   const recs: RevisionRecord[] = [];
   const base = d.current;
   recipes.forEach((rc, i) => {
@@ -286,4 +293,36 @@ export function reopen(raw: string): IdeaDoc | null {
     for (const r of d.revisions) if (stateHash(r.state) !== r.stateHash) return null;   // must hash-match
     return d;
   } catch { return null; }
+}
+
+/** reinterpret — fork a new branch off the creation revision and
+    rebuild a different reading of the same text. The original branch
+    is untouched; successive reinterprets rotate the direction recipes. */
+export function reinterpretIdea(d: IdeaDoc, sourceText: string): RevisionRecord {
+  const rev1 = d.revisions.find((r) => r.revision === 1 && r.branchId === 'main') ?? d.revisions[0];
+  const prior = d.revisions.filter((r) => /reinterp/.test(r.branchId)).length;
+  const bid = `${rev1.branchId}.reinterp${prior + 1}-${Date.now().toString(36)}`;
+  branchFrom(d, rev1.revision, bid, rev1.branchId);
+  let s = headOf(d, bid).state;
+  const recipe = directionRecipes(rev1)[prior % 3];
+  const reads: string[] = [];
+  for (const e of recipe.edits) { const r = applyEdit(s, e); if (r.state) { s = r.state; reads.push(r.outcome.readback); } }
+  const rec = append(d, s, recipe.edits[0], sourceText,
+    `A different interpretation — ${recipe.name}${reads.length ? ` (${reads.join('; ')})` : ''}`);
+  d.current = bid;
+  return rec;
+}
+
+/** idea Edit → OperationKind — the engine records this on commits
+    so every operation class is attributable. Exhaustive: adding an
+    Edit type without a mapping fails tsc. */
+export function operationOfEdit(e: Edit): OperationKind {
+  switch (e.type) {
+    case 'scale_param': return 'resize';
+    case 'set_material': case 'set_setting': case 'lock': case 'unlock': return 'modify';
+    case 'set_camera': return 'inspect';
+    case 'swap_part': return 'replace';
+    case 'fork_directions': case 'revert': return 'branch';
+    default: { const _x: never = e; throw new Error(`unmapped edit ${(_x as Edit).type}`); }
+  }
 }

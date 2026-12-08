@@ -195,6 +195,30 @@ export function interpretEdit(text: string, idea: IdeaState): Interpreted {
   const addM = t.match(/\badd (?:a|an)\s+(.+?)\s*$/) ?? t.match(/\bbuilt-in\s+(.+)/);
   let unsupported: Interpreted['unsupported'];
   if (addM && !edits.length) unsupported = { requested: addM[1].trim(), nearest: 'swap_part on a declared variant' };
+
+  // replace / swap — "replace the knob with a square knob" routes to
+  // swap_part when the target is a declared variant family; anything
+  // else is honest unsupported + nearest, never a silent rewrite
+  const repM = t.match(/\b(?:replace|swap)\s+(?:the\s+)?(.+?)\s+(?:with|for)\s+(?:a|an|the)?\s*(.+?)\s*$/);
+  if (repM) {
+    const want = repM[2];
+    let hit = false;
+    for (const v of tmpl.variants) {
+      if (!new RegExp(`\\b${v.id.replace(/_/g, ' ')}s?\\b`).test(repM[1])) continue;
+      for (const opt of v.options) {
+        const words = opt === '4' ? 'four' : opt === '2' ? 'two' : opt.replace(/_/g, ' ');
+        if (new RegExp(`\\b${words}\\b`).test(want)) {
+          if (!edits.some((e) => e.type === 'swap_part' && e.variant === v.id && e.value === opt)) {
+            edits.push({ type: 'swap_part', variant: v.id, value: opt });
+            reads.push(`${v.id.replace(/_/g, ' ')} → ${words}`);
+          }
+          hit = true; break;
+        }
+      }
+      if (hit) break;
+    }
+    if (!hit) unsupported = { requested: `replace ${repM[1].trim()} with ${want.trim()}`, nearest: 'swap_part on a declared variant' };
+  }
   const outMat = t.match(/\b(?:make it|made|out) of\s+(\w+)/);
   if (outMat && !MATERIAL_WORDS.some(([re]) => re.test(outMat[1])))
     unsupported = { requested: `${outMat[1]} material`, nearest: 'frosted_glass' };

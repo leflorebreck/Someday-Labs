@@ -73,6 +73,9 @@ interface QueueDeps {
   /** seams for evaluation/tests — default: real WebGL passes + registry */
   renderPasses?: (w: WorldState) => Promise<RenderPasses | null>;
   provider?: () => Promise<VisualProvider | null>;
+  /** contract 2 — a result is "latest" only while the hash it
+      depicts is still the entity's current appearance hash */
+  currentHash?: (entityId: string) => string;
 }
 
 const RETRYABLE = new Set(['provider_unavailable', 'provider_unauthorized', 'provider_rate_limited']);
@@ -98,9 +101,18 @@ export class ImageJobQueue {
     return parseInt(fnv1a(`seed:${entityId}`), 16);
   }
 
-  /** the newest ready image for an entity — pass it as a surface-
-      detail reference when the provider supports multiple inputs */
+  /** the newest ready image for an entity whose hash still matches
+      the current state — contract 2 keeps older results out */
   latestFor(entityId: string) { return this.latest.get(entityId); }
+
+  /** adopt a result as the entity's latest only when it depicts the
+      current state; an older-revision result stays cached under its
+      own stateHash (contract 2) */
+  private adopt(result: JobResult) {
+    const current = this.deps.currentHash?.(result.job.entityId);
+    if (current !== undefined && result.job.stateHash !== current) return;
+    this.latest.set(result.job.entityId, result);
+  }
 
   /** the job currently pending/in-flight for an entity, if any */
   jobFor(entityId: string) { return this.pending.get(entityId)?.job ?? null; }
@@ -133,7 +145,7 @@ export class ImageJobQueue {
     if (cached) {
       job.status = 'ready';
       this.deps.onJob?.(job);
-      this.latest.set(entityId, cached);
+      this.adopt(cached);
       this.deps.onResult?.(cached);
       return job;
     }
@@ -184,15 +196,14 @@ export class ImageJobQueue {
 
       // deterministic prompt — state only, never the previous image
       const prompt = `${compilePrompt(w)}\n\n${STRICT}`;
-      const prior = this.latest.get(job.entityId);
       const req = {
         world: w, prompt,
         operation: 'edit' as const,
         entityIds: job.entityIds,
         reference: canRef || canMaps ? { frame: shadedURL, key: job.stateHash } : undefined,
         controlMaps: canMaps ? { depth: await blobToDataURL(passes.depth), normal: await blobToDataURL(passes.normal), edges: await blobToDataURL(passes.edges), silhouette: await blobToDataURL(passes.silhouette), idMask: await blobToDataURL(passes.idMask), matMask: await blobToDataURL(passes.matMask), matMap: passes.meta.matMap, idMap: passes.meta.idMap } : undefined,
-        // surface-detail continuity only — geometry comes from the passes
-        surfaceRef: provider.capabilities.includes('multi-reference') && prior ? { frame: prior.url, key: prior.job.stateHash } : undefined,
+        // contract 3 — conditioning uses only passes from the current
+        // state; a previous image never feeds back into the pipeline
         seed: job.seed, tier: job.tier,
         width: 1280, height: 720, signal,
       };
@@ -238,7 +249,7 @@ export class ImageJobQueue {
       job.iou = gate.iou;
       const result: JobResult = { job, url: finalUrl, providerId: provider.id, width: 1280, height: 720, idMap: passes.meta.idMap, mask: await decodeMask(passes.idMask) };
       this.cache.set(this.key(job), result);
-      this.latest.set(job.entityId, result);
+      this.adopt(result);
       // warned results still land — flagged, never silently 'ready'
       setStatus(
         gate.status === 'fail' ? 'ready_with_warning' : 'ready',

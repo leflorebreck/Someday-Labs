@@ -7,6 +7,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import { SCHEMA_VERSION, type WorldMeta } from './worldmodel';
+import { seedDNA } from './dna';
 import type { ImaginationState } from './types';
 import { hashString } from './prng';
 import { legacyDisplayScale, spatialProblems } from './formLayout';
@@ -24,7 +25,8 @@ export function migrateWorld(w: ImaginationState): ImaginationState {
   if (w.schemaVersion && w.schemaVersion > SCHEMA_VERSION) throw new Error('This project uses a newer schema.');
   const problems = spatialProblems(w);
   if (problems.length) throw new Error(problems[0]);
-  if (w.schemaVersion === SCHEMA_VERSION && w.meta) return w;
+  if (w.schemaVersion === SCHEMA_VERSION && w.meta)
+    return w.designDNA ? w : { ...w, designDNA: seedDNA(w, { prompt: w.meta.originalIntent }) };
   // A migration must be deterministic, including old files without metadata.
   const now = 0;
   const meta: WorldMeta = w.meta ?? {
@@ -44,7 +46,11 @@ export function migrateWorld(w: ImaginationState): ImaginationState {
       ...(o.offset ? { offset: convert(o.offset) } : {}),
       ...(o.attachOffset ? { attachOffset: convert(o.attachOffset) } : {}) };
   });
-  return { ...w, schemaVersion: SCHEMA_VERSION, meta, objects };
+  const migrated = { ...w, schemaVersion: SCHEMA_VERSION, meta, objects };
+  // v3 — every world carries a Design DNA; intent fields seed from
+  // what the old file already knows, structural fields derive
+  migrated.designDNA = w.designDNA ?? seedDNA(migrated, { prompt: meta.originalIntent });
+  return migrated;
 }
 
 /** mint a fresh entity/delta id — world deltas and pack entities

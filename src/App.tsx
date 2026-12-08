@@ -30,24 +30,15 @@ function FadingImg({ url, kind, description }: { url: string; kind: Snapshot['fr
 // poster img underneath is the latest rendered snapshot (also
 // what persists into history); if WebGL is missing, the poster
 // is the view and nothing pretends otherwise.
-function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose, playback, ghost, onSelect, onPickHero, onGesture, onReturnToDesign }: { world: Snapshot['world']; poster: string | null; hero: Snapshot['hero']; heroUrl: string | null; selected: string | null; selectedId: string | null; pose: Snapshot['pose']; playback: Snapshot['playback']; ghost: Snapshot['ghostPose']; onSelect: (id: string | null) => void; onPickHero: (x: number, y: number) => void; onGesture: (intents: Intent[], label: string) => void; onReturnToDesign: () => void }) {
+function SpatialStage({ world, poster, selected, selectedId, pose, playback, ghost, onSelect, onGesture, onReturnToDesign }: { world: Snapshot['world']; poster: string | null; selected: string | null; selectedId: string | null; pose: Snapshot['pose']; playback: Snapshot['playback']; ghost: Snapshot['ghostPose']; onSelect: (id: string | null) => void; onGesture: (intents: Intent[], label: string) => void; onReturnToDesign: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<SpatialView | null>(null);
   const worldRef = useRef(world);
-  // photo hero sits on top while it's current; any interaction peeks
-  // at the live 3D underneath, then it drifts back after a beat
-  const [peeking, setPeeking] = useState(false);
-  const peekTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
-  const downAt = useRef<{ x: number; y: number; hero: boolean } | null>(null);
+  const downAt = useRef<{ x: number; y: number } | null>(null);
   const dragRef = useRef<DragBegin | null>(null);
   const [dragLabel, setDragLabel] = useState<string | null>(null);
   const [poseBlock, setPoseBlock] = useState(false);
   const selectedIdRef = useRef(selectedId);
-  const peek = () => {
-    setPeeking(true);
-    if (peekTimer.current) clearTimeout(peekTimer.current);
-    peekTimer.current = setTimeout(() => setPeeking(false), 5000);
-  };
   const frac = (e: { clientX: number; clientY: number }, el: HTMLElement) => {
     const r = el.getBoundingClientRect();
     return { fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height };
@@ -59,7 +50,7 @@ function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose
       viewRef.current = m.createSpatialView(canvasRef.current, worldRef.current);
       viewRef.current.setSelected(selectedIdRef.current);
     }).catch(() => { /* no WebGL — the poster remains the honest view */ });
-    return () => { dead = true; viewRef.current?.dispose(); viewRef.current = null; if (peekTimer.current) clearTimeout(peekTimer.current); };
+    return () => { dead = true; viewRef.current?.dispose(); viewRef.current = null; };
   }, []);
   useEffect(() => { worldRef.current = world; viewRef.current?.setWorld(world); }, [world]);
   // playback pose → live 3D every tick; the photo layer is suppressed
@@ -72,13 +63,11 @@ function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose
   const rocket = isRocketAssembly(world);
   const marbleWorld = isMarbleAssembly(world);
   const component = rocket ? world.objects.find((o) => o.id === selectedId) : undefined;
-  const showHero = !rocket && !!heroUrl && (hero === 'ready' || hero === 'stale') && !peeking && !playback;
   return (
     <div className={`stage spatial ${rocket ? 'rocket-stage' : ''}`} aria-label="Imagination view — drag to look around"
       onPointerDown={(e) => {
-        downAt.current = { x: e.clientX, y: e.clientY, hero: showHero };
+        downAt.current = { x: e.clientX, y: e.clientY };
         dragRef.current = null;
-        if (showHero) return;                          // the photo owns its clicks
         if (playback && playback.t > 0.001) {          // a recorded pose owns the transforms
           setPoseBlock(true);                          // — refuse honestly, offer the way back
           return;
@@ -96,8 +85,6 @@ function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose
       onPointerMove={(e) => {
         const d = downAt.current;
         if (!d || !(e.buttons & 1)) return;
-        const dx = e.clientX - d.x, dy = e.clientY - d.y;
-        if (dx * dx + dy * dy > 36) peek();            // real drag → live 3D shows through
         const g = dragRef.current;
         if (!g) return;
         const { fx, fy } = frac(e, e.currentTarget);
@@ -151,18 +138,11 @@ function SpatialStage({ world, poster, hero, heroUrl, selected, selectedId, pose
         const dx = e.clientX - d.x, dy = e.clientY - d.y;
         if (dx * dx + dy * dy > 36) return;        // that was a drag — orbit, not select
         const { fx, fy } = frac(e, e.currentTarget);
-        if (d.hero) onPickHero(fx, fy); else onSelect(viewRef.current?.pick(fx, fy) ?? null);
+        onSelect(viewRef.current?.pick(fx, fy) ?? null);
       }}
-      onPointerLeave={() => { viewRef.current?.cancelDrag(); dragRef.current = null; setDragLabel(null); }}
-      onWheel={peek}>
+      onPointerLeave={() => { viewRef.current?.cancelDrag(); dragRef.current = null; setDragLabel(null); }}>
       {poster && <img className="spatial-poster" src={poster} alt="" draggable={false} />}
       <canvas ref={canvasRef} className="spatial-canvas" />
-      {!rocket && heroUrl && (
-        <img className={`spatial-hero ${showHero ? 'on' : ''} ${hero === 'stale' ? 'stale' : ''}`}
-          src={heroUrl} alt={world.subject ?? 'generated view'} draggable={false} />
-      )}
-      {!rocket && hero === 'stale' && !peeking && <div className="hero-badge">a moment ago</div>}
-      {!rocket && hero === 'pending' && <div className="hero-badge pending">developing the view…</div>}
       {rocket && <div className="rocket-status">
         <strong>{playback ? 'Recorded trajectory' : 'Assembly inspection'}</strong>
         <span>{playback ? 'Exploratory 1-D model · compressed altitude · tracking camera' : 'Orbit to inspect · select a component · scroll to zoom'}</span>
@@ -374,9 +354,8 @@ export default function App() {
 
   return <main className={`app ${isRocketAssembly(w) ? 'rocket-workspace' : ''} ${empty ? 'is-empty' : 'has-thought'} ${hasImage ? 'has-image' : ''} ${snap.devOpen ? 'is-developing' : ''} ${snap.simOpen && snap.simulation?.trajectory ? 'is-flying' : ''} ${snap.alternates ? 'is-exploring' : ''} ${quiet && !typing && !surface && !snap.devOpen && !snap.alternates ? 'is-quiet' : ''}`}>
     {snap.channel === 'spatial'
-      ? <SpatialStage world={w} poster={hasImage || snap.frameKind === 'sketch' ? snap.frame : null} hero={snap.hero} heroUrl={snap.heroUrl} selected={snap.selected} selectedId={snap.selectedId} pose={snap.pose} playback={snap.playback} ghost={snap.ghostPose} onReturnToDesign={() => engine.stopSim()}
+      ? <SpatialStage world={w} poster={hasImage || snap.frameKind === 'sketch' ? snap.frame : null} selected={snap.selected} selectedId={snap.selectedId} pose={snap.pose} playback={snap.playback} ghost={snap.ghostPose} onReturnToDesign={() => engine.stopSim()}
           onSelect={(id) => engine.selectEntity(id)}
-          onPickHero={(x, y) => engine.pickHero(x, y)}
           onGesture={(intents, label) => engine.gesture(intents, label)} />
       : <Stage frame={hasImage ? snap.frame : null} kind={snap.frameKind} subject={w.subject ?? 'Your imagination'} object={w.representation === 'object' || w.representation === 'brand'} />}
     <header className="identity"><span>imagine</span>{snap.projects.length > 0 && <button onClick={() => setSurface('library')}>Return to a thought</button>}</header>
@@ -429,8 +408,23 @@ export default function App() {
     {!empty && <footer className="thought-edge">
       <button onClick={() => setSurface('memory')} disabled={!snap.versions.length}>Earlier</button>
       <button className="thought-name" onClick={() => setSurface('thought')} aria-label="About this thought">{w.subject ?? 'This thought'}<span aria-hidden="true"> ···</span></button>
+      <button onClick={() => engine.capture()}>Capture</button>
       <button onClick={() => { if (!snap.collab) engine.shareSpace(); setSurface('together'); }}>{snap.presence.length ? 'Together' : 'Share'}</button>
     </footer>}
+
+    {snap.captures.length > 0 && <details className="captures-tray">
+      <summary>Captures · {snap.captures.length}</summary>
+      <div className="captures-strip" role="list">
+        {snap.captures.map((c) => (
+          <button key={c.id} role="listitem" className={`capture ${c.current ? 'current' : 'earlier'} ${c.url ? '' : 'empty'}`}
+            disabled={!c.url} onClick={() => c.url && window.open(c.url, '_blank', 'noopener')}
+            title={c.status === 'ready' || c.status === 'ready_with_warning' ? 'Open capture' : (c.status === 'pending' ? 'Rendering…' : 'Capture unavailable')}>
+            {c.url ? <img src={c.url} alt={`Capture of revision ${c.revision}`} /> : <span className="capture-dot" aria-hidden="true" />}
+            <span className="capture-label">{c.current ? `revision ${c.revision}` : 'earlier version'}{c.status === 'pending' ? ' · rendering' : c.url ? '' : ' · unavailable'}</span>
+          </button>
+        ))}
+      </div>
+    </details>}
 
     <Alternates snap={snap} onPick={(id) => engine.chooseAlternate(id)} onClose={() => engine.dismissAlternates()} />
     {snap.devOpen && <DevPanel snap={snap} onClose={() => engine.dismissDevelopment()} onRun={(m) => engine.runAction(m)} onDecide={(v, id) => engine.decide(v, id)} />}

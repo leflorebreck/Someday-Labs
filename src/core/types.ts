@@ -364,6 +364,10 @@ export interface ImaginationState {
   /** canonical pointer into the idea doc (Object Slice) — the full
       revision graph lives in the device-local idea store */
   idea?: { ideaId: string; branchId: string; revision: number; stateHash: string };
+  /** persistent design identity (Master Directive §4.B) — seeded at
+      creation, structural fields refreshed on every applied change,
+      versioned with every revision */
+  designDNA?: import('./dna').DesignDNA;
 
   // ── world-engine sections (§3.2) — present on generated worlds;
   //    absent on object-scale ideas. Plain JSON throughout. ──
@@ -425,6 +429,8 @@ export type Intent =
   | { type: 'zoom'; direction: 'in' | 'out' }
   | { type: 'restyle'; style: string }
   | { type: 'replace'; what: string; withWhat: string }   // "actually, he goes to New York"
+  | { type: 'replace-object'; match?: string; id?: string; with: string } // "replace the chair with a stool" — same slot, new occupant
+  | { type: 'reinterpret' }                            // "try an entirely different interpretation" — fork + rebuild
   | { type: 'narrate'; text: string }                     // story beat
   | { type: 'scenario'; horizon?: string; assumption?: string; facet?: string; newBranch?: boolean }
   | { type: 'move-object'; match: string; to: string }    // "move the bar outside"

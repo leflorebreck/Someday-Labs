@@ -464,6 +464,25 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         w.corrections.push(`${what} → ${withW}`);
         break;
       }
+      case 'replace-object': {
+        // same slot, new occupant — id, transform, parent/placedOn and
+        // every inbound relationship survive; identity + geometry change.
+        // form/material are cleared so the scene re-derives the new
+        // thing by name rather than showing the old occupant's shell.
+        const o = (i.id !== undefined ? w.objects.find((x) => x.id === i.id) : null)
+          ?? (i.match ? findEntity(w, i.match)?.kind === 'object'
+              ? w.objects.find((x) => x.name === (findEntity(w, i.match!) as { name: string }).name) : null : null);
+        if (!o) break;
+        const name = i.with.replace(/^(?:a|an|the)\s+/i, '').trim();
+        const oldName = o.name;
+        delete o.form; delete o.material;
+        o.descriptors = [];
+        o.name = title(name);
+        bump(o);
+        w.narrative.events.push(`${oldName} replaced by ${o.name}`);
+        w.corrections.push(`${oldName} → ${o.name}`);
+        break;
+      }
       case 'move-object': {
         const o = w.objects.find((o) => o.name.includes(i.match) || i.match.includes(o.name));
         if (o) { o.location = i.to; bump(o); }

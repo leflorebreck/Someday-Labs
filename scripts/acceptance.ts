@@ -182,8 +182,10 @@ console.log('═══ METRIC MIGRATION + VERIFIED EXECUTION ═══');
     form: { shape: 'box', size: [2, 4, 2], position: [0, 2, 0] } }];
   const original = JSON.stringify(legacy);
   const migrated = migrateWorld(legacy);
-  ok('schema 1 offsets convert from stage units to meters', migrated.schemaVersion === 2
+  ok('schema 1 offsets convert from stage units to meters', migrated.schemaVersion === 3
     && migrated.objects[0].offset?.[0] === 2 && migrated.objects[0].spatial?.migratedDisplayScale === 0.225);
+  ok('migration gains design DNA', !!migrated.designDNA && Array.isArray(migrated.designDNA.materials)
+    && migrated.designDNA.materials.includes('aluminum') && migrated.designDNA.modifications.length === 0);
   ok('migration is immutable and idempotent', JSON.stringify(legacy) === original
     && JSON.stringify(migrateWorld(migrated)) === JSON.stringify(migrated));
   const b = formBounds(migrated, 'housing')!;
@@ -200,8 +202,9 @@ console.log('═══ METRIC MIGRATION + VERIFIED EXECUTION ═══');
   oldNode.world = legacy; // emulate an actual schema-1 file, not a fresh commit
   const { decodeProjectFile, encodeProjectFile } = await import('../src/state/projects');
   const restoredOld = decodeProjectFile(encodeProjectFile('old', legacy, oldHistory))!;
-  ok('portable migration covers every history node', restoredOld.world.schemaVersion === 2
-    && [...restoredOld.history.nodes.values()].every((n) => n.world.schemaVersion === 2 && n.world.objects[0].offset?.[0] === 2));
+  ok('portable migration covers every history node', restoredOld.world.schemaVersion === 3
+    && [...restoredOld.history.nodes.values()].every((n) => n.world.schemaVersion === 3 && n.world.objects[0].offset?.[0] === 2
+      && !!n.world.designDNA));
   const malformed = structuredClone(migrated);
   malformed.objects[0].spatial!.origin = [NaN, 0, 0];
   ok('invalid spatial coordinates reject file import', decodeProjectFile(JSON.stringify({ v: 1, world: malformed })) === null);
@@ -1668,7 +1671,7 @@ console.log('\n═══ HYBRID PIPELINE — versions, hashes, routing ═══
   q.cancelAll();
 }
 
-console.log('\n═══ HERO SLOT + ENTITY SELECTION ═══');
+console.log('\n═══ CAPTURES + ENTITY SELECTION ═══');
 {
   store.set('imagine.hybrid', '1');
   const { stateHash } = await import('../src/core/hash');
@@ -1683,35 +1686,38 @@ console.log('\n═══ HERO SLOT + ENTITY SELECTION ═══');
   eng.subscribe((s) => (snap = s));
   const w = (): WorldState => (eng as unknown as { working: WorldState }).working;
   const fakeResult = (hash: string, entityId = w().subjectId!): import('../src/state/jobs').JobResult =>
-    ({ job: { id: 'jx', entityId, entityIds: [entityId], stateVersion: 1, stateHash: hash, camera: w().camera, environment: w().environment, style: [], seed: 7, tier: 'draft', status: 'ready', createdAt: 0, conditioned: 'reference' }, url: 'data:image/png;base64,AAA', providerId: 'test', width: 4, height: 4 });
+    ({ job: { id: `jx${hash}`, entityId, entityIds: [entityId], stateVersion: 1, stateHash: hash, camera: w().camera, environment: w().environment, style: [], seed: 7, tier: 'draft', status: 'ready', createdAt: 0, conditioned: 'reference' }, url: 'data:image/png;base64,AAA', providerId: 'test', width: 4, height: 4 });
+  const caps = () => snap!.captures;
 
-  ok('no hero before any job', snap!.hero === 'none' || snap!.hero === 'unavailable');
+  ok('no captures before any job', caps().length === 0);
 
-  // a result for the CURRENT state becomes the hero
+  // a result for the CURRENT state becomes a current capture —
+  // the viewport rule: it lives in the tray, never over the canvas
   (eng as unknown as { onJobResult(r: unknown): void }).onJobResult(fakeResult(stateHash(w())));
-  ok('ready job becomes hero', snap!.hero === 'ready');
-  ok('hero carries the photo', snap!.heroUrl === 'data:image/png;base64,AAA');
+  ok('ready job lands as a capture', caps().length === 1);
+  ok('capture carries the photo', caps()[0].url === 'data:image/png;base64,AAA');
+  ok('current-state capture is marked current', caps()[0].current === true);
 
-  // a mutation moves the hash → old hero is stale, never current
+  // a mutation moves the hash → the capture stays, marked non-current
   eng.type('make it taller');
   await tick(80);
-  ok('mutation stales the hero', snap!.hero === 'stale' || snap!.hero === 'pending');
-  ok('stale photo is not current', snap!.hero === 'ready' ? snap!.heroUrl !== 'data:image/png;base64,AAA' : true);
+  ok('mutation stales the capture', caps().length === 1 && caps()[0].current === false);
 
-  // a result for a superseded state never lands as hero
+  // a result for a superseded state lands as a capture under its own
+  // revision, never as current (contract 2)
   const staleHash = 'deadbeef';
   (eng as unknown as { onJobResult(r: unknown): void }).onJobResult(fakeResult(staleHash));
-  ok('stale-hash result rejected', snap!.heroUrl !== 'data:image/png;base64,AAA' || snap!.hero !== 'ready');
+  ok('stale-hash result kept under its own revision', caps().some((c) => c.stateHash === staleHash && !c.current));
+  ok('stale capture never marked current', !caps().find((c) => c.stateHash === staleHash)!.current);
 
-  // a result for a different entity is not this subject's hero
-  const before = snap!.heroUrl;
+  // a result for a different entity produces no capture
+  const nBefore = caps().length;
   (eng as unknown as { onJobResult(r: unknown): void }).onJobResult(fakeResult(stateHash(w()), 'subject_other'));
-  ok('other entity result ignored', snap!.heroUrl === before);
+  ok('other entity result ignored', caps().length === nBefore);
 
-  // unavailable job creates no fake hero
-  (eng as unknown as { onJobUpdate(j: unknown): void }).onJobUpdate({ id: 'jq', entityId: w().subjectId, status: 'unavailable', tier: 'draft', error: 'test' });
-  ok('unavailable surfaces honestly', ['unavailable', 'stale', 'pending'].includes(snap!.hero));
-  ok('no fake url on failure', snap!.heroUrl !== 'unavailable');
+  // unavailable job records an honest empty capture
+  (eng as unknown as { onJobUpdate(j: unknown): void }).onJobUpdate({ id: 'jq', entityId: w().subjectId, stateVersion: 1, stateHash: 'x', createdAt: 0, status: 'unavailable', tier: 'final', error: 'test' });
+  ok('unavailable surfaces as an honest capture', caps().some((c) => c.id === 'jq' && c.status === 'unavailable' && c.url === null));
 
   // entity pick through the idMap — synthetic mask, two swatches
   const mask = { width: 2, height: 1, data: new Uint8ClampedArray([0x1a, 0x2b, 0x3c, 255, 0, 0, 0, 255]) } as unknown as ImageData;
@@ -1754,7 +1760,8 @@ console.log('\n═══ DIRECTION SELECTION ═══');
   ok('preview does not bump version', (w().stateVersion ?? 0) === verBefore);
   ok('preview does not change the hash', stateHash(w()) === hashBefore);
 
-  // choosing a direction queues exactly one FINAL job for it
+  // choosing a direction queues NO image job (viewport rule —
+  // generated images are captures, requested only via capture())
   const enqueued: { tier: string }[] = [];
   const real = (eng as unknown as { jobs: { enqueue(w: WorldState, t: string): unknown } }).jobs;
   (eng as unknown as { jobs: unknown }).jobs = {
@@ -1764,8 +1771,13 @@ console.log('\n═══ DIRECTION SELECTION ═══');
   const alt = snap!.alternates![0];
   eng.chooseAlternate(alt.id);
   await tick(40);
-  ok('choosing a direction queues final job', enqueued.some((e) => e.tier === 'final'));
+  ok('choosing a direction queues no image job', enqueued.length === 0);
   ok('chosen variant becomes working state', stateHash(w()) === stateHash(alt.world));
+
+  // an explicit capture request is the only path to a FINAL job
+  eng.capture();
+  await tick(10);
+  ok('capture() queues one final job', enqueued.length === 1 && enqueued[0].tier === 'final');
   store.delete('imagine.hybrid');
 }
 
@@ -3960,7 +3972,7 @@ console.log('\n═══ WORLD KERNEL — M1 canonical world model ═══');
   const legacy = { ...emptyWorld(1) } as Record<string, unknown>;
   delete legacy.schemaVersion; delete legacy.meta;
   const migrated = migrateWorld(legacy as never);
-  ok('legacy world gets schemaVersion + meta', migrated.schemaVersion === 2 && !!migrated.meta?.id);
+  ok('legacy world gets schemaVersion + meta', migrated.schemaVersion === 3 && !!migrated.meta?.id && !!migrated.designDNA);
   ok('migration is idempotent', migrateWorld(migrated).meta?.id === migrated.meta?.id);
 
   // ── prng determinism ──
@@ -6015,4 +6027,158 @@ console.log('\n═══ IDEA TEMPLATES — Phase 3 creation prompts ═══')
       headOf(d).readback);
   }
 }
+
+console.log('\n═══ MASTER PHASE 1 — operations, DNA, propagation, validation ═══');
+{
+  const { buildScene } = await import('../src/space/scene');
+  const { operationOf } = await import('../src/core/operations');
+  const { operationOfEdit } = await import('../src/idea/apply');
+  const { validateEntityResolution } = await import('../src/core/grounding');
+  const { intentDrift, refreshDNA, seedDNA } = await import('../src/core/dna');
+  const { selectDomains } = await import('../src/domains/registry');
+  const { ideaToWorld } = await import('../src/idea/compile');
+
+  // ── resize propagation — resizing a parent carries its dependents ──
+  {
+    const w: WorldState = emptyWorld(42);
+    w.subject = 'a bench'; w.subjectId = 'bench'; w.subjectKind = 'object';
+    w.objects = [
+      { id: 'bench', kind: 'object', name: 'bench', descriptors: [], material: 'wood',
+        spatial: { version: 1, units: 'm' },
+        form: { shape: 'box', size: [1.2, 0.5, 0.4], position: [0, 0.25, 0] } },
+      { id: 'mug', kind: 'object', name: 'mug', descriptors: [], placedOn: 'bench',
+        spatial: { version: 1, units: 'm' },
+        form: { shape: 'cylinder', size: [0.09, 0.1, 0.09], position: [0.2, 0, 0.05] } },
+      { id: 'lamp', kind: 'object', name: 'clip lamp', descriptors: [], parent: 'bench', attachOffset: [0.4, 0, 0.1],
+        spatial: { version: 1, units: 'm' },
+        form: { shape: 'box', size: [0.1, 0.3, 0.1], position: [0.4, 0, 0.1] } },
+      { id: 'ball', kind: 'object', name: 'ball', descriptors: [],
+        spatial: { version: 1, units: 'm' },
+        form: { shape: 'sphere', size: [0.2, 0.2, 0.2], position: [2, 0.1, 2] } },
+    ] as WorldObject[];
+    const nodeOf = (ww: WorldState, id: string) => buildScene(ww).nodes.find((n) => n.id === id)!;
+    const mugY0 = nodeOf(w, 'mug').position[1];
+    const grown = applyIntents(w, [{ type: 'dimension-metric', id: 'bench', size: [1.2, 1.0, 0.4] }]);
+    ok('resize propagates: a taller support lifts the placedOn item',
+      nodeOf(grown, 'mug').position[1] > mugY0);
+    const relX = (ww: WorldState) => nodeOf(ww, 'lamp').position[0] - nodeOf(ww, 'bench').position[0];
+    ok('resize propagates: attached member keeps its parent-local offset',
+      grown.objects.find((o) => o.id === 'lamp')!.parent === 'bench' && Math.abs(relX(grown) - relX(w)) < 1e-9);
+    const scaled = applyIntents(w, [{ type: 'resize-entity', id: 'bench', factor: 2 }]);
+    ok('resize propagates: pointer scale lifts the placedOn item',
+      scaled.objects.find((o) => o.id === 'bench')!.sizeScale === 2
+      && nodeOf(scaled, 'mug').position[1] > mugY0);
+    const side = applyIntents(w, [{ type: 'dimension-metric', id: 'ball', size: [0.4, 0.4, 0.4] }]);
+    ok('resize stays local: an unrelated resize leaves dependents untouched',
+      Math.abs(nodeOf(side, 'mug').position[1] - mugY0) < 1e-9);
+  }
+
+  // ── model-output validation — malformed never applies ──
+  ok('resolver validator accepts a clean resolution',
+    !!validateEntityResolution({ identity: 'Eiffel Tower', class: 'tower', confidence: 0.9 }));
+  for (const [n, bad] of ([
+    ['missing confidence', { identity: 'x' }],
+    ['string confidence', { identity: 'x', class: 'tower', confidence: 'high' }],
+    ['NaN confidence', { identity: 'x', class: 'tower', confidence: NaN }],
+    ['confidence > 1', { identity: 'x', class: 'tower', confidence: 1.7 }],
+    ['non-string identity', { identity: 42, class: 'tower', confidence: 0.9 }],
+    ['non-object', 'not an object'],
+    ['null', null],
+  ] as [string, unknown][]))
+    ok(`resolver validator rejects ${n}`, validateEntityResolution(bad) === null);
+  ok('interpretation filters unknown intent types without failing',
+    (validateInterpretation({ intents: [{ type: 'teleport' }] })?.intents.length ?? -1) === 0);
+  ok('interpretation rejects malformed batches', validateInterpretation({ intents: 'oops' }) === null
+    && validateInterpretation(null) === null);
+
+  // ── Design DNA — seeded at creation, stable under edits ──
+  {
+    const { createIdea, sayIdea, headOf } = await import('../src/idea/apply');
+    const { newIdea } = await import('../src/idea/templates');
+    const d = createIdea(newIdea('espresso_machine', 'acc-dna', 'main'), 'a walnut espresso machine');
+    const w0 = ideaToWorld(headOf(d).state, emptyWorld(1));
+    let dna = seedDNA(w0, { prompt: 'a walnut espresso machine', identity: 'espresso machine',
+      domains: selectDomains('a walnut espresso machine').map((x) => x.id) });
+    ok('DNA seeds intent fields at creation', dna.identity === 'espresso machine'
+      && dna.domains.includes('product_industrial') && dna.materials.some((m) => /walnut/.test(m)));
+    sayIdea(d, 'make it narrower');
+    const w1 = ideaToWorld(headOf(d).state, emptyWorld(1));
+    const dna2 = refreshDNA(dna, w1, { revision: headOf(d).revision, text: 'make it narrower' });
+    ok('edits never drift intent fields', intentDrift(dna, dna2).length === 0);
+    ok('structural fields track the world', dna2.proportions.width_m! < dna.proportions.width_m!
+      && dna2.modifications.length === 1 && dna2.modifications[0].text === 'make it narrower');
+    dna = dna2;
+  }
+
+  // ── hash-exact save / restore ──
+  {
+    const eng = new ImagineEngine();
+    eng.startFresh();
+    let snap!: any; const off = eng.subscribe((s) => (snap = s));
+    eng.type('imagine a vineyard'); await tick(1400);
+    eng.type('save this'); await tick(120);
+    const saved = Projects.listProjects().at(-1)!;
+    const eng2 = new ImagineEngine();
+    let snap2!: any; const off2 = eng2.subscribe((s) => (snap2 = s));
+    eng2.resumeProject(saved.id); await tick(60);
+    // hash-exact: canonical world identical after a save/reload round-
+    // trip (representations is a live provenance log — the restored
+    // engine keeps rendering, so it legitimately grows)
+    const strip = (w: WorldState) => { const { representations: _r, ...rest } = w as WorldState & { representations?: unknown }; return JSON.stringify(rest); };
+    ok('save → reopen is hash-exact', strip(snap2.world) === strip(saved.world)
+      && snap2.world.designDNA?.identity === snap.world.designDNA?.identity);
+    off(); off2(); eng.dispose(); eng2.dispose();
+    store.clear();
+  }
+
+  // ── the fourteen operations — each driven through the engine ──
+  {
+    const eng = new ImagineEngine();
+    eng.startFresh();
+    let snap!: any; const off = eng.subscribe((s) => (snap = s));
+    const drive = async (t: string) => { eng.type(t); await tick(1400); };
+    await drive('imagine a small café with a marble bar and a round table');   // create
+    const first = snap.world.objects[0];
+    if (first) {
+      eng.gesture([{ type: 'resize-entity', id: first.id, factor: 1.4 }], 'resize');     // resize
+      eng.gesture([{ type: 'move-entity', id: first.id, delta: [0.2, 0, 0] }], 'move');  // move
+      eng.gesture([{ type: 'duplicate-entity', id: first.id, delta: [0.2, 0, 0] }], 'duplicate'); // duplicate
+      eng.gesture([{ type: 'replace-object', id: first.id, with: 'stool' }], 'replace'); // replace
+    }
+    await drive('make the stool wooden');                             // modify
+    await drive('zoom in');                                           // inspect
+    await drive('what is this');                                      // explain
+    await drive('walk me through opening night');                     // simulate (rehearse)
+    await drive('side by side');                                      // compare
+    await drive('give me three directions');                          // branch
+    await drive('try an entirely different interpretation');          // reinterpret
+    await drive('remove the stool');                                  // delete
+    await drive('remove the zeppelin');                               // rejected — surfaces a reason
+    await drive('save this');                                         // export
+    const kinds = eng.opLog.map((o) => o.kind);
+    for (const k of ['create', 'modify', 'inspect', 'explain', 'compare', 'duplicate', 'delete',
+      'move', 'resize', 'replace', 'reinterpret', 'branch', 'simulate', 'export'] as const)
+      ok(`operation '${k}' is driven + recorded`, kinds.includes(k));
+    // committed nodes carry the recorded kind
+    const hist = (eng as unknown as { history: { nodes: Map<string, { operation?: { kind: string } }> } }).history;
+    const committed = [...hist.nodes.values()].filter((n) => n.operation);
+    ok('history commits record operation.kind', committed.length > 0
+      && committed.every((n) => typeof n.operation!.kind === 'string'));
+    // rejected intents surface a reason, never a silent drop
+    ok('invalid intents surface a rejected reason',
+      snap.rejected.some((r: { type: string; reason: string }) => r.type === 'remove-object' && typeof r.reason === 'string'));
+    off(); eng.dispose(); store.clear();
+  }
+
+  // ── operation mapping is total (tsc exhaustiveness + spot checks) ──
+  {
+    ok('operationOf maps replace-object → replace', operationOf({ type: 'replace-object', match: 'lamp', with: 'pendant' } as never) === 'replace');
+    ok('operationOf maps reinterpret → reinterpret', operationOf({ type: 'reinterpret' } as never) === 'reinterpret');
+    ok('operationOf maps alternate → branch', operationOf({ type: 'alternate', count: 3 } as never) === 'branch');
+    ok('operationOf maps save → export', operationOf({ type: 'save' } as never) === 'export');
+    ok('operationOfEdit maps swap_part → replace', operationOfEdit({ type: 'swap_part', variant: 'knob', value: 'square' }) === 'replace');
+    ok('operationOfEdit maps scale_param → resize', operationOfEdit({ type: 'scale_param', param: 'width_mm', dir: 'down', amount: 'default' }) === 'resize');
+  }
+}
+
 process.exit(failures ? 1 : 0);

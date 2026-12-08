@@ -21,6 +21,8 @@ import { TEMPLATES, newIdea, templateFor } from '../src/idea/templates.ts';
 import { createIdea, sayIdea, headOf, reopen, serialize, canonical } from '../src/idea/apply.ts';
 import { ideaToWorld } from '../src/idea/compile.ts';
 import { buildScene } from '../src/space/scene.ts';
+import { seedDNA, refreshDNA, intentDrift } from '../src/core/dna.ts';
+import { selectDomains } from '../src/domains/registry.ts';
 
 // ── golden set ───────────────────────────────────────────────
 const G = JSON.parse(readFileSync(new URL('../eval/golden/golden-set.v1.json', import.meta.url), 'utf8')) as {
@@ -191,6 +193,11 @@ if (run('identity')) {
     const d = createIdea(newIdea(seq.template as TemplateId, `eval-${seq.id}`, 'main'), seq.start);
     const tmpl = TEMPLATES[seq.template as TemplateId];
     const hashBefore: string[] = [];           // hashBefore[k] = head hash before edit k+1
+    // Design DNA threads across the sequence: seeded at creation,
+    // refreshed per edit — no intent field may ever drift
+    let dna = seedDNA(ideaToWorld(headOf(d).state, emptyWorld(1)),
+      { prompt: seq.start, identity: seq.template as string,
+        domains: selectDomains(seq.start).map((x) => x.id) });
     seq.edits.forEach((e, k) => {
       const before = headOf(d);
       hashBefore[k] = before.stateHash;
@@ -241,6 +248,15 @@ if (run('identity')) {
       const status: CheckStatus = drift.length ? 'fail' : missed.length && expect.type !== 'lock' ? 'fail' : 'pass';
       record({ suite: 'identity', id, status, failClass: drift.length ? 'drift' : missed.length && expect.type !== 'lock' ? 'wrong_target' : undefined,
         detail: `${noop ? 'no-op (already set) ' : ''}changed=[${changed.join(',')}]${drift.length ? ` DRIFT=[${drift.join(',')}]` : ''}${missed.length && expect.type !== 'lock' ? ` missed=[${missed.join(',')}]` : ''} readback="${r.readback}"` });
+      // Design DNA — intent fields are immutable under ordinary edits;
+      // only reinterpret/reseed ops may touch them
+      const dnaNext = refreshDNA(dna, ideaToWorld(after.state, emptyWorld(1)),
+        { revision: after.revision, text: e.text });
+      const idrift = intentDrift(dna, dnaNext);
+      record({ suite: 'identity', id: `${id}:dna`, status: idrift.length ? 'fail' : 'pass',
+        failClass: idrift.length ? 'drift' : undefined,
+        detail: idrift.length ? `intent drift: ${idrift.join(',')}` : 'dna intent fields stable' });
+      dna = dnaNext;
     });
     // reopen hash-match
     const re = reopen(serialize(d));

@@ -681,6 +681,23 @@ export function extractSpec(res: GroundResolution): Grounding {
  *  Returns null when no model is configured or the utterance doesn't
  *  resolve — the ordinary ladder proceeds unchanged. */
 export interface EntityResolution { identity: string | null; class: string | null; confidence: number }
+
+/** schema check on the resolver's model output — malformed output is
+    treated exactly like provider-unavailable: resolveEntity returns
+    null and the ladder proceeds; nothing is partially applied. */
+export function validateEntityResolution(raw: unknown): EntityResolution | null {
+  if (!raw || typeof raw !== 'object') return null;
+  const o = raw as Record<string, unknown>;
+  const strOrNull = (v: unknown, max = 200) =>
+    v === null || v === undefined ? null : typeof v === 'string' && v.trim().length <= max ? v.trim() : undefined;
+  const identity = strOrNull(o.identity);
+  const klass = strOrNull(o.class, 80);
+  const conf = o.confidence;
+  if (identity === undefined || klass === undefined) return null;
+  if (typeof conf !== 'number' || !Number.isFinite(conf) || conf < 0 || conf > 1) return null;
+  return { identity, class: klass, confidence: conf };
+}
+
 export async function resolveEntity(text: string, w: WorldState): Promise<{ query: string; explicit: boolean; via: string } | null> {
   if (/\bimagine freely\b/i.test(text) || w.grounding?.mode === 'free') return null;
   if (w.subject) return null;                       // the resolver only opens worlds
@@ -690,7 +707,8 @@ export async function resolveEntity(text: string, w: WorldState): Promise<{ quer
     const r = await fetch('/api/imagine/resolve', { method: 'POST', headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ utterance: text }), signal: AbortSignal.timeout(20000) });
     if (!r.ok) return null;
-    const res = await r.json() as EntityResolution;
+    const res = validateEntityResolution(await r.json());
+    if (!res) return null;                          // malformed output = provider unavailable
     // a named instance resolves by identity; a generic real-world class
     // (a viking longship, a golden retriever) still grounds — the span
     // ladder finds the class entity and class-typical dims fill the rest

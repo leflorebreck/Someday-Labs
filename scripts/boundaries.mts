@@ -26,8 +26,8 @@ const LAYERS: Record<string, string[]> = {
   optimize: ['core', 'sim'],
   motion: ['core', 'construct'],
   space: ['core', 'construct', 'motion'],
-  state: ['core', 'develop', 'sim', 'construct', 'generation', 'motion', 'space', 'speech', 'collab', 'validation', 'optimize', 'idea'],
-  shell: ['core', 'state', 'sim', 'space', 'speech', 'collab', 'generation', 'world', 'accuracy', 'idea'],
+  state: ['core', 'develop', 'sim', 'construct', 'generation', 'motion', 'space', 'speech', 'collab', 'validation', 'optimize', 'idea', 'domains'],
+  shell: ['core', 'state', 'sim', 'space', 'speech', 'collab', 'generation', 'world', 'accuracy', 'idea', 'domains'],
   // world-engine layers (M3+): generators are pure over core
   world: ['core', 'avatar', 'space'],   // the renderer drives the pure avatar controller + reuses the entity→mesh factory for placed objects
   avatar: ['core'],
@@ -35,6 +35,7 @@ const LAYERS: Record<string, string[]> = {
   packs: ['core', 'world'],
   accuracy: ['core', 'space'],
   idea: ['core'],               // Object Slice idea state + edit grammar — pure, no DOM, no view   // measurement harness — consumes canonical types + the real mesh factory, pure/deterministic, no DOM
+  domains: ['core', 'idea'],    // DomainRegistry — domain intelligence modules, pure
   sdk: ['core', 'state'],
   app: ['core', 'state', 'sim', 'space', 'speech', 'collab', 'generation', 'shell', 'develop', 'motion', 'validation'],
 };

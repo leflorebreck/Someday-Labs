@@ -36,7 +36,7 @@ Hard separation: **intent → world state → visualization → interaction**.
 
 | Layer | File | Role |
 |---|---|---|
-| Types | `src/core/types.ts` | `ImaginationState` — THE canonical object (`representation`, `facet`, `corrections`, `direction`, `product`, `participants`, `development`); `WorldState` is a legacy alias. `Intent` (40 kinds) |
+| Types | `src/core/types.ts`, `src/core/dna.ts`, `src/core/operations.ts` | `ImaginationState` — THE canonical object (`representation`, `facet`, `corrections`, `direction`, `product`, `participants`, `development`); `WorldState` is a legacy alias. `Intent` (62 kinds) — every kind maps to one of the 14 `OperationKind`s in `src/core/operations.ts` |
 | Development | `src/develop/analyze.ts`, `src/develop/types.ts` | `analyzeMaterialization(imagination, focus?)` → goal → requirements → actions → dependencies → decisions → blockers → capabilities → providers → next-action. Category inferred, requirements traceable to entity ids, branch-scoped. Canonical type `MaterializationState` (DevelopmentState alias). |
 | Action engine | `src/develop/registry.ts`, `src/develop/providers/` | `ProviderRegistry` — register/get/findByCapability. Only real provider: `imagine-drafts` (internal spec/document drafting — produces outputs that flow back onto entities via `spec`). Everything external is `not_connected`, never faked. `run-action` intent executes ready internal actions or reports honest status. |
 | Interpreter | `src/core/interpreter.ts` | utterance → `Intent[]` + `scope` (protected facets). Rule-based; world-aware referent resolution via `findEntity()` |

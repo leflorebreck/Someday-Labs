@@ -150,7 +150,7 @@ if (run('understanding')) {
       system: judge.system,
       user: judge.user.replace('{{prompt}}', p.text).replace('{{parts}}', p.requiredParts.join(', ')),
       images: [{ data: b64, mimeType: mime }],
-      jsonMode: true, temperature: 0, lane: 'EVAL', env,
+      jsonMode: true, maxTokens: 4096, temperature: 0, lane: 'EVAL', env,
     });
     await new Promise((r) => setTimeout(r, 1500)); // free-tier RPM spacing
     let res = await ask();
@@ -168,7 +168,15 @@ if (run('understanding')) {
       continue;
     }
     let verdict: { object_name?: string; recognizable?: boolean; visible_parts?: string[]; reason?: string } = {};
-    try { verdict = JSON.parse(res.text); } catch { /* jsonMode should hold; treat as fail below */ }
+    try {
+      const t = res.text.trim();
+      const obj = t.startsWith('{') ? t : t.slice(t.indexOf('{'), t.lastIndexOf('}') + 1);
+      verdict = JSON.parse(obj);
+    } catch {
+      const rec = res.text.match(/"recognizable"\s*:\s*(true|false)/);
+      const nam = res.text.match(/"object_name"\s*:\s*"([^"]*)"/);
+      if (rec) verdict = { recognizable: rec[1] === 'true', object_name: nam?.[1] };
+    }
     record({
       suite: 'understanding', id: p.id,
       status: verdict.recognizable === true ? 'pass' : 'fail',

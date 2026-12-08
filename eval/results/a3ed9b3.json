@@ -1,0 +1,514 @@
+{
+  "commit": "a3ed9b3",
+  "date": "2026-12-08",
+  "quick": false,
+  "counts": {
+    "pass": 19,
+    "fail": 11,
+    "not_measurable": 0,
+    "not_run": 0,
+    "not_run_quota": 0
+  },
+  "taxonomy": [
+    {
+      "class": "not_recognizable",
+      "count": 11
+    }
+  ],
+  "checks": [
+    {
+      "suite": "understanding",
+      "id": "esp-1",
+      "status": "fail",
+      "failClass": "not_recognizable",
+      "detail": "abstract machine | recognizable=false | parts=[body,drip_tray,gauge] | Shape is too primitive.",
+      "raw": {
+        "object_name": "abstract machine",
+        "recognizable": false,
+        "visible_parts": [
+          "body",
+          "drip_tray",
+          "gauge"
+        ],
+        "reason": "Shape is too primitive."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "esp-2",
+      "status": "pass",
+      "detail": "espresso machine | recognizable=true | parts=[body,group_head,knob] | It shows the basic shape and knobs of an espresso machine.",
+      "raw": {
+        "object_name": "espresso machine",
+        "recognizable": true,
+        "visible_parts": [
+          "body",
+          "group_head",
+          "knob"
+        ],
+        "reason": "It shows the basic shape and knobs of an espresso machine."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "esp-3",
+      "status": "pass",
+      "detail": "espresso maker | recognizable=true | parts=[body,drip_tray] | The basic form matches a minimal espresso maker, though it lacks a distinct portafilter handle.",
+      "raw": {
+        "object_name": "espresso maker",
+        "recognizable": true,
+        "visible_parts": [
+          "body",
+          "drip_tray"
+        ],
+        "reason": "The basic form matches a minimal espresso maker, though it lacks a distinct portafilter handle."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "esp-4",
+      "status": "fail",
+      "failClass": "not_recognizable",
+      "detail": "espresso machine | recognizable=false | parts=[body,steam_wand] | The object is a basic box lacking a distinct water tank.",
+      "raw": {
+        "object_name": "espresso machine",
+        "recognizable": false,
+        "visible_parts": [
+          "body",
+          "steam_wand"
+        ],
+        "reason": "The object is a basic box lacking a distinct water tank."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "esp-5",
+      "status": "fail",
+      "failClass": "not_recognizable",
+      "detail": "metal box | recognizable=false | parts=[body] | It is a basic box with floating shapes, lacking clear espresso machine structure.",
+      "raw": {
+        "object_name": "metal box",
+        "recognizable": false,
+        "visible_parts": [
+          "body"
+        ],
+        "reason": "It is a basic box with floating shapes, lacking clear espresso machine structure."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "ket-1",
+      "status": "fail",
+      "failClass": "not_recognizable",
+      "detail": "electric kettle | recognizable=false | parts=[body,spout,handle,base] | It lacks a gooseneck spout.",
+      "raw": {
+        "object_name": "electric kettle",
+        "recognizable": false,
+        "visible_parts": [
+          "body",
+          "spout",
+          "handle",
+          "base"
+        ],
+        "reason": "It lacks a gooseneck spout."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "ket-2",
+      "status": "pass",
+      "detail": "kettle | recognizable=true | parts=[body,handle,base] | It resembles a metallic kettle, though the requested window is unclear.",
+      "raw": {
+        "object_name": "kettle",
+        "recognizable": true,
+        "visible_parts": [
+          "body",
+          "handle",
+          "base"
+        ],
+        "reason": "It resembles a metallic kettle, though the requested window is unclear."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "ket-3",
+      "status": "pass",
+      "detail": "kettle | recognizable=true | parts=[body,handle] | The object is a green kettle, but it lacks a spout and a distinct lid.",
+      "raw": {
+        "object_name": "kettle",
+        "recognizable": true,
+        "visible_parts": [
+          "body",
+          "handle"
+        ],
+        "reason": "The object is a green kettle, but it lacks a spout and a distinct lid."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "ket-4",
+      "status": "pass",
+      "detail": "electric kettle | recognizable=true | parts=[body,handle,base,indicator] | The render shows a kettle on a black base with a visible indicator.",
+      "raw": {
+        "object_name": "electric kettle",
+        "recognizable": true,
+        "visible_parts": [
+          "body",
+          "handle",
+          "base",
+          "indicator"
+        ],
+        "reason": "The render shows a kettle on a black base with a visible indicator."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "ket-5",
+      "status": "fail",
+      "failClass": "not_recognizable",
+      "detail": "electric kettle | recognizable=false | parts=[body,handle,base] | It lacks a spout and has two handles.",
+      "raw": {
+        "object_name": "electric kettle",
+        "recognizable": false,
+        "visible_parts": [
+          "body",
+          "handle",
+          "base"
+        ],
+        "reason": "It lacks a spout and has two handles."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "toa-1",
+      "status": "pass",
+      "detail": "toaster | recognizable=true | parts=[body,slot,lever] | The rectangular shape features top slots and a black side lever.",
+      "raw": {
+        "object_name": "toaster",
+        "recognizable": true,
+        "visible_parts": [
+          "body",
+          "slot",
+          "lever"
+        ],
+        "reason": "The rectangular shape features top slots and a black side lever."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "toa-2",
+      "status": "fail",
+      "failClass": "not_recognizable",
+      "detail": "red block | recognizable=false | parts=[body] | It appears as a simple red box without distinct toaster slots or a lever.",
+      "raw": {
+        "object_name": "red block",
+        "recognizable": false,
+        "visible_parts": [
+          "body"
+        ],
+        "reason": "It appears as a simple red box without distinct toaster slots or a lever."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "toa-3",
+      "status": "fail",
+      "failClass": "not_recognizable",
+      "detail": "toaster shell | recognizable=false | parts=[body] | It shows a metal body with holes, missing the requested dial and lever.",
+      "raw": {
+        "object_name": "toaster shell",
+        "recognizable": false,
+        "visible_parts": [
+          "body"
+        ],
+        "reason": "It shows a metal body with holes, missing the requested dial and lever."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "toa-4",
+      "status": "pass",
+      "detail": "toaster | recognizable=true | parts=[body,slot] | It resembles a basic toaster with a body and top slots, though no crumb tray is visible.",
+      "raw": {
+        "object_name": "toaster",
+        "recognizable": true,
+        "visible_parts": [
+          "body",
+          "slot"
+        ],
+        "reason": "It resembles a basic toaster with a body and top slots, though no crumb tray is visible."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "toa-5",
+      "status": "pass",
+      "detail": "white toaster | recognizable=true | parts=[body,slot,dial] | It is a white rectangular object with top slots and a side dial.",
+      "raw": {
+        "object_name": "white toaster",
+        "recognizable": true,
+        "visible_parts": [
+          "body",
+          "slot",
+          "dial"
+        ],
+        "reason": "It is a white rectangular object with top slots and a side dial."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "ble-1",
+      "status": "pass",
+      "detail": "blender | recognizable=true | parts=[base,jar,lid,dial] | The object has a base, jar, lid, and dial, making it recognizable as a blender.",
+      "raw": {
+        "object_name": "blender",
+        "recognizable": true,
+        "visible_parts": [
+          "base",
+          "jar",
+          "lid",
+          "dial"
+        ],
+        "reason": "The object has a base, jar, lid, and dial, making it recognizable as a blender."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "ble-2",
+      "status": "pass",
+      "detail": "personal blender | recognizable=true | parts=[base,jar] | The object is a personal blender with a frosted cup.",
+      "raw": {
+        "object_name": "personal blender",
+        "recognizable": true,
+        "visible_parts": [
+          "base",
+          "jar"
+        ],
+        "reason": "The object is a personal blender with a frosted cup."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "ble-3",
+      "status": "pass",
+      "detail": "blender | recognizable=true | parts=[base,jar,lid,dial] | It shows a blender form with a black base and control dial.",
+      "raw": {
+        "object_name": "blender",
+        "recognizable": true,
+        "visible_parts": [
+          "base",
+          "jar",
+          "lid",
+          "dial"
+        ],
+        "reason": "It shows a blender form with a black base and control dial."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "ble-4",
+      "status": "fail",
+      "failClass": "not_recognizable",
+      "detail": "blender | recognizable=false | parts=[base,jar,lid,tamper] | It is a blender, but the jar is round instead of square.",
+      "raw": {
+        "object_name": "blender",
+        "recognizable": false,
+        "visible_parts": [
+          "base",
+          "jar",
+          "lid",
+          "tamper"
+        ],
+        "reason": "It is a blender, but the jar is round instead of square."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "ble-5",
+      "status": "pass",
+      "detail": "blender | recognizable=true | parts=[base,jar,lid,buttons] | The render shows a yellow blender with a jar, lid, and front buttons.",
+      "raw": {
+        "object_name": "blender",
+        "recognizable": true,
+        "visible_parts": [
+          "base",
+          "jar",
+          "lid",
+          "buttons"
+        ],
+        "reason": "The render shows a yellow blender with a jar, lid, and front buttons."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "mix-1",
+      "status": "pass",
+      "detail": "stand mixer | recognizable=true | parts=[base,column,head,bowl,attachment] | It has the basic structural components of a stand mixer.",
+      "raw": {
+        "object_name": "stand mixer",
+        "recognizable": true,
+        "visible_parts": [
+          "base",
+          "column",
+          "head",
+          "bowl",
+          "attachment"
+        ],
+        "reason": "It has the basic structural components of a stand mixer."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "mix-2",
+      "status": "pass",
+      "detail": "stand mixer | recognizable=true | parts=[base,head,bowl] | It shows a basic stand mixer form with a black frame and clear bowl.",
+      "raw": {
+        "object_name": "stand mixer",
+        "recognizable": true,
+        "visible_parts": [
+          "base",
+          "head",
+          "bowl"
+        ],
+        "reason": "It shows a basic stand mixer form with a black frame and clear bowl."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "mix-3",
+      "status": "fail",
+      "failClass": "not_recognizable",
+      "detail": "stand mixer | recognizable=false | parts=[head,bowl,attachment] | The model represents a stand mixer with a bowl and attachment, but lacks the requested speed lever.",
+      "raw": {
+        "object_name": "stand mixer",
+        "recognizable": false,
+        "visible_parts": [
+          "head",
+          "bowl",
+          "attachment"
+        ],
+        "reason": "The model represents a stand mixer with a bowl and attachment, but lacks the requested speed lever."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "mix-4",
+      "status": "pass",
+      "detail": "stand mixer | recognizable=true | parts=[base,head,bowl] | The image shows a simplified stand mixer with a cream body and copper bowl.",
+      "raw": {
+        "object_name": "stand mixer",
+        "recognizable": true,
+        "visible_parts": [
+          "base",
+          "head",
+          "bowl"
+        ],
+        "reason": "The image shows a simplified stand mixer with a cream body and copper bowl."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "mix-5",
+      "status": "fail",
+      "failClass": "not_recognizable",
+      "detail": "abstract stand mixer | recognizable=false | parts=[base,column,head,bowl] | The form is too abstract and lacks a bowl-lift mechanism.",
+      "raw": {
+        "object_name": "abstract stand mixer",
+        "recognizable": false,
+        "visible_parts": [
+          "base",
+          "column",
+          "head",
+          "bowl"
+        ],
+        "reason": "The form is too abstract and lacks a bowl-lift mechanism."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "gri-1",
+      "status": "pass",
+      "detail": "coffee grinder | recognizable=true | parts=[body,hopper,dial,catch_cup] | The render displays a black machine with a top container and bottom cup, resembling a coffee grinder.",
+      "raw": {
+        "object_name": "coffee grinder",
+        "recognizable": true,
+        "visible_parts": [
+          "body",
+          "hopper",
+          "dial",
+          "catch_cup"
+        ],
+        "reason": "The render displays a black machine with a top container and bottom cup, resembling a coffee grinder."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "gri-2",
+      "status": "pass",
+      "detail": "coffee grinder | recognizable=true | parts=[body,hopper,lid] | The object is a coffee grinder with a visible body, hopper, and lid.",
+      "raw": {
+        "object_name": "coffee grinder",
+        "recognizable": true,
+        "visible_parts": [
+          "body",
+          "hopper",
+          "lid"
+        ],
+        "reason": "The object is a coffee grinder with a visible body, hopper, and lid."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "gri-3",
+      "status": "pass",
+      "detail": "Coffee grinder | recognizable=true | parts=[body,dial,catch_cup] | The render shows a grinder with a front dial and a catch cup.",
+      "raw": {
+        "object_name": "Coffee grinder",
+        "recognizable": true,
+        "visible_parts": [
+          "body",
+          "dial",
+          "catch_cup"
+        ],
+        "reason": "The render shows a grinder with a front dial and a catch cup."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "gri-4",
+      "status": "pass",
+      "detail": "coffee grinder | recognizable=true | parts=[body,dial,catch_cup] | The white machine has a dial and catch cup without a hopper, matching the request.",
+      "raw": {
+        "object_name": "coffee grinder",
+        "recognizable": true,
+        "visible_parts": [
+          "body",
+          "dial",
+          "catch_cup"
+        ],
+        "reason": "The white machine has a dial and catch cup without a hopper, matching the request."
+      }
+    },
+    {
+      "suite": "understanding",
+      "id": "gri-5",
+      "status": "fail",
+      "failClass": "not_recognizable",
+      "detail": "coffee grinder | recognizable=false | parts=[body,hopper] | It lacks a commercial shape and a clear portafilter holder.",
+      "raw": {
+        "object_name": "coffee grinder",
+        "recognizable": false,
+        "visible_parts": [
+          "body",
+          "hopper"
+        ],
+        "reason": "It lacks a commercial shape and a clear portafilter holder."
+      }
+    }
+  ],
+  "judge": {
+    "model": "gemini-3.1-pro-preview",
+    "status": "judge uncalibrated",
+    "calls": 30
+  }
+}

@@ -44,7 +44,15 @@ const objectOf = (w: WorldState, id?: string, match?: string): WorldObject | nul
 /** can the pointer pick this thing up and put it down? */
 export function canMove(w: WorldState, id?: string, match?: string): boolean {
   const o = objectOf(w, id, match);
-  return !!o && !SYNCED.test(o.name);
+  if (!o) return false;
+  if (o.id.startsWith('idea-')) {
+    // idea parts are param-derived — a move is honest only where a param
+    // owns the position (stamped `moveParam` at compile: a wheel sliding
+    // along the ground is a wheelbase edit). Everything else refuses:
+    // the slide would be a lie the next compile erases.
+    return !!o.moveParam;
+  }
+  return !SYNCED.test(o.name);
 }
 
 /** can these two form a structural attach? The CHILD must be free

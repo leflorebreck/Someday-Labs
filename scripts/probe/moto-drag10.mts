@@ -1,0 +1,26 @@
+import { chromium } from '@playwright/test';
+import { existsSync } from 'node:fs';
+const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'], ...(existsSync(chrome) ? { executablePath: chrome } : {}) });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+page.on('pageerror', (e) => console.log('ERR:', e.message));
+await page.route(/pollinations\.ai|googleapis\.com|generativelanguage/, (r) => r.fulfill({ status: 503, body: '{}' }));
+await page.goto('http://localhost:5199/play?idea=' + encodeURIComponent('create a motorcycle'));
+await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 30000 });
+await page.waitForTimeout(2600);
+const dump = `(() => {
+  const all = JSON.parse(localStorage.getItem('someday.ideas.v1'));
+  const doc = typeof all[Object.keys(all)[0]] === 'string' ? JSON.parse(all[Object.keys(all)[0]]) : all[Object.keys(all)[0]];
+  return JSON.stringify({ head: doc.head, revs: doc.revisions.filter(r=>r.branchId==='main').map(r => ({ rev: r.revision, hash: r.stateHash, wb: r.state?.params?.wheelbase_mm, edit: r.edit?.type + ':' + (r.edit?.param ?? ''), readback: (r.readback ?? '').slice(0,64) })) });
+})()`;
+console.log('BEFORE:', await page.evaluate(dump));
+const box = (await page.locator('canvas').first().boundingBox())!;
+const x = box.x + box.width * 0.65, y = box.y + box.height * 0.5;
+await page.mouse.move(x, y); await page.mouse.down();
+await page.mouse.move(x + 110, y, { steps: 10 });
+await page.mouse.up();
+await page.waitForTimeout(2400);
+console.log('AFTER:', await page.evaluate(dump));
+const w = await page.evaluate(`(() => { const e = window.__imagine.engine; return { fw: e["working"].objects.find(o=>o.id==='idea-front_wheel')?.form?.position, rw: e["working"].objects.find(o=>o.id==='idea-rear_wheel')?.form?.position }; })()`);
+console.log('world:', JSON.stringify(w));
+await browser.close();

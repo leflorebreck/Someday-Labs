@@ -53,6 +53,18 @@ export function applyEdit(s: IdeaState, e: Edit): { state?: IdeaState; outcome: 
       return { state: n, outcome: { ok: true, edit: e, confidence: 0.9, clamped,
         readback: `${word} by ${pct}%, now ${v} mm${clamped ? ` (clamped to the ${t.label}'s ${e.dir === 'up' ? 'max' : 'min'})` : ''}` } };
     }
+    case 'set_param': {
+      const def = t.params.find((p) => p.id === e.param);
+      if (!def) return reject(`${e.param} is not a ${t.label} parameter`);
+      if (isLocked(s, `param:${e.param}`)) return reject(`${e.param.replace('_mm', '')} is locked`);
+      const v = Math.round(Math.min(def.max, Math.max(def.min, e.value)));
+      const clamped = v !== Math.round(e.value);
+      if (v === s.params[e.param]) return reject(`${e.param.replace(/_mm$/, '').replace(/_/g, ' ')} is already ${v} mm`);
+      n.params[e.param] = v;
+      const name = e.param.replace(/_mm$/, '').replace(/_/g, ' ');
+      return { state: n, outcome: { ok: true, edit: e, confidence: 0.95, clamped,
+        readback: `${name[0].toUpperCase()}${name.slice(1)} ${s.params[e.param]} → ${v} mm${clamped ? ` (clamped to the ${t.label}'s ${e.value > v ? 'max' : 'min'})` : ''}` } };
+    }
     case 'set_material': {
       const id = e.target.replace(/^(part|group):/, '');
       const ids = t.groups[id] ?? [id];
@@ -242,6 +254,24 @@ export function sayIdea(d: IdeaDoc, text: string): SayResult {
   return { outcomes, records: [rec], readback: it.alternate ? `${readback} · or: ${it.alternate}` : readback, confidence: it.confidence, unsupported: it.unsupported, alternate: it.alternate };
 }
 
+/** pre-typed edits → validated, atomic apply + one revision record.
+    The gesture path: a released drag carries typed set_param edits, no
+    text to re-parse. Same validation, same record contract as sayIdea. */
+export function applyEdits(d: IdeaDoc, edits: Edit[], sourceText: string, label?: string): SayResult {
+  let s = headOf(d).state;
+  const outcomes: EditOutcome[] = [];
+  for (const e of edits) {
+    const r = applyEdit(s, e);
+    outcomes.push(r.outcome);
+    if (!r.state) return { outcomes, records: [], readback: r.outcome.readback, confidence: 1 };
+    s = r.state;
+  }
+  const readback = label ?? outcomes.map((o) => o.readback).join('; ');
+  const rec = append(d, s, edits[0], sourceText, readback);
+  if (edits.length > 1) (rec as RevisionRecord & { edits?: Edit[] }).edits = edits;
+  return { outcomes, records: [rec], readback, confidence: 0.95 };
+}
+
 /** revert: new revision whose content equals the target (hash-exact).
     `to`: revision number | 'before' (one back) | a word matched
     against earlier readbacks ("the glossy one"). */
@@ -354,7 +384,7 @@ export function reinterpretIdea(d: IdeaDoc, sourceText: string): RevisionRecord 
     Edit type without a mapping fails tsc. */
 export function operationOfEdit(e: Edit): OperationKind {
   switch (e.type) {
-    case 'scale_param': return 'resize';
+    case 'scale_param': case 'set_param': return 'resize';
     case 'set_material': case 'set_setting': case 'set_style': case 'lock': case 'unlock': return 'modify';
     case 'set_camera': return 'inspect';
     case 'swap_part': return 'replace';

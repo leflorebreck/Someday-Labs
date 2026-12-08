@@ -209,7 +209,7 @@ const SPECS: Record<DomainId, DomainSpec> = {
     representations: ['3d', 'parametric', 'technical', 'image'],
     simulations: ['vehicle', 'generic'],
     evaluation: ['range', 'efficiency', 'safety rating'],
-    precision: { catalog: ['bicycle', 'helmet'], construct: ['vehicle'] },
+    precision: { catalog: ['bicycle', 'helmet'], construct: ['vehicle'], templates: ['motorcycle'] },
   },
   fashion_apparel: {
     label: 'Fashion & Apparel',

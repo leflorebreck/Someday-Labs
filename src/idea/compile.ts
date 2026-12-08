@@ -8,7 +8,7 @@
 import type { WorldState, WorldObject, ComponentForm, ShotType } from '../core/types.ts';
 import type { IdeaState, Part } from './types.ts';
 import { MATERIALS, SURFACES, BACKDROPS } from './types.ts';
-import { TEMPLATES } from './templates.ts';
+import { TEMPLATES, moveParamFor } from './templates.ts';
 
 // pos: center of the part in meters (lathe: profile base; tube: node origin)
 interface Spec {
@@ -46,25 +46,30 @@ function buildNodes(idea: IdeaState, W: number, H: number, D: number): Node[] {
       const gx = v.groups === '2' ? [-0.21 * W, 0.21 * W] : [0];
       add('body', { shape: 'box', size: [0.9 * W, 0.84 * H, 0.78 * D], pos: [0, 0.44 * H, -0.04 * D], bevel: 0.018 });
       add('cup_tray', { shape: 'box', size: [0.82 * W, 0.025 * H, 0.66 * D], pos: [0, 0.875 * H, -0.04 * D], bevel: 0.006 });
-      add('drip_tray', { shape: 'box', size: [0.72 * W, 0.035 * H, 0.42 * D], pos: [0, 0.04 * H, 0.3 * D], bevel: 0.004 });
-      add('water_tank', { shape: 'box', size: [0.76 * W, 0.4 * H, 0.14 * D], pos: [0, 0.6 * H, -0.39 * D], bevel: 0.008 });
-      add('gauge', { shape: 'cylinder', size: [0.12 * W, 0.02 * H, 0.12 * W], pos: [-0.16 * W, 0.78 * H, 0.365 * D], rotate: FACE });
+      add('drip_tray', { shape: 'box', size: [0.74 * W, 0.045 * H, 0.5 * D], pos: [0, 0.05 * H, 0.32 * D], bevel: 0.004 });
+      // the tank reads — it rises past the body top and behind the back
+      // face, frosted so the water level is suggested, not invented
+      add('water_tank', { shape: 'box', size: [0.68 * W, 0.52 * H, 0.16 * D], pos: [0, 0.64 * H, -0.4 * D], bevel: 0.01 });
+      add('gauge', { shape: 'cylinder', size: [0.14 * W, 0.025 * H, 0.14 * W], pos: [-0.16 * W, 0.8 * H, 0.355 * D], rotate: FACE });
       const knobShape = v.knob === 'square' ? 'box' : 'cylinder';
       add('knob', knobShape === 'cylinder'
-        ? { shape: 'cylinder', size: [0.07 * W, 0.03 * H, 0.07 * W], pos: [0.16 * W, 0.78 * H, 0.365 * D], rotate: FACE }
-        : { shape: 'box', size: [0.07 * W, 0.07 * W, 0.03 * D], pos: [0.16 * W, 0.78 * H, 0.365 * D], bevel: 0.004 });
-      add('steam_wand', { shape: 'tube', size: [0.018, 0.018, 0.018], pos: [0, 0, 0], path: [
-        [0.4 * W, 0.68 * H, 0.28 * D], [0.46 * W, 0.45 * H, 0.36 * D], [0.49 * W, 0.22 * H, 0.32 * D],
+        ? { shape: 'cylinder', size: [0.08 * W, 0.035 * H, 0.08 * W], pos: [0.16 * W, 0.8 * H, 0.355 * D], rotate: FACE }
+        : { shape: 'box', size: [0.08 * W, 0.08 * W, 0.035 * D], pos: [0.16 * W, 0.8 * H, 0.355 * D], bevel: 0.004 });
+      add('steam_wand', { shape: 'tube', size: [0.024, 0.024, 0.024], pos: [0, 0, 0], path: [
+        [0.42 * W, 0.62 * H, 0.3 * D], [0.5 * W, 0.4 * H, 0.4 * D], [0.52 * W, 0.18 * H, 0.36 * D],
       ] });
       gx.forEach((x, i) => {
         const suf = i === 0 ? '' : `-${i + 1}`;
         const gh = idea.parts.find((p) => p.id === 'group_head')!;
         const pf = idea.parts.find((p) => p.id === 'portafilter')!;
         const ph = idea.parts.find((p) => p.id === 'portafilter_handle')!;
-        const headSpec: Spec = { shape: 'cylinder', size: [0.18 * W, 0.08 * H, 0.18 * W], pos: [x, 0.4 * H, 0.4 * D] };
-        const pfSpec: Spec = { shape: 'cylinder', size: [0.15 * W, 0.035 * H, 0.15 * W], pos: [x, 0.315 * H, 0.46 * D] };
-        const handleSpec: Spec = { shape: 'tube', size: [0.032, 0.032, 0.032], pos: [0, 0, 0], path: [
-          [0.02 * W, 0, 0.07 * W], [0.05 * W, -0.03 * W, 0.22 * W], [0.1 * W, -0.08 * W, 0.38 * W],
+        // group head: a chrome block on the front face — the thing the
+        // portafilter locks into. It protrudes past the face so the
+        // silhouette reads, and the portafilter hangs just beneath it.
+        const headSpec: Spec = { shape: 'box', size: [0.2 * W, 0.11 * H, 0.14 * D], pos: [x, 0.56 * H, 0.36 * D], bevel: 0.006 };
+        const pfSpec: Spec = { shape: 'cylinder', size: [0.17 * W, 0.04 * H, 0.17 * W], pos: [x, 0.465 * H, 0.38 * D] };
+        const handleSpec: Spec = { shape: 'tube', size: [0.03, 0.03, 0.03], pos: [x, 0.465 * H, 0.38 * D], path: [
+          [0.02 * W, 0, 0.06 * W], [0.06 * W, -0.03 * W, 0.2 * W], [0.12 * W, -0.06 * W, 0.34 * W],
         ] };
         if (i === 0) {
           if (partVisible(idea, gh)) n.push({ id: 'group_head', role: gh.role, part: gh, spec: headSpec });
@@ -92,13 +97,15 @@ function buildNodes(idea: IdeaState, W: number, H: number, D: number): Node[] {
         [-0.36 * W, 0.85 * H, 0], [-0.5 * W, 0.8 * H, 0], [-0.55 * W, 0.55 * H, 0], [-0.55 * W, 0.32 * H, 0], [-0.4 * W, 0.22 * H, 0],
       ] });
       if (v.spout === 'gooseneck')
-        add('spout', { shape: 'tube', size: [0.018, 0.018, 0.018], pos: [0, 0, 0], path: [
-          [0.36 * W, 0.18 * H, 0], [0.5 * W, 0.22 * H, 0], [0.56 * W, 0.42 * H, 0], [0.53 * W, 0.62 * H, 0], [0.44 * W, 0.72 * H, 0],
+        add('spout', { shape: 'tube', size: [0.024, 0.024, 0.024], pos: [0, 0, 0], path: [
+          [0.36 * W, 0.16 * H, 0], [0.56 * W, 0.2 * H, 0], [0.68 * W, 0.42 * H, 0], [0.64 * W, 0.7 * H, 0], [0.48 * W, 0.8 * H, 0],
         ] });
       else
-        add('spout', { shape: 'lathe', pos: [0.55 * W, 0.35 * H, 0], rotate: [0, 0, -0.9], profile: [
-          [0.09 * W, 0], [0.1 * W, 0.02 * H], [0.05 * W, 0.2 * H], [0.02 * W, 0.24 * H],
+        add('spout', { shape: 'lathe', pos: [0.62 * W, 0.3 * H, 0], rotate: [0, 0, -1.05], profile: [
+          [0.1 * W, 0], [0.11 * W, 0.03 * H], [0.06 * W, 0.22 * H], [0.02 * W, 0.28 * H],
         ] });
+      { const lidPart = idea.parts.find((q) => q.id === 'lid');
+        if (lidPart) extra('lid-knob', lidPart.role, lidPart, 'lid', { shape: 'sphere', size: [0.07 * W, 0.05 * H, 0.07 * W], pos: [0, 0.965 * H, 0] }); }
       add('window', { shape: 'box', size: [0.07 * W, 0.38 * H, 0.015 * W], pos: [0.1 * W, 0.5 * H, 0.43 * W] });
       add('indicator', { shape: 'sphere', size: [0.04 * W, 0.04 * W, 0.04 * W], pos: [0.3 * W, 0.06 * H, 0.4 * W] });
       break;
@@ -110,18 +117,30 @@ function buildNodes(idea: IdeaState, W: number, H: number, D: number): Node[] {
       const slots = v.slots === '4' ? 4 : 2;
       const slotZ = wide ? 0.2 * D : 0.13 * D;
       const slotPart = idea.parts.find((p) => p.id === 'slot')!;
+      const bodyPart = idea.parts.find((p) => p.id === 'body')!;
       for (let i = 0; i < slots; i++) {
         const x = (i - (slots - 1) / 2) * (0.8 * W / slots);
-        const spec: Spec = { shape: 'box', size: [(0.8 * W / slots) - 0.03 * W, 0.04 * H, slotZ], pos: [x, 0.79 * H, 0], bevel: 0.004 };
+        const sw = (0.8 * W / slots) - 0.03 * W;
+        // a metal collar around each dark slot — the rim reads as the
+        // rolled edge of the opening, the dark plate reads as depth
+        extra(`slot-rim${i === 0 ? '' : `-${i + 1}`}`, 'slot', bodyPart, undefined,
+          { shape: 'box', size: [sw + 0.03 * W, 0.012 * H, slotZ + 0.04 * D], pos: [x, 0.786 * H, 0], bevel: 0.006 });
+        const spec: Spec = { shape: 'box', size: [sw, 0.03 * H, slotZ], pos: [x, 0.793 * H, 0], bevel: 0.004 };
         n.push({ id: i === 0 ? 'slot' : `slot-${i + 1}`, role: slotPart.role, part: slotPart, spec });
       }
       const side = v.controls === 'side';
+      if (!side) {
+        // the slide channel the lever rides in — a lever with no track
+        // reads as a blob; the recess makes the mechanism legible
+        const leverPart = idea.parts.find((p) => p.id === 'lever')!;
+        extra('lever-track', 'lever', leverPart, 'lever', { shape: 'box', size: [0.03 * W, 0.22 * H, 0.02 * D], pos: [0.25 * W, 0.45 * H, 0.45 * D], bevel: 0.004 });
+      }
       add('lever', side
-        ? { shape: 'box', size: [0.06 * W, 0.14 * H, 0.06 * D], pos: [0.5 * W, 0.42 * H, 0.1 * D], bevel: 0.004 }
-        : { shape: 'box', size: [0.05 * W, 0.14 * H, 0.05 * D], pos: [0.25 * W, 0.45 * H, 0.46 * D], bevel: 0.004 });
+        ? { shape: 'box', size: [0.07 * W, 0.17 * H, 0.07 * D], pos: [0.5 * W, 0.42 * H, 0.1 * D], bevel: 0.006 }
+        : { shape: 'box', size: [0.06 * W, 0.16 * H, 0.06 * D], pos: [0.25 * W, 0.45 * H, 0.48 * D], bevel: 0.006 });
       add('dial', side
-        ? { shape: 'cylinder', size: [0.13 * W, 0.03 * H, 0.13 * W], pos: [0.5 * W, 0.4 * H, -0.18 * D], rotate: SIDE }
-        : { shape: 'cylinder', size: [0.13 * W, 0.03 * H, 0.13 * W], pos: [-0.25 * W, 0.42 * H, 0.45 * D], rotate: FACE });
+        ? { shape: 'cylinder', size: [0.16 * W, 0.045 * H, 0.16 * W], pos: [0.5 * W, 0.4 * H, -0.18 * D], rotate: SIDE }
+        : { shape: 'cylinder', size: [0.16 * W, 0.045 * H, 0.16 * W], pos: [-0.25 * W, 0.42 * H, 0.46 * D], rotate: FACE });
       add('crumb_tray', { shape: 'box', size: [0.8 * W, 0.035 * H, 0.78 * D], pos: [0, 0.03 * H, 0.1 * D], bevel: 0.003 });
       break;
     }
@@ -129,10 +148,14 @@ function buildNodes(idea: IdeaState, W: number, H: number, D: number): Node[] {
       add('base', { shape: 'loft', pos: [0, 0, 0], sections: [
         [0, 0.9 * W, 0.85 * D], [0.28 * H, 0.72 * W, 0.68 * D],
       ] });
-      if (v.jar_shape === 'square')
-        add('jar', { shape: 'loft', pos: [0, 0.28 * H, 0], sections: [
-          [0, 0.55 * W, 0.55 * W], [0.6 * H, 0.68 * W, 0.68 * W],
-        ] });
+      if (v.jar_shape === 'square') {
+        // an honestly square jar — two rounded boxes, narrow at the
+        // blade, wider at the shoulder. (The loft hull is elliptical —
+        // it can't draw a square, so it doesn't pretend to.)
+        add('jar', { shape: 'box', size: [0.52 * W, 0.34 * H, 0.52 * W], pos: [0, 0.45 * H, 0], bevel: 0.025 });
+        const jarPart = idea.parts.find((p) => p.id === 'jar')!;
+        extra('jar-shoulder', 'jar', jarPart, 'jar', { shape: 'box', size: [0.62 * W, 0.3 * H, 0.62 * W], pos: [0, 0.75 * H, 0], bevel: 0.03 });
+      }
       else
         add('jar', { shape: 'lathe', pos: [0, 0.28 * H, 0], profile: [
           [0.3 * W, 0], [0.36 * W, 0.08 * H], [0.4 * W, 0.5 * H], [0.4 * W, 0.58 * H], [0.34 * W, 0.6 * H],
@@ -151,6 +174,14 @@ function buildNodes(idea: IdeaState, W: number, H: number, D: number): Node[] {
       add('bowl', { shape: 'lathe', pos: [0.05 * W, 0.14 * H, 0.12 * D], profile: [
         [0.08 * W, 0], [0.3 * W, 0.02 * H], [0.4 * W, 0.1 * H], [0.42 * W, 0.2 * H], [0.4 * W, 0.22 * H],
       ] });
+      if (lift) {
+        // the bowl-lift mechanism reads: a platform under the bowl and
+        // the two rails it rides on, flanking the bowl
+        const colPart = idea.parts.find((p) => p.id === 'column')!;
+        extra('lift-platform', 'column', colPart, 'column', { shape: 'box', size: [0.5 * W, 0.03 * H, 0.5 * D], pos: [0.05 * W, 0.125 * H, 0.12 * D], bevel: 0.008 });
+        for (const s of [1, -1])
+          extra(`lift-arm-${s > 0 ? 'l' : 'r'}`, 'column', colPart, 'column', { shape: 'box', size: [0.34 * W, 0.05 * H, 0.04 * D], pos: [-0.05 * W, 0.15 * H, 0.12 * D + s * 0.3 * W], bevel: 0.006 });
+      }
       const ax = 0.05 * W, az = 0.12 * D;
       if (v.attachment === 'dough_hook')
         add('attachment', { shape: 'tube', size: [0.024, 0.024, 0.024], pos: [ax, 0.45 * H, az], path: [
@@ -164,7 +195,8 @@ function buildNodes(idea: IdeaState, W: number, H: number, D: number): Node[] {
         add('attachment', { shape: 'lathe', pos: [ax, 0.44 * H, az], profile: [
           [0.02 * W, 0], [0.12 * W, 0.04 * H], [0.14 * W, 0.12 * H], [0.08 * W, 0.18 * H], [0.02 * W, 0.2 * H],
         ] });
-      add('speed_lever', { shape: 'box', size: [0.05 * W, 0.14 * H, 0.06 * D], pos: [-0.38 * W, 0.55 * H, -0.16 * D], bevel: 0.004 });
+      // on the head's right flank — the side the camera sees
+      add('speed_lever', { shape: 'box', size: [0.05 * W, 0.18 * H, 0.05 * D], pos: [0.24 * W, 0.72 * H, 0.1 * D], bevel: 0.006 });
       break;
     }
     case 'coffee_grinder': {
@@ -176,7 +208,154 @@ function buildNodes(idea: IdeaState, W: number, H: number, D: number): Node[] {
       add('lid', { shape: 'cylinder', size: [0.3 * W, 0.025 * H, 0.3 * W], pos: [0, 0.88 * H, 0] });
       add('dial', { shape: 'cylinder', size: [0.24 * W, 0.04 * H, 0.24 * W], pos: [0, 0.3 * H, 0.33 * D], rotate: FACE });
       add('catch_cup', { shape: 'cylinder', size: [0.28 * W, 0.16 * H, 0.28 * W], pos: [0, 0.09 * H, 0.32 * D] });
-      add('portafilter_holder', { shape: 'box', size: [0.3 * W, 0.05 * H, 0.18 * D], pos: [0, 0.3 * H, 0.38 * D], bevel: 0.006 });
+      add('portafilter_holder', { shape: 'box', size: [0.34 * W, 0.05 * H, 0.16 * D], pos: [0, 0.28 * H, 0.42 * D], bevel: 0.006 });
+      { const holder = idea.parts.find((p) => p.id === 'portafilter_holder');
+        if (holder && partVisible(idea, holder)) {
+          // the fork prongs + the grounds chute above them — a holder
+          // is a fork, not a shelf
+          for (const s of [1, -1])
+            extra(`holder-prong-${s > 0 ? 'l' : 'r'}`, 'portafilter_holder', holder, 'portafilter_holder',
+              { shape: 'box', size: [0.06 * W, 0.035 * H, 0.16 * D], pos: [s * 0.14 * W, 0.23 * H, 0.44 * D], bevel: 0.005 });
+          extra('holder-chute', 'portafilter_holder', holder, 'portafilter_holder',
+            { shape: 'cylinder', size: [0.1 * W, 0.08 * H, 0.1 * W], pos: [0, 0.38 * H, 0.4 * D] });
+        } }
+      break;
+    }
+    case 'motorcycle': {
+      // The bike runs along +x (front), z is its width, y is up.
+      // Every landmark is derived from the params — nothing is placed
+      // freehand, so a wheelbase/seat-height/diameter edit moves the
+      // whole assembly and keeps every relationship intact.
+      const p = idea.params;
+      const WB = p.wheelbase_mm / 1000, WD = p.wheel_diameter_mm / 1000;
+      const SH = p.seat_height_mm / 1000;
+      const R = WD / 2;
+      const Fx = WB / 2, Rx = -WB / 2;                  // axle x positions
+      const rake = 0.52;                                // steering slope dx/dy
+      const hy = 0.86 * H;                              // steering-head height
+      const hx = Fx - (hy - R) * rake;                  // steering-head x
+      const pivX = Rx + 0.14 * WB, pivY = R * 1.0;      // swingarm pivot
+      const overhang = Math.max(0, (D - WB) / 2);       // body length beyond the axles
+      const zf = 0.055;                                 // fork/swingarm half-spread
+
+      // ── wheels: tire lathe (axis z) + disc/spoked rim + hub, all
+      //    parented to the wheel so a wheelbase edit carries them ──
+      const wheel = (id: string, cx: number, tw: number) => {
+        const part = idea.parts.find((q) => q.id === id)!;
+        const pos: [number, number, number] = [cx, R, 0];
+        add(id, { shape: 'lathe', pos, rotate: FACE, profile: [
+          [0.72 * R, -tw / 2], [0.9 * R, -tw * 0.55], [R, 0],
+          [0.9 * R, tw * 0.55], [0.72 * R, tw / 2],
+        ] });
+        if (v.wheels === 'spoked') {
+          extra(`${id}-rim`, part.role, part, id, { shape: 'ring', size: [1.32 * R, tw * 0.45, 1.32 * R], pos, rotate: FACE });
+          for (let i = 0; i < 3; i++)
+            extra(`${id}-spoke-${i + 1}`, part.role, part, id, {
+              shape: 'box', size: [0.018, 1.3 * R, tw * 0.4], pos, rotate: [0, 0, i * Math.PI / 3],
+            });
+        } else {
+          extra(`${id}-rim`, part.role, part, id, { shape: 'cylinder', size: [1.3 * R, tw * 0.5, 1.3 * R], pos, rotate: FACE });
+        }
+        extra(`${id}-hub`, part.role, part, id, { shape: 'cylinder', size: [0.16, tw * 0.85, 0.16], pos, rotate: FACE });
+      };
+      wheel('front_wheel', Fx, 0.095);
+      wheel('rear_wheel', Rx, 0.12);
+
+      // ── front fork: legs from each axle up to the steering head ──
+      add('front_fork', { shape: 'tube', size: [0.024, 0.024, 0.024], pos: [0, 0, 0], path: [
+        [Fx, R * 0.95, zf], [hx, hy, zf * 0.8],
+      ] });
+      const forkPart = idea.parts.find((q) => q.id === 'front_fork')!;
+      extra('front_fork-r', forkPart.role, forkPart, 'front_fork', { shape: 'tube', size: [0.024, 0.024, 0.024], pos: [0, 0, 0], path: [
+        [Fx, R * 0.95, -zf], [hx, hy, -zf * 0.8],
+      ] });
+      extra('front_fork-clamp', forkPart.role, forkPart, 'front_fork', { shape: 'box', size: [0.05, 0.035, 2 * zf + 0.05], pos: [hx, hy, 0], bevel: 0.006 });
+
+      // ── swingarm: pivot → rear axle, both sides ──
+      add('swingarm', { shape: 'tube', size: [0.022, 0.022, 0.022], pos: [0, 0, 0], path: [
+        [pivX, pivY + 0.03, zf], [Rx + 0.02, R, zf],
+      ] });
+      const saPart = idea.parts.find((q) => q.id === 'swingarm')!;
+      extra('swingarm-r', saPart.role, saPart, 'swingarm', { shape: 'tube', size: [0.022, 0.022, 0.022], pos: [0, 0, 0], path: [
+        [pivX, pivY + 0.03, -zf], [Rx + 0.02, R, -zf],
+      ] });
+
+      // ── frame: spine / trellis / minimal + the exposed tail subframe ──
+      const framePart = idea.parts.find((q) => q.id === 'frame')!;
+      const tailX = Rx + 0.12 + overhang * 0.3;
+      if (v.frame === 'trellis') {
+        add('frame', { shape: 'tube', size: [0.03, 0.03, 0.03], pos: [0, 0, 0], path: [
+          [hx, hy - 0.02, 0], [pivX + 0.06, pivY + 0.12, 0],
+        ] });
+        extra('frame-down', framePart.role, framePart, 'frame', { shape: 'tube', size: [0.028, 0.028, 0.028], pos: [0, 0, 0], path: [
+          [hx - 0.04, hy - 0.06, 0], [pivX - 0.02, pivY, 0],
+        ] });
+        for (const s of [1, -1]) {
+          extra(`frame-web-${s > 0 ? 'l' : 'r'}`, framePart.role, framePart, 'frame', { shape: 'tube', size: [0.018, 0.018, 0.018], pos: [0, 0, 0], path: [
+            [hx - 0.02, hy - 0.1, s * 0.05], [pivX + 0.02, pivY + 0.14, s * 0.05],
+          ] });
+          extra(`frame-web2-${s > 0 ? 'l' : 'r'}`, framePart.role, framePart, 'frame', { shape: 'tube', size: [0.018, 0.018, 0.018], pos: [0, 0, 0], path: [
+            [hx + 0.02, hy - 0.24, s * 0.05], [pivX - 0.04, pivY + 0.02, s * 0.05],
+          ] });
+        }
+      } else {
+        const fat = v.frame === 'spine';
+        add('frame', { shape: 'tube', size: [fat ? 0.06 : 0.035, 0.06, 0.06], pos: [0, 0, 0], path: [
+          [hx, hy - 0.03, 0], [(hx + pivX) / 2, hy * 0.82, 0], [pivX + 0.04, pivY + 0.1, 0],
+        ] });
+        if (!fat) extra('frame-down', framePart.role, framePart, 'frame', { shape: 'tube', size: [0.024, 0.024, 0.024], pos: [0, 0, 0], path: [
+          [hx - 0.02, hy - 0.12, 0], [pivX - 0.02, pivY, 0],
+        ] });
+      }
+      extra('frame-tail', framePart.role, framePart, 'frame', { shape: 'tube', size: [0.018, 0.018, 0.018], pos: [0, 0, 0], path: [
+        [pivX, pivY + 0.06, 0], [tailX, SH - 0.04, 0],
+      ] });
+
+      // ── battery + motor: the exposed powertrain mass ──
+      const bx = (hx + pivX) / 2 - 0.04;
+      add('battery_pack', { shape: 'loft', pos: [bx, 0.3 * H, 0], sections: [
+        [0, 0.4, 0.4], [0.1, 0.46, 0.44], [0.24, 0.44, 0.42], [0.34, 0.34, 0.34],
+      ] });
+      add('motor', { shape: 'cylinder', size: [0.22, 0.26, 0.22], pos: [pivX + 0.1, R * 0.95, 0], rotate: FACE });
+      const motorPart = idea.parts.find((q) => q.id === 'motor')!;
+      extra('motor-belt', motorPart.role, motorPart, 'motor', { shape: 'tube', size: [0.011, 0.011, 0.011], pos: [pivX + 0.1, R * 0.95, 0], path: [
+        [0.1, 0.04, 0.07], [Rx - pivX - 0.1, R - R * 0.95 + 0.02, 0.07], [0.06, -0.09, 0.07],
+      ] });
+
+      // ── seat: sculpted loft from the tail forward to the nose ──
+      const seatFront = 0.06;                              // nose x
+      const seatBack = v.seat === 'two_up' ? Rx + 0.04 : tailX - 0.06;
+      const seatLen = Math.max(seatFront - seatBack, 0.34);
+      add('seat', { shape: 'loft', pos: [seatBack, SH - 0.05, 0], rotate: [0, 0, -Math.PI / 2], sections: [
+        [0, 0.045, 0.16, -0.03], [0.08, 0.05, 0.24, -0.014], [0.18, 0.06, 0.26],
+        [seatLen * 0.55, 0.055, 0.22], [seatLen, 0.038, 0.1],
+      ] });
+
+      // ── handlebar: riser + a wide bar with dropped grips ──
+      add('handlebar', { shape: 'tube', size: [0.014, 0.014, 0.014], pos: [0, 0, 0], path: [
+        [hx - 0.02, 0.96 * H, -0.45 * W], [hx + 0.02, 0.99 * H, -0.2 * W],
+        [hx + 0.02, 0.99 * H, 0.2 * W], [hx - 0.02, 0.96 * H, 0.45 * W],
+      ] });
+      const hbPart = idea.parts.find((q) => q.id === 'handlebar')!;
+      extra('handlebar-riser', hbPart.role, hbPart, 'handlebar', { shape: 'tube', size: [0.02, 0.02, 0.02], pos: [0, 0, 0], path: [
+        [hx, hy, 0], [hx + 0.02, 0.98 * H, 0],
+      ] });
+
+      // ── headlight: glass lens ahead of the steering head + housing ──
+      add('headlight', { shape: 'cylinder', size: [0.15, 0.1, 0.15], pos: [hx + 0.16, 0.8 * H, 0], rotate: SIDE });
+      extra('headlight-housing', 'headlight', framePart, undefined, { shape: 'cylinder', size: [0.17, 0.07, 0.17], pos: [hx + 0.1, 0.8 * H, 0], rotate: SIDE });
+
+      // ── fenders: thin arcs hugging each wheel ──
+      const fender = (id: string, cx: number, a0: number, a1: number) => {
+        const pts: [number, number, number][] = [];
+        for (let i = 0; i <= 4; i++) {
+          const a = (a0 + (a1 - a0) * i / 4) * Math.PI / 180;
+          pts.push([cx + 1.12 * R * Math.cos(a), R + 1.12 * R * Math.sin(a), 0]);
+        }
+        add(id, { shape: 'tube', size: [0.035, 0.035, 0.035], pos: [0, 0, 0], path: pts });
+      };
+      fender('front_fender', Fx, 152, 34);
+      fender('rear_fender', Rx, 158, 78);
       break;
     }
   }
@@ -185,6 +364,9 @@ function buildNodes(idea: IdeaState, W: number, H: number, D: number): Node[] {
 
 // variants decide which declared parts exist in the view
 function partVisible(idea: IdeaState, part: Part): boolean {
+  if (idea.template === 'motorcycle') {
+    if (idea.variants.fenders === 'none' && part.id.endsWith('fender')) return false;
+  }
   if (idea.template === 'coffee_grinder') {
     if (idea.variants.hopper === 'none' && (part.id === 'hopper' || part.id === 'lid')) return false;
     if (idea.variants.output === 'portafilter_holder') return part.id !== 'catch_cup';
@@ -234,6 +416,9 @@ export function ideaToWorld(idea: IdeaState, base: WorldState): WorldState {
       name: nd.role.replace(/_/g, ' '),
       descriptors: [],
       parent: parentId,
+      // stamp the param that owns this part's position — the pointer's
+      // ground-slide commits it as a set_param; unstamped parts refuse
+      moveParam: moveParamFor(idea.template, nd.id.split('-')[0])?.param,
       spatial: { version: 1, units: 'm' },
       material: nd.part ? materialPhrase(nd.part) : 'plastic',
       form: {

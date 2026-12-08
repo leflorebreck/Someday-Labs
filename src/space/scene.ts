@@ -70,6 +70,9 @@ export interface SceneNode {
   widthScale: number;            // "longer"/"wider" stretch on X
   inferred?: boolean;            // world knowledge filled this in — the user
                                  // never stated it; canonical entities win
+  resting?: boolean;             // sits atop another node's surface (placedOn)
+                                 // — its contact shadow belongs on that
+                                 // surface, not on the floor it hangs above
 }
 
 export interface LightSpec {
@@ -230,6 +233,7 @@ const applyStacking = (nodes: SceneNode[], objects: WorldObject[]) => {
       // Actual bottom contacts the target top, including centered geometry.
       // No arbitrary index-based spread that moves the requested center.
       n.position = [t.position[0], topYOf(t) - localYBounds(n)[0], t.position[2]];
+      n.resting = true;
     }
     visiting.delete(n.id); settled.add(n.id);
   };

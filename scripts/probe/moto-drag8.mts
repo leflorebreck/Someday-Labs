@@ -1,0 +1,28 @@
+import { chromium } from '@playwright/test';
+import { existsSync } from 'node:fs';
+const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'], ...(existsSync(chrome) ? { executablePath: chrome } : {}) });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+page.on('pageerror', (e) => console.log('ERR:', e.message));
+await page.route(/pollinations\.ai|googleapis\.com|generativelanguage/, (r) => r.fulfill({ status: 503, body: '{}' }));
+await page.goto('http://localhost:5199/play?idea=' + encodeURIComponent('create a motorcycle'));
+await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 30000 });
+await page.waitForTimeout(2600);
+const box = (await page.locator('canvas').first().boundingBox())!;
+const readIdea = `(() => {
+  const e = window.__imagine.engine;
+  const ptr = e["working"].idea;
+  const keys = Object.keys(localStorage).filter(k => /idea/i.test(k));
+  const docs = keys.map(k => { try { const d = JSON.parse(localStorage.getItem(k)); return { k, rev: d?.head, params: d?.revisions?.at(-1)?.state?.params ?? d?.state?.params }; } catch { return { k }; } });
+  return JSON.stringify({ ptr, docs });
+})()`;
+console.log('before:', await page.evaluate(readIdea));
+const x = box.x + box.width * 0.65, y = box.y + box.height * 0.5;
+await page.mouse.move(x, y); await page.mouse.down();
+await page.mouse.move(x + 110, y, { steps: 10 });
+await page.mouse.up();
+await page.waitForTimeout(2400);
+console.log('after:', await page.evaluate(readIdea));
+const w = await page.evaluate(`(() => { const e = window.__imagine.engine; return { rev: e["working"].idea?.revision, fw: e["working"].objects.find(o=>o.id==='idea-front_wheel')?.form?.position, rw: e["working"].objects.find(o=>o.id==='idea-rear_wheel')?.form?.position }; })()`);
+console.log('world:', JSON.stringify(w));
+await browser.close();

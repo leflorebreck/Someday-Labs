@@ -678,11 +678,15 @@ export async function nodeGroup(T: THREE, n: SceneSpec['nodes'][number], spec: S
   }
   const mounted = /pendant|window|sign|sconce|chandelier/.test(n.name);
   // every grounded node carries its own contact disc, sized to the real
-  // footprint — multi-node scenes used to ground only lone subjects
+  // footprint — but only when the geometry actually reaches a surface.
+  // A node whose lowest point floats above the floor (a motorcycle frame
+  // tube drawn at axle height, a hanging part) must not drag a dark
+  // disc into mid-air; resting nodes ground where they were placed.
   if (!mounted && spec.ground !== 'void' && group.children.length) {
     const box = new T.Box3().setFromObject(group);
     const span = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
-    if (Number.isFinite(span) && span > 0.01) {
+    const worldMinY = n.position[1] + box.min.y * n.scale * n.heightScale;
+    if (Number.isFinite(span) && span > 0.01 && (n.resting || worldMinY <= 0.1)) {
       const disc = contactShadow(T, span * 1.12);
       disc.position.set((box.max.x + box.min.x) / 2, box.min.y + 0.006, (box.max.z + box.min.z) / 2);
       group.add(disc);
@@ -748,6 +752,23 @@ export async function envOf(T: THREE, renderer: InstanceType<THREE['WebGLRendere
 let snapRenderer: InstanceType<THREE['WebGLRenderer']> | null = null;
 let snapEnv: InstanceType<THREE['Texture']> | null = null;
 
+// GTAO modules load once — the snapshot path and the live view share
+// the same vendored passes
+let snapAo: { EffectComposer: any; RenderPass: any; GTAOPass: any; OutputPass: any } | null | undefined;
+async function snapAoModules() {
+  if (snapAo !== undefined) return snapAo;
+  try {
+    const [EffectComposer, RenderPass, GTAOPass, OutputPass] = await Promise.all([
+      import('three/examples/jsm/postprocessing/EffectComposer.js'),
+      import('three/examples/jsm/postprocessing/RenderPass.js'),
+      import('three/examples/jsm/postprocessing/GTAOPass.js'),
+      import('three/examples/jsm/postprocessing/OutputPass.js'),
+    ]);
+    snapAo = { EffectComposer: EffectComposer.EffectComposer, RenderPass: RenderPass.RenderPass, GTAOPass: GTAOPass.GTAOPass, OutputPass: OutputPass.OutputPass };
+  } catch { snapAo = null; }
+  return snapAo;
+}
+
 export async function renderSceneSnapshot(world: WorldState, width = 1600, height = 900,
   camera?: { position: [number, number, number]; target: [number, number, number]; fov?: number }): Promise<string | null> {
   try {
@@ -765,7 +786,25 @@ export async function renderSceneSnapshot(world: WorldState, width = 1600, heigh
     scene.environment = snapEnv;
     const { cam } = await buildAll(T, spec, scene);
     cam.aspect = width / height; cam.updateProjectionMatrix();
-    snapRenderer.render(scene, cam);
+    // real ambient occlusion in the judged frame too — creases and
+    // junctions the contact discs can't reach. Any AO failure falls
+    // back to the plain render — the snapshot always lands.
+    let aoComposer: { render: () => void; dispose: () => void } | null = null;
+    const ao = await snapAoModules();
+    if (ao) {
+      try {
+        const composer = new ao.EffectComposer(snapRenderer);
+        composer.addPass(new ao.RenderPass(scene, cam));
+        const gtao = new ao.GTAOPass(scene, cam, width, height);
+        gtao.updateGtaoMaterial({ radius: 0.3, distanceExponent: 1.2, thickness: 1, samples: 16 });
+        gtao.blendIntensity = 0.85;
+        composer.addPass(gtao);
+        composer.addPass(new ao.OutputPass());
+        aoComposer = composer;
+      } catch { aoComposer = null; }
+    }
+    if (aoComposer) { aoComposer.render(); aoComposer.dispose(); }
+    else snapRenderer.render(scene, cam);
     const url = snapRenderer.domElement.toDataURL('image/jpeg', 0.88);
     scene.traverse((o) => { const m = o as InstanceType<THREE['Mesh']>; m.geometry?.dispose(); });
     return url;
@@ -1319,18 +1358,26 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         controls.enabled = false;
         return { kind: 'scale', id: selected };
       }
-      // the ring is the rotate handle — grab it and sweep
-      if (hit.object === selRing && selected && canMove(latest, selected)) {
+      // the ring is the rotate handle — grab it and sweep. Idea parts
+      // are param-derived: a yaw they can't keep is a lie, so the ring
+      // doesn't offer one.
+      if (hit.object === selRing && selected && canMove(latest, selected) && !selected.startsWith('idea-')) {
         const g = groups.get(selected);
         return g ? startRotate(selected, g, nx, ny) : null;
       }
       const id = entityIdOf(hit.object);
-      if (!id || !canMove(latest, id)) return null;      // synced parts & non-objects orbit instead
-      const g = groups.get(id);
+      if (!id) return null;
+      // an idea part's extra geometry (a wheel's rim, a fork's second
+      // leg) belongs to its declared part — grabbing it grabs the part
+      const dragId = id.startsWith('idea-')
+        ? `idea-${id.slice(5).split('-')[0]}`
+        : id;
+      if (!canMove(latest, dragId)) return null;        // synced parts & non-objects orbit instead
+      const g = groups.get(dragId);
       if (!g) return null;
-      selected = id;                                     // grabbed → selected
-      if (mods?.shift) return startRotate(id, g, nx, ny);
-      return startSlide(mods?.alt ? 'duplicate' : 'move', id, g, nx, ny);
+      selected = dragId;                                // grabbed → selected
+      if (mods?.shift && !dragId.startsWith('idea-')) return startRotate(dragId, g, nx, ny);
+      return startSlide(mods?.alt && !dragId.startsWith('idea-') ? 'duplicate' : 'move', dragId, g, nx, ny);
     };
     dragTo = (nx: number, ny: number): DragDelta | null => {
       const d = drag;

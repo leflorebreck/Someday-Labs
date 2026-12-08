@@ -18,8 +18,9 @@ import { domainFor } from '../construct/domains';
 import { templateFor, newIdea, TEMPLATES } from '../idea/templates';
 import type { TemplateId, MaterialId, IdeaState } from '../idea/types';
 import { MATERIALS } from '../idea/types';
-import { createIdea, sayIdea, headOf, reinterpretIdea, operationOfEdit, forkDirections, type IdeaDoc } from '../idea/apply';
+import { createIdea, sayIdea, applyEdits, headOf, reinterpretIdea, operationOfEdit, forkDirections, type IdeaDoc } from '../idea/apply';
 import { ideaToWorld } from '../idea/compile';
+import { ideaDragEdits, ideaDragLabel } from '../idea/gesture';
 import { nextOpsForIdea, assumedForIdea } from '../idea/nextops';
 import { refreshDNA, type SeedOpts } from '../core/dna';
 import { selectDomains, getDomain } from '../domains/registry';
@@ -596,6 +597,44 @@ export class ImagineEngine {
     this.scheduleCommit(`gesture:${label}`);
     this.render(this.working);
     this.notify();
+  }
+
+  /** a released pointer drag on an idea part — resolves to the typed
+      param edit it honestly is (scale handle → the part's size param;
+      a wheel sliding along the ground → wheelbase), then lands through
+      the same doc→world→undo→commit→render path an utterance takes.
+      One drag, one commit, an honest readback — never a transform the
+      next compile erases. */
+  gestureIdeaDrag(end: { kind: string; id: string; delta: [number, number, number]; factor: number }) {
+    const ptr = this.working.idea;
+    if (!ptr) return;
+    const doc = Ideas.loadIdea(ptr.ideaId);
+    const idea = this.ideaStateFor();
+    if (!doc || !idea) return;
+    const g = ideaDragEdits(idea.state, end.id, {
+      kind: end.kind === 'scale' ? 'scale' : 'move',
+      delta: end.delta,
+      factor: end.factor,
+    });
+    if (!g) return;
+    if (!g.edits.length) {
+      // honest refusal — nothing landed, so nothing is committed
+      this.caption = g.label;
+      this.ideaReadback = { text: g.label, canUndo: headOf(doc).revision > 1 };
+      this.notify();
+      return;
+    }
+    const res = applyEdits(doc, g.edits, `drag ${end.id}`);
+    this.trace('gesture', `drag ${end.id} → ${res.readback}`);
+    this.landIdea(doc, `drag ${end.id}`, res.readback);
+  }
+
+  /** live readout while a drag previews on an idea part — the mm value
+      the release commits ("wheelbase 1470 → 1560 mm") */
+  ideaDragLabel(id: string, kind: string, dx: number, dz: number, factor: number): string {
+    const idea = this.ideaStateFor();
+    if (!idea) return '';
+    return ideaDragLabel(idea.state, id, kind === 'scale' ? 'scale' : 'move', dx, dz, factor);
   }
 
   // ── observability ───────────────────────────────────────

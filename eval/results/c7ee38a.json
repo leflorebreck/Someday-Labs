@@ -1,0 +1,274 @@
+{
+  "commit": "c7ee38a",
+  "date": "2026-12-08",
+  "quick": false,
+  "counts": {
+    "pass": 0,
+    "fail": 0,
+    "not_measurable": 0,
+    "not_run": 35,
+    "not_run_quota": 0
+  },
+  "taxonomy": [
+    {
+      "class": "provider_error",
+      "count": 34
+    },
+    {
+      "class": "timeout",
+      "count": 1
+    }
+  ],
+  "checks": [
+    {
+      "suite": "understanding",
+      "id": "esp-1",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "esp-2",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "esp-3",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "esp-4",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "esp-5",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "ket-1",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "ket-2",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "ket-3",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "ket-4",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "ket-5",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "toa-1",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "toa-2",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "toa-3",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "toa-4",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "toa-5",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "ble-1",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "ble-2",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "ble-3",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "ble-4",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "ble-5",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "mix-1",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "mix-2",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "mix-3",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "mix-4",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "mix-5",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "gri-1",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "gri-2",
+      "status": "not_run",
+      "failClass": "timeout",
+      "detail": "The operation was aborted due to timeout"
+    },
+    {
+      "suite": "understanding",
+      "id": "gri-3",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "gri-4",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "gri-5",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "mot-1",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "mot-2",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "mot-3",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "mot-4",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    },
+    {
+      "suite": "understanding",
+      "id": "mot-5",
+      "status": "not_run",
+      "failClass": "provider_error",
+      "detail": "gemini HTTP 402"
+    }
+  ],
+  "judge": {
+    "model": "gemini-flash-latest",
+    "status": "judge uncalibrated",
+    "calls": 35
+  }
+}

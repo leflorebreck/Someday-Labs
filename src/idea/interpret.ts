@@ -6,7 +6,7 @@
 
 import type { Edit, IdeaState, MaterialId, Finish, SurfaceId, BackdropId, LightingId } from './types.ts';
 import { MATERIALS, MATERIAL_IDS } from './types.ts';
-import { TEMPLATES, ACCENTS, resolveTarget } from './templates.ts';
+import { TEMPLATES, ACCENTS, resolveTarget, scaleParamFor } from './templates.ts';
 import type { TemplateDef } from './templates.ts';
 import { referencesOf } from '../core/references.ts';
 
@@ -35,6 +35,8 @@ const MATERIAL_WORDS: [RegExp, MaterialId][] = [
   [/\brubber\b/, 'rubber'],
   [/\blinen\b/, 'linen'],
   [/\bleather(-wrapped)?\b/, 'leather'],
+  [/\baluminum\b|\baluminium\b/, 'aluminum'],
+  [/\bcarbon[- ]?fiber\b|\bcarbon\b/, 'carbon_fiber'],
   [/\bplastic\b/, 'plastic'],
 ];
 const FINISH_WORDS: [RegExp, Finish][] = [
@@ -61,7 +63,11 @@ const LIGHT_WORDS: [RegExp, LightingId][] = [
 ];
 const DIM_WORDS: [RegExp, { param: string; dir: 'up' | 'down' }][] = [
   [/\bnarrower|thinner|slimmer\b/, { param: 'width_mm', dir: 'down' }],
-  [/\bwider|broader|fatter|longer\b/, { param: 'width_mm', dir: 'up' }],
+  [/\bwider|broader|fatter\b/, { param: 'width_mm', dir: 'up' }],
+  // 'longer' routes to the template's length axis — wheelbase on the
+  // motorcycle, width on the appliances (their longest edge is W)
+  [/\blonger|lengthier\b/, { param: 'length', dir: 'up' }],
+  [/\bstubbier|more compact lengthwise\b/, { param: 'length', dir: 'down' }],
   [/\btaller|higher\b/, { param: 'height_mm', dir: 'up' }],
   [/\bshorter|lower|squat(ter)?\b/, { param: 'height_mm', dir: 'down' }],
   [/\bdeep(er)?\b/, { param: 'depth_mm', dir: 'up' }],
@@ -69,6 +75,30 @@ const DIM_WORDS: [RegExp, { param: string; dir: 'up' | 'down' }][] = [
   [/\bbigger|larger\b/, { param: 'width_mm', dir: 'up' }],
   [/\bsmaller|compact\b/, { param: 'width_mm', dir: 'down' }],
 ];
+
+/** the param a "longer" targets — the template's length axis */
+const lengthParam = (tmpl: TemplateDef): string =>
+  tmpl.params.some((p) => p.id === 'wheelbase_mm') ? 'wheelbase_mm' : 'width_mm';
+
+/** param names a clause can address directly — "a bit longer wheelbase",
+    "bigger wheels". Only consulted when the clause also carries a
+    dimension word, so "make the seat leather" stays a material edit. */
+const PARAM_ALIASES: Record<string, RegExp[]> = {
+  wheelbase_mm: [/\bwheelbase\b/, /\bwheel ?base\b/],
+  wheel_diameter_mm: [/\bwheel (?:diameter|size)\b/, /\bdiameter\b/, /\b(?:front |rear )?wheels?\b/, /\brim size\b/],
+  seat_height_mm: [/\bseat height\b/, /\bseat\b/, /\bsaddle\b/],
+  height_mm: [/\bheight\b/],
+  width_mm: [/\bwidth\b/],
+  depth_mm: [/\bdepth\b/, /\blength\b/],
+};
+export function paramTargetIn(t: string, tmpl: TemplateDef): string | null {
+  for (const p of tmpl.params) {
+    const name = p.id.replace(/_mm$/, '').replace(/_/g, '[ _]?');
+    if (new RegExp(`\\b${name}\\b`).test(t)) return p.id;
+    for (const re of PARAM_ALIASES[p.id] ?? []) if (re.test(t)) return p.id;
+  }
+  return null;
+}
 const CAMERA_WORDS: [RegExp, IdeaState['camera']][] = [
   [/\bback\b/, 'back'], [/\babove|top|overhead|bird'?s eye\b/, 'top'],
   [/\bside\b/, 'side'], [/\bthree[- ]quarter|three_quarter\b/, 'three_quarter'],
@@ -212,13 +242,28 @@ export function interpretEdit(text: string, idea: IdeaState): Interpreted {
     }
   }
   if (/\bno hopper\b|without (?:a |the )?hopper\b/.test(t)) { edits.push({ type: 'swap_part', variant: 'hopper', value: 'none' }); reads.push('single-dose, no hopper'); }
+  if (/\bno fenders?\b|fenderless\b|without (?:the |any )?fenders?\b/.test(t) && tmpl.variants.some((v) => v.id === 'fenders'))
+    { edits.push({ type: 'swap_part', variant: 'fenders', value: 'none' }); reads.push('fenders → none'); }
 
   // "the size of a car" — far outside any template: max step, clamped in apply
   if (/\bsize of (?:a|an)\s+(car|house|building|truck|room)\b/.test(t))
     { edits.push({ type: 'scale_param', param: 'width_mm', dir: 'up', amount: 'max' }); reads.push('width up — clamped'); }
-  // scale_param
-  else for (const [re, d] of DIM_WORDS) {
-    if (re.test(t)) { edits.push({ type: 'scale_param', param: d.param, dir: d.dir, amount: AMOUNT(t) }); reads.push(`${d.param.replace('_mm', '')} ${d.dir === 'up' ? 'up' : 'down'}`); break; }
+  // scale_param — a clause naming a param directly ("a bit longer
+  // wheelbase", "bigger wheels") targets that param, not a generic axis
+  else {
+    const pHit = DIM_WORDS.some(([re]) => re.test(t)) ? paramTargetIn(t, tmpl) : null;
+    if (pHit) {
+      const dir = /\bshorter|smaller|lower|narrower|less|tighter|stubbier\b/.test(t) ? 'down' : 'up';
+      edits.push({ type: 'scale_param', param: pHit, dir, amount: AMOUNT(t) });
+      reads.push(`${pHit.replace(/_mm$/, '').replace(/_/g, ' ')} ${dir === 'up' ? 'up' : 'down'}`);
+    } else for (const [re, d] of DIM_WORDS) {
+      if (re.test(t)) {
+        const param = d.param === 'length' ? lengthParam(tmpl) : d.param;
+        edits.push({ type: 'scale_param', param, dir: d.dir, amount: AMOUNT(t) });
+        reads.push(`${param.replace('_mm', '')} ${d.dir === 'up' ? 'up' : 'down'}`);
+        break;
+      }
+    }
   }
 
   // avoid references — "no chrome", "without plastic", "not brass".
@@ -309,6 +354,12 @@ const PART_ALIASES: Record<string, Record<string, string>> = {
   kettle: { 'power light': 'indicator', light: 'indicator', 'water window': 'window' },
   coffee_grinder: { 'bean hopper': 'hopper' },
   espresso_machine: { 'steam arm': 'steam_wand', 'pressure dial': 'gauge' },
+  motorcycle: {
+    'front wheel': 'front_wheel', 'rear wheel': 'rear_wheel', 'front forks': 'front_fork',
+    forks: 'front_fork', handlebars: 'handlebar', bars: 'handlebar',
+    saddle: 'seat', headlamp: 'headlight', engine: 'motor', battery: 'battery_pack',
+    'battery pack': 'battery_pack', mudguards: 'fenders', 'rear swingarm': 'swingarm',
+  },
 };
 
 /** swap `alias` words for their part ids so targetIn/material land */
@@ -319,7 +370,7 @@ export function aliasClause(template: string, clause: string): string {
   return c.trim();
 }
 
-const TEMPLATE_NOUN = /\b(?:machine|maker|kettle|toaster|blender|mixer|grinder|espresso|appliance)\b/;
+const TEMPLATE_NOUN = /\b(?:machine|maker|kettle|toaster|blender|mixer|grinder|espresso|appliance|motorcycles?|motorbikes?|bikes?)\b/;
 
 // creation-only words → declared variants (skipped when the template lacks them)
 const CREATION_VARIANTS: [RegExp, string, string][] = [
@@ -347,6 +398,15 @@ const CREATION_VARIANTS: [RegExp, string, string][] = [
   [/\btall\b/, 'shape', 'tall'],
   [/\b(?:round|squat)\b/, 'shape', 'round'],
   [/\bsquare knobs?\b/, 'knob', 'square'],
+  // motorcycle — frame style, wheel style, seat length, fenders
+  [/\btrellis\b/, 'frame', 'trellis'],
+  [/\bspine (?:frame|chassis)\b|\bspine\b/, 'frame', 'spine'],
+  [/\bminimal(?:ist)? frame\b/, 'frame', 'minimal'],
+  [/\bspokes?\b|spoked\b/, 'wheels', 'spoked'],
+  [/\bdisc wheels?\b/, 'wheels', 'disc'],
+  [/\bsolo (?:seat|saddle)\b/, 'seat', 'solo'],
+  [/\btwo[- ]?up\b/, 'seat', 'two_up'],
+  [/\bno fenders?\b|fenderless\b|without (?:the |any )?fenders?\b/, 'fenders', 'none'],
 ];
 
 const CREATION_PARAMS: [RegExp, string, 'up' | 'down'][] = [
@@ -373,6 +433,26 @@ export function creationEdits(clause: string, tmpl: TemplateDef, idea?: IdeaStat
       const target = isGroup ? `group:${tg.name.replace(/\s/g, '_')}` : tg ? `part:${tg.ids[0]}` : fallback;
       out.push({ type: 'set_material', target, material: mat.material, finish: mat.finish, color: mat.color });
     }
+    // design-language words in the brief ("a minimalist exterior",
+    // "futuristic") seed the idea's stated style — they ride through to
+    // world.style and the DNA's designLanguage
+    for (const key of Object.keys(STYLE_CANON)) {
+      const canon = STYLE_CANON[key];
+      if (new RegExp(`\\b${key}\\b`).test(t) && !out.some((e) => e.type === 'set_style' && e.word === canon)) {
+        out.push({ type: 'set_style', word: canon, on: true });
+        const fin = STYLE_FINISH[canon];
+        if (fin) out.push({ type: 'set_material', target: `part:${tmpl.parts[0].id}`, finish: fin });
+      }
+    }
+    // a clause naming a part + a size word ("a big front wheel") nudges
+    // the param that owns that part's size — the same mapping the drag
+    // handle uses, so voice and hand agree
+    const tg = targetIn(t, idea);
+    if (tg && /\b(?:big|bigger|large|larger|wider|longer|taller|higher|smaller|lower|narrower)\b/.test(t)) {
+      const param = scaleParamFor(tmpl.id, tg.ids[0]);
+      const dir = /\bsmaller|lower|narrower|shorter\b/.test(t) ? 'down' : 'up';
+      if (param) out.push({ type: 'scale_param', param, dir, amount: 'bit' });
+    }
   }
   for (const [re, variant, value] of CREATION_VARIANTS)
     if (re.test(t) && tmpl.variants.some((v) => v.id === variant && v.options.includes(value)))
@@ -383,9 +463,12 @@ export function creationEdits(clause: string, tmpl: TemplateDef, idea?: IdeaStat
   }
   if (TEMPLATE_NOUN.test(t))
     for (const [re, param, dir] of CREATION_PARAMS) {
-      if (!re.test(t) || !(param in tmpl.params)) continue;
+      if (!re.test(t)) continue;
       if (param === 'height_mm' && tmpl.variants.some((v) => v.id === 'shape')) continue; // kettle 'tall' → shape variant
-      out.push({ type: 'scale_param', param, dir, amount: 'default' });
+      // "a long motorcycle" lengthens the wheelbase, not the bar width
+      const p = param === 'width_mm' && /\blong\b/.test(t) ? lengthParam(tmpl) : param;
+      if (!tmpl.params.some((q) => q.id === p)) continue;
+      out.push({ type: 'scale_param', param: p, dir, amount: 'default' });
     }
   return out;
 }
@@ -397,7 +480,8 @@ const KNOWN_STOP = new Set(['the', 'a', 'an', 'and', 'with', 'that', 'its', 'it'
 export function clauseKnown(clause: string, tmpl: TemplateDef): boolean {
   const words = clause.toLowerCase().replace(/[^a-z-]+/g, ' ').split(/\s+/).filter((w) => w.length > 1 && !KNOWN_STOP.has(w));
   const label = tmpl.label.split(/\s+/);
-  const generic = new Set(['machine', 'appliance', 'maker', 'countertop', 'electric', 'style', 'commercial', 'minimal', 'retro', 'power']);
+  const generic = new Set(['machine', 'appliance', 'maker', 'countertop', 'electric', 'style', 'commercial', 'minimal', 'retro', 'power',
+    'motorcycle', 'bike', 'vehicle', 'futuristic', 'minimalist', 'exposed', 'mechanical', 'components', 'exterior', 'components']);
   for (const w of words) {
     if (label.includes(w) || generic.has(w)) return true;
     if (resolveTarget(tmpl, w.replace(/\s/g, '_'))) return true;

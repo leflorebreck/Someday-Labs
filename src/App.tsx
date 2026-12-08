@@ -6,7 +6,7 @@ import { compareRows, compareSims } from './sim/compare';
 import { canMove, resizeIntentFor, resizeReadout } from './core/manipulate';
 import { isRocketAssembly, isMarbleAssembly } from './space/strategy';
 import type { Intent } from './core/types';
-import type { SpatialView, DragBegin } from './space/render';
+import type { SpatialView, DragBegin, DragDelta, DragEnd } from './space/render';
 
 // ── stage: crossfading world frames ─────────────────────────
 function Stage({ frame, kind, subject, object }: { frame: string | null; kind: Snapshot['frameKind']; subject: string; object: boolean }) {
@@ -30,7 +30,7 @@ function FadingImg({ url, kind, description }: { url: string; kind: Snapshot['fr
 // poster img underneath is the latest rendered snapshot (also
 // what persists into history); if WebGL is missing, the poster
 // is the view and nothing pretends otherwise.
-function SpatialStage({ world, poster, selected, selectedId, pose, playback, ghost, onSelect, onGesture, onReturnToDesign }: { world: Snapshot['world']; poster: string | null; selected: string | null; selectedId: string | null; pose: Snapshot['pose']; playback: Snapshot['playback']; ghost: Snapshot['ghostPose']; onSelect: (id: string | null) => void; onGesture: (intents: Intent[], label: string) => void; onReturnToDesign: () => void }) {
+function SpatialStage({ world, poster, selected, selectedId, pose, playback, ghost, onSelect, onGesture, onIdeaDrag, onIdeaLabel, onReturnToDesign }: { world: Snapshot['world']; poster: string | null; selected: string | null; selectedId: string | null; pose: Snapshot['pose']; playback: Snapshot['playback']; ghost: Snapshot['ghostPose']; onSelect: (id: string | null) => void; onGesture: (intents: Intent[], label: string) => void; onIdeaDrag?: (end: DragEnd) => void; onIdeaLabel?: (g: DragBegin, d: DragDelta) => string; onReturnToDesign: () => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<SpatialView | null>(null);
   const worldRef = useRef(world);
@@ -93,6 +93,8 @@ function SpatialStage({ world, poster, selected, selectedId, pose, playback, gho
         const w = worldRef.current;
         const name = w.objects.find((o) => o.id === g.id)?.name ?? g.id;
         const tName = delta.droppedOn ? (w.objects.find((o) => o.id === delta.droppedOn)?.name ?? 'that') : null;
+        // an idea part's drag is a param edit — show the mm it commits
+        if (w.idea && g.id.startsWith('idea-') && onIdeaLabel) { setDragLabel(onIdeaLabel(g, delta)); return; }
         setDragLabel(
           g.kind === 'scale' ? resizeReadout(w, g.id, delta.factor)
           : g.kind === 'rotate' ? `turning ${name} — ${Math.round(delta.rad * 180 / Math.PI)}°`
@@ -110,6 +112,11 @@ function SpatialStage({ world, poster, selected, selectedId, pose, playback, gho
           setDragLabel(null);
           if (!end) return;
           const w = worldRef.current;
+          // idea parts never take move/resize/duplicate intents — their
+          // transforms are param-derived. The drag resolves to the typed
+          // param edit it honestly is (one drag, one commit, honest
+          // readback); a refusal says why and commits nothing.
+          if (w.idea && end.id.startsWith('idea-') && onIdeaDrag) { onIdeaDrag(end); return; }
           const name = w.objects.find((o) => o.id === end.id)?.name ?? end.id;
           if (end.kind === 'move' || end.kind === 'duplicate') {
             if (Math.hypot(end.delta[0], end.delta[2]) < 0.01 && !end.droppedOn) return; // a click, not a drag
@@ -356,7 +363,9 @@ export default function App() {
     {snap.channel === 'spatial'
       ? <SpatialStage world={w} poster={hasImage || snap.frameKind === 'sketch' ? snap.frame : null} selected={snap.selected} selectedId={snap.selectedId} pose={snap.pose} playback={snap.playback} ghost={snap.ghostPose} onReturnToDesign={() => engine.stopSim()}
           onSelect={(id) => engine.selectEntity(id)}
-          onGesture={(intents, label) => engine.gesture(intents, label)} />
+          onGesture={(intents, label) => engine.gesture(intents, label)}
+          onIdeaDrag={(end) => engine.gestureIdeaDrag(end)}
+          onIdeaLabel={(g, d) => engine.ideaDragLabel(g.id, g.kind, d.dx, d.dz, d.factor)} />
       : <Stage frame={hasImage ? snap.frame : null} kind={snap.frameKind} subject={w.subject ?? 'Your imagination'} object={w.representation === 'object' || w.representation === 'brand'} />}
     <header className="identity"><span>imagine</span>{snap.projects.length > 0 && <button onClick={() => setSurface('library')}>Return to a thought</button>}</header>
     {(snap.collab || snap.presence.length > 0) && <button className="presence" onClick={() => setSurface('together')} aria-label="Who's here">

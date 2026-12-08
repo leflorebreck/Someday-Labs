@@ -368,7 +368,13 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       return;
     }
     if (!downAt.current || !(e.buttons & 1) || !dragRef.current) return;
-    viewRef.current?.dragTo(fx, fy);
+    const delta = viewRef.current?.dragTo(fx, fy);
+    // an idea part's drag is a param edit — read out the mm it commits
+    const g0 = dragRef.current;
+    if (delta && g0 && worldRef.current?.idea && g0.id.startsWith('idea-')) {
+      const label = engine.ideaDragLabel(g0.id, g0.kind, delta.dx, delta.dz, delta.factor);
+      if (label) setCmdResult({ text: label, undoable: false });
+    }
   };
   const onPointerUp = (e: React.PointerEvent) => {
     brushing.current = false;
@@ -379,6 +385,11 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       const end = viewRef.current?.endDrag() ?? null;
       if (!end) return;
       const w = worldRef.current!;
+      // idea parts never take move/resize/duplicate intents — their
+      // transforms are param-derived. The drag resolves to the typed
+      // param edit it honestly is (one drag, one commit, honest
+      // readback); a refusal says why and commits nothing.
+      if (w.idea && end.id.startsWith('idea-')) { setCmdResult(null); engine.gestureIdeaDrag(end); return; }
       const name = w.objects.find((o) => o.id === end.id)?.name ?? end.id;
       if (end.kind === 'move' || end.kind === 'duplicate') {
         if (Math.hypot(end.delta[0], end.delta[2]) < 0.01 && !end.droppedOn) return;

@@ -74,6 +74,7 @@ export interface WorldObject extends Entity {
   placedOn?: string;            // entity id this object rests on (drop-on-target / "put the vase on the table") — canonical
   attachOffset?: [number, number, number];  // structural attach: local translation under `parent` — the free object's local transform. Absent → scene derives face-flush. Canonical.
   attachYaw?: number;              // parent's rotateY at attach — the join's frame; a carrier's turn swings its members by the delta. Canonical.
+  moveParam?: string;              // idea part whose position a param owns — the only honest ground-slide the pointer can commit (a wheel's slide IS a wheelbase edit)
   label?: TextSpec;                // editable surface text — real canonical content, rendered as a decal; never a texture fake
 }
 

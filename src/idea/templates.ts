@@ -17,6 +17,7 @@ export interface VariantDef {
 export interface TemplateDef {
   id: TemplateId;
   label: string;
+  category?: 'small_appliance' | 'vehicle';  // defaults to small_appliance
   /** parts: stable ids, roles, optional parent, default material */
   parts: { id: string; role: string; parentId?: string; material: MaterialId; finish?: Finish }[];
   params: ParamDef[];               // always width_mm/height_mm/depth_mm per spec
@@ -140,6 +141,48 @@ export const TEMPLATES: Record<TemplateId, TemplateDef> = {
     ],
     groups: {},
   },
+  // PRODUCT VERTICAL 2 — a parametric vehicle. Every position on the
+  // bike is derived from the params at compile time: wheelbase spreads
+  // the axles, wheel_diameter lifts them to the ground, seat_height
+  // sets the saddle, the frame/fork/swingarm connect the derived points.
+  // Nothing is stored — change a param and the assembly moves together.
+  motorcycle: {
+    id: 'motorcycle', label: 'motorcycle', category: 'vehicle',
+    parts: [
+      { id: 'frame', role: 'frame', material: 'aluminum' },
+      { id: 'front_wheel', role: 'front_wheel', material: 'rubber' },
+      { id: 'rear_wheel', role: 'rear_wheel', material: 'rubber' },
+      { id: 'front_fork', role: 'front_fork', material: 'painted_metal' },
+      { id: 'swingarm', role: 'swingarm', material: 'painted_metal' },
+      { id: 'seat', role: 'seat', material: 'plastic' },
+      { id: 'handlebar', role: 'handlebar', material: 'painted_metal' },
+      { id: 'headlight', role: 'headlight', material: 'clear_glass' },
+      { id: 'battery_pack', role: 'battery_pack', material: 'painted_metal' },
+      { id: 'motor', role: 'motor', material: 'painted_metal' },
+      { id: 'front_fender', role: 'front_fender', material: 'painted_metal' },
+      { id: 'rear_fender', role: 'rear_fender', material: 'painted_metal' },
+    ],
+    // width_mm → bar/shoulder width (z); depth_mm → overall length (x);
+    // height_mm → top of the bars (y). wheelbase/wheel diameter/seat
+    // height are the chassis params a rider would name.
+    params: [
+      ...WHD([480, 780, 620], [880, 1280, 1060], [1750, 2550, 2150]),
+      { id: 'wheelbase_mm', min: 1180, max: 1750, initial: 1470 },
+      { id: 'wheel_diameter_mm', min: 430, max: 690, initial: 560 },
+      { id: 'seat_height_mm', min: 700, max: 940, initial: 810 },
+    ],
+    variants: [
+      { id: 'frame', options: ['spine', 'trellis', 'minimal'] },
+      { id: 'wheels', options: ['disc', 'spoked'] },
+      { id: 'seat', options: ['solo', 'two_up'] },
+      { id: 'fenders', options: ['fitted', 'none'] },
+    ],
+    groups: {
+      wheels: ['front_wheel', 'rear_wheel'],
+      fenders: ['front_fender', 'rear_fender'],
+      chassis: ['frame', 'front_fork', 'swingarm'],
+    },
+  },
 };
 
 export const TEMPLATE_IDS = Object.keys(TEMPLATES) as TemplateId[];
@@ -152,10 +195,10 @@ export function newIdea(template: TemplateId, ideaId: string, branchId: string):
   for (const v of t.variants) variants[v.id] = v.options[0];
   return {
     ideaId, branchId, revision: 0, parentRevision: null,
-    category: 'small_appliance', template,
+    category: t.category ?? 'small_appliance', template,
     variants, params,
     parts: t.parts.map((p): Part => ({ id: p.id, role: p.role, parentId: p.parentId, material: p.material, finish: p.finish ?? 'satin' })),
-    setting: { surface: 'marble', backdrop: 'studio', lighting: 'studio' },
+    setting: { surface: t.category === 'vehicle' ? 'white_studio' : 'marble', backdrop: 'studio', lighting: 'studio' },
     camera: 'three_quarter',
     locks: [],
   };
@@ -197,6 +240,7 @@ const TEMPLATE_WORDS: [RegExp, TemplateId][] = [
   [/\bblender\b/, 'blender'],
   [/\bstand\s+mixer|mixer\b/, 'stand_mixer'],
   [/\bcoffee\s+grinder|burr\s+grinder|grinder\b/, 'coffee_grinder'],
+  [/\bmotorcycles?\b|\bmotorbikes?\b|\bmotor\s+bikes?\b|\be-?bike\b/, 'motorcycle'],
 ];
 export function templateFor(text: string): TemplateId | null {
   const t = ' ' + text.toLowerCase() + ' ';
@@ -213,4 +257,44 @@ export const ACCENTS: Record<string, string[]> = {
   blender: ['dial', 'lid'],
   stand_mixer: ['speed_lever'],
   coffee_grinder: ['dial', 'lid'],
+  motorcycle: ['front_fender', 'handlebar', 'headlight'],
 };
+
+/** which param owns a part's SIZE — the mapping the scale handle and
+    creation clauses ("a big front wheel") share. A part's size is never
+    freehand: it resolves to the param that drives it, so voice and hand
+    agree. Unlisted parts resolve to the hero axis (width). */
+const SCALE_PARAM: Record<string, Record<string, string>> = {
+  espresso_machine: { body: 'width_mm', water_tank: 'depth_mm', steam_wand: 'height_mm', cup_tray: 'width_mm', drip_tray: 'width_mm' },
+  kettle: { body: 'width_mm', spout: 'height_mm', handle: 'height_mm', base: 'width_mm' },
+  toaster: { body: 'width_mm', slot: 'width_mm', crumb_tray: 'depth_mm' },
+  blender: { base: 'width_mm', jar: 'height_mm', tamper: 'height_mm' },
+  stand_mixer: { base: 'width_mm', column: 'height_mm', head: 'height_mm', bowl: 'width_mm', attachment: 'height_mm' },
+  coffee_grinder: { body: 'width_mm', hopper: 'height_mm', catch_cup: 'height_mm', base: 'width_mm', portafilter_holder: 'width_mm' },
+  motorcycle: {
+    front_wheel: 'wheel_diameter_mm', rear_wheel: 'wheel_diameter_mm',
+    seat: 'seat_height_mm', frame: 'height_mm', front_fork: 'height_mm',
+    swingarm: 'wheelbase_mm', handlebar: 'width_mm', headlight: 'height_mm',
+    battery_pack: 'depth_mm', motor: 'depth_mm',
+    front_fender: 'wheel_diameter_mm', rear_fender: 'wheel_diameter_mm',
+  },
+};
+export function scaleParamFor(template: TemplateId, partId: string): string {
+  return SCALE_PARAM[template]?.[partId] ?? 'width_mm';
+}
+
+/** which param a ground-drag on a part honestly edits. A part's position
+    is derived at compile time, so moves refuse by default — only parts
+    whose position a param owns are draggable (the motorcycle's wheels:
+    sliding one along the ground is a wheelbase edit). */
+const MOVE_PARAM: Record<string, Record<string, { param: string; axis: 0 | 2; sign: 1 | -1 }>> = {
+  motorcycle: {
+    // +x drags the front wheel forward → longer wheelbase;
+    // −x drags the rear wheel back → longer wheelbase
+    front_wheel: { param: 'wheelbase_mm', axis: 0, sign: 1 },
+    rear_wheel: { param: 'wheelbase_mm', axis: 0, sign: -1 },
+  },
+};
+export function moveParamFor(template: TemplateId, partId: string): { param: string; axis: 0 | 2; sign: 1 | -1 } | null {
+  return MOVE_PARAM[template]?.[partId] ?? null;
+}

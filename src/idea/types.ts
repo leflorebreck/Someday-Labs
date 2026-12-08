@@ -5,7 +5,8 @@
 
 export type TemplateId =
   | 'espresso_machine' | 'kettle' | 'toaster'
-  | 'blender' | 'stand_mixer' | 'coffee_grinder';
+  | 'blender' | 'stand_mixer' | 'coffee_grinder'
+  | 'motorcycle';
 
 export type Finish = 'matte' | 'satin' | 'gloss' | 'brushed';
 
@@ -27,7 +28,7 @@ export interface IdeaState {
   revision: number;
   parentRevision: number | null;
   origin?: { ideaId: string; branchId: string; revision: number }; // remix credit (reserved)
-  category: 'small_appliance';
+  category: 'small_appliance' | 'vehicle';
   template: TemplateId;
   variants: Record<string, string>;
   params: Record<string, number>;    // mm or degrees, bounded by the template
@@ -42,6 +43,7 @@ export interface IdeaState {
 
 export type Edit =
   | { type: 'scale_param'; param: string; dir: 'up' | 'down'; amount: 'bit' | 'much' | 'default' | 'max' }
+  | { type: 'set_param'; param: string; value: number }   // a measured value — drag handles land here
   | { type: 'set_material'; target: string; material?: MaterialId; finish?: Finish; color?: string }
   | { type: 'set_setting'; field: 'surface' | 'backdrop' | 'lighting'; value: string }
   | { type: 'set_camera'; preset: IdeaState['camera'] }
@@ -80,7 +82,8 @@ export type MaterialId =
   | 'brushed_steel' | 'polished_chrome' | 'copper' | 'brass'
   | 'painted_metal' | 'plastic' | 'walnut' | 'oak'
   | 'clear_glass' | 'frosted_glass' | 'ceramic'
-  | 'rubber' | 'linen' | 'leather';
+  | 'rubber' | 'linen' | 'leather'
+  | 'aluminum' | 'carbon_fiber';
 
 export interface MaterialEntry {
   id: MaterialId; label: string;
@@ -105,6 +108,8 @@ export const MATERIALS: Record<MaterialId, MaterialEntry> = {
   rubber:           { id: 'rubber', label: 'rubber', scene: 'rubber', prompt: 'matte black rubber', pbr: { color: '#242422', metalness: 0, roughness: .94 }, finish: 'matte' },
   linen:            { id: 'linen', label: 'linen', scene: 'linen', prompt: 'natural linen fabric', pbr: { color: '#b8ac96', metalness: 0, roughness: .9 }, finish: 'matte' },
   leather:          { id: 'leather', label: 'leather', scene: 'leather', prompt: 'supple leather', pbr: { color: '#6b4a33', metalness: 0, roughness: .65 }, finish: 'satin' },
+  aluminum:         { id: 'aluminum', label: 'aluminum', scene: 'aluminum', prompt: 'brushed aluminum', pbr: { color: '#b7bcbf', metalness: .9, roughness: .42 }, finish: 'satin' },
+  carbon_fiber:     { id: 'carbon_fiber', label: 'carbon fiber', scene: 'carbon fiber', prompt: 'carbon fiber', pbr: { color: '#26262a', metalness: .35, roughness: .35 }, finish: 'satin' },
 };
 
 export const MATERIAL_IDS = Object.keys(MATERIALS) as MaterialId[];

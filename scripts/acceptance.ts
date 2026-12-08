@@ -6007,7 +6007,8 @@ console.log('\n═══ IDEA TEMPLATES — Phase 3 creation prompts ═══')
   ok('gri-4: "single-dose, no hopper" drops hopper+lid objects',
     !worlds['gri-4'].w.objects.some((o: any) => o.id === 'idea-hopper' || o.id === 'idea-lid'));
   ok('toa-2: "four-slice" seeds slots=4', headOf(worlds['toa-2'].d).state.variants.slots === '4'
-    && worlds['toa-2'].w.objects.filter((o: any) => /idea-slot/.test(o.id)).length === 4);
+    // slot openings only — each carries a dark inset rim ("slot-rim")
+    && worlds['toa-2'].w.objects.filter((o: any) => /^idea-slot(-\d+)?$/.test(o.id)).length === 4);
   ok('esp-5: "two-group" seeds groups=2', headOf(worlds['esp-5'].d).state.variants.groups === '2'
     && worlds['esp-5'].w.objects.some((o: any) => o.id === 'idea-group_head-2'));
   {

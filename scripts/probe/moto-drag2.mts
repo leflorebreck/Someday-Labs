@@ -1,0 +1,20 @@
+import { chromium } from '@playwright/test';
+import { existsSync } from 'node:fs';
+const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'], ...(existsSync(chrome) ? { executablePath: chrome } : {}) });
+const page = await browser.newPage({ viewport: { width: 1440, height: 900 } });
+page.on('console', (m) => console.log('PAGE:', m.text()));
+await page.route(/pollinations\.ai|googleapis\.com|generativelanguage/, (r) => r.fulfill({ status: 503, body: '{}' }));
+await page.goto('http://localhost:5199/play?idea=' + encodeURIComponent('create a motorcycle'));
+await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 30000 });
+await page.waitForTimeout(2500);
+const stamps = await page.evaluate(`window.__imagine.engine["working"].objects.filter(o=>o.id.startsWith('idea-')).map(o=>o.id+':'+(o.moveParam??'-'))`);
+console.log(stamps.join('\n'));
+// drive the view's own drag API directly — isolates pointer plumbing from commit logic
+const begin = await page.evaluate(`(() => { const v = window.__imagine.view(); const b = v.beginDrag(0.65, 0.5, {}); return JSON.stringify(b); })()`);
+console.log('beginDrag:', begin);
+const delta = await page.evaluate(`(() => { const v = window.__imagine.view(); const d = v.dragTo(0.72, 0.5); return JSON.stringify(d); })()`);
+console.log('dragTo:', delta);
+const end = await page.evaluate(`(() => { const v = window.__imagine.view(); const e = v.endDrag(); return JSON.stringify(e); })()`);
+console.log('endDrag:', end);
+await browser.close();

@@ -110,6 +110,8 @@ if (run('understanding')) {
       page = await browser.newPage();
       await page.goto('http://localhost:5199/play');
       await page.waitForSelector('body', { timeout: 15000 });
+      await page.waitForLoadState('networkidle', { timeout: 15000 }).catch(() => {});
+      await new Promise((r) => setTimeout(r, 2500)); // vite dep-optimization forces one reload; let it land
     }
     judgeInfo = { model: judgeModel || 'none', status: 'judge uncalibrated', calls: 0 };
   }
@@ -135,12 +137,19 @@ if (run('understanding')) {
       record({ suite: 'understanding', id: p.id, status: 'pass', detail: 'hard checks pass; judge skipped (--quick/--no-judge or no key)' });
       continue;
     }
-    const dataUrl: string = await page.evaluate(async (s) => {
+    const snap = () => page!.evaluate(async (s) => {
       const { ideaToWorld } = await import('/src/idea/compile.ts');
       const { emptyWorld } = await import('/src/core/world.ts');
       const { renderSceneSnapshot } = await import('/src/space/render.ts');
       return renderSceneSnapshot(ideaToWorld(s, emptyWorld(1)), 900, 700);
     }, { ...headOf(d).state, camera: 'three_quarter' });
+    let dataUrl: string;
+    try { dataUrl = await snap(); }
+    catch {
+      await page!.waitForLoadState('load').catch(() => {});
+      await new Promise((r) => setTimeout(r, 1500));
+      dataUrl = await snap();
+    }
     const mime = dataUrl.slice(5, dataUrl.indexOf(';'));
     const b64 = dataUrl.split(',')[1];
     mkdirSync(renderDir, { recursive: true });

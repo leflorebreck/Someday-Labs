@@ -1,0 +1,411 @@
+{
+  "generated": "2026-12-09T04:37:33.216Z",
+  "checks": [
+    {
+      "label": "prompts 1–15 all produce a space spec",
+      "pass": true
+    },
+    {
+      "label": "zero legacy-room results",
+      "pass": true
+    },
+    {
+      "label": "all 15 signatures distinct",
+      "pass": true
+    },
+    {
+      "label": "plausibility asserts pass (doors/walkways/overlap)",
+      "pass": true
+    },
+    {
+      "label": "16–30 all have a spec (built/approximation/needs_input)",
+      "pass": true
+    },
+    {
+      "label": "speakeasy tempK ≪ scandinavian tempK",
+      "pass": true
+    },
+    {
+      "label": "speakeasy contrast > scandinavian contrast",
+      "pass": true
+    },
+    {
+      "label": "speakeasy windows none / scandinavian expansive",
+      "pass": true
+    },
+    {
+      "label": "speakeasy walnut+brass / scandinavian white-oak+linen",
+      "pass": true
+    },
+    {
+      "label": "brutalist → concrete, more texture than luxury",
+      "pass": true
+    },
+    {
+      "label": "luxury → marble + brass, high formality",
+      "pass": true
+    },
+    {
+      "label": "brutalist lower warmth than luxury",
+      "pass": true
+    },
+    {
+      "label": "kyoto → tatami/paper, low density",
+      "pass": true
+    },
+    {
+      "label": "moroccan → zellige",
+      "pass": true
+    },
+    {
+      "label": "art deco → brass + marble, coffered",
+      "pass": true
+    },
+    {
+      "label": "industrial → concrete/brick/steel",
+      "pass": true
+    },
+    {
+      "label": "tropical → bamboo or rattan",
+      "pass": true
+    },
+    {
+      "label": "minimal → low density + low ornament",
+      "pass": true
+    },
+    {
+      "label": "coastal → expansive windows, bright",
+      "pass": true
+    },
+    {
+      "label": "futurist → chrome, contemporary era",
+      "pass": true
+    },
+    {
+      "label": "alpine → reclaimed wood + stone, beamed",
+      "pass": true
+    },
+    {
+      "label": "soft pastels pull brutalist up in warmth, down in texture",
+      "pass": true
+    },
+    {
+      "label": "japandi+little speakeasy tempK strictly between the anchors",
+      "pass": true
+    },
+    {
+      "label": "blend carries both anchors, japandi outweighs speakeasy",
+      "pass": true
+    },
+    {
+      "label": "novel vibe words still produce a full valid DNA (and get logged)",
+      "pass": true
+    },
+    {
+      "label": "\"walnut\" lands in materialSet + provenance",
+      "pass": true
+    },
+    {
+      "label": "walnut floor hex is the library color",
+      "pass": true
+    },
+    {
+      "label": "\"marble and brass\" both land",
+      "pass": true
+    },
+    {
+      "label": "\"concrete\" overrides gallery defaults",
+      "pass": true
+    },
+    {
+      "label": "oak + linen both extract",
+      "pass": true
+    },
+    {
+      "label": "distinct vibes → distinct palettes",
+      "pass": true
+    },
+    {
+      "label": "#1 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#2 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#3 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#4 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#5 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#6 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#7 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#8 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#9 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#10 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#11 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#12 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#13 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#14 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#15 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "directions differ structurally (openings or furnishing count or ceiling)",
+      "pass": true
+    },
+    {
+      "label": "directions carry labels",
+      "pass": true
+    },
+    {
+      "label": "morning: sun key exists outside a windowed wall",
+      "pass": true
+    },
+    {
+      "label": "night: fixture pool emits point lights (sconce mounts)",
+      "pass": true
+    },
+    {
+      "label": "morning ≠ night rig (color/intensity/positions)",
+      "pass": true
+    },
+    {
+      "label": "speakeasy: windowless → no daylight; pendant+sconce pool ≥4 points",
+      "pass": true
+    },
+    {
+      "label": "kitchen: pendant pool sits over the island",
+      "pass": true
+    },
+    {
+      "label": "morning vs evening differ",
+      "pass": true
+    },
+    {
+      "label": "moody: high contrast → key dominates fill",
+      "pass": true
+    }
+  ],
+  "failures": 0,
+  "vibeMatch": {
+    "total": 50
+  },
+  "directions": [
+    {
+      "id": 1,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "approximation",
+        "approximation",
+        "approximation"
+      ]
+    },
+    {
+      "id": 2,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "approximation",
+        "approximation",
+        "approximation"
+      ]
+    },
+    {
+      "id": 3,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "approximation",
+        "approximation",
+        "approximation"
+      ]
+    },
+    {
+      "id": 4,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "approximation",
+        "built",
+        "approximation"
+      ]
+    },
+    {
+      "id": 5,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "approximation",
+        "approximation",
+        "approximation"
+      ]
+    },
+    {
+      "id": 6,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "approximation",
+        "built",
+        "built"
+      ]
+    },
+    {
+      "id": 7,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "approximation",
+        "approximation",
+        "approximation"
+      ]
+    },
+    {
+      "id": 8,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "approximation",
+        "approximation",
+        "approximation"
+      ]
+    },
+    {
+      "id": 9,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "approximation",
+        "approximation",
+        "built"
+      ]
+    },
+    {
+      "id": 10,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "approximation",
+        "approximation",
+        "approximation"
+      ]
+    },
+    {
+      "id": 11,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "approximation",
+        "approximation",
+        "approximation"
+      ]
+    },
+    {
+      "id": 12,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "approximation",
+        "approximation",
+        "approximation"
+      ]
+    },
+    {
+      "id": 13,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "approximation",
+        "approximation",
+        "approximation"
+      ]
+    },
+    {
+      "id": 14,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "approximation",
+        "approximation",
+        "approximation"
+      ]
+    },
+    {
+      "id": 15,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "approximation",
+        "approximation",
+        "approximation"
+      ]
+    }
+  ]
+}

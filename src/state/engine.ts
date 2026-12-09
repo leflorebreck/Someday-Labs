@@ -35,6 +35,7 @@ import { accuracyLabel, type AccuracyLabel } from '../core/accuracy';
 import { nextOpsFor, assumedForWorld } from '../core/nextops';
 import { applyWithReport, operationOf, operationOfBatch, type OperationKind, type RecordedOperation } from '../core/operations';
 import { reinterpretDNA } from '../core/dna';
+import { redirectSpace, SPACE_DIRECTION_NAMES } from '../core/spaceSpec';
 import * as Ideas from './ideas';
 import { buildScene } from '../space/scene';
 import * as H from '../core/history';
@@ -225,6 +226,10 @@ function applyDirection(w: WorldState, name: string) {
   if (recipe) recipe[1](w);
   else w.descriptors.push(name);
   restyleProductComponents(w, name);
+  // a space direction is a real re-reading: the spec re-validates
+  // from its stored draft under a lens + a direction-hashed seed —
+  // four directions differ in layout, DNA and seed, not color (S2)
+  if (w.space?.draft) w.space = redirectSpace(w.space, name, w.seed);
   w.direction = name;
   w.stateVersion = (w.stateVersion ?? 0) + 1;
 }
@@ -1483,7 +1488,9 @@ export class ImagineEngine {
         this.alternates = [];
         const names = i.directions?.length ? i.directions : [];
         const n = Math.max(Math.min(i.count, 4), Math.min(names.length, 4));
-        const fallback = ['classic', 'modern', 'unexpected', 'rustic'];
+        // space asks get the plain-words direction lenses (S2) so the
+        // four readings land as distinct DNA re-validations
+        const fallback = base.world.space?.draft ? [...SPACE_DIRECTION_NAMES] : ['classic', 'modern', 'unexpected', 'rustic'];
         for (let k = 0; k < Math.max(n, 1); k++) {
           const direction = names[k] ?? fallback[k];
           const branchId = H.fork(this.history);

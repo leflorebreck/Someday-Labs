@@ -41,10 +41,29 @@ export interface SpaceDraft {
   extraRooms?: string[];            // named secondary rooms in the ask
   timeOfDay?: Environment['timeOfDay'];
   era?: string;                     // "2100", "1950s", "victorian"
+  /** material ids named in the prompt ("oak", "marble", "brutalist"→concrete)
+      — reference extraction (S2 §5.3); they override vibe defaults */
+  materials?: string[];
+  /** per-vibe-word weight — "a little speakeasy" lands at 0.35 (S2) */
+  vibeWeight?: Record<string, number>;
+  /** direction reading applied on a re-validation (four-directions, S2) */
+  bias?: DirectionBias;
+  /** which direction this spec reads ("Warm and low") — label only */
+  direction?: string;
   /** interpreter already knows this can't build — reason to record */
   needsInput?: string;
   /** a question worth asking the person instead of guessing */
   question?: string;
+}
+
+/** a direction lens moves DNA axes — additive nudges inside declared
+    ranges (spaces.md §5.4: vibe edits are relative moves) */
+export interface DirectionBias {
+  warmth?: number; formality?: number; density?: number; ornament?: number;
+  era?: number; textureLevel?: number; colorTempK?: number; contrast?: number;
+  windows?: SpaceDNA['windows'];
+  ceiling?: SpaceDNA['ceilingCharacter'];
+  materials?: string[];
 }
 
 // ── the validated spec — persisted, hashed, rendered ────────
@@ -100,8 +119,10 @@ export interface SpaceDNA {
   contrast: number;                 // 0 flat … 1 theatrical
   windows: 'none' | 'some' | 'expansive';
   ceilingCharacter: SpaceShell['ceilingCharacter'];
-  materialSet: string[];            // 'wood' | 'marble' | 'concrete' | 'brass'…
+  materialSet: string[];            // ids into MATERIAL_LIBRARY ('dark-walnut' | 'marble' | 'brass'…)
   palette: { role: 'floor' | 'wall' | 'ceiling' | 'accent'; hex: string }[];
+  /** where DNA inputs came from (S2 §5.3 — prompt extraction is recorded) */
+  provenance?: { promptMaterials?: string[] };
 }
 
 export interface SpaceSpec {
@@ -113,6 +134,9 @@ export interface SpaceSpec {
   shell?: SpaceShell;               // absent until a room is actually solvable
   furnishing: SpacePlacement[];     // solved placements — canonical positions
   dna: SpaceDNA;
+  /** the draft this spec was validated from — directions re-validate
+      from it with a lens + a new seed (S2 four-directions) */
+  draft?: SpaceDraft;
   buildState: SpaceBuildState;
   buildNotes: string[];             // repairs + approximations — honest log
 }
@@ -206,70 +230,76 @@ interface ZonePlan { c: string; n: number; a: Anchor; /** spacing along `along` 
 interface RoomDef {
   area: number; ceiling: number; aspect: number;
   windows: 'none' | 'some' | 'expansive';
+  /** vibe-library anchor id used as the room's prior — a 'record shop'
+      has character before a single vibe word is named (S2) */
+  vibe?: string;
+  /** per-room-type material defaults (MATERIAL_LIBRARY ids) — vibe +
+      prompt materials take precedence (S2 §6) */
+  mats?: { floor?: string; wall?: string; counter?: string };
   zones: ZonePlan[];
 }
 const Z = (c: string, n: number, a: Anchor, gap?: number): ZonePlan => ({ c, n, a, gap });
 
 const ROOM_DEFS: Record<string, RoomDef> = {
-  reading: { area: 15, ceiling: 2.7, aspect: 1.15, windows: 'some', zones: [
+  reading: { area: 15, ceiling: 2.7, aspect: 1.15, windows: 'some', vibe: 'cozy', mats: { floor: 'oak', wall: 'plaster' }, zones: [
     Z('fireplace', 1, 'w'), Z('bookshelf', 2, 'n'), Z('sofa', 1, 'facing:fireplace'),
     Z('coffee-table', 1, 'front:sofa'), Z('floor-lamp', 1, 'corner'), Z('potted-plant', 1, 'corner'), Z('rug', 1, 'c'),
   ]},
-  bar: { area: 22, ceiling: 2.55, aspect: 1.5, windows: 'none', zones: [
+  bar: { area: 22, ceiling: 2.55, aspect: 1.5, windows: 'none', vibe: 'speakeasy', mats: { floor: 'dark-walnut', wall: 'dark-walnut', counter: 'walnut' }, zones: [
     Z('bar', 1, 'n'), Z('stool', 5, 'along:bar', 0.62), Z('table', 2, 'c'), Z('chair', 4, 'around:table'),
-    Z('wall-shelf', 1, 'wall:bar'), Z('pendant', 3, 'over:bar', 0.8), Z('potted-plant', 1, 'corner'),
+    Z('wall-shelf', 1, 'wall:bar'), Z('pendant', 3, 'over:bar', 0.8), Z('sconce', 2, 'wall:bar'), Z('potted-plant', 1, 'corner'),
   ]},
-  bedroom: { area: 15, ceiling: 2.6, aspect: 1.15, windows: 'some', zones: [
-    Z('bed', 1, 'n'), Z('nightstand', 2, 'flank:bed'), Z('shelf', 1, 'w'),
+  bedroom: { area: 15, ceiling: 2.6, aspect: 1.15, windows: 'some', vibe: 'serene', mats: { floor: 'white-oak', wall: 'plaster' }, zones: [
+    Z('bed', 1, 'n'), Z('nightstand', 2, 'flank:bed'), Z('shelf', 1, 'w'), Z('sconce', 2, 'wall:bed'),
     Z('floor-lamp', 1, 'corner'), Z('potted-plant', 1, 'corner'), Z('rug', 1, 'front:bed'),
   ]},
-  kitchen: { area: 14, ceiling: 2.7, aspect: 1.3, windows: 'some', zones: [
+  kitchen: { area: 14, ceiling: 2.7, aspect: 1.3, windows: 'some', vibe: 'contemporary', mats: { floor: 'oak', wall: 'ceramic', counter: 'granite' }, zones: [
     Z('counter-run', 1, 'n'), Z('island', 1, 'c'), Z('stool', 2, 'along:island', 0.6),
     Z('fridge', 1, 'w'), Z('pendant', 2, 'over:island', 0.9), Z('potted-plant', 1, 'corner'),
   ]},
-  spa: { area: 12, ceiling: 2.6, aspect: 1.1, windows: 'some', zones: [
+  spa: { area: 12, ceiling: 2.6, aspect: 1.1, windows: 'some', vibe: 'wellness', mats: { floor: 'travertine', wall: 'lime-plaster' }, zones: [
     Z('treatment-table', 1, 'c'), Z('shelf', 1, 'e'), Z('nightstand', 1, 'front:treatment-table'),
     Z('potted-plant', 2, 'corner'), Z('candle', 2, 'corner'), Z('rug', 1, 'c'),
   ]},
-  office: { area: 10, ceiling: 2.6, aspect: 1.15, windows: 'some', zones: [
+  office: { area: 10, ceiling: 2.6, aspect: 1.15, windows: 'some', vibe: 'minimal', mats: { floor: 'oak', wall: 'plaster' }, zones: [
     Z('desk', 1, 'n'), Z('chair', 1, 'front:desk'), Z('bookshelf', 1, 'e'),
     Z('desk-lamp', 1, 'on:desk'), Z('potted-plant', 1, 'corner'),
   ]},
-  lounge: { area: 18, ceiling: 3.0, aspect: 1.25, windows: 'some', zones: [
+  lounge: { area: 18, ceiling: 3.0, aspect: 1.25, windows: 'some', vibe: 'mid-century', mats: { floor: 'walnut', wall: 'plaster' }, zones: [
     Z('sofa', 2, 'facing:c'), Z('coffee-table', 1, 'c'), Z('floor-lamp', 2, 'corner'),
     Z('potted-plant', 1, 'corner'), Z('rug', 1, 'c'),
   ]},
-  tearoom: { area: 10, ceiling: 2.4, aspect: 1.05, windows: 'some', zones: [
+  tearoom: { area: 10, ceiling: 2.4, aspect: 1.05, windows: 'some', vibe: 'kyoto-tea-house', mats: { floor: 'tatami-rush', wall: 'paper' }, zones: [
     Z('tatami', 4, 'floor'), Z('low-table', 1, 'c'), Z('cushion', 4, 'around:low-table'),
     Z('potted-plant', 1, 'corner'), Z('shelf', 1, 'n'),
   ]},
-  bathroom: { area: 10, ceiling: 2.6, aspect: 1.1, windows: 'some', zones: [
+  bathroom: { area: 10, ceiling: 2.6, aspect: 1.1, windows: 'some', vibe: 'wellness', mats: { floor: 'porcelain', wall: 'ceramic', counter: 'marble' }, zones: [
     Z('bathtub', 1, 'e'), Z('vanity', 1, 'n'), Z('potted-plant', 1, 'corner'),
     Z('sconce', 2, 'wall:vanity'), Z('rug', 1, 'c'),
   ]},
-  retail: { area: 28, ceiling: 3.0, aspect: 1.6, windows: 'some', zones: [
+  retail: { area: 28, ceiling: 3.0, aspect: 1.6, windows: 'some', vibe: 'contemporary', mats: { floor: 'polished-concrete', wall: 'plaster', counter: 'walnut' }, zones: [
     Z('shelf', 3, 'rows'), Z('bar', 1, 's'), Z('table', 2, 'c'), Z('pendant', 3, 'c'),
     Z('sign', 1, 'n'), Z('potted-plant', 1, 'corner'),
   ]},
-  serve: { area: 34, ceiling: 2.9, aspect: 1.4, windows: 'some', zones: [
-    Z('bar', 1, 'n'), Z('table', 3, 'c'), Z('chair', 6, 'around:table'),
+  serve: { area: 34, ceiling: 2.9, aspect: 1.4, windows: 'some', vibe: 'cozy', mats: { floor: 'oak', wall: 'plaster', counter: 'walnut' }, zones: [
+    Z('bar', 1, 'n'), Z('table', 3, 'c'), Z('chair', 6, 'around:table'), Z('sconce', 2, 'wall:bar'),
     Z('pendant', 3, 'over:table', 1.6), Z('potted-plant', 2, 'corner'),
   ]},
-  display: { area: 32, ceiling: 3.4, aspect: 1.5, windows: 'some', zones: [
+  display: { area: 32, ceiling: 3.4, aspect: 1.5, windows: 'some', vibe: 'gallery', mats: { floor: 'polished-concrete', wall: 'plaster' }, zones: [
     Z('plinth', 4, 'grid'), Z('sign', 2, 'n'), Z('pendant', 3, 'c'), Z('potted-plant', 1, 'corner'),
   ]},
-  lobby: { area: 38, ceiling: 3.6, aspect: 1.5, windows: 'expansive', zones: [
+  lobby: { area: 38, ceiling: 3.6, aspect: 1.5, windows: 'expansive', vibe: 'luxury-hotel', mats: { floor: 'marble', wall: 'plaster', counter: 'marble' }, zones: [
     Z('bar', 1, 'n'), Z('sofa', 2, 'facing:c'), Z('coffee-table', 1, 'c'),
-    Z('pendant', 3, 'over:bar', 0.8), Z('potted-plant', 2, 'corner'), Z('bookshelf', 2, 'e'),
+    Z('pendant', 3, 'over:bar', 0.8), Z('sconce', 2, 'wall:bar'), Z('potted-plant', 2, 'corner'), Z('bookshelf', 2, 'e'),
   ]},
-  dine: { area: 14, ceiling: 2.7, aspect: 1.15, windows: 'some', zones: [
-    Z('table', 1, 'c'), Z('chair', 4, 'around:table'), Z('pendant', 1, 'over:table'), Z('shelf', 1, 'n'),
+  dine: { area: 14, ceiling: 2.7, aspect: 1.15, windows: 'some', vibe: 'elegant', mats: { floor: 'oak', wall: 'plaster' }, zones: [
+    Z('table', 1, 'c'), Z('chair', 4, 'around:table'), Z('pendant', 1, 'over:table'), Z('sconce', 2, 'wall:shelf'), Z('shelf', 1, 'n'),
   ]},
-  cabin: { area: 18, ceiling: 2.6, aspect: 1.15, windows: 'some', zones: [
+  cabin: { area: 18, ceiling: 2.6, aspect: 1.15, windows: 'some', vibe: 'alpine-lodge', mats: { floor: 'reclaimed-wood', wall: 'reclaimed-wood', counter: 'walnut' }, zones: [
     Z('fireplace', 1, 'w'), Z('sofa', 1, 'facing:fireplace'), Z('low-table', 1, 'c'),
     Z('cushion', 2, 'around:low-table'), Z('shelf', 1, 'n'), Z('floor-lamp', 1, 'corner'),
   ]},
-  room: { area: 16, ceiling: 2.7, aspect: 1.2, windows: 'some', zones: [
+  room: { area: 16, ceiling: 2.7, aspect: 1.2, windows: 'some', vibe: 'serene', mats: { floor: 'oak', wall: 'plaster' }, zones: [
     Z('sofa', 1, 'w'), Z('coffee-table', 1, 'c'), Z('floor-lamp', 1, 'corner'),
     Z('potted-plant', 1, 'corner'), Z('bookshelf', 1, 'n'),
   ]},
@@ -313,7 +343,28 @@ const SECONDARY_SPACE = /\b(patio|terrace|loft|garden|deck|rooftop|roof terrace|
 
 /** vibe/style words that shape the DNA — beyond STYLE_RE's design
     languages, these are mood and materiality */
-const VIBE_WORD = /\b(moody|warm|cool|cozy|cosy|bright|calm|airy|expensive|luxurious|luxury|elegant|grand|soft|coastal|brutalist|industrial|rustic|scandinavian|nordic|japandi|japanese|zen|kyoto|minimal|minimalist|modern|contemporary|retro|vintage|mid-?century|speakeasy|alpine|lodge|cabin|hygge|wabi ?sabi|dark|candlelit|intimate|snug|french|italian|mediterranean|moroccan|parisian|tuscan|victorian|gothic|colonial|bauhaus|futurist|cyberpunk|art ?deco|clinical|monastic|tropical|bohemian|theatrical|midnight|noir|serene|tranquil|lush|glass)\b/g;
+const VIBE_WORD = /\b(moody|warm|cool|cozy|cosy|bright|calm|airy|expensive|luxurious|luxury|elegant|grand|soft|coastal|brutalist|industrial|rustic|scandinavian|nordic|japandi|japanese|zen|kyoto|minimal|minimalist|modern|contemporary|retro|vintage|mid-?century|speakeasy|alpine|lodge|cabin|hygge|wabi ?sabi|dark|candlelit|intimate|snug|french|italian|mediterranean|moroccan|parisian|tuscan|victorian|gothic|colonial|bauhaus|futurist|cyberpunk|art ?deco|clinical|monastic|tropical|bohemian|theatrical|midnight|noir|serene|tranquil|lush|glass|ski|chalet|fantasy|enchanted|baroque|rococo|tiki|desert|adobe|warehouse|onsen|hammam|conservatory|greenhouse|bunker|grotto|cellar|maximalist|eclectic|boho|gatsby|pavilion|bookish|sterile|shadowy|dim|pastel|sparse|formal|sophisticated|refined|functionalist|opulent|palatial|subterranean|academic|breezy|earthy|futuristic)\b/g;
+
+/** material words that override vibe defaults into the DNA (S2 §5.3 —
+    reference extraction; provenance lands on the spec) */
+const MATERIAL_WORD = /\b(white oak|oak|walnut|mahogany|teak|pine|cedar|bamboo|birch|ash|reclaimed(?:\s+wood)?|marble|travertine|granite|slate|terrazzo|limestone|polished concrete|board-?formed concrete|concrete|brick|terra ?cotta|zellige|tile|ceramic|porcelain|brushed brass|brass|copper|bronze|stainless steel|steel|iron|chrome|frosted glass|smoked glass|glass|leather|suede|velvet|linen|wool|boucle|canvas|cork|rattan|wicker|plaster|stucco|shoji|paper|tatami|stone)\b/g;
+const MATERIAL_ALIAS: [RegExp, string][] = [
+  [/white oak|birch|ash/, 'white-oak'], [/^oak$/, 'oak'], [/^walnut$/, 'walnut'],
+  [/mahogany/, 'dark-walnut'], [/^teak$/, 'teak'], [/^pine$/, 'pine'], [/^cedar$/, 'cedar'],
+  [/bamboo/, 'bamboo'], [/reclaimed/, 'reclaimed-wood'],
+  [/^marble$/, 'marble'], [/travertine/, 'travertine'], [/^granite$/, 'granite'],
+  [/^slate$/, 'slate'], [/terrazzo/, 'terrazzo'], [/limestone/, 'limestone'],
+  [/polished concrete/, 'polished-concrete'], [/board-?formed/, 'board-formed-concrete'],
+  [/concrete/, 'raw-concrete'], [/^brick$/, 'brick'], [/terra ?cotta/, 'terracotta'],
+  [/zellige/, 'zellige'], [/^tile$/, 'ceramic'], [/^ceramic$/, 'ceramic'], [/porcelain/, 'porcelain'],
+  [/brushed brass/, 'brushed-brass'], [/^brass$/, 'brass'], [/^copper$/, 'copper'],
+  [/bronze/, 'copper'], [/stainless steel|chrome|^steel$/, 'chrome'], [/^iron$/, 'iron'],
+  [/frosted glass/, 'frosted-glass'], [/smoked glass/, 'smoked-glass'], [/^glass$/, 'clear-glass'],
+  [/^leather$/, 'leather'], [/^suede$/, 'suede'], [/^velvet$/, 'velvet'], [/^linen$/, 'linen'],
+  [/^wool$/, 'wool'], [/boucle/, 'boucle'], [/^canvas$/, 'canvas'], [/^cork$/, 'cork'],
+  [/rattan|wicker/, 'rattan'], [/^plaster$/, 'plaster'], [/^stucco$/, 'stucco'],
+  [/shoji|paper/, 'paper'], [/^tatami$/, 'tatami-rush'], [/^stone$/, 'stone'],
+];
 
 const CREATION_VERB = /^(?:imagine|imagining|picture|show me|let'?s (?:do|make|build|imagine|design)|build|design|create|make|open|i want|i'?d like|i'?m (?:thinking of|imagining|picturing|dreaming of)|dreaming of|thinking (?:of|about)|how about|what about|invent|like a)\b/;
 
@@ -429,9 +480,20 @@ export function spaceDraftFromText(text: string, opts: { hasSubject: boolean }):
   const ceilM = t.match(/\b(\d+(?:\.\d+)?)\s*(?:m|meter|metre)s?\s*(?:ceilings?|tall|high)\b/);
   const facing = t.match(/\bfacing\s+(north|south|east|west)\b/)?.[1] as SpaceDraft['facing'];
 
-  // vibe + time + era — the like-framed noun contributes as a vibe
+  // vibe + time + era — the like-framed noun contributes as a vibe;
+  // 'a little X' lands at 0.35 weight so it seasons, not dominates (S2)
   const vibe = [...new Set([...t.matchAll(VIBE_WORD)].map((m) => m[1]))];
-  if (likeSpan) for (const w of likeSpan[1].split(/\s+/)) if (new RegExp(VIBE_WORD.source).test(w)) vibe.push(w);
+  let vibeWeight: Record<string, number> | undefined;
+  if (likeSpan) {
+    const little = /\ba little\b/.test(likeSpan[0]);
+    for (const w of likeSpan[1].split(/\s+/)) if (new RegExp(VIBE_WORD.source).test(w)) {
+      if (!vibe.includes(w)) vibe.push(w);
+      if (little) (vibeWeight ??= {})[w] = 0.35;
+    }
+  }
+  // reference extraction — material words in the ask override vibe
+  // defaults ("oak", "marble", "brutalist" already rides the vibe table)
+  const materials = [...new Set([...t.matchAll(MATERIAL_WORD)].map((m) => MATERIAL_ALIAS.find(([re]) => re.test(m[1]))?.[1]).filter((x): x is string => !!x))];
   const eraM = t.match(/\b(19\d0s|19\d{2}s|medieval|victorian|edwardian|fifties|sixties|seventies|eighties|nineties|retro|mid-?century)\b/);
   if (eraM) vibe.push(eraM[1]);
   const timeOfDay: Environment['timeOfDay'] =
@@ -470,6 +532,8 @@ export function spaceDraftFromText(text: string, opts: { hasSubject: boolean }):
     ceilingM: ceilM ? parseFloat(ceilM[1]) : undefined,
     facing,
     vibe: [...new Set(vibe)],
+    vibeWeight,
+    materials: materials.length ? materials : undefined,
     wants: wantWords,
     secondary: secondary.length ? secondary : undefined,
     extraRooms: extraRooms.length ? extraRooms : undefined,
@@ -480,53 +544,313 @@ export function spaceDraftFromText(text: string, opts: { hasSubject: boolean }):
   };
 }
 
-// ══ DNA — vibe words → numbers ═══════════════════════════════
-// S1 blends a small anchor table; the 40-entry vibe library is S2.
-// Every field lands inside its declared range.
-const VIBE_DNA: [RegExp, Partial<Record<keyof Omit<SpaceDNA, 'vibeBlend' | 'palette' | 'materialSet' | 'windows' | 'ceilingCharacter'>, number>> & { windows?: SpaceDNA['windows']; ceiling?: SpaceDNA['ceilingCharacter']; materials?: string[] }][] = [
-  [/cozy|cosy|warm|hygge|lodge|cabin|alpine|intimate|snug|rustic/, { warmth: 0.85, colorTempK: 2400, contrast: 0.55, density: 0.55, textureLevel: 0.6, ceiling: 'beamed' }],
-  [/speakeasy|moody|dark|midnight|noir|theatrical/, { warmth: 0.7, colorTempK: 2200, contrast: 0.8, windows: 'none', formality: 0.6, ornament: 0.35, density: 0.6 }],
-  [/scandinavian|nordic|bright|morning|airy|calm|coastal/, { warmth: 0.45, colorTempK: 5600, contrast: 0.2, windows: 'expansive', density: 0.25, textureLevel: 0.3, formality: 0.3 }],
-  [/brutalist|concrete|industrial|raw/, { warmth: 0.35, colorTempK: 4500, contrast: 0.45, textureLevel: 0.85, ornament: 0.05, formality: 0.2, materials: ['concrete'] }],
-  [/luxury|luxurious|expensive|elegant|premium|grand|hotel/, { formality: 0.85, ornament: 0.5, warmth: 0.6, colorTempK: 3000, contrast: 0.5, materials: ['marble', 'brass'] }],
-  [/minimal|minimalist|japandi|zen|japanese|kyoto|wabi ?sabi|monastic/, { density: 0.15, ornament: 0.05, warmth: 0.55, colorTempK: 3500, textureLevel: 0.25, formality: 0.5 }],
-  [/1970s|seventies|sixties|retro|vintage|mid-?century|fifties/, { era: 0.25, warmth: 0.75, textureLevel: 0.6, ornament: 0.4, density: 0.55 }],
-  [/medieval|victorian|edwardian|gothic|colonial/, { era: 0.1, ornament: 0.7, warmth: 0.7, colorTempK: 2400, ceiling: 'beamed' }],
-  [/modern|contemporary|clinical|futurist/, { era: 0.9, formality: 0.45, textureLevel: 0.2 }],
-  [/soft|calm|serene/, { textureLevel: 0.35, contrast: 0.15, warmth: 0.6 }],
+// ══ MATERIAL LIBRARY — S2 §6 ═════════════════════════════════
+// Tagged PBR entries: warmth / formality / era / cost tier / roles, so
+// Design DNA can SELECT them instead of receiving a fixed wall/floor
+// pick. All procedural (no downloaded textures — see
+// docs/assets/LICENSES.md); `texture` names the shader grain.
+export type MatRole = 'floor' | 'wall' | 'ceiling' | 'counter' | 'soft' | 'fixture' | 'glass';
+export interface SpaceMaterial {
+  id: string;
+  color: string;
+  roughness: number;
+  metalness?: number;
+  texture?: 'marble' | 'wood' | 'plaster' | 'brushed' | 'leather' | 'fabric' | 'grain';
+  clearcoat?: number;
+  transmission?: number;
+  opacity?: number;
+  warmth: number;                     // 0 cool … 1 warm
+  formality: number;                  // 0 casual … 1 ceremonial
+  era: number;                        // 0 historical … 1 contemporary
+  cost: 1 | 2 | 3;                    // budget tier
+  roles: MatRole[];
+}
+const M = (id: string, color: string, roughness: number, tags: Pick<SpaceMaterial, 'warmth' | 'formality' | 'era' | 'cost' | 'roles'>, extra?: Partial<SpaceMaterial>): SpaceMaterial =>
+  ({ id, color, roughness, ...tags, ...extra });
+
+export const MATERIAL_LIBRARY: Record<string, SpaceMaterial> = Object.fromEntries([
+  // woods
+  M('white-oak', '#c9b394', 0.55, { warmth: 0.55, formality: 0.4, era: 0.85, cost: 2, roles: ['floor', 'counter'], }, { texture: 'wood' }),
+  M('oak', '#a9805a', 0.6, { warmth: 0.65, formality: 0.4, era: 0.5, cost: 2, roles: ['floor', 'counter'] }, { texture: 'wood' }),
+  M('walnut', '#6b4a33', 0.55, { warmth: 0.75, formality: 0.6, era: 0.45, cost: 3, roles: ['floor', 'counter'] }, { texture: 'wood' }),
+  M('dark-walnut', '#4a3222', 0.5, { warmth: 0.8, formality: 0.7, era: 0.3, cost: 3, roles: ['floor', 'counter', 'wall'] }, { texture: 'wood' }),
+  M('teak', '#8a6238', 0.5, { warmth: 0.7, formality: 0.55, era: 0.4, cost: 3, roles: ['floor', 'counter'] }, { texture: 'wood' }),
+  M('pine', '#d4b98a', 0.65, { warmth: 0.6, formality: 0.25, era: 0.4, cost: 1, roles: ['floor', 'wall'] }, { texture: 'wood' }),
+  M('cedar', '#a8744a', 0.6, { warmth: 0.7, formality: 0.4, era: 0.4, cost: 2, roles: ['wall', 'floor', 'counter'] }, { texture: 'wood' }),
+  M('bamboo', '#c9b078', 0.55, { warmth: 0.55, formality: 0.3, era: 0.8, cost: 1, roles: ['floor', 'wall', 'counter'] }, { texture: 'wood' }),
+  M('reclaimed-wood', '#7a5a3c', 0.75, { warmth: 0.75, formality: 0.3, era: 0.3, cost: 2, roles: ['floor', 'wall', 'counter'] }, { texture: 'wood' }),
+  // stones
+  M('marble', '#e4e0d7', 0.3, { warmth: 0.35, formality: 0.9, era: 0.5, cost: 3, roles: ['floor', 'wall', 'counter'] }, { texture: 'marble' }),
+  M('travertine', '#d9cfba', 0.5, { warmth: 0.55, formality: 0.6, era: 0.4, cost: 3, roles: ['floor', 'wall', 'counter'] }, { texture: 'marble' }),
+  M('slate', '#4a4f52', 0.7, { warmth: 0.3, formality: 0.5, era: 0.5, cost: 2, roles: ['floor', 'wall'] }),
+  M('granite', '#5a5a58', 0.45, { warmth: 0.35, formality: 0.6, era: 0.5, cost: 2, roles: ['counter', 'floor'] }),
+  M('terrazzo', '#d5d0c6', 0.4, { warmth: 0.5, formality: 0.5, era: 0.6, cost: 2, roles: ['floor', 'counter'] }, { texture: 'grain' }),
+  M('limestone', '#d6d0c0', 0.65, { warmth: 0.5, formality: 0.5, era: 0.3, cost: 2, roles: ['wall', 'floor'] }),
+  M('stone', '#8a8578', 0.8, { warmth: 0.45, formality: 0.4, era: 0.2, cost: 2, roles: ['wall', 'floor'] }),
+  // concretes
+  M('polished-concrete', '#a8a6a0', 0.35, { warmth: 0.3, formality: 0.4, era: 0.9, cost: 1, roles: ['floor'] }),
+  M('raw-concrete', '#8f8d88', 0.85, { warmth: 0.3, formality: 0.3, era: 0.7, cost: 1, roles: ['floor', 'wall'] }),
+  M('board-formed-concrete', '#94928c', 0.9, { warmth: 0.3, formality: 0.35, era: 0.7, cost: 1, roles: ['wall', 'floor'] }, { texture: 'grain' }),
+  // masonry / plasters / tile
+  M('brick', '#8a4f3a', 0.85, { warmth: 0.65, formality: 0.3, era: 0.25, cost: 1, roles: ['wall'] }),
+  M('plaster', '#d8cfbf', 0.8, { warmth: 0.5, formality: 0.35, era: 0.4, cost: 1, roles: ['wall', 'ceiling'] }, { texture: 'plaster' }),
+  M('lime-plaster', '#ded6c4', 0.75, { warmth: 0.55, formality: 0.4, era: 0.3, cost: 2, roles: ['wall', 'ceiling'] }, { texture: 'plaster' }),
+  M('stucco', '#d9d2c2', 0.85, { warmth: 0.55, formality: 0.3, era: 0.4, cost: 1, roles: ['wall'] }),
+  M('terracotta', '#b06a42', 0.8, { warmth: 0.8, formality: 0.3, era: 0.3, cost: 1, roles: ['floor'] }),
+  M('zellige', '#4a7a78', 0.3, { warmth: 0.45, formality: 0.6, era: 0.3, cost: 3, roles: ['wall', 'counter'] }, { clearcoat: 0.4 }),
+  M('ceramic', '#dedad2', 0.35, { warmth: 0.45, formality: 0.4, era: 0.6, cost: 1, roles: ['wall', 'floor'] }, { clearcoat: 0.3 }),
+  M('porcelain', '#e8e6e0', 0.25, { warmth: 0.4, formality: 0.5, era: 0.7, cost: 2, roles: ['floor', 'wall', 'counter'] }, { clearcoat: 0.35 }),
+  // soft goods
+  M('linen', '#e0d8c8', 0.9, { warmth: 0.5, formality: 0.35, era: 0.5, cost: 1, roles: ['soft'] }, { texture: 'fabric' }),
+  M('wool', '#b0a898', 0.95, { warmth: 0.6, formality: 0.4, era: 0.4, cost: 2, roles: ['soft', 'floor'] }, { texture: 'fabric' }),
+  M('velvet', '#5a4a5a', 0.85, { warmth: 0.6, formality: 0.75, era: 0.3, cost: 3, roles: ['soft'] }, { texture: 'fabric' }),
+  M('boucle', '#ddd6c8', 0.95, { warmth: 0.55, formality: 0.5, era: 0.6, cost: 2, roles: ['soft'] }, { texture: 'fabric' }),
+  M('canvas', '#c9c2b0', 0.9, { warmth: 0.45, formality: 0.2, era: 0.5, cost: 1, roles: ['soft'] }, { texture: 'fabric' }),
+  M('leather', '#6a4a30', 0.65, { warmth: 0.7, formality: 0.55, era: 0.4, cost: 3, roles: ['soft', 'counter'] }, { texture: 'leather' }),
+  M('suede', '#9a7a58', 0.8, { warmth: 0.65, formality: 0.5, era: 0.4, cost: 2, roles: ['soft'] }, { texture: 'leather' }),
+  M('rattan', '#b09468', 0.8, { warmth: 0.6, formality: 0.3, era: 0.5, cost: 1, roles: ['soft'] }, { texture: 'fabric' }),
+  // metals
+  M('brass', '#c9a15a', 0.35, { warmth: 0.7, formality: 0.7, era: 0.35, cost: 3, roles: ['fixture', 'counter'] }, { metalness: 0.85 }),
+  M('brushed-brass', '#b8935a', 0.45, { warmth: 0.7, formality: 0.65, era: 0.6, cost: 3, roles: ['fixture'] }, { metalness: 0.85, texture: 'brushed' }),
+  M('copper', '#b8735a', 0.4, { warmth: 0.75, formality: 0.55, era: 0.4, cost: 3, roles: ['fixture'] }, { metalness: 0.9 }),
+  M('blackened-steel', '#3a3a38', 0.55, { warmth: 0.35, formality: 0.4, era: 0.75, cost: 2, roles: ['fixture', 'counter'] }, { metalness: 0.7 }),
+  M('chrome', '#c9ccd1', 0.15, { warmth: 0.2, formality: 0.5, era: 0.8, cost: 2, roles: ['fixture'] }, { metalness: 0.95 }),
+  M('iron', '#4a4844', 0.7, { warmth: 0.4, formality: 0.3, era: 0.3, cost: 1, roles: ['fixture'] }, { metalness: 0.6 }),
+  // glass + organic
+  M('clear-glass', '#e8ecec', 0.06, { warmth: 0.4, formality: 0.5, era: 0.8, cost: 2, roles: ['glass'] }, { transmission: 0.85, opacity: 0.4 }),
+  M('frosted-glass', '#e0e6e4', 0.35, { warmth: 0.4, formality: 0.45, era: 0.7, cost: 2, roles: ['glass'] }, { transmission: 0.6, opacity: 0.6 }),
+  M('smoked-glass', '#5a5a58', 0.15, { warmth: 0.4, formality: 0.6, era: 0.6, cost: 3, roles: ['glass'] }, { transmission: 0.5, opacity: 0.7 }),
+  M('paper', '#efe8d8', 0.9, { warmth: 0.5, formality: 0.4, era: 0.3, cost: 1, roles: ['wall'] }, { texture: 'fabric' }),
+  M('tatami-rush', '#b9a97e', 0.95, { warmth: 0.6, formality: 0.35, era: 0.2, cost: 1, roles: ['floor'] }, { texture: 'fabric' }),
+  M('cork', '#b08a5a', 0.85, { warmth: 0.6, formality: 0.25, era: 0.6, cost: 1, roles: ['floor', 'wall'] }),
+  M('stone-pebble', '#7a7568', 0.9, { warmth: 0.45, formality: 0.3, era: 0.4, cost: 1, roles: ['floor'] }),
+].map((m) => [m.id, m]));
+
+export function spaceMaterial(id: string | undefined): SpaceMaterial | undefined {
+  return id ? MATERIAL_LIBRARY[id] : undefined;
+}
+
+/** the resolved shell/furnishing picks — vibe pool + room defaults →
+    one material id per role; spaces.ts turns these into MaterialSpecs */
+export interface ResolvedMaterials { floor: string; wall: string; counter: string; soft: string; metal: string; glass: string; ceiling: string }
+export function resolveMaterialSet(materialSet: string[], roomType: string | undefined, warmth: number, formality: number): ResolvedMaterials {
+  const def = ROOM_DEFS[roomType ?? 'room'] ?? ROOM_DEFS.room;
+  const pick = (role: MatRole, roomPick: string | undefined, fallback: string) =>
+    // materialSet order is precedence: prompt-named ids lead the pool
+    materialSet.find((m) => MATERIAL_LIBRARY[m]?.roles.includes(role)) ?? roomPick ?? fallback;
+  return {
+    floor: pick('floor', def.mats?.floor, warmth > 0.55 ? 'oak' : 'polished-concrete'),
+    wall: pick('wall', def.mats?.wall, 'plaster'),
+    counter: pick('counter', def.mats?.counter, formality > 0.6 ? 'marble' : 'walnut'),
+    soft: pick('soft', undefined, 'linen'),
+    metal: pick('fixture', undefined, 'brass'),
+    glass: pick('glass', undefined, 'clear-glass'),
+    ceiling: 'plaster',
+  };
+}
+
+// ══ VIBE LIBRARY — S2 §5.1 · 40 anchors, fully specified ═════
+// A vibe is a set of numbers, not a mood board: every anchor declares
+// all eight blend axes plus windows, ceiling, a material pool and an
+// accent. Interpolation is a real weighted mix across anchors — never
+// nearest-neighbor collapse (§5.2).
+export interface VibeAnchor {
+  id: string;
+  match: RegExp;
+  /** warmth · formality · density · ornament · era · textureLevel · colorTempK · contrast */
+  axes: [number, number, number, number, number, number, number, number];
+  windows: SpaceDNA['windows'];
+  ceiling: SpaceDNA['ceilingCharacter'];
+  materials: string[];              // MATERIAL_LIBRARY ids, precedence order
+  accent: string;                   // palette accent hex
+}
+const V = (id: string, match: RegExp, axes: VibeAnchor['axes'], windows: VibeAnchor['windows'], ceiling: VibeAnchor['ceiling'], materials: string[], accent: string): VibeAnchor =>
+  ({ id, match, axes, windows, ceiling, materials, accent });
+
+export const VIBE_ANCHORS: VibeAnchor[] = [
+  // hospitality
+  V('speakeasy', /speakeasy|noir|midnight|theatrical|candlelit|shadowy/, [0.78, 0.62, 0.68, 0.4, 0.3, 0.55, 2200, 0.8], 'none', 'flat', ['dark-walnut', 'brass', 'leather', 'smoked-glass'], '#7a4a2a'),
+  V('luxury-hotel', /luxury|luxurious|expensive|premium|grand|palatial|opulent|hotel/, [0.65, 0.9, 0.5, 0.6, 0.75, 0.4, 2900, 0.45], 'expansive', 'coffered', ['marble', 'brass', 'velvet', 'walnut'], '#c9a15a'),
+  V('art-deco', /art ?deco|deco|gatsby|1920s|twenties/, [0.65, 0.9, 0.55, 0.85, 0.2, 0.35, 2800, 0.6], 'some', 'coffered', ['marble', 'brass', 'velvet', 'smoked-glass'], '#c9a15a'),
+  V('tropical', /tropical|tiki|balinese|bali|jungle|island/, [0.7, 0.2, 0.5, 0.4, 0.6, 0.65, 4800, 0.3], 'expansive', 'vaulted', ['bamboo', 'rattan', 'teak', 'linen'], '#3a7a4a'),
+  V('moroccan', /moroccan|riad|marrakech|marrakesh/, [0.8, 0.6, 0.6, 0.85, 0.2, 0.7, 2800, 0.5], 'some', 'flat', ['zellige', 'plaster', 'brass', 'wool'], '#3a6b66'),
+  V('mediterranean', /mediterranean|tuscan|italian|greek|ibiza/, [0.7, 0.4, 0.35, 0.35, 0.25, 0.6, 4000, 0.3], 'expansive', 'beamed', ['terracotta', 'lime-plaster', 'travertine', 'iron'], '#c97c3f'),
+  V('parisian-salon', /parisian|french|salon|haussmann/, [0.6, 0.85, 0.5, 0.75, 0.15, 0.4, 3000, 0.35], 'some', 'coffered', ['marble', 'velvet', 'brass', 'oak'], '#c9a15a'),
+  V('kyoto-tea-house', /kyoto|tea house|chashitsu|japanese|zen|wabi ?sabi|onsen/, [0.55, 0.7, 0.12, 0.1, 0.3, 0.35, 3400, 0.3], 'some', 'flat', ['tatami-rush', 'cedar', 'paper', 'bamboo'], '#5a6b4a'),
+  V('alpine-lodge', /alpine|ski|chalet|lodge|cabin|hunting/, [0.85, 0.35, 0.55, 0.35, 0.35, 0.7, 2600, 0.45], 'some', 'beamed', ['reclaimed-wood', 'stone', 'wool', 'iron'], '#8a3b2a'),
+  V('wellness', /spa|wellness|therapeutic|hammam|bath/, [0.6, 0.5, 0.2, 0.2, 0.7, 0.4, 3200, 0.25], 'some', 'flat', ['travertine', 'cedar', 'linen', 'slate'], '#7a8a7a'),
+  // residential
+  V('scandinavian', /scandinavian|nordic|hygge|bright|airy|breezy/, [0.5, 0.3, 0.2, 0.08, 0.85, 0.3, 5600, 0.15], 'expansive', 'flat', ['white-oak', 'linen', 'wool', 'pine'], '#8fa8a0'),
+  V('japandi', /japandi/, [0.55, 0.45, 0.15, 0.08, 0.8, 0.3, 3600, 0.25], 'some', 'flat', ['white-oak', 'linen', 'paper', 'bamboo'], '#8a7a5a'),
+  V('mid-century', /mid-?century|fifties|1950s|1960s|mad men/, [0.65, 0.4, 0.35, 0.25, 0.4, 0.4, 3200, 0.3], 'expansive', 'flat', ['teak', 'wool', 'leather', 'brass'], '#c97c3f'),
+  V('seventies-pit', /1970s|seventies|sixties|retro|conversation pit/, [0.8, 0.25, 0.5, 0.45, 0.35, 0.55, 2700, 0.4], 'some', 'flat', ['walnut', 'leather', 'boucle', 'smoked-glass'], '#b06a28'),
+  V('coastal', /coastal|beach|seaside|nautical|shore/, [0.55, 0.3, 0.3, 0.15, 0.7, 0.4, 5200, 0.2], 'expansive', 'flat', ['white-oak', 'linen', 'rattan', 'canvas'], '#3a6b66'),
+  V('rustic-farmhouse', /rustic|farmhouse|country|cottage|barn|homestead|earthy/, [0.8, 0.2, 0.5, 0.3, 0.3, 0.7, 2700, 0.3], 'some', 'beamed', ['reclaimed-wood', 'linen', 'iron', 'terracotta'], '#7a5a3a'),
+  V('victorian', /victorian|edwardian|gothic|colonial|medieval/, [0.7, 0.85, 0.7, 0.8, 0.1, 0.6, 2500, 0.5], 'some', 'coffered', ['dark-walnut', 'velvet', 'brass', 'marble'], '#6a3a3a'),
+  V('desert-modern', /desert|palm springs|southwestern|adobe|santa fe/, [0.75, 0.35, 0.3, 0.2, 0.7, 0.5, 3800, 0.35], 'expansive', 'flat', ['polished-concrete', 'terracotta', 'leather', 'white-oak'], '#c98a5a'),
+  V('cozy', /cozy|cosy|snug|intimate|warm|comfortable/, [0.9, 0.25, 0.55, 0.35, 0.45, 0.55, 2400, 0.4], 'some', 'beamed', ['reclaimed-wood', 'wool', 'linen', 'iron'], '#a05a2a'),
+  V('serene', /calm|serene|tranquil|peaceful|quiet|still/, [0.55, 0.4, 0.15, 0.1, 0.7, 0.3, 4800, 0.15], 'some', 'flat', ['white-oak', 'linen', 'limestone'], '#8fa8a0'),
+  V('bohemian', /bohemian|boho|eclectic|maximalist|lush/, [0.8, 0.15, 0.75, 0.7, 0.5, 0.6, 2800, 0.3], 'some', 'flat', ['rattan', 'velvet', 'terracotta', 'wool'], '#a05a3a'),
+  V('vintage', /vintage|antique|old-?fashioned/, [0.7, 0.45, 0.55, 0.45, 0.3, 0.6, 2700, 0.35], 'some', 'flat', ['walnut', 'leather', 'brass', 'wool'], '#8a5a3a'),
+  // retail + workplace
+  V('industrial', /industrial|warehouse|loft|factory/, [0.45, 0.3, 0.4, 0.1, 0.65, 0.85, 4200, 0.45], 'some', 'flat', ['raw-concrete', 'brick', 'blackened-steel', 'reclaimed-wood'], '#8a8a86'),
+  V('bauhaus', /bauhaus|modernist|functionalist/, [0.4, 0.55, 0.3, 0.15, 0.5, 0.3, 4500, 0.3], 'expansive', 'flat', ['chrome', 'polished-concrete', 'leather', 'oak'], '#c97c3f'),
+  V('workshop', /workshop|maker|atelier|craft|studio/, [0.55, 0.2, 0.5, 0.15, 0.6, 0.7, 4500, 0.3], 'some', 'flat', ['reclaimed-wood', 'raw-concrete', 'iron', 'cork'], '#8a7a5a'),
+  V('contemporary', /modern|contemporary|current/, [0.5, 0.5, 0.3, 0.15, 0.9, 0.3, 4300, 0.3], 'expansive', 'flat', ['polished-concrete', 'white-oak', 'chrome', 'clear-glass'], '#3a5a58'),
+  V('minimal', /minimal|minimalist|sparse|pared|essential/, [0.45, 0.4, 0.08, 0.02, 0.85, 0.2, 4500, 0.15], 'some', 'flat', ['polished-concrete', 'white-oak', 'linen'], '#9a9894'),
+  V('clinical', /clinical|sterile|laboratory|surgical|hospital/, [0.15, 0.6, 0.15, 0.02, 0.9, 0.15, 6000, 0.15], 'some', 'flat', ['porcelain', 'chrome', 'polished-concrete'], '#c9ccd1'),
+  V('futurist', /futurist|cyberpunk|sci-?fi|neon|tomorrow/, [0.2, 0.5, 0.4, 0.3, 0.95, 0.25, 6200, 0.7], 'none', 'flat', ['chrome', 'smoked-glass', 'polished-concrete', 'blackened-steel'], '#4a6a9a'),
+  V('academia', /academic|library|scholarly|collegiate|ivy|bookish/, [0.7, 0.65, 0.65, 0.5, 0.25, 0.55, 2700, 0.4], 'some', 'beamed', ['dark-walnut', 'leather', 'brass', 'wool'], '#5a4a2a'),
+  // culture + edge
+  V('brutalist', /brutalist|brutalism/, [0.3, 0.5, 0.2, 0.05, 0.7, 0.9, 4500, 0.5], 'some', 'flat', ['board-formed-concrete', 'raw-concrete', 'blackened-steel'], '#9a9894'),
+  V('gallery', /gallery|museum|exhibition|white cube|showroom/, [0.4, 0.65, 0.1, 0.05, 0.85, 0.2, 5000, 0.3], 'some', 'flat', ['polished-concrete', 'plaster', 'white-oak'], '#9a9894'),
+  V('elegant', /elegant|refined|sophisticated|formal|polished/, [0.55, 0.85, 0.35, 0.5, 0.6, 0.35, 3000, 0.35], 'some', 'coffered', ['marble', 'velvet', 'brass', 'oak'], '#c9a15a'),
+  V('baroque', /baroque|rococo|gilded|ornate|palace|versailles/, [0.7, 0.95, 0.65, 0.95, 0.05, 0.5, 2600, 0.5], 'some', 'coffered', ['marble', 'brass', 'velvet', 'walnut'], '#c9a15a'),
+  V('monastic', /monastic|monastery|cloister|ascetic|abbey/, [0.4, 0.7, 0.1, 0.05, 0.15, 0.7, 4000, 0.4], 'some', 'vaulted', ['limestone', 'oak', 'iron'], '#8a8578'),
+  V('noir', /moody|dark|dim|cinematic|brooding/, [0.6, 0.5, 0.4, 0.3, 0.5, 0.5, 2300, 0.85], 'none', 'flat', ['dark-walnut', 'leather', 'brass', 'smoked-glass'], '#4a3a5a'),
+  V('subterranean', /cave|grotto|underground|subterranean|bunker|cellar/, [0.45, 0.3, 0.35, 0.15, 0.4, 0.9, 2400, 0.7], 'none', 'vaulted', ['raw-concrete', 'stone', 'iron'], '#5a5a56'),
+  V('glasshouse', /glass|pavilion|transparent|conservatory|greenhouse/, [0.5, 0.4, 0.25, 0.1, 0.85, 0.25, 5200, 0.25], 'expansive', 'flat', ['clear-glass', 'blackened-steel', 'polished-concrete'], '#6a8a7a'),
+  V('enchanted', /fantasy|elven|enchanted|fairytale|storybook|magical|mystical/, [0.65, 0.4, 0.55, 0.65, 0.3, 0.6, 3000, 0.55], 'some', 'vaulted', ['reclaimed-wood', 'limestone', 'copper', 'wool'], '#5a7a4a'),
+  V('soft', /soft|gentle|pastel|tender|delicate/, [0.65, 0.3, 0.25, 0.2, 0.7, 0.35, 4200, 0.1], 'some', 'flat', ['linen', 'white-oak', 'wool'], '#d9a8a0'),
 ];
 
-function dnaFromDraft(draft: SpaceDraft): SpaceDNA {
-  const hits: { vibe: string; patch: (typeof VIBE_DNA)[number][1] }[] = [];
-  for (const v of draft.vibe) {
-    for (const [re, patch] of VIBE_DNA) if (re.test(v)) { hits.push({ vibe: v, patch }); break; }
+// ══ DNA — weighted interpolation across anchors (§5.2) ════════
+const rgb = (hex: string): [number, number, number] =>
+  [parseInt(hex.slice(1, 3), 16), parseInt(hex.slice(3, 5), 16), parseInt(hex.slice(5, 7), 16)];
+const mixHex = (pairs: [string, number][]): string => {
+  const t = pairs.reduce((s, [, w]) => s + w, 0) || 1;
+  const c = pairs.reduce((a, [h, w]) => { const [r, g, b] = rgb(h); return [a[0] + r * w, a[1] + g * w, a[2] + b * w]; }, [0, 0, 0]);
+  return '#' + c.map((v) => Math.round(v / t).toString(16).padStart(2, '0')).join('');
+};
+
+function dnaFromDraft(draft: SpaceDraft): { dna: SpaceDNA; unmatched: string[] } {
+  // votes: one entry per anchor, weight = the strongest word pointing
+  // at it. 'a little speakeasy' lands at 0.35 — it seasons, not steers.
+  const votes = new Map<string, number>();
+  const unmatched: string[] = [];
+  for (const word of draft.vibe) {
+    const a = VIBE_ANCHORS.find((an) => an.match.test(word));
+    if (!a) { unmatched.push(word); continue; }
+    votes.set(a.id, Math.max(votes.get(a.id) ?? 0, draft.vibeWeight?.[word] ?? 1));
   }
-  const blend = (key: 'warmth' | 'formality' | 'density' | 'ornament' | 'era' | 'textureLevel' | 'colorTempK' | 'contrast', def: number) =>
-    hits.length ? hits.reduce((s, h) => s + (h.patch[key] ?? def), 0) / hits.length : def;
-  const windows = hits.find((h) => h.patch.windows)?.patch.windows;
-  const ceiling = hits.find((h) => h.patch.ceiling)?.patch.ceiling;
-  const materials = [...new Set(hits.flatMap((h) => h.patch.materials ?? []))];
-  const warmth = blend('warmth', 0.5), formality = blend('formality', 0.4), texture = blend('textureLevel', 0.4);
-  const concrete = materials.includes('concrete');
-  const palette: SpaceDNA['palette'] = [
-    { role: 'floor', hex: concrete ? '#8f8d88' : formality > 0.65 ? '#d8d1c4' : warmth > 0.6 ? '#6b4a33' : '#b7a98f' },
-    { role: 'wall', hex: concrete ? '#9a9894' : warmth > 0.6 ? '#d9c9b0' : formality > 0.65 ? '#e2ddd3' : '#d6d9d7' },
-    { role: 'ceiling', hex: '#efe9df' },
-    { role: 'accent', hex: warmth > 0.65 ? '#7a4a35' : '#3a5a58' },
-  ];
-  if (!materials.length) materials.push(warmth > 0.55 ? 'wood' : formality > 0.65 ? 'marble' : 'plaster');
-  return {
-    vibeBlend: hits.map((h) => ({ vibe: h.vibe, weight: +(1 / hits.length).toFixed(3) })),
-    warmth, formality,
-    density: blend('density', 0.4), ornament: blend('ornament', 0.3),
-    era: blend('era', 0.7), textureLevel: texture,
-    colorTempK: Math.round(blend('colorTempK', 4000)),
-    contrast: blend('contrast', 0.35),
-    windows: windows ?? 'some',
-    ceilingCharacter: ceiling ?? 'flat',
-    materialSet: materials,
-    palette,
+  // the room type carries a light prior — 'a record shop' has a
+  // character before any vibe word; named vibes outrank it
+  const prior = ROOM_DEFS[draft.roomType ?? 'room']?.vibe;
+  if (prior) votes.set(prior, Math.max(votes.get(prior) ?? 0, draft.vibe.length ? 0.35 : 1));
+  const anchors = [...votes.entries()]
+    .map(([id, w]) => ({ a: VIBE_ANCHORS.find((v) => v.id === id)!, w }))
+    .sort((x, y) => y.w - x.w);
+  const total = anchors.reduce((s, x) => s + x.w, 0) || 1;
+  const blend = (i: number, def: number) => anchors.length ? anchors.reduce((s, x) => s + x.a.axes[i] * x.w, 0) / total : def;
+
+  const bias = draft.bias ?? {};
+  const c01 = (v: number) => Math.min(1, Math.max(0, v));
+  const warmth = c01(blend(0, 0.5) + (bias.warmth ?? 0));
+  const formality = c01(blend(1, 0.4) + (bias.formality ?? 0));
+  const texture = c01(blend(5, 0.4) + (bias.textureLevel ?? 0));
+
+  // windows + ceiling = weighted vote over anchors; an explicit
+  // direction bias wins outright
+  const vote = <T>(get: (a: VibeAnchor) => T): T | undefined => {
+    if (!anchors.length) return undefined;
+    const tally = new Map<T, number>();
+    for (const x of anchors) tally.set(get(x.a), (tally.get(get(x.a)) ?? 0) + x.w);
+    return [...tally.entries()].sort((p, q) => q[1] - p[1])[0][0];
   };
+
+  // materials: prompt-named ids lead (reference extraction §5.3),
+  // then direction-bias adds, then the anchor pools by weight
+  const promptMats = (draft.materials ?? []).filter((m) => MATERIAL_LIBRARY[m]);
+  const blended = anchors.flatMap((x) => x.a.materials);
+  const materialSet = [...new Set([...promptMats, ...(bias.materials ?? []), ...blended])].slice(0, 6);
+  if (!materialSet.length) materialSet.push(warmth > 0.55 ? 'oak' : formality > 0.65 ? 'marble' : 'plaster');
+
+  // palette — floor/wall are the resolved shell materials (the swatch
+  // the DNA claims is the one the shell actually wears); accent is a
+  // real weighted mix of anchor accents
+  const mats = resolveMaterialSet(materialSet, draft.roomType, warmth, formality);
+  const accent = anchors.length ? mixHex(anchors.map((x) => [x.a.accent, x.w])) : warmth > 0.65 ? '#7a4a35' : '#3a5a58';
+
+  return {
+    unmatched,
+    dna: {
+      vibeBlend: anchors.map((x) => ({ vibe: x.a.id, weight: +(x.w / total).toFixed(3) })),
+      warmth, formality,
+      density: c01(blend(2, 0.4) + (bias.density ?? 0)),
+      ornament: c01(blend(3, 0.3) + (bias.ornament ?? 0)),
+      era: c01(blend(4, 0.7) + (bias.era ?? 0)),
+      textureLevel: texture,
+      colorTempK: Math.min(6500, Math.max(1800, Math.round(blend(6, 4000) + (bias.colorTempK ?? 0)))),
+      contrast: c01(blend(7, 0.35) + (bias.contrast ?? 0)),
+      windows: bias.windows ?? vote((a) => a.windows) ?? 'some',
+      ceilingCharacter: bias.ceiling ?? vote((a) => a.ceiling) ?? 'flat',
+      materialSet,
+      palette: [
+        { role: 'floor', hex: MATERIAL_LIBRARY[mats.floor].color },
+        { role: 'wall', hex: MATERIAL_LIBRARY[mats.wall].color },
+        { role: 'ceiling', hex: '#efe9df' },
+        { role: 'accent', hex: accent },
+      ],
+      provenance: promptMats.length ? { promptMaterials: promptMats } : undefined,
+    },
+  };
+}
+
+// ══ FOUR DIRECTIONS — S2 §4 / Master Directive contract ════════
+// One prompt returns four readings that differ in layout, DNA and
+// seed — not just color. Each named direction maps to a lens; the
+// name also lands as a half-weight vibe word when the library knows
+// it ('scandinavian' pulls real anchors), and the spec re-validates
+// from the stored draft under a direction-hashed seed.
+export const SPACE_DIRECTION_NAMES = ['Warm and low', 'Bright and open', 'Dark and dense', 'Pared back'] as const;
+
+const DIRECTION_LENSES: { label: string; match: RegExp; bias: DirectionBias }[] = [
+  { label: SPACE_DIRECTION_NAMES[0], match: /warm|cozy|rustic|classic|traditional|country|homely|understated|quiet|timeless/i,
+    bias: { warmth: 0.22, colorTempK: -900, density: 0.12, textureLevel: 0.1, ceiling: 'beamed' } },
+  { label: SPACE_DIRECTION_NAMES[1], match: /modern|contemporary|minimal|sleek|clean|scandinavian|bright|light|airy|open/i,
+    bias: { warmth: -0.12, colorTempK: 1500, windows: 'expansive', density: -0.2, ornament: -0.12, era: 0.15 } },
+  { label: SPACE_DIRECTION_NAMES[2], match: /unexpected|wild|bold|experimental|avant|surreal|dramatic|mood|dark|dim|industrial|raw|loft|warehouse|noir|dense/i,
+    bias: { colorTempK: -1400, contrast: 0.3, density: 0.18, textureLevel: 0.2, warmth: 0.05 } },
+  { label: SPACE_DIRECTION_NAMES[3], match: /different|other|new|another|opposite|inverse|reverse|luxur|premium|upscale|elegant|refined|expensive|pared|formal|back/i,
+    bias: { ornament: -0.25, density: -0.15, era: 0.1, formality: 0.15, colorTempK: 600 } },
+];
+
+function directionLens(name: string, index: number): (typeof DIRECTION_LENSES)[number] {
+  return DIRECTION_LENSES.find((l) => l.label.toLowerCase() === name.toLowerCase() || l.match.test(name))
+    ?? DIRECTION_LENSES[index % DIRECTION_LENSES.length];
+}
+
+export function redirectSpace(spec: SpaceSpec, direction: string, seed: number, index?: number): SpaceSpec {
+  if (!spec.draft) return spec;
+  const i = index ?? hashString(direction) % DIRECTION_LENSES.length;
+  const lens = directionLens(direction, i);
+  const word = direction.toLowerCase();
+  // a known vibe word rides the blend at half weight; a lens the
+  // library doesn't know still moves the numeric axes
+  const knowsWord = VIBE_ANCHORS.some((a) => a.match.test(word)) && !spec.draft.vibe.includes(word);
+  const vibe = knowsWord ? [...spec.draft.vibe, word] : spec.draft.vibe;
+  const vibeWeight = knowsWord ? { ...spec.draft.vibeWeight, [word]: spec.draft.vibeWeight?.[word] ?? 0.55 } : spec.draft.vibeWeight;
+  // index scaling keeps same-lens names ('classic' + 'rustic') from
+  // collapsing onto one DNA
+  const scale = 1 + i * 0.12;
+  const lensBias: DirectionBias = {};
+  for (const [k, v] of Object.entries(lens.bias))
+    (lensBias as Record<string, unknown>)[k] = typeof v === 'number' ? +(v * scale).toFixed(3) : v;
+  const prev = spec.draft.bias ?? {};
+  const bias: DirectionBias = { ...prev };
+  for (const [k, v] of Object.entries(lensBias)) {
+    if (typeof v === 'number' && typeof (bias as Record<string, unknown>)[k] === 'number')
+      (bias as Record<string, number>)[k] = ((bias as Record<string, number>)[k]) + v;
+    else if (typeof v === 'number') (bias as Record<string, number>)[k] = v;
+    else (bias as Record<string, unknown>)[k] = v;
+  }
+  return validateSpace({ ...spec.draft, vibe, vibeWeight, bias, direction }, seed ^ hashString(direction));
+}
+
+/** the four readings of the same ask — the engine's alternate
+    control lands these as branches (spaces.md §4, S2) */
+export function spaceDirections(spec: SpaceSpec, seed: number): { name: string; spec: SpaceSpec }[] {
+  return SPACE_DIRECTION_NAMES.map((name, i) => ({ name, spec: redirectSpace(spec, name, seed, i) }));
 }
 
 // ══ THE SOLVER — draft → validated, furnished spec ═══════════
@@ -544,14 +868,17 @@ const overlap = (a: Box, b: Box, gap = 0) =>
 
 export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
   const notes: string[] = [];
-  const dna = dnaFromDraft(draft);
+  const { dna, unmatched } = dnaFromDraft(draft);
+  if (unmatched.length) notes.push(`vibe word(s) with no library anchor — blended on the defaults: ${unmatched.join(', ')}`);
+  if (dna.provenance?.promptMaterials?.length) notes.push(`materials named in the ask: ${dna.provenance.promptMaterials.join(', ')}`);
+  if (draft.direction) notes.push(`direction "${draft.direction}" — a re-reading of the same ask`);
   const rng = prng(seed ^ hashString(draft.label));
   let ids = 0;
   const id = (p: string) => `${p}-${++ids}`;
 
   // ── scope gate — honest records, never a fake build ──
   const base: Omit<SpaceSpec, 'buildState' | 'buildNotes'> = {
-    version: 1, seed, intent: draft.label, scope: draft.scope,
+    version: 1, seed, intent: draft.label, scope: draft.scope, draft,
     program: { rooms: draft.roomType ? [{ id: id('room'), type: draft.roomType, label: draft.roomLabel ?? draft.label, targetAreaM2: draft.areaM2 ?? ROOM_DEFS[draft.roomType]?.area ?? 16, ceilingHeightM: draft.ceilingM ?? ROOM_DEFS[draft.roomType]?.ceiling ?? 2.7 }] : [] },
     furnishing: [], dna,
   };

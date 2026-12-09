@@ -5,7 +5,8 @@
 
 import type { WorldState, WorldObject, Intent, Character, Entity, Simulation } from './types';
 import { analyzeDevelopment } from '../develop/analyze';
-import { parseAssumption, runScenario, solveFor, optimizeFor, activeModelId, isMotionModel, applyParamOverride, persistedParamSpecs, effectiveParams } from '../sim/run';
+import { parseAssumption, runScenario, solveFor, optimizeFor, activeModelId, autoRerunParams, applyParamOverride, persistedParamSpecs, effectiveParams } from '../sim/run';
+import { nextTierFor, resolveTierIndex } from '../sim/business';
 import { syncRocketAssembly, paramsToConfig, GEOM_KEYS } from '../construct/rocketAssembly';
 import { syncChairAssembly } from '../construct/chairAssembly';
 import { syncMarbleAssembly } from '../construct/marbleAssembly';
@@ -218,6 +219,7 @@ const FACET: Record<string, string> = {
   'set-atmosphere': 'atmosphere', 'set-interior': 'location', 'set-era': 'era', 'set-backdrop': 'atmosphere',
   'set-perspective': 'camera', rehearse: 'experience',
   'space-edit': 'space',
+  'business-model': 'business', 'biz-tier-add': 'business', 'biz-tier-remove': 'business', 'biz-cost-add': 'business',
 };
 
 // experiment records — bounded history; each new run carries its
@@ -336,6 +338,75 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         if (!res.spec) { w.narrative.events.push(`spec edit rejected — ${res.error}`); break; }
         w.space = res.spec;
         w.narrative.events.push(res.note ?? 'room edited');
+        break;
+      }
+      case 'business-model': {
+        // the authored ledger lands whole (Phase 7). Its view is data —
+        // the panel, not a render — so the representation is honest
+        // about what the frame can show. The baseline run records what
+        // the ledger computes before anyone touches a number.
+        w.business = i.model;
+        w.mode = 'business';
+        w.subjectKind = 'business';
+        w.representation = 'concept';
+        // declared structure is a requirement on the model — the
+        // constraint miner reads word-count asks in digit form
+        if (i.declared?.length) w.requirements = [...(w.requirements ?? []), ...i.declared].slice(-8);
+        recordSim(w, runScenario(w, persistedParamSpecs(w), 'baseline'));
+        w.narrative.events.push(`business model — ${i.model.tiers.length} tier${i.model.tiers.length === 1 ? '' : 's'} · ${i.model.costs.length} cost lines`);
+        break;
+      }
+      case 'biz-tier-add': {
+        const b = w.business;
+        if (!b) { w.narrative.events.push('no business model on this idea yet — say “create a business model” first'); break; }
+        if (b.tiers.length >= 8) { w.narrative.events.push('eight tiers is the ledger limit'); break; }
+        const tier = nextTierFor(b, i.price, i.name);
+        b.tiers.push(tier);
+        rerunRocket.push(`tier ${b.tiers.length} — ${tier.name} @ $${tier.price}`);
+        w.narrative.events.push(`tier ${b.tiers.length} added — ${tier.name} at $${tier.price}`);
+        break;
+      }
+      case 'biz-tier-remove': {
+        const b = w.business;
+        if (!b) break;
+        const idx = resolveTierIndex(b, i.match);
+        if (idx < 0) { w.narrative.events.push(`no tier matches “${i.match}” — name it or number it`); break; }
+        if (b.tiers.length <= 1) { w.narrative.events.push('the last tier stays — a ledger needs something to sell'); break; }
+        const [gone] = b.tiers.splice(idx, 1);
+        // t{n} ids are positional — renumber so params keep binding
+        // to the slot, and shift stated overrides with it: the gone
+        // slot's keys die, higher keys move down. Without this a
+        // stale t4.* override would silently bind the NEXT t4 added.
+        b.tiers.forEach((x, k) => { x.id = `t${k + 1}`; });
+        if (w.simParams) {
+          const remapped: Record<string, number> = {};
+          for (const [k, v] of Object.entries(w.simParams)) {
+            const m = k.match(/^t(\d+)\./);
+            if (!m) { remapped[k] = v; continue; }
+            const n = +m[1];
+            if (n === idx + 1) continue;
+            remapped[`t${n > idx + 1 ? n - 1 : n}${k.slice(k.indexOf('.'))}`] = v;
+          }
+          w.simParams = remapped;
+        }
+        rerunRocket.push(`removed the ${gone.name} tier`);
+        w.narrative.events.push(`removed the ${gone.name} tier — ${b.tiers.length} left`);
+        break;
+      }
+      case 'biz-cost-add': {
+        const b = w.business;
+        if (!b) { w.narrative.events.push('no business model on this idea yet — say “create a business model” first'); break; }
+        const id = i.name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-+|-+$/g, '').slice(0, 24) || `cost-${b.costs.length + 1}`;
+        const existing = b.costs.find((c) => c.id === id);
+        if (existing) {
+          if (i.amount !== undefined) { existing.amount = i.amount; existing.source = 'stated'; }
+          rerunRocket.push(`${existing.name} — $${existing.amount}`);
+          w.narrative.events.push(`${existing.name} already a line — updated to $${existing.amount}`);
+          break;
+        }
+        b.costs.push({ id, name: i.name, amount: i.amount ?? 500, kind: 'fixed', source: i.amount !== undefined ? 'stated' : 'assumed' });
+        rerunRocket.push(`new cost — ${i.name}${i.amount !== undefined ? ` $${i.amount}` : ''}`);
+        w.narrative.events.push(`cost line added — ${i.name}${i.amount !== undefined ? ` at $${i.amount}` : ''}`);
         break;
       }
       case 'describe':
@@ -916,7 +987,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         const hit = parseAssumption(i.text);
         // scope ('s2' etc.) comes from the interpreter when a rocket
         // component is selected — the edit lands on that stage's keys
-        const applied = hit && isMotionModel(w) ? applyParamOverride(w, hit, i.scope) : null;
+        const applied = hit && autoRerunParams(w) ? applyParamOverride(w, hit, i.scope) : null;
         if (hit && applied) {
           // trajectory model — a stated param is a model change:
           // persisted (canonical) and rerun at the end of the batch
@@ -1234,7 +1305,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
   // behind (e.g. a spec that preceded the subject it describes)
   // and rerun once so the consequence is immediately visible.
   const modelId = activeModelId(w);
-  if (modelId === 'rocket' || modelId === 'chair' || modelId === 'marble' || modelId === 'tower' || modelId === 'launcher' || modelId === 'vehicle' || modelId === 'banana' || modelId === 'mechanism') {
+  if (modelId === 'rocket' || modelId === 'chair' || modelId === 'marble' || modelId === 'tower' || modelId === 'launcher' || modelId === 'vehicle' || modelId === 'banana' || modelId === 'mechanism' || modelId === 'business') {
     const specs = (w.simDraft ?? []).map((d) => parseAssumption(d.text ?? '')).filter((x): x is NonNullable<typeof x> => !!x);
     for (const s of specs) {
       const r = applyParamOverride(w, s);

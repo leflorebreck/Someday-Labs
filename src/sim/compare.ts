@@ -42,9 +42,23 @@ const METRIC_LABELS: Record<string, { label: string; unit?: string; digits?: num
   vMax: { label: 'peak slider speed', unit: 'm/s', digits: 2 },
   aMax: { label: 'peak slider accel', unit: 'm/s²', digits: 2 },
   cycles: { label: 'cycles', digits: 0 },
+  // business ledger — the authored model's measured outputs
+  revMonth: { label: 'revenue / month', unit: '$', digits: 0 },
+  costMonth: { label: 'cost / month', unit: '$', digits: 0 },
+  marginMonth: { label: 'margin / month', unit: '$', digits: 0 },
+  marginPct: { label: 'margin share', unit: '%', digits: 1 },
+  breakEvenUnits: { label: 'break-even units', unit: '/mo', digits: 0 },
+  unitsMonth: { label: 'units / month', digits: 0 },
+  tiers: { label: 'pricing tiers', digits: 0 },
 };
 
 const humanize = (key: string) => key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase();
+
+// ledger per-tier metrics — t2Rev → 'tier 2 revenue'
+const tierMetric = (key: string): { label: string; unit: string } | null => {
+  const m = key.match(/^t(\d+)(Rev|Margin)$/);
+  return m ? { label: `tier ${m[1]} ${m[2] === 'Rev' ? 'revenue' : 'margin'}`, unit: '$' } : null;
+};
 
 /** a metrics table for the compare view — union of numeric metrics
     from both records, labeled, with deltas. Solver output only:
@@ -55,7 +69,7 @@ export function compareRows(a: Simulation, b: Simulation): CompareRow[] {
   const keys = [...new Set([...Object.keys(am), ...Object.keys(bm)])]
     .filter((k) => typeof am[k] === 'number' || typeof bm[k] === 'number');
   return keys.map((key) => {
-    const meta = METRIC_LABELS[key];
+    const meta = METRIC_LABELS[key] ?? tierMetric(key) ?? undefined;
     const av = am[key], bv = bm[key];
     const row: CompareRow = {
       key,
@@ -90,7 +104,11 @@ export function compareSims(prev: Simulation, cur: Simulation): SimComparison {
   for (const v of cur.variables ?? []) {
     const pv = prevVars.get(v.key);
     if (pv && pv.value != null && v.value != null && Math.abs(pv.value - v.value) > Math.abs(v.value) * 1e-9 + 1e-9)
-      changed.push({ key: v.key, label: v.label, from: pv.value, to: v.value, unit: v.unit });
+      // ledger slots renumber when a tier is removed — the same key
+      // can hold a differently-named entity. Label both names so the
+      // delta reads "signature price → tea price", not a fictitious
+      // "tea price changed".
+      changed.push({ key: v.key, label: pv.label !== v.label ? `${pv.label} → ${v.label}` : v.label, from: pv.value, to: v.value, unit: v.unit });
   }
 
   // ── measured deltas on the headline metrics ──
@@ -104,6 +122,15 @@ export function compareSims(prev: Simulation, cur: Simulation): SimComparison {
   }
   if (typeof pm.targetMet === 'boolean' && typeof cm.targetMet === 'boolean' && pm.targetMet !== cm.targetMet) {
     deltas.push({ key: 'targetMet', label: 'target altitude', from: pm.targetMet ? 1 : 0, to: cm.targetMet ? 1 : 0, delta: cm.targetMet ? 1 : -1 });
+  }
+  // ledger tiers — added or removed rows are the honest delta too:
+  // "the two-tier version" shows t3 revenue disappearing, labeled
+  for (const key of Object.keys({ ...pm, ...cm })) {
+    if (METRIC_LABELS[key]) continue;
+    const meta = tierMetric(key);
+    const a = pm[key], b = cm[key];
+    if (!meta || (typeof a !== 'number' && typeof b !== 'number')) continue;
+    deltas.push({ key, label: meta.label, from: typeof a === 'number' ? a : undefined, to: typeof b === 'number' ? b : undefined, delta: typeof a === 'number' && typeof b === 'number' ? b - a : undefined, unit: meta.unit });
   }
 
   // ── honest text ──

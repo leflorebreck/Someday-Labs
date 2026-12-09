@@ -8,6 +8,7 @@
 import type { Interpretation, Intent, Mode, Environment, SubjectKind, WorldState, Perspective, OptGoal, MotionSpec } from './types';
 import { findEntity, COLORS } from './world';
 import { parseAssumption, activeModelId, isMotionModel } from '../sim/run';
+import { businessModelFromText } from '../sim/business';
 import { packFor } from '../packs';   // index registers the packs — packFor() must see them live
 import { rocketScope } from '../construct/rocketAssembly';
 import { domainFor } from '../construct/domains';
@@ -294,7 +295,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
       return `keeping that version — a new revision, history kept`;
     }
   }
-  if (/\bcompare\s+(?:the\s+)?(?:both|last two|two|recent|previous|last|latest|first)?\s*(?:runs?|sims?|simulations?|experiments?|versions?|trajector(?:y|ies)|outcomes?)\b|\b(?:what|how) (?:changed|differs?|is different) between (?:the )?(?:runs?|versions?|experiments?|outcomes?)\b|\bwhy did (?:the )?(?:second|last|new|latest|first|previous|other|next|this|that|baseline)?\s*(?:run|design|configuration|simulation|version|flight|rocket|baseline|outcome)\b|\bwhy (?:does|did|do|is|was|would) (?:this|the|it|that|the second|the first|the last|the new) (?:run|design|version|flight|one|configuration|outcome)\b/.test(t)) {
+  if (/\bcompare\s+(?:the\s+)?(?:both|last two|two|recent|previous|last|latest|first)?\s*(?:runs?|sims?|simulations?|experiments?|versions?|trajector(?:y|ies)|outcomes?)\b|\bcompare\s+(?:it|this|that|them|the model|the business|the ledger)?\s*(?:to|with|against)\b|\b(?:what|how) (?:changed|differs?|is different) between (?:the )?(?:runs?|versions?|experiments?|outcomes?)\b|\bwhy did (?:the )?(?:second|last|new|latest|first|previous|other|next|this|that|baseline)?\s*(?:run|design|configuration|simulation|version|flight|rocket|baseline|outcome)\b|\bwhy (?:does|did|do|is|was|would) (?:this|the|it|that|the second|the first|the last|the new) (?:run|design|version|flight|one|configuration|outcome)\b/.test(t)) {
     intents.push({ type: 'sim-analyze', about: 'compare' });
     return 'comparing the runs';
   }
@@ -737,6 +738,30 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     return 'how it works';
   }
 
+  // ── business structure — a ledger on the table makes tier/cost
+  // words structural, not entities. Fires ahead of the removal rules
+  // so "drop the third tier" never reads as an object removal.
+  if (w?.business) {
+    const tierAdd = match(t, /\b(?:add|create|introduce|include|make)\s+(?:a\s+|an\s+)?(?:(first|second|third|fourth|fifth|sixth|seventh|eighth|new)\s+)?(?:pricing\s+|price\s+)?tiers?\b(?:\s+(?:called|named)\s+([\w-][\w -]{0,20}?))?(?:\s+(?:at|of|for|around|priced at)\s+\$?\s*(\d+(?:\.\d+)?))?/);
+    if (tierAdd) {
+      intents.push({ type: 'biz-tier-add', name: tierAdd[2], price: tierAdd[3] !== undefined ? +tierAdd[3] : undefined });
+      return `tier ${w.business.tiers.length + 1}${tierAdd[3] ? ` — $${tierAdd[3]}` : ''}`;
+    }
+    const tierRm = match(t, /\b(?:remove|drop|delete|lose|cut|get rid of|take out)\s+(?:the\s+|a\s+|an\s+)?((?:first|second|third|fourth|fifth|sixth|seventh|eighth|1st|2nd|3rd|4th|5th|6th|7th|8th|top|cheapest|premium|entry|middle|last|lowest|highest|\w[\w -]{0,20})\s*tiers?)\s*$/);
+    if (tierRm) {
+      intents.push({ type: 'biz-tier-remove', match: tierRm[1].replace(/\s*tiers?$/, '').trim() });
+      return `tier out — ${tierRm[1]}`;
+    }
+    const costAdd = match(t, /\b(?:add|create|include|new)\s+(?:a\s+|an\s+)?([\w-][\w -]{0,24}?)\s+(?:cost(?:\s+line)?|expense)s?\s*(?:of|at|for|around)?\s*\$?\s*(\d[\d,]*(?:\.\d+)?)?/)
+      ?? match(t, /\b(?:add|include)\s+\$?\s*(\d[\d,]*(?:\.\d+)?)\s*(?:a month\s+)?(?:of\s+)?([\w-][\w -]{0,24}?)\s+(?:costs?|expenses?)\s*$/);
+    if (costAdd) {
+      const name = (costAdd[1] && /\d/.test(costAdd[1]) ? costAdd[2] : costAdd[1]).trim();
+      const amount = (costAdd[1] && /\d/.test(costAdd[1]) ? costAdd[1] : costAdd[2]);
+      intents.push({ type: 'biz-cost-add', name, amount: amount !== undefined ? +String(amount).replace(/,/g, '') : undefined });
+      return `new cost line — ${name}`;
+    }
+  }
+
   // perspective — "from the customer's perspective", "what the
   // investor sees", "through a chef's eyes". Same subject, new eyes.
   const persp = match(t, /\b(?:from|through)\s+(?:the\s+|a\s+|an\s+)?([\w -]+?)(?:'s|s')?\s+(?:perspective|point of view|eyes)\b/)
@@ -1169,9 +1194,22 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   // of story beats, the generic subject path and the object harvest:
   // furnishing nouns are program, not entities.
   let spaceClaimed = false;
+
+  // ── business models — an authored ledger, not a room (Phase 7).
+  // "a café business model" keeps 'café' out of the space pipeline:
+  // the model IS the subject. The claim also suppresses the generic
+  // subject path — nothing downstream may re-read this as a place.
+  const biz = !spaceEditKinds.size ? businessModelFromText(t) : null;
+  if (biz) {
+    intents.push({ type: 'imagine', subject: biz.subject, kind: 'business', mode: 'business' });
+    intents.push({ type: 'business-model', model: biz.model, declared: biz.declared });
+    caption ??= biz.subject;
+    spaceClaimed = true;
+  }
+
   // a clause the shell-edit rules claimed ("make the room bigger")
   // is an edit on THIS room — not a fresh space ask to re-imagine
-  if (!spaceEditKinds.size) {
+  if (!spaceEditKinds.size && !spaceClaimed) {
     const draft = spaceDraftFromText(t, { hasSubject: ctx.hasSubject });
     if (draft) {
       const prevIdx = intents.findIndex((i) => i.type === 'imagine' && (i as { space?: unknown }).space);

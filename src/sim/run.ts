@@ -12,6 +12,7 @@
 
 import type { WorldState, SimConstraint, SimOutcome, SimSensitivity, SimVariable, Simulation } from '../core/types';
 import { genericModelFor } from './generic';
+import { businessModel, COST_WORDS } from './business';
 import { simulateLap, VEHICLE_WARNINGS } from './vehicle';
 import { simulateDrop } from './banana';
 import { simulateRocket, ROCKET_DEFAULTS } from './rocket';
@@ -37,6 +38,9 @@ export interface AssumptionSpec {
   op: 'set' | 'scale' | 'add';
   value: number;
   description: string;
+  /** apply to EVERY candidate live in the params — "operating costs
+      go up 10%" moves the whole ledger, not the first line found */
+  all?: boolean;
   apply: (p: Params) => void;
 }
 
@@ -62,6 +66,10 @@ export interface FeasModel {
   fidelity: string;
   uncertainty: string;
   variables: VarDef[];
+  /** the world's own structure as parameters — an authored ledger's
+      tiers and cost lines are variables; the count isn't fixed at
+      authoring time, so the model grows the list from the world */
+  extendVars?: (w: WorldState) => VarDef[];
   requirements: (w: WorldState) => ReqDef[];
   evaluate: (p: Params, missing?: Set<string>, w?: WorldState) => EvalResult;
   nextTest: (dominant: string | undefined, unmet: string[]) => string;
@@ -793,7 +801,7 @@ const mechanismModel: FeasModel = {
   nextTest: () => 'State the working load — motion is solved; whether the slider can push what it must is the next model.',
 };
 
-const MODELS: FeasModel[] = [rocketModel, chairTipModel, marbleModel, towerModel, launcherModel, vehicleModel, bananaModel, mechanismModel, droneModel, vesselModel, hotelModel, restaurantModel, beverageModel];
+const MODELS: FeasModel[] = [businessModel, rocketModel, chairTipModel, marbleModel, towerModel, launcherModel, vehicleModel, bananaModel, mechanismModel, droneModel, vesselModel, hotelModel, restaurantModel, beverageModel];
 
 // capabilities — what kind of analysis each registered model
 // provides; providers register by capability (Master Directive §6)
@@ -811,6 +819,7 @@ export const SIM_CAPABILITIES: Record<string, string[]> = {
   hotel: ['unit-economics'],
   restaurant: ['unit-economics'],
   beverage: ['unit-economics', 'volume-margin'],
+  business: ['unit-economics', 'tiered-pricing', 'cost-structure'],
 };
 
 // per-model limitations used when the model's evaluate() did not
@@ -822,6 +831,7 @@ const MODEL_LIMITS: Record<string, string[]> = {
   vessel: ['power/speed scaling only — sea state, hull form and propeller details are outside'],
   hotel: ['unit economics only — demand, seasonality and staffing reality are coarse swings, not a forecast'],
   restaurant: ['unit economics only — demand, rent and staffing are coarse swings, not a forecast'],
+  business: ['a ledger, not a forecast — demand, mix and seasonality are single numbers; staffing, waste, taxes and competition are outside the model'],
   beverage: ['volume and cost arithmetic only — formulation, shelf life and channel reality are outside'],
 };
 
@@ -886,6 +896,14 @@ export function isMotionModel(w: WorldState): boolean {
   return id === 'rocket' || id === 'chair' || id === 'marble' || id === 'tower' || id === 'launcher' || id === 'vehicle' || id === 'banana' || id === 'mechanism';
 }
 
+/** stated params are canonical overrides that rerun immediately —
+    every motion model plus the business ledger. A ledger edit with
+    no rerun would sit unmeasured, which is the thing the design
+    says never happens. */
+export function autoRerunParams(w: WorldState): boolean {
+  return isMotionModel(w) || activeModelId(w) === 'business';
+}
+
 // ── persistent stated parameters — the experiment model ──────
 // "increase thrust 15%" on a trajectory model is a MODEL CHANGE,
 // not a one-off assumption: it persists in w.simParams (canonical,
@@ -913,7 +931,10 @@ export function effectiveParams(w: WorldState): Params {
 export function applyParamOverride(w: WorldState, s: AssumptionSpec, scope?: string | null): { keys: string[]; value: number } | null {
   const p = effectiveParams(w);
   let keys: string[] = [];
-  if (scope) {
+  // a whole-ledger ask ("operating costs go up 10%") moves every
+  // candidate line that exists — checked before single-binding
+  if (s.all) keys = s.candidates.filter((c) => c in p);
+  if (!keys.length && scope) {
     const hit = s.candidates.map((c) => `${scope}.${c}`).find((k) => k in p);
     if (hit) keys = [hit];
   }
@@ -926,6 +947,12 @@ export function applyParamOverride(w: WorldState, s: AssumptionSpec, scope?: str
       const n = Math.max(1, Math.min(MAX_STAGES, Math.round(p.stageCount ?? 2)));
       keys = s.candidates.flatMap((c) =>
         Array.from({ length: n }, (_, i) => `s${i + 1}.${c}`).filter((k) => k in p));
+      if (!keys.length) {
+        // tier expansion — the ledger's rows are t1.price .. tN.volume;
+        // "the price goes up 10%" with no other binding touches every tier
+        keys = s.candidates.flatMap((c) =>
+          Array.from({ length: 8 }, (_, i) => `t${i + 1}.${c}`).filter((k) => k in p));
+      }
     }
   }
   if (!keys.length) return null;
@@ -933,8 +960,8 @@ export function applyParamOverride(w: WorldState, s: AssumptionSpec, scope?: str
   const values: number[] = [];
   for (const k of keys) {
     const v = s.op === 'set' ? s.value : s.op === 'scale' ? p[k] * s.value : p[k] + s.value;
-    simParams[k] = v;
-    values.push(v);
+    simParams[k] = Math.round(v * 1e6) / 1e6;   // scale arithmetic keeps no fp dust
+    values.push(simParams[k]);
   }
   w.simParams = simParams;
   return { keys, value: values[0] };
@@ -992,6 +1019,13 @@ const PARAM_ALIAS: [RegExp, string[]][] = [
   [/adr|nightly rate|room rate/, ['rate']],
   [/rent/, ['rent']],
   [/staff|labor|payroll/, ['staff']],
+  // business ledger lines — each candidate is a real cost id on the
+  // model; an unmatched word falls through to the generic models
+  [/utilities|utility\b|electric|power bill|water bill/, ['utilities']],
+  [/marketing|advertising|promotion/, ['marketing']],
+  [/delivery|shipping|logistics/, ['delivery']],
+  [/insurance/, ['insurance']],
+  [/supplies|ingredients?|materials cost/, ['supplies']],
   [/demand|traffic|crowd|customers?/, ['demand']],
   [/average check|check|ticket/, ['ticket']],
   [/unit price|price/, ['price', 'ticket', 'rate']],
@@ -1029,6 +1063,11 @@ const STAGE_WORDS: [RegExp, string][] = [
   [/\b(?:first|1st|lower)[\s-]?stage\b|\bstage\s*(?:1|one)\b|\bbooster\b/i, 's1'],
   [/\b(?:second|2nd|upper)[\s-]?stage\b|\bstage\s*(?:2|two)\b/i, 's2'],
   [/\b(?:third|3rd)[\s-]?stage\b|\bstage\s*(?:3|three)\b/i, 's3'],
+  // ledger tiers — "the first tier's price", "tier two volume"
+  [/\b(?:first|1st|cheapest|entry|basic)[\s-]?tier\b|\btier\s*(?:1|one)\b/i, 't1'],
+  [/\b(?:second|2nd|middle)[\s-]?tier\b|\btier\s*(?:2|two)\b/i, 't2'],
+  [/\b(?:third|3rd|top|premium)[\s-]?tier\b|\btier\s*(?:3|three)\b/i, 't3'],
+  [/\b(?:fourth|4th)[\s-]?tier\b|\btier\s*(?:4|four)\b/i, 't4'],
 ];
 export function stageScopeOf(frag: string): string | null {
   for (const [re, s] of STAGE_WORDS) if (re.test(frag)) return s;
@@ -1038,7 +1077,7 @@ function scopedKeys(fragment: string): string[] | null {
   const s = stageScopeOf(fragment);
   if (!s) return aliasKeys(fragment);
   const cleaned = fragment
-    .replace(/\b(?:first|1st|second|2nd|third|3rd|upper|lower)[\s-]?stages?\b|\bstages?\s*(?:1|2|3|one|two|three)\b|\bbooster\b/gi, ' ')
+    .replace(/\b(?:first|1st|second|2nd|third|3rd|fourth|4th|upper|lower|cheapest|entry|basic|middle|top|premium)[\s-]?(?:stages?|tiers?)\b|\b(?:stages?|tiers?)\s*(?:1|2|3|4|one|two|three|four)\b|\bbooster\b/gi, ' ')
     .replace(/\s{2,}/g, ' ').trim();
   const base = aliasKeys(cleaned);
   if (!base) return null;
@@ -1056,6 +1095,22 @@ function applyToParams(p: Params, candidates: string[], op: AssumptionSpec['op']
 
 export function parseAssumption(t: string): AssumptionSpec | null {
   const m = (re: RegExp) => t.match(re);
+  // the business ledger's whole-cost asks — "operating costs go up
+  // 20%", "raise the overhead 10%", "expenses fall 5%". `all` marks
+  // the spec so apply moves EVERY live cost line, not the first.
+  const COST_RE = '(operating (?:costs?|expenses?)|overhead|fixed costs?|monthly (?:costs?|expenses?)|expenses)';
+  let b = m(new RegExp(`(?:increase|raise|boost|grow|up)\\s+(?:the\\s+|our\\s+|its\\s+)?${COST_RE}\\s+(?:by\\s+)?(\\d+(?:\\.\\d+)?)\\s*%`));
+  if (!b) b = m(new RegExp(`${COST_RE}\\s+(?:go(?:es)? up|rise|rises|increase|increases|grow|grows)\\s*(?:by\\s+)?(\\d+(?:\\.\\d+)?)\\s*%`));
+  if (b) {
+    const n = +b[2];
+    return { candidates: COST_WORDS, label: `${b[1]} +${n}%`, op: 'scale', value: 1 + n / 100, description: 'every fixed cost line', all: true, apply: (p) => { for (const c of COST_WORDS) applyToParams(p, [c], 'scale', 1 + n / 100); } };
+  }
+  b = m(new RegExp(`(?:reduce|decrease|cut|lower|drop|shrink|down)\\s+(?:the\\s+|our\\s+|its\\s+)?${COST_RE}\\s+(?:by\\s+)?(\\d+(?:\\.\\d+)?)\\s*%`));
+  if (!b) b = m(new RegExp(`${COST_RE}\\s+(?:fall|falls|drop|drops|decline|declines|decrease|decreases|go down|goes down)\\s*(?:by\\s+)?(\\d+(?:\\.\\d+)?)\\s*%`));
+  if (b) {
+    const n = +b[2];
+    return { candidates: COST_WORDS, label: `${b[1]} −${n}%`, op: 'scale', value: 1 - n / 100, description: 'every fixed cost line', all: true, apply: (p) => { for (const c of COST_WORDS) applyToParams(p, [c], 'scale', 1 - n / 100); } };
+  }
   // imperative engineering — "increase the thrust by 15%",
   // "reduce dry mass 10%", "set the target altitude to 30 km"
   let y = m(/(?:increase|raise|boost|grow|up)\s+(?:the\s+|its\s+)?([a-z0-9][a-z0-9'\- ]{0,28}?)\s+(?:by\s+)?(\d+(?:\.\d+)?)\s*%/);
@@ -1095,8 +1150,8 @@ export function parseAssumption(t: string): AssumptionSpec | null {
   if (x) { const keys = scopedKeys(x[1]); if (keys) { const n = +x[2]; return spec(keys, `${x[1].trim()} +${n}%`, 'scale', 1 + n / 100); } }
   x = m(/([a-z0-9][a-z0-9'\- ]{0,28}?)\s*(?:falls?|drops?|decreases?|down|declines?)\s*(?:by\s*)?\$?(\d+(?:\.\d+)?)\s*(%?)/);
   if (x) { const keys = scopedKeys(x[1]); if (keys) { const n = +x[2]; return x[3] ? spec(keys, `${x[1].trim()} −${n}%`, 'scale', 1 - n / 100) : spec(keys, `${x[1].trim()} −${n}`, 'add', -n); } }
-  x = m(/([a-z0-9][a-z0-9'\- ]{0,28}?)\s*(?:reaches?|hits?|at|to|of|=|is)\s*\$?(\d+(?:\.\d+)?)\s*(%|percent|kg|pounds?|lbs?|rooms?|seats?|units?|mn|kn|n|km|kilometers?|m)?\b/i);
-  if (x) { const keys = scopedKeys(x[1]); if (keys) { let n = +x[2]; const u = (x[3] ?? '').toLowerCase(); if (u === '%' || u === 'percent') n /= 100; if (/pounds?|lbs?/.test(u)) n /= 2.20462; if (/^mn/.test(u)) n *= 1e6; if (/^kn/.test(u)) n *= 1e3; if (/^km|^kilometer/.test(u)) n *= 1e3; return spec(keys, `${x[1].trim()} → ${x[2]}${x[3] ?? ''}`, 'set', n); } }
+  x = m(/([a-z0-9][a-z0-9'\- ]{0,28}?)\s*(?:reaches?|hits?|at|to|of|=|is(?:\s+now|\s+currently|\s+only|\s+about)?|are)\s*\$?(\d[\d,]*(?:\.\d+)?)\s*(%|percent|kg|pounds?|lbs?|rooms?|seats?|units?|mn|kn|n|km|kilometers?|m)?\b/i);
+  if (x) { const keys = scopedKeys(x[1]); if (keys) { let n = +x[2].replace(/,/g, ''); const u = (x[3] ?? '').toLowerCase(); if (u === '%' || u === 'percent') n /= 100; if (/pounds?|lbs?/.test(u)) n /= 2.20462; if (/^mn/.test(u)) n *= 1e6; if (/^kn/.test(u)) n *= 1e3; if (/^km|^kilometer/.test(u)) n *= 1e3; return spec(keys, `${x[1].trim()} → ${x[2]}${x[3] ?? ''}`, 'set', n); } }
   // stated draws, rates, parallel units — the numbers a generic
   // model asks for: "it draws 40 watts", "each courier does 40
   // a day", "4 exits", "a 10 kWh battery"
@@ -1167,11 +1222,17 @@ function spec(candidates: string[], label: string, op: AssumptionSpec['op'], val
 
 // ── run ──────────────────────────────────────────────────────
 
+// a model's full variable list — static declarations plus the ones
+// the world itself provides (the ledger's tiers and cost lines)
+function allVars(model: FeasModel, w: WorldState): VarDef[] {
+  return model.extendVars ? [...model.variables, ...model.extendVars(w)] : model.variables;
+}
+
 function buildVariables(model: FeasModel, w: WorldState, stated: AssumptionSpec[]): { p: Params; vars: SimVariable[]; missing: Set<string> } {
   const p: Params = {};
   const vars: SimVariable[] = [];
   const missing = new Set<string>();
-  for (const v of model.variables) {
+  for (const v of allVars(model, w)) {
     if (v.active && !v.active(w)) continue;   // e.g. s3.* on a two-stage vehicle
     const value = v.infer(w);
     p[v.key] = value ?? 0;
@@ -1182,10 +1243,11 @@ function buildVariables(model: FeasModel, w: WorldState, stated: AssumptionSpec[
   }
   // derived defaults — e.g. staff follows seats when nobody stated it
   if (model.id === 'restaurant' && !p.staff) { p.staff = Math.round(p.seats * 95); missing.delete('staff'); }
-  // stated overrides get tagged known
+  // stated overrides get tagged known — an `all` spec touches every
+  // live candidate ("operating costs +10%" → the whole cost block)
   for (const s of stated) {
-    const k = s.candidates.find((c) => c in p);
-    if (k) { applyToParams(p, s.candidates, s.op, s.value); const v = vars.find((x) => x.key === k); if (v) { v.value = p[k]; v.source = 'known'; } missing.delete(k); }
+    const targets = s.all ? s.candidates.filter((c) => c in p) : s.candidates.filter((c) => c in p).slice(0, 1);
+    for (const k of targets) { applyToParams(p, [k], s.op, s.value); const v = vars.find((x) => x.key === k); if (v) { v.value = p[k]; v.source = 'known'; } missing.delete(k); }
   }
   return { p, vars, missing };
 }
@@ -1203,7 +1265,7 @@ function checkConstraints(model: FeasModel, w: WorldState, ev: EvalResult): SimC
 
 function sensitivities(model: FeasModel, base: Params, metric: number, unit?: string, w?: WorldState): SimSensitivity[] {
   const out: SimSensitivity[] = [];
-  const defs = model.variables;
+  const defs = w ? allVars(model, w) : model.variables;
   for (const v of defs) {
     const bv = base[v.key];
     if (bv === undefined || bv === 0) continue;
@@ -1383,11 +1445,12 @@ export function optimizeFor(w: WorldState, goal: string | undefined, stated: Ass
   // any lever will do. Direction is discovered by trial — whichever
   // way moves the headline metric up.
   const goalKeys = goal ? aliasKeys(goal) ?? [] : [];
-  const preferred = model.variables.filter((v) => goalKeys.includes(v.key));
-  const pools = preferred.length ? [preferred, model.variables] : [model.variables];
+  const vars = allVars(model, w);
+  const preferred = vars.filter((v) => goalKeys.includes(v.key));
+  const pools = preferred.length ? [preferred, vars] : [vars];
   const best = bestLever(model, p, base.metric, pools);
   if (!best) return runScenario(w, stated, 'optimize — no lever found');
-  const v = model.variables.find((x) => x.key === best.key)!;
+  const v = vars.find((x) => x.key === best.key)!;
   const step = spec([best.key], `optimizing — ${v.label} ${best.dir > 0 ? '+12%' : '−12%'}`, 'scale', 1 + best.dir * 0.12);
   const sim = runScenario(w, [...stated, step], `optimized for ${goal ?? 'the metric'}`);
   sim.verdict = `${sim.verdict} The strongest honest lever here is ${v.label} — nudged ${best.dir > 0 ? 'up' : 'down'} 12%.`;

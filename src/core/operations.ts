@@ -29,6 +29,7 @@ export function operationOf(i: Intent): OperationKind {
     case 'build-grounded': case 'world-generate': case 'paint-biome':
     case 'sculpt-terrain': case 'scatter-brush': case 'regen-region':
     case 'water-edit': case 'name-region': case 'set-spawn':
+    case 'business-model': case 'biz-tier-add': case 'biz-cost-add':
       return 'create';
     // modify — attributes of existing matter
     case 'modify-entity': case 'set-atmosphere': case 'set-avatar':
@@ -48,7 +49,7 @@ export function operationOf(i: Intent): OperationKind {
     case 'compare': return 'compare';
     case 'duplicate-entity': return 'duplicate';
     // delete
-    case 'remove-object': case 'delete-branch': case 'clear':
+    case 'remove-object': case 'delete-branch': case 'clear': case 'biz-tier-remove':
       return 'delete';
     // move — position / attachment, size untouched
     case 'move-entity': case 'move-object': case 'rotate-entity': case 'set-motion':

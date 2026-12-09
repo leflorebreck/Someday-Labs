@@ -3,6 +3,7 @@ import { ImagineEngine, type Snapshot } from './state/engine';
 import { sampleAt, isRecorded } from './motion/playback';
 import { runStale } from './sim/run';
 import { compareRows, compareSims } from './sim/compare';
+import { BusinessPanel } from './shell/BusinessPanel';
 import { canMove, resizeIntentFor, resizeReadout } from './core/manipulate';
 import { isRocketAssembly, isMarbleAssembly } from './space/strategy';
 import type { Intent } from './core/types';
@@ -488,6 +489,7 @@ export default function App() {
     <Alternates snap={snap} onPick={(id) => engine.chooseAlternate(id)} onClose={() => engine.dismissAlternates()} />
     {snap.devOpen && <DevPanel snap={snap} onClose={() => engine.dismissDevelopment()} onRun={(m) => engine.runAction(m)} onDecide={(v, id) => engine.decide(v, id)} />}
     {snap.simOpen && snap.simulation && <SimCard sim={snap.simulation} runs={snap.simRuns} sims={w.simulations ?? []} subject={w.subject} engine={engine} pb={snap.playback} opt={snap.opt} w={w} compare={snap.compare} onClose={() => engine.dismissSimulation()} />}
+    {w.business && <BusinessPanel world={w} />}
 
     {surface === 'memory' && <Sheet title="Earlier" onClose={() => setSurface(null)}>
       <p className="quiet">Nothing you explored has to be lost.</p>

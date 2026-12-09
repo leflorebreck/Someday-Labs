@@ -334,6 +334,34 @@ export interface ProductSpec {
   variants: string[];
 }
 
+// ── Business systems (Master Phase 7) ───────────────────────
+// A business model is first-class state: authored like the room,
+// the rocket, the product. The solver reads it; the shell shows it;
+// every number carries its provenance — 'stated' came out of the
+// person's mouth, 'assumed' is a template fill-in marked as such.
+export interface BusinessTier {
+  id: string;                    // 't1'..'t8' — stable param namespace (t1.price)
+  name: string;                  // 'drip', 'signature pour' — the tier's word
+  price: number;                 // $ per unit sold
+  unitCost: number;              // $ variable cost per unit
+  volume: number;                // units sold per month
+  source: 'stated' | 'assumed';  // provenance — assumed numbers are labeled
+}
+export interface CostLine {
+  id: string;                    // 'rent' — stable param key
+  name: string;                  // 'rent' — what the person calls it
+  amount: number;                // $ per month
+  kind: 'fixed' | 'variable';    // fixed rides regardless of volume
+  source: 'stated' | 'assumed';
+}
+export interface BusinessModel {
+  kind: string;                  // 'cafe' — which template authored the defaults
+  tiers: BusinessTier[];
+  costs: CostLine[];             // monthly fixed cost lines; variable cost lives on tiers
+  demand: number;                // demand multiplier — 1 = the tier volumes as stated
+  daysOpen: number;              // days open per week — turn monthly into per-day
+}
+
 // ── THE CANONICAL OBJECT ────────────────────────────────────
 // ImaginationState is the thing the product owns. Models interpret,
 // providers render, this is the truth. ("WorldState" remains as an
@@ -416,6 +444,10 @@ export interface ImaginationState {
   /** a validated space program — the room the subject IS (spaces.md S1).
       Plain JSON, hashed, migrated; absent on non-space ideas. */
   space?: import('./spaceSpec').SpaceSpec;
+  /** the business model of the idea — tiers, costs, volumes, all
+      with provenance. Canonical and hashed: the financial design is
+      part of the idea, preserved on branches and rewind. */
+  business?: BusinessModel;
 }
 
 /** @deprecated canonical name is ImaginationState */
@@ -505,6 +537,10 @@ export type Intent =
   | { type: 'sim-optimize'; goal?: string; opt?: OptGoal }                     // "optimize for cost" / "find the lightest design that reaches 30 km" — opt carries the typed request
   | { type: 'sim-reset' }                                                      // "restore the baseline configuration"
   | { type: 'sim-restore'; index: number | 'best' }                            // "go back to run 2's configuration" — 0-based run index, -1 = last, 'best' = latest opt session's winner
+  | { type: 'business-model'; model: BusinessModel; declared?: string[] }      // "create a café business model" — the ledger lands whole; declared[] carries digit-form asks for the constraint miner
+  | { type: 'biz-tier-add'; name?: string; price?: number }                    // "add a fourth tier at $18" — structural change, rerun follows
+  | { type: 'biz-tier-remove'; match: string }                                 // "drop the third tier" — match is an ordinal word or tier name
+  | { type: 'biz-cost-add'; name: string; amount?: number }                    // "add a delivery cost of $800" — a new fixed line
   | { type: 'explain'; about?: string }                   // "what is this" / "explain the assumptions"
   | { type: 'clarify'; question: string }                 // interpreter needs a choice
   // ── world-engine ops (§3.4) — validated operations writing the

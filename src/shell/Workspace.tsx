@@ -19,6 +19,7 @@ import { toast } from './toast';
 import { Btn, Chip, Drawer, Slider, Scrubber } from './kit';
 import { Dock } from './Dock';
 import { GroundingPanel } from './GroundingPanel';
+import { BusinessPanel } from './BusinessPanel';
 import { WorldBar } from './WorldBar';
 import { presetById } from '../world/presets';
 import { defaultSpec } from '../core/worldmodel';
@@ -1113,6 +1114,10 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         {/* spec & sources — grounded creation shows its provenance
             before it builds */}
         {world?.grounding?.mode === 'grounded' && <GroundingPanel engine={engine} g={world.grounding} />}
+
+        {/* the ledger — an authored business model is a view:
+            tiers, costs and the totals the solver computes */}
+        {world?.business && <BusinessPanel world={world} />}
 
         {/* alternates tray — pick a direction; the unchosen stay
             in the version graph as their own branches */}

@@ -159,7 +159,9 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   // scene mounts the SpatialView. Switching disposes the other.
   useEffect(() => {
     if (!snap) return;
-    const want: 'spatial' | 'world' = snap.world.generation ? 'world' : 'spatial';
+    // a built room claims the canvas even when a generated world
+    // survives underneath (restored states) — the room is the content
+    const want: 'spatial' | 'world' = snap.world.generation && !snap.world.space?.shell ? 'world' : 'spatial';
     if (viewRef.current && viewKind.current === want) return;
     let dead = false;
     const p = want === 'world' ? import('../world/view') : import('../space/render');
@@ -193,7 +195,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       snap.presence.map((p) => ({ id: p.peer.id, name: p.peer.name === 'You' ? 'Someone' : p.peer.name, pos: p.pos, heading: p.heading, mode: p.mode, color: p.peer.color, emblem: p.peer.emblem })));
     // home space — portals materialize for your saved worlds, a ring
     // around spawn; derived from real projects, nothing invented
-    if (isHome && snap.world.generation) {
+    if (isHome && snap.world.generation && !snap.world.space?.shell) {
       const spawnAt = snap.world.spawn?.points.find((p) => p.id === snap.world.spawn?.default)?.position ?? snap.world.spawn?.points[0]?.position ?? [0, 0, 0];
       const portals = listProjects().filter((p) => p.id !== projectId).slice(0, 10)
         .map((p, i, arr) => {
@@ -238,7 +240,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   //    the walk. ──
   const enterRoom = () => {
     const v = spatialView(); const w = worldRef.current;
-    if (!w?.space?.shell || w.generation) return;
+    if (!w?.space?.shell) return;
     if (!v?.enterWalkthrough(() => { walkRef.current = false; setWalkMode(false); })) {
       toast('no built room to step into yet', { tone: 'warn' });
       return;
@@ -289,7 +291,10 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   }, [engine, bus, snap]);
 
   const world = snap?.world ?? null;
-  const isWorld = !!world?.generation;
+  // "a world" = the generation is the visible content — a built room
+  // claims the canvas (and its keysheet/hints) even when a world
+  // survives underneath in restored states
+  const isWorld = !!world?.generation && !world?.space?.shell;
   // brush tools own the primary drag — tell the world view so it
   // doesn't orbit while you paint
   useEffect(() => {
@@ -493,9 +498,9 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     if (/\b(?:take|shoot|snap|capture)\b[^]*\b(?:photo|picture|shot|frame)\b|^\s*(?:photo|screenshot)\s*$/i.test(text.trim())) {
       void takePhoto(); return;
     }
-    // a generated world answers world-shaped commands first — the
-    // object interpreter stays as the fallback for everything else
-    if (before?.generation) {
+    // a generated world answers world-shaped commands first — but only
+    // while it's the visible content; a built room owns the canvas
+    if (before?.generation && !before?.space?.shell) {
       // Be/Build are view transitions, not state — handled here, honestly
       if (/^(enter|walk into|step into|go inside|be in|let me in)\b/i.test(text.trim())) { enterWorld(); sayResult('inside the world', false, 3000); return; }
       if (/^(leave|exit|back to build|fly out|step out)\b/i.test(text.trim())) { leaveWorld(); sayResult('back to build', false, 3000); return; }
@@ -541,7 +546,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     }
     // a built room answers walkthrough commands — a view mode, not
     // an intent: stepping inside writes nothing to the world
-    if (before?.space?.shell && !before.generation) {
+    if (before?.space?.shell) {
       if (walkMode) {
         if (/^(?:leave|exit|step out|back outside|back to orbit|come out)\b/i.test(text.trim())) {
           leaveRoom(); sayResult('back to the orbit view', false, 3000); return;
@@ -709,7 +714,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         {/* motion vignette — follows real avatar speed, a comfort
             aid not a decoration; only in Be mode when enabled */}
         {be && comfort.vignette && <div className="be-vignette" style={{ opacity: speedNorm * 0.55 }} aria-hidden="true" />}
-        {onboard && world?.generation && (
+        {onboard && world?.generation && !world?.space?.shell && (
           <div className="onboard glass" role="note">
             <span><strong>WASD + drag</strong> to fly · <em>enter the world</em> walks you in ·<br />
               plant something and <em>launch it</em> · <em>take a photo</em> keeps a frame</span>
@@ -799,7 +804,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         </div>
 
         {/* world bar — real ops on a generated world */}
-        {world?.generation && <WorldBar world={world} bus={bus} onPhoto={() => void takePhoto()} />}
+        {world?.generation && !world?.space?.shell && <WorldBar world={world} bus={bus} onPhoto={() => void takePhoto()} />}
 
         {/* M6 — Build ↔ Be. One world, two ways to stand in it. */}
         {isWorld && (

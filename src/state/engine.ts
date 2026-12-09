@@ -35,7 +35,7 @@ import { accuracyLabel, type AccuracyLabel } from '../core/accuracy';
 import { nextOpsFor, assumedForWorld } from '../core/nextops';
 import { applyWithReport, operationOf, operationOfBatch, type OperationKind, type RecordedOperation } from '../core/operations';
 import { reinterpretDNA } from '../core/dna';
-import { redirectSpace, SPACE_DIRECTION_NAMES } from '../core/spaceSpec';
+import { redirectSpace, SPACE_DIRECTION_NAMES, spaceDraftFromText } from '../core/spaceSpec';
 import * as Ideas from './ideas';
 import { buildScene } from '../space/scene';
 import * as H from '../core/history';
@@ -1203,15 +1203,23 @@ export class ImagineEngine {
         // in both). Creation only — never hijacks an edit on another world.
         const tpl = templateFor(t);
         if (tpl && (!this.working.subject || this.working.idea || /^\s*(?:imagine|create|make me|a |an )/i.test(t))) { this.beginIdea(tpl, t); return; }
-        const gq = groundingQuery(t, this.working);
+        // a space ask is claimed by the room pipeline downstream —
+        // proper names in it ("…inspired by the Madeline Auberge
+        // Collection") are references, not spec lookups; skipping the
+        // grounding lane also skips its misleading not-found readback.
+        // An explicit grounding word ("ground the city block…") still
+        // owns the lane — the user asked for retrieval on purpose.
+        const spaceAsk = !/\b(?:to real specs|as it exists|based on|exactly like|ground(?:ed)?|re-ground)\b/i.test(t)
+          && !!spaceDraftFromText(t, { hasSubject: !!this.working.subject });
+        const gq = spaceAsk ? null : groundingQuery(t, this.working);
         if (gq && await this.beginGrounding(gq.query, undefined, t)) return;
-        const cq = catalogQuery(t, this.working);
+        const cq = spaceAsk ? null : catalogQuery(t, this.working);
         if (cq) { this.beginCatalog(cq.entry, cq.query, t); return; }
         // construct domains (rocket, chair, marble run…) are designed
         // experience pipelines — they keep precedence over the generic
         // entity resolver, which would otherwise hijack e.g. "rocket lab"
         // into a spec for the company Rocket Lab
-        const er = domainFor(t) ? null : await resolveEntity(t, this.working);
+        const er = spaceAsk || domainFor(t) ? null : await resolveEntity(t, this.working);
         if (er && await this.beginGrounding(er.query, er.via, t)) return;
       }
       const plan = planSpatialCommand(t, this.working);

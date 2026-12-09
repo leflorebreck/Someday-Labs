@@ -184,7 +184,11 @@ export async function semanticInterpret(text: string, ctx: InterpContext): Promi
     try {
       const result = await chain[i].interpret(text, ctx);
       const opening = result.intents.find((intent) => intent.type === 'imagine');
-      if (opening?.type === 'imagine' && (opening.kind === 'object' || /\b(?:product|brand|design|create)\b/i.test(text))) {
+      // a space ask (room/building/world draft) is never a product —
+      // the component-assembly lane must not rewrite its kind or the
+      // world flips to the object channel and the room never shows
+      const isSpace = !!(opening as { space?: unknown } | undefined)?.space;
+      if (!isSpace && opening?.type === 'imagine' && (opening.kind === 'object' || /\b(?:product|brand|design|create)\b/i.test(text))) {
         try {
           const res = await fetch('/api/imagine/assemble', { method: 'POST', headers: { 'content-type': 'application/json' },
             body: JSON.stringify({ idea: text }), signal: AbortSignal.timeout(95000) });

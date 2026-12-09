@@ -11,6 +11,7 @@ import { syncChairAssembly } from '../construct/chairAssembly';
 import { syncMarbleAssembly } from '../construct/marbleAssembly';
 import { syncTowerAssembly } from '../construct/towerAssembly';
 import { syncLauncherAssembly } from '../construct/launcherAssembly';
+import { syncMechanismAssembly } from '../construct/mechanismAssembly';
 import { resolveOptRequest } from '../optimize/propose';
 import { coordinate } from '../optimize/coordinator';
 import { domainFor } from '../construct/domains';
@@ -210,7 +211,7 @@ export { COLORS };
 
 // which world facet each intent touches — for "don't change the furniture"
 const FACET: Record<string, string> = {
-  'add-object': 'objects', 'remove-object': 'objects', 'move-object': 'objects', 'move-entity': 'objects', 'resize-entity': 'objects', 'rotate-entity': 'objects', 'duplicate-entity': 'objects', 'place-on': 'objects', 'modify-entity': 'objects', 'set-color': 'objects', 'add-component': 'objects', 'use-material': 'objects', focus: 'camera',
+  'add-object': 'objects', 'remove-object': 'objects', 'move-object': 'objects', 'move-entity': 'objects', 'resize-entity': 'objects', 'rotate-entity': 'objects', 'duplicate-entity': 'objects', 'place-on': 'objects', 'modify-entity': 'objects', 'set-motion': 'objects', 'set-color': 'objects', 'add-component': 'objects', 'use-material': 'objects', focus: 'camera',
   'set-lighting': 'lighting', 'set-time': 'time', 'set-weather': 'weather',
   'add-people': 'people', 'add-character': 'people', 'set-location': 'location',
   describe: 'style', restyle: 'style', 'set-shot': 'camera', zoom: 'camera',
@@ -294,6 +295,11 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         break;
       }
       case 'imagine': {
+        // a space ask validates into a SpaceSpec — or an honest
+        // needs_input record; never a silent fallback (spaces.md §10).
+        // Resolved up front so the swap below knows whether a room
+        // claims the canvas.
+        const spaceSpec = i.space ? validateSpace(i.space, w.seed) : undefined;
         if (w.subject && w.subject !== i.subject) {
           const { seed, entitySequence, participants } = w;
           // RC-6 — a generated world survives a subject swap: the
@@ -311,9 +317,13 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         w.facet = undefined;
         if (i.mode && i.mode !== 'open') w.mode = i.mode;
         else if (w.mode === 'open') w.mode = i.kind === 'business' ? 'business' : 'idea';
-        // a space ask validates into a SpaceSpec — or an honest
-        // needs_input record; never a silent fallback (spaces.md §10)
-        if (i.space) w.space = validateSpace(i.space, w.seed);
+        if (spaceSpec) {
+          w.space = spaceSpec;
+          // a built room supersedes the terrain as the visible content —
+          // the world survives in history; generation stays only when
+          // no room claims the canvas
+          if (spaceSpec.shell) w.generation = undefined;
+        }
         push(w.narrative.timeline, i.subject);
         break;
       }
@@ -795,6 +805,18 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         w.representation = i.kind;
         if (i.facet) w.facet = i.facet;
         break;
+      case 'set-motion': {
+        // authored/procedural motion on an entity — canonical, hashed;
+        // the live view plays it. null clears it. Never drives a sim.
+        const o = (i.id ? w.objects.find((x) => x.id === i.id) : null)
+          ?? (() => { const e = i.match ? findEntity(w, i.match) : null; return e?.kind === 'object' ? w.objects.find((x) => x.name === e.name) : undefined; })();
+        if (!o) { w.narrative.events.push('nothing by that name to move'); break; }
+        if (i.motion) { o.motion = i.motion; w.narrative.events.push(`${o.name} — ${i.motion.kind}${i.motion.label ? ` (${i.motion.label})` : ''}`); }
+        else if (o.motion) { delete o.motion; w.narrative.events.push(`${o.name} stopped`); }
+        else break;
+        bump(o);
+        break;
+      }
       case 'add-component': {
         if (!w.objects.some((o) => o.name === i.name)) {
           w.objects.push({
@@ -1212,7 +1234,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
   // behind (e.g. a spec that preceded the subject it describes)
   // and rerun once so the consequence is immediately visible.
   const modelId = activeModelId(w);
-  if (modelId === 'rocket' || modelId === 'chair' || modelId === 'marble' || modelId === 'tower' || modelId === 'launcher' || modelId === 'vehicle' || modelId === 'banana') {
+  if (modelId === 'rocket' || modelId === 'chair' || modelId === 'marble' || modelId === 'tower' || modelId === 'launcher' || modelId === 'vehicle' || modelId === 'banana' || modelId === 'mechanism') {
     const specs = (w.simDraft ?? []).map((d) => parseAssumption(d.text ?? '')).filter((x): x is NonNullable<typeof x> => !!x);
     for (const s of specs) {
       const r = applyParamOverride(w, s);
@@ -1297,6 +1319,26 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         }
       } else {
         const applied = syncLauncherAssembly(w, effectiveParams(w));
+        if (applied && !rerunRocket.length) w.stateVersion = (w.stateVersion ?? 0) + 1;
+      }
+    }
+    if (constructEnabled() && modelId === 'mechanism') {
+      // the canonical Scotch yoke — same plan→validate→assemble
+      // contract. Params own the kinematics (stroke = 2·crank
+      // radius, rpm = input speed); the geometry IS the mechanism.
+      const creating = !w.objects.some((o) => o.name === 'wheel');
+      if (creating) {
+        const domain = domainFor(w.subject ?? '');
+        const plan = domain?.templates['scotch-yoke']?.(w.subject ?? 'a scotch-yoke mechanism');
+        const errors = plan ? validatePlan(plan, domain) : ['no construction domain handles this subject'];
+        if (plan && !errors.length) {
+          const applied = syncMechanismAssembly(w, effectiveParams(w));
+          if (applied) w.narrative.events.push(`constructed ${plan.entities.length}-entity assembly — plan validated (${plan.ops.length} ops, ${plan.assumptions.length} assumptions)`);
+        } else {
+          w.narrative.events.push(`construction plan rejected — ${errors.slice(0, 2).join('; ') || 'no domain'}`);
+        }
+      } else {
+        const applied = syncMechanismAssembly(w, effectiveParams(w));
         if (applied && !rerunRocket.length) w.stateVersion = (w.stateVersion ?? 0) + 1;
       }
     }

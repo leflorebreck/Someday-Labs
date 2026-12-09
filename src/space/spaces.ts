@@ -11,10 +11,11 @@
 
 import type { WorldState, WorldObject } from '../core/types';
 import type { SpaceSpec, SpacePlacement, SpaceOpening, ResolvedMaterials } from '../core/spaceSpec';
-import { FURNISH, spaceMaterial, resolveMaterialSet } from '../core/spaceSpec';
+import { FURNISH, spaceMaterial, resolveMaterialSet, PLACEMENT_ALIAS } from '../core/spaceSpec';
 import { CATALOG } from '../core/catalog';
 import type { CatalogSpec } from '../core/catalog';
 import { hashString, prng } from '../core/prng';
+import { scaleOf, heightOf, widthOf } from '../core/formLayout';
 import type { Part, SceneNode, SceneSpec, LightSpec, MaterialSpec } from './scene';
 import { materialOf, shapePartsFor } from './scene';
 
@@ -172,6 +173,303 @@ function spaceParts(concept: string, mats: SpaceMats, span?: number): Part[] {
         { shape: 'box', size: [0.6, 0.02, 0.45], offset: [L * 0.3, 0.9, 0], material: { color: '#26262a', roughness: 0.3 }, name: 'cooktop' },
       ];
     }
+    // ══ S3 catalog — seating ══
+    case 'sectional':
+      return [
+        { shape: 'box', size: [2.6, 0.4, 0.95], offset: [0, 0.2, 0], material: fabric, castShadow: true, name: 'seat' },
+        { shape: 'box', size: [2.6, 0.5, 0.22], offset: [0, 0.6, -0.37], material: fabric, name: 'back' },
+        { shape: 'box', size: [0.65, 0.4, 1.6], offset: [0.98, 0.2, 0.32], material: fabric, castShadow: true, name: 'chaise' },
+        { shape: 'box', size: [0.22, 0.55, 0.95], offset: [-1.19, 0.52, 0], material: fabric, name: 'arm' },
+        { shape: 'box', size: [0.6, 0.16, 0.4], offset: [-0.7, 0.46, -0.25], bevel: 0.04, material: accent, name: 'pillow' },
+        { shape: 'box', size: [0.6, 0.16, 0.4], offset: [0.4, 0.46, -0.25], bevel: 0.04, material: accent, name: 'pillow' },
+      ];
+    case 'lounge-chair':
+      return [
+        { shape: 'box', size: [0.7, 0.38, 0.7], offset: [0, 0.19, 0], material: fabric, castShadow: true, name: 'seat' },
+        { shape: 'box', size: [0.7, 0.55, 0.16], offset: [0, 0.62, -0.28], rotate: [-0.12, 0, 0], material: fabric, name: 'back' },
+        { shape: 'box', size: [0.14, 0.5, 0.7], offset: [-0.33, 0.42, 0], material: fabric, name: 'arm' },
+        { shape: 'box', size: [0.14, 0.5, 0.7], offset: [0.33, 0.42, 0], material: fabric, name: 'arm' },
+        { shape: 'cylinder', radius: 0.025, height: 0.16, offset: [-0.3, 0.08, 0.3], material: { ...mat, texture: 'wood' }, name: 'leg' },
+        { shape: 'cylinder', radius: 0.025, height: 0.16, offset: [0.3, 0.08, 0.3], material: { ...mat, texture: 'wood' }, name: 'leg' },
+      ];
+    case 'banquette':
+      return [
+        { shape: 'box', size: [1.8, 0.45, 0.55], offset: [0, 0.225, 0], material: { ...mat, texture: 'wood' }, castShadow: true, name: 'base' },
+        { shape: 'box', size: [1.74, 0.1, 0.5], offset: [0, 0.5, 0.02], bevel: 0.03, material: fabric, name: 'cushion' },
+        { shape: 'box', size: [1.8, 0.5, 0.12], offset: [0, 0.78, -0.22], material: fabric, name: 'back' },
+      ];
+    case 'booth':
+      return [
+        { shape: 'box', size: [1.5, 0.5, 0.45], offset: [0, 0.25, -0.45], material: { ...mat, texture: 'wood' }, castShadow: true, name: 'bench-a' },
+        { shape: 'box', size: [1.5, 0.6, 0.12], offset: [0, 0.78, -0.66], material: fabric, name: 'back-a' },
+        { shape: 'box', size: [1.5, 0.5, 0.45], offset: [0, 0.25, 0.45], material: { ...mat, texture: 'wood' }, castShadow: true, name: 'bench-b' },
+        { shape: 'box', size: [1.5, 0.6, 0.12], offset: [0, 0.78, 0.66], material: fabric, name: 'back-b' },
+        { shape: 'box', size: [1.2, 0.05, 0.6], offset: [0, 0.72, 0], material: { ...mat, texture: 'wood' }, castShadow: true, name: 'table' },
+        { shape: 'cylinder', radius: 0.05, height: 0.7, offset: [0, 0.36, 0], material: metal, name: 'pedestal' },
+      ];
+    case 'ottoman':
+      return [
+        { shape: 'box', size: [0.6, 0.32, 0.6], offset: [0, 0.2, 0], bevel: 0.06, material: fabric, castShadow: true, name: 'body' },
+        { shape: 'cylinder', radius: 0.02, height: 0.08, offset: [-0.24, 0.04, -0.24], material: { ...mat, texture: 'wood' }, name: 'foot' },
+        { shape: 'cylinder', radius: 0.02, height: 0.08, offset: [0.24, 0.04, 0.24], material: { ...mat, texture: 'wood' }, name: 'foot' },
+      ];
+    case 'bench':
+      return [
+        { shape: 'box', size: [1.4, 0.07, 0.38], offset: [0, 0.42, 0], material: { ...mat, texture: 'wood' }, castShadow: true, name: 'seat' },
+        { shape: 'box', size: [0.07, 0.4, 0.34], offset: [-0.62, 0.2, 0], material: { ...mat, texture: 'wood' }, name: 'leg' },
+        { shape: 'box', size: [0.07, 0.4, 0.34], offset: [0.62, 0.2, 0], material: { ...mat, texture: 'wood' }, name: 'leg' },
+      ];
+    // ══ S3 catalog — tables & case goods ══
+    case 'side-table':
+      return [
+        { shape: 'cylinder', radius: 0.24, height: 0.04, offset: [0, 0.53, 0], material: { ...mat, texture: 'wood' }, castShadow: true, name: 'top' },
+        { shape: 'cylinder', radius: 0.03, height: 0.5, offset: [0, 0.27, 0], material: metal, name: 'stem' },
+        { shape: 'cylinder', radius: 0.18, height: 0.025, offset: [0, 0.0125, 0], material: metal, name: 'foot' },
+      ];
+    case 'bistro-table':
+      return [
+        { shape: 'cylinder', radius: 0.35, height: 0.045, offset: [0, 0.73, 0], material: { ...mat, texture: 'wood' }, castShadow: true, name: 'top' },
+        { shape: 'cylinder', radius: 0.035, height: 0.7, offset: [0, 0.36, 0], material: metal, name: 'pedestal' },
+        { shape: 'lathe', profile: [[0.02, 0], [0.28, 0.03], [0.05, 0.06]], offset: [0, 0, 0], material: metal, name: 'foot' },
+      ];
+    case 'console':
+      return [
+        { shape: 'box', size: [1.4, 0.05, 0.4], offset: [0, 0.76, 0], material: { ...mat, texture: 'wood' }, castShadow: true, name: 'top' },
+        { shape: 'box', size: [0.06, 0.72, 0.36], offset: [-0.64, 0.38, 0], material: { ...mat, texture: 'wood' }, name: 'side' },
+        { shape: 'box', size: [0.06, 0.72, 0.36], offset: [0.64, 0.38, 0], material: { ...mat, texture: 'wood' }, name: 'side' },
+        { shape: 'box', size: [1.24, 0.04, 0.34], offset: [0, 0.24, 0], material: { ...mat, texture: 'wood' }, name: 'shelf' },
+      ];
+    case 'credenza':
+      return [
+        { shape: 'box', size: [1.6, 0.6, 0.45], offset: [0, 0.38, 0], material: { ...mat, texture: 'wood' }, castShadow: true, name: 'body' },
+        { shape: 'box', size: [1.64, 0.04, 0.48], offset: [0, 0.7, 0], material: stone, name: 'top' },
+        { shape: 'box', size: [0.02, 0.4, 0.02], offset: [0, 0.38, 0.22], material: { color: '#1c1a18', roughness: 0.6 }, name: 'seam' },
+        { shape: 'cylinder', radius: 0.015, height: 0.14, offset: [-0.7, 0.07, -0.15], material: metal, name: 'leg' },
+        { shape: 'cylinder', radius: 0.015, height: 0.14, offset: [0.7, 0.07, 0.15], material: metal, name: 'leg' },
+      ];
+    case 'wardrobe':
+      return [
+        { shape: 'box', size: [1.6, 1.9, 0.6], offset: [0, 0.97, 0], material: { ...mat, texture: 'wood' }, castShadow: true, name: 'body' },
+        { shape: 'box', size: [0.02, 1.7, 0.02], offset: [0, 0.95, 0.3], material: { color: '#1c1a18', roughness: 0.6 }, name: 'seam' },
+        { shape: 'sphere', radius: 0.02, offset: [-0.06, 1.0, 0.31], material: metal, name: 'knob' },
+        { shape: 'sphere', radius: 0.02, offset: [0.06, 1.0, 0.31], material: metal, name: 'knob' },
+      ];
+    case 'dresser':
+      return [
+        { shape: 'box', size: [1.2, 0.8, 0.5], offset: [0, 0.44, 0], material: { ...mat, texture: 'wood' }, castShadow: true, name: 'body' },
+        { shape: 'box', size: [1.1, 0.02, 0.03], offset: [0, 0.56, 0.26], material: metal, name: 'pull' },
+        { shape: 'box', size: [1.1, 0.02, 0.03], offset: [0, 0.3, 0.26], material: metal, name: 'pull' },
+        { shape: 'box', size: [1.24, 0.04, 0.54], offset: [0, 0.86, 0], material: { ...mat, texture: 'wood' }, name: 'top' },
+      ];
+    case 'filing-cabinet':
+      return [
+        { shape: 'box', size: [0.45, 1.28, 0.6], offset: [0, 0.65, 0], material: { color: '#8f9296', metalness: 0.6, roughness: 0.4 }, castShadow: true, name: 'body' },
+        { shape: 'box', size: [0.3, 0.03, 0.02], offset: [0, 0.95, 0.31], material: metal, name: 'pull' },
+        { shape: 'box', size: [0.3, 0.03, 0.02], offset: [0, 0.55, 0.31], material: metal, name: 'pull' },
+      ];
+    // ══ S3 catalog — kitchen, bar & serve ══
+    case 'back-bar':
+      return [
+        { shape: 'box', size: [2.0, 0.06, 0.35], offset: [0, 0.1, 0], material: { ...mat, texture: 'wood' }, name: 'shelf' },
+        { shape: 'box', size: [2.0, 0.06, 0.35], offset: [0, 0.5, 0], material: { ...mat, texture: 'wood' }, name: 'shelf' },
+        { shape: 'box', size: [2.0, 0.9, 0.04], offset: [0, 0.42, -0.17], material: { color: '#dfe4e8', metalness: 0.9, roughness: 0.1 }, name: 'mirror' },
+        ...[-0.7, -0.25, 0.2, 0.65].map((x, i): Part => ({ shape: 'cylinder', radius: 0.035, height: 0.26, offset: [x, 0.29, 0.05], material: { color: ['#3a4a3c', '#5a4028', '#2e4a5b', '#6b3a2a'][i], transmission: 0.3, opacity: 0.75, roughness: 0.15 }, name: 'bottle' })),
+      ];
+    case 'wine-rack':
+      return [
+        { shape: 'box', size: [0.9, 1.8, 0.35], offset: [0, 0.9, 0], material: { ...mat, texture: 'wood' }, castShadow: true, name: 'frame' },
+        ...[0.35, 0.65, 0.95, 1.25, 1.55].flatMap((y): Part[] =>
+          [-0.25, 0.0, 0.25].map((x): Part => ({ shape: 'cylinder', radius: 0.04, height: 0.28, offset: [x, y, 0.02], rotate: [Math.PI / 2, 0, 0], material: { color: '#2c3a2c', roughness: 0.2 }, name: 'bottle' }))),
+      ];
+    case 'range':
+      return [
+        { shape: 'box', size: [0.7, 0.9, 0.65], offset: [0, 0.45, 0], material: { color: '#3a3a3c', metalness: 0.6, roughness: 0.35 }, castShadow: true, name: 'body' },
+        { shape: 'box', size: [0.64, 0.03, 0.58], offset: [0, 0.92, 0], material: { color: '#1c1c1e', roughness: 0.3 }, name: 'hob' },
+        { shape: 'cylinder', radius: 0.09, height: 0.015, offset: [-0.15, 0.94, -0.12], material: { color: '#101012', roughness: 0.4 }, name: 'burner' },
+        { shape: 'cylinder', radius: 0.09, height: 0.015, offset: [0.15, 0.94, 0.12], material: { color: '#101012', roughness: 0.4 }, name: 'burner' },
+        { shape: 'box', size: [0.6, 0.04, 0.02], offset: [0, 0.55, 0.34], material: metal, name: 'handle' },
+      ];
+    case 'espresso':
+      return [
+        { shape: 'box', size: [0.42, 0.42, 0.4], offset: [0, 0.21, 0], material: { ...metal, roughness: 0.3 }, castShadow: true, name: 'body' },
+        { shape: 'box', size: [0.3, 0.1, 0.26], offset: [0, 0.05, 0.12], material: { color: '#1c1c1e', roughness: 0.4 }, name: 'tray' },
+        { shape: 'cylinder', radius: 0.03, height: 0.12, offset: [0, 0.14, 0.2], rotate: [0.5, 0, 0], material: { color: '#3a2e24', roughness: 0.5 }, name: 'portafilter' },
+      ];
+    case 'display-case':
+      return [
+        { shape: 'box', size: [1.2, 0.55, 0.6], offset: [0, 0.275, 0], material: { ...mat, texture: 'wood' }, castShadow: true, name: 'base' },
+        { shape: 'box', size: [1.16, 0.5, 0.56], offset: [0, 0.82, 0], material: { color: '#e8ecec', transmission: 0.8, opacity: 0.35, roughness: 0.08 }, name: 'glass' },
+        { shape: 'box', size: [1.1, 0.04, 0.5], offset: [0, 0.58, 0], material: { ...mat, texture: 'wood' }, name: 'deck' },
+      ];
+    case 'host-stand':
+      return [
+        { shape: 'box', size: [0.5, 0.95, 0.45], offset: [0, 0.475, 0], rotate: [0, 0, 0], material: { ...mat, texture: 'wood' }, castShadow: true, name: 'body' },
+        { shape: 'box', size: [0.52, 0.05, 0.48], offset: [0, 1.05, 0.03], rotate: [-0.18, 0, 0], material: { ...mat, texture: 'wood' }, name: 'slant' },
+      ];
+    case 'reception':
+      return [
+        { shape: 'box', size: [2.2, 1.0, 0.7], offset: [0, 0.5, 0], material: { ...mat, roughness: 0.5 }, castShadow: true, name: 'counter' },
+        { shape: 'box', size: [2.3, 0.06, 0.8], offset: [0, 1.03, 0], material: stone, castShadow: true, name: 'top' },
+        { shape: 'box', size: [2.2, 0.12, 0.02], offset: [0, 0.85, 0.36], material: metal, name: 'trim' },
+      ];
+    case 'cart':
+      return [
+        { shape: 'box', size: [0.75, 0.05, 0.45], offset: [0, 0.75, 0], material: { ...mat, texture: 'wood' }, name: 'top-shelf' },
+        { shape: 'box', size: [0.75, 0.05, 0.45], offset: [0, 0.4, 0], material: { ...mat, texture: 'wood' }, name: 'low-shelf' },
+        { shape: 'cylinder', radius: 0.015, height: 0.75, offset: [-0.34, 0.375, -0.19], material: metal, name: 'post' },
+        { shape: 'cylinder', radius: 0.015, height: 0.75, offset: [0.34, 0.375, 0.19], material: metal, name: 'post' },
+        { shape: 'cylinder', radius: 0.05, height: 0.02, offset: [-0.34, 0.05, -0.19], rotate: [Math.PI / 2, 0, 0], material: { color: '#1c1c1e', roughness: 0.7 }, name: 'wheel' },
+        { shape: 'cylinder', radius: 0.05, height: 0.02, offset: [0.34, 0.05, 0.19], rotate: [Math.PI / 2, 0, 0], material: { color: '#1c1c1e', roughness: 0.7 }, name: 'wheel' },
+      ];
+    // ══ S3 catalog — bath ══
+    case 'shower':
+      return [
+        { shape: 'box', size: [0.9, 0.06, 0.9], offset: [0, 0.03, 0], material: { color: '#e8e6e0', roughness: 0.3 }, name: 'tray' },
+        { shape: 'box', size: [0.86, 1.95, 0.03], offset: [0, 1.0, -0.43], material: { color: '#dfe4e8', transmission: 0.7, opacity: 0.4, roughness: 0.1 }, name: 'glass-back' },
+        { shape: 'box', size: [0.03, 1.95, 0.86], offset: [-0.43, 1.0, 0], material: { color: '#dfe4e8', transmission: 0.7, opacity: 0.4, roughness: 0.1 }, name: 'glass-side' },
+        { shape: 'cylinder', radius: 0.012, height: 0.5, offset: [0, 1.85, -0.38], material: { ...metal, metalness: Math.max(0.8, metal.metalness ?? 0) }, name: 'arm' },
+        { shape: 'cylinder', radius: 0.09, height: 0.02, offset: [0, 1.62, -0.38], material: { ...metal, metalness: Math.max(0.8, metal.metalness ?? 0) }, name: 'head' },
+      ];
+    case 'toilet':
+      return [
+        { shape: 'box', size: [0.4, 0.4, 0.65], offset: [0, 0.2, 0], material: { color: '#ece8e0', roughness: 0.25, clearcoat: 0.3 }, castShadow: true, name: 'bowl' },
+        { shape: 'box', size: [0.42, 0.06, 0.5], offset: [0, 0.42, 0.05], material: { color: '#e8e4dc', roughness: 0.3 }, name: 'seat' },
+        { shape: 'box', size: [0.42, 0.4, 0.14], offset: [0, 0.6, -0.27], material: { color: '#ece8e0', roughness: 0.25 }, name: 'tank' },
+      ];
+    case 'towel-rail':
+      return [
+        { shape: 'cylinder', radius: 0.015, height: 0.6, offset: [0, 0, 0.06], rotate: [0, 0, Math.PI / 2], material: { ...metal, metalness: Math.max(0.8, metal.metalness ?? 0) }, name: 'rail' },
+        { shape: 'box', size: [0.36, 0.5, 0.02], offset: [0, -0.22, 0.08], material: fabric, name: 'towel' },
+      ];
+    // ══ S3 catalog — light ══
+    case 'chandelier':
+      return [
+        { shape: 'cylinder', radius: 0.01, height: 0.4, offset: [0, 0.55, 0], material: metal, name: 'chain' },
+        { shape: 'lathe', profile: [[0.02, 0], [0.3, 0.06], [0.34, 0.12], [0.12, 0.22]], offset: [0, 0.05, 0], material: metal, castShadow: true, name: 'frame' },
+        ...[0, 1, 2, 3, 4, 5].map((i): Part => {
+          const a = (i / 6) * Math.PI * 2;
+          return { shape: 'sphere', radius: 0.035, offset: [Math.cos(a) * 0.28, 0.14, Math.sin(a) * 0.28], material: { color: '#ffd9a0', emissive: '#ffbe78', emissiveIntensity: 1.6, roughness: 0.4 }, name: 'candle' };
+        }),
+      ];
+    case 'table-lamp':
+      return [
+        { shape: 'cylinder', radius: 0.08, height: 0.02, offset: [0, 0.01, 0], material: metal, name: 'foot' },
+        { shape: 'cylinder', radius: 0.012, height: 0.28, offset: [0, 0.16, 0], material: metal, name: 'stem' },
+        { shape: 'lathe', profile: [[0.05, 0], [0.13, 0.03], [0.09, 0.16], [0.05, 0.18]], offset: [0, 0.28, 0], material: fabric, name: 'shade' },
+        { shape: 'sphere', radius: 0.025, offset: [0, 0.3, 0], material: { color: '#ffd9a0', emissive: '#ffbe78', emissiveIntensity: 1.5, roughness: 0.4 }, name: 'glow' },
+      ];
+    // ══ S3 catalog — decor & dressing ══
+    case 'curtain':
+      return [
+        { shape: 'cylinder', radius: 0.015, height: 1.9, offset: [0, 1.15, 0], rotate: [0, 0, Math.PI / 2], material: metal, name: 'rod' },
+        { shape: 'box', size: [0.72, 2.3, 0.1], offset: [-0.48, 0, 0], bevel: 0.03, material: fabric, name: 'panel' },
+        { shape: 'box', size: [0.72, 2.3, 0.1], offset: [0.48, 0, 0], bevel: 0.03, material: fabric, name: 'panel' },
+      ];
+    case 'art':
+      return [
+        { shape: 'box', size: [0.86, 1.06, 0.045], offset: [0, 0, 0], material: { ...mat, color: '#4a3a28', texture: 'wood' }, name: 'frame' },
+        { shape: 'box', size: [0.76, 0.96, 0.05], offset: [0, 0, 0.004], material: accent, name: 'canvas' },
+      ];
+    case 'planter':
+      return [
+        { shape: 'lathe', profile: [[0.12, 0], [0.2, 0.05], [0.16, 0.42]], offset: [0, 0, 0], material: { color: '#9a8f80', roughness: 0.7 }, name: 'pot' },
+        { shape: 'sphere', radius: 0.22, offset: [0, 0.6, 0], material: { color: '#3d5a38', roughness: 0.9 }, name: 'foliage' },
+      ];
+    case 'floor-vase':
+      return [
+        { shape: 'lathe', profile: [[0.1, 0], [0.18, 0.1], [0.13, 0.5], [0.07, 0.65]], offset: [0, 0, 0], material: { color: '#b8ac98', roughness: 0.4, clearcoat: 0.25 }, castShadow: true, name: 'vase' },
+        { shape: 'cylinder', radius: 0.008, height: 0.5, offset: [0.02, 0.85, 0], rotate: [0, 0, 0.12], material: { color: '#4a5a3c', roughness: 0.9 }, name: 'stem' },
+      ];
+    case 'divider':
+      return [
+        { shape: 'box', size: [0.52, 1.7, 0.04], offset: [-0.53, 0.87, 0], material: { ...fabric, color: '#e6ddc9' }, name: 'panel' },
+        { shape: 'box', size: [0.52, 1.7, 0.04], offset: [0, 0.87, 0.06], rotate: [0, 0.35, 0], material: { ...fabric, color: '#ddd2ba' }, name: 'panel' },
+        { shape: 'box', size: [0.52, 1.7, 0.04], offset: [0.5, 0.87, 0.16], rotate: [0, 0.7, 0], material: { ...fabric, color: '#e6ddc9' }, name: 'panel' },
+        { shape: 'box', size: [1.6, 0.06, 0.05], offset: [0, 1.72, 0.05], material: { ...mat, texture: 'wood' }, name: 'rail' },
+      ];
+    case 'piano':
+      return [
+        { shape: 'box', size: [1.5, 1.15, 0.6], offset: [0, 0.65, -0.05], material: { color: '#1e1a18', roughness: 0.3, clearcoat: 0.5 }, castShadow: true, name: 'body' },
+        { shape: 'box', size: [1.4, 0.05, 0.28], offset: [0, 0.85, 0.32], material: { color: '#ece8e0', roughness: 0.3 }, name: 'keys' },
+        { shape: 'box', size: [1.5, 0.08, 0.6], offset: [0, 1.25, -0.05], material: { color: '#16120e', roughness: 0.25, clearcoat: 0.6 }, name: 'lid' },
+        { shape: 'cylinder', radius: 0.035, height: 0.5, offset: [-0.65, 0.25, 0.25], material: { color: '#1e1a18', roughness: 0.3 }, name: 'leg' },
+        { shape: 'cylinder', radius: 0.035, height: 0.5, offset: [0.65, 0.25, 0.25], material: { color: '#1e1a18', roughness: 0.3 }, name: 'leg' },
+      ];
+    // ══ S3 catalog — retail ══
+    case 'clothes-rack':
+      return [
+        { shape: 'cylinder', radius: 0.02, height: 1.55, offset: [-0.55, 0.78, 0], material: metal, name: 'post' },
+        { shape: 'cylinder', radius: 0.02, height: 1.55, offset: [0.55, 0.78, 0], material: metal, name: 'post' },
+        { shape: 'cylinder', radius: 0.015, height: 1.14, offset: [0, 1.5, 0], rotate: [0, 0, Math.PI / 2], material: metal, name: 'rail' },
+        { shape: 'box', size: [0.55, 0.05, 0.45], offset: [-0.55, 0.03, 0], material: metal, name: 'foot' },
+        { shape: 'box', size: [0.55, 0.05, 0.45], offset: [0.55, 0.03, 0], material: metal, name: 'foot' },
+        ...[-0.35, -0.12, 0.12, 0.34].map((x, i): Part => ({ shape: 'box', size: [0.16, 0.85, 0.04], offset: [x, 1.05, 0], material: { ...fabric, color: ['#6a5a4a', '#3d4a5a', '#5a4a5a', '#4a5a48'][i] }, name: 'garment' })),
+      ];
+    case 'display-bin':
+      return [
+        { shape: 'box', size: [1.2, 0.5, 0.6], offset: [0, 0.35, 0], rotate: [0.12, 0, 0], material: { ...mat, texture: 'wood' }, castShadow: true, name: 'bin' },
+        { shape: 'box', size: [0.07, 0.4, 0.56], offset: [-0.55, 0.2, 0], material: { ...mat, texture: 'wood' }, name: 'leg' },
+        { shape: 'box', size: [0.07, 0.4, 0.56], offset: [0.55, 0.2, 0], material: { ...mat, texture: 'wood' }, name: 'leg' },
+        ...[-0.4, -0.15, 0.1, 0.35].map((x, i): Part => ({ shape: 'box', size: [0.2, 0.28, 0.02], offset: [x, 0.72, 0.1 - i * 0.04], rotate: [0.2, 0, 0], material: { color: ['#8a4a3a', '#3a5a6a', '#6a5a3a', '#4a3a5a'][i], roughness: 0.7 }, name: 'record' })),
+      ];
+    case 'mannequin':
+      return [
+        { shape: 'cylinder', radius: 0.16, height: 0.02, offset: [0, 0.01, 0], material: metal, name: 'base' },
+        { shape: 'cylinder', radius: 0.015, height: 0.55, offset: [0, 0.3, 0], material: metal, name: 'stand' },
+        { shape: 'capsule', radius: 0.16, height: 0.55, offset: [0, 1.1, 0], material: { color: '#d6cdbf', roughness: 0.7 }, castShadow: true, name: 'torso' },
+        { shape: 'sphere', radius: 0.09, offset: [0, 1.55, 0], material: { color: '#d6cdbf', roughness: 0.7 }, name: 'head' },
+      ];
+    // ══ S3 catalog — studio / workshop / office ══
+    case 'workbench':
+      return [
+        { shape: 'box', size: [1.8, 0.08, 0.75], offset: [0, 0.88, 0], material: { ...mat, texture: 'wood' }, castShadow: true, name: 'top' },
+        { shape: 'box', size: [0.08, 0.84, 0.7], offset: [-0.82, 0.44, 0], material: { ...mat, texture: 'wood' }, name: 'leg' },
+        { shape: 'box', size: [0.08, 0.84, 0.7], offset: [0.82, 0.44, 0], material: { ...mat, texture: 'wood' }, name: 'leg' },
+        { shape: 'box', size: [1.56, 0.06, 0.65], offset: [0, 0.25, 0], material: { ...mat, texture: 'wood' }, name: 'low-shelf' },
+        { shape: 'box', size: [0.4, 0.18, 0.3], offset: [-0.5, 0.99, -0.1], material: { color: '#8f9296', metalness: 0.5, roughness: 0.4 }, name: 'vice' },
+      ];
+    case 'pegboard':
+      return [
+        { shape: 'box', size: [1.6, 1.1, 0.04], offset: [0, 0, 0], material: { color: '#a8926e', roughness: 0.8, texture: 'grain' }, name: 'board' },
+        ...[-0.5, -0.1, 0.3, 0.6].map((x, i): Part => ({ shape: 'box', size: [0.08, 0.3 - i * 0.04, 0.03], offset: [x, 0.15 - (i % 2) * 0.3, 0.035], material: { color: '#4a4844', metalness: 0.6, roughness: 0.4 }, name: 'tool' })),
+      ];
+    case 'whiteboard':
+      return [
+        { shape: 'box', size: [1.8, 1.2, 0.05], offset: [0, 0, 0], material: { color: '#f2f0ea', roughness: 0.25, clearcoat: 0.3 }, name: 'board' },
+        { shape: 'box', size: [1.86, 0.05, 0.07], offset: [0, -0.63, 0.01], material: metal, name: 'tray' },
+        { shape: 'box', size: [1.86, 1.26, 0.02], offset: [0, 0, -0.02], material: { ...mat, texture: 'wood' }, name: 'frame' },
+      ];
+    case 'easel':
+      return [
+        { shape: 'cylinder', radius: 0.025, height: 1.7, offset: [-0.28, 0.85, 0], rotate: [0, 0, 0.16], material: { ...mat, texture: 'wood' }, name: 'leg' },
+        { shape: 'cylinder', radius: 0.025, height: 1.7, offset: [0.28, 0.85, 0], rotate: [0, 0, -0.16], material: { ...mat, texture: 'wood' }, name: 'leg' },
+        { shape: 'cylinder', radius: 0.025, height: 1.6, offset: [0, 0.8, -0.22], rotate: [-0.25, 0, 0], material: { ...mat, texture: 'wood' }, name: 'rear-leg' },
+        { shape: 'box', size: [0.6, 0.75, 0.03], offset: [0, 1.05, 0.08], rotate: [-0.08, 0, 0], material: { ...accent, texture: 'fabric' }, castShadow: true, name: 'canvas' },
+      ];
+    // ══ S3 catalog — structure ══
+    case 'column':
+      return [
+        { shape: 'cylinder', radius: 0.16, height: 2.6, offset: [0, 1.3, 0], material: { ...stone, roughness: Math.max(0.5, stone.roughness) }, castShadow: true, name: 'shaft' },
+        { shape: 'box', size: [0.42, 0.1, 0.42], offset: [0, 0.05, 0], material: stone, name: 'base' },
+        { shape: 'box', size: [0.42, 0.12, 0.42], offset: [0, 2.62, 0], material: stone, name: 'capital' },
+      ];
+    case 'beam':
+      return [{ shape: 'box', size: [3.0, 0.24, 0.18], offset: [0, 0, 0], material: { ...mat, texture: 'wood', roughness: 0.7 }, castShadow: true, name: 'beam' }];
+    case 'stair': {
+      const steps: Part[] = [];
+      for (let s = 0; s < 9; s++)
+        steps.push({ shape: 'box', size: [1.0, 0.05, 0.3], offset: [0, 0.15 + s * 0.28, 1.25 - s * 0.28], material: { ...mat, texture: 'wood' }, castShadow: true, name: `step-${s}` });
+      return [
+        ...steps,
+        { shape: 'box', size: [0.05, 2.6, 2.6], offset: [-0.48, 1.3, 0], rotate: [-0.75, 0, 0], material: { ...mat, texture: 'wood' }, name: 'stringer' },
+        { shape: 'box', size: [0.05, 2.6, 2.6], offset: [0.48, 1.3, 0], rotate: [-0.75, 0, 0], material: { ...mat, texture: 'wood' }, name: 'stringer' },
+      ];
+    }
+    case 'railing':
+      return [
+        { shape: 'box', size: [2.0, 0.06, 0.08], offset: [0, 0.98, 0], material: { ...mat, texture: 'wood' }, name: 'handrail' },
+        ...[-0.9, -0.45, 0, 0.45, 0.9].map((x): Part => ({ shape: 'cylinder', radius: 0.015, height: 0.95, offset: [x, 0.5, 0], material: metal, name: 'baluster' })),
+      ];
     default:
       return [];
   }
@@ -183,32 +481,7 @@ const VOCAB_NAME: Record<string, string> = {
   fridge: 'fridge', sign: 'sign', table: 'table', plant: 'plant',
 };
 
-/** every name a canonical object can carry that makes a placed
-    furnishing redundant — named entities win (§7 identity) */
-const NAMED_ALIAS: [string, RegExp][] = [
-  ['fireplace', /fire ?place|hearth/],
-  ['bathtub', /tub|bath\b/],
-  ['bar', /\bbar\b|counter|reception/],
-  ['counter-run', /counter|worktop|kitchen/],
-  ['island', /island/],
-  ['bookshelf', /bookshelf|bookcase|library/],
-  ['shelf', /\bshelf\b|shelves|rack/],
-  ['sofa', /sofa|couch|settee/],
-  ['chair', /chair|seat/],
-  ['stool', /stool/],
-  ['table', /table\b/],
-  ['desk', /desk/],
-  ['bed', /\bbed\b/],
-  ['potted-plant', /plant|tree|flower/],
-  ['floor-lamp', /lamp/],
-  ['desk-lamp', /desk lamp|lamp/],
-  ['rug', /rug|carpet/],
-  ['mirror', /mirror/],
-  ['fridge', /fridge|refrigerator/],
-  ['pendant', /pendant|chandelier/],
-];
-
-function furnishingParts(concept: string, mats: SpaceMats, span?: number): Part[] {
+export function furnishingParts(concept: string, mats: SpaceMats, span?: number): Part[] {
   const fc = FURNISH[concept];
   if (fc?.cat) {
     const entry = CATALOG.find((c) => c.concept === fc.cat);
@@ -274,8 +547,10 @@ const FIXTURE_LIGHT: Record<string, { dy: number; i: number; color?: string; k?:
   sconce:       { dy: 0.05,  i: 0.7 },
   candle:       { dy: 0.14,  i: 0.45, color: '#ffb27a' },
   fireplace:    { dy: 0.5,   i: 1.25, color: '#ff9a3c' },
-  'floor-lamp': { dy: 1.4,   i: 0.75 },
+  'floor-lamp': { dy: 1.45,  i: 0.75 },
   'desk-lamp':  { dy: 0.5,   i: 0.5 },
+  'table-lamp': { dy: 0.34,  i: 0.45 },
+  chandelier:   { dy: -0.3,  i: 1.35 },
   'low-table':  { dy: 0.5,   i: 0 },  // reserved — no light
 };
 
@@ -375,6 +650,10 @@ export interface BuiltSpace {
   lights: LightSpec[];
   ambient: number;
   notes: string[];
+  /** S3 — canonical objects bound to spec placements (entityId): they
+      render from the placement + the entity's own offset/turn, so the
+      scene's generic object pass must skip them */
+  boundIds: Set<string>;
 }
 
 export function buildSpaceScene(w: WorldState, allWords: string[]): BuiltSpace | null {
@@ -399,13 +678,48 @@ export function buildSpaceScene(w: WorldState, allWords: string[]): BuiltSpace |
   };
 
   // named entities win — a stated 'fireplace' renders as the user's
-  // own object; the spec's inferred furnishing yields (§7)
+  // own object; the spec's inferred furnishing yields (§7). S3: when
+  // the object claimed the placement (entityId bound at add-object),
+  // it renders AT the solved spot — "move the fireplace" moves the
+  // placed fireplace; the placement id stays for solver bookkeeping.
   const named = w.objects.map((o) => o.name.toLowerCase());
-  const redundant = (p: SpacePlacement) => NAMED_ALIAS.find(([c, re]) => c === p.concept && named.some((n) => re.test(n))) !== undefined;
+  const redundant = (p: SpacePlacement) => PLACEMENT_ALIAS.find(([c, re]) => c === p.concept && named.some((n) => re.test(n))) !== undefined;
+  const boundIds = new Set<string>();
+  const locShift = (o: WorldObject): [number, number] => {
+    const l = (o.location ?? '').toLowerCase();
+    if (/\bback|behind\b/.test(l)) return [0, -2.1];
+    if (/\bfront\b/.test(l)) return [0, 2.1];
+    if (/\bleft\b/.test(l)) return [-1.6, 0];
+    if (/\bright\b/.test(l)) return [1.6, 0];
+    if (/\boutside|terrace\b/.test(l)) return [0, 4];
+    return [0, 0];
+  };
 
   const rng = prng(spec.seed ^ hashString(spec.intent));
   const nodes: SceneNode[] = [];
   for (const p of spec.furnishing) {
+    const boundObj = p.entityId ? w.objects.find((o) => o.id === p.entityId) : undefined;
+    if (boundObj) {
+      boundIds.add(boundObj.id);
+      const [sx, sz] = locShift(boundObj);
+      const ow = [boundObj.name, ...boundObj.descriptors, boundObj.material ?? ''];
+      // the entity's stated words still win — "a marble bar" keeps its
+      // marble even though it sits on the solver's placement
+      const boundMats: SpaceMats = { ...mats, base: materialOf(ow, mats.base), accent: materialOf(ow, mats.accent) };
+      nodes.push({
+        id: boundObj.id, name: boundObj.name,
+        parts: furnishingParts(p.concept, boundMats, p.params?.span),
+        position: [p.transform.position[0] + (boundObj.offset?.[0] ?? 0) + sx,
+                   p.transform.position[1] + (boundObj.offset?.[1] ?? 0),
+                   p.transform.position[2] + (boundObj.offset?.[2] ?? 0) + sz],
+        rotationY: p.transform.yaw + (boundObj.rotateY ?? 0),
+        // stated edits keep working through the placement — "make the
+        // bar longer" stretches the placed bar, "turn it" re-aims it
+        scale: scaleOf(ow) * (boundObj.sizeScale ?? 1),
+        heightScale: heightOf(ow), widthScale: widthOf(ow),
+      });
+      continue;
+    }
     if (redundant(p)) continue;
     nodes.push({
       id: p.id, name: p.concept.replace(/-/g, ' '),
@@ -430,5 +744,6 @@ export function buildSpaceScene(w: WorldState, allWords: string[]): BuiltSpace |
   return {
     room, nodes, camera: spaceCamera(w, spec), lights, ambient,
     notes: spec.buildState === 'approximation' ? spec.buildNotes : [],
+    boundIds,
   };
 }

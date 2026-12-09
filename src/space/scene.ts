@@ -1005,6 +1005,9 @@ export function buildScene(w: WorldState): SceneSpec {
   const D = built?.room.depth ?? 6 * roomScale;
   const objs = w.objects;
   objs.forEach((o, i) => {
+    // bound to a spec placement — buildSpaceScene already emitted this
+    // entity at its solved spot (S3 placement↔entity unification)
+    if (built?.boundIds.has(o.id)) return;
     const ow = [o.name, ...o.descriptors, o.material ?? ''];
     const mat = materialOf(ow, materialOf(allWords, { color: '#8a7360', roughness: 0.6 }));
     const col = (i % 3) - 1, row = Math.floor(i / 3);

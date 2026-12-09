@@ -1,0 +1,760 @@
+{
+  "generated": "2026-12-09T07:29:34.123Z",
+  "checks": [
+    {
+      "label": "prompts 1–15 all produce a space spec",
+      "pass": true
+    },
+    {
+      "label": "zero legacy-room results",
+      "pass": true
+    },
+    {
+      "label": "all 15 signatures distinct",
+      "pass": true
+    },
+    {
+      "label": "plausibility asserts pass (doors/walkways/overlap)",
+      "pass": true
+    },
+    {
+      "label": "16–30 all have a spec (built/approximation/needs_input)",
+      "pass": true
+    },
+    {
+      "label": "speakeasy tempK ≪ scandinavian tempK",
+      "pass": true
+    },
+    {
+      "label": "speakeasy contrast > scandinavian contrast",
+      "pass": true
+    },
+    {
+      "label": "speakeasy windows none / scandinavian expansive",
+      "pass": true
+    },
+    {
+      "label": "speakeasy walnut+brass / scandinavian white-oak+linen",
+      "pass": true
+    },
+    {
+      "label": "brutalist → concrete, more texture than luxury",
+      "pass": true
+    },
+    {
+      "label": "luxury → marble + brass, high formality",
+      "pass": true
+    },
+    {
+      "label": "brutalist lower warmth than luxury",
+      "pass": true
+    },
+    {
+      "label": "kyoto → tatami/paper, low density",
+      "pass": true
+    },
+    {
+      "label": "moroccan → zellige",
+      "pass": true
+    },
+    {
+      "label": "art deco → brass + marble, coffered",
+      "pass": true
+    },
+    {
+      "label": "industrial → concrete/brick/steel",
+      "pass": true
+    },
+    {
+      "label": "tropical → bamboo or rattan",
+      "pass": true
+    },
+    {
+      "label": "minimal → low density + low ornament",
+      "pass": true
+    },
+    {
+      "label": "coastal → expansive windows, bright",
+      "pass": true
+    },
+    {
+      "label": "futurist → chrome, contemporary era",
+      "pass": true
+    },
+    {
+      "label": "alpine → reclaimed wood + stone, beamed",
+      "pass": true
+    },
+    {
+      "label": "soft pastels pull brutalist up in warmth, down in texture",
+      "pass": true
+    },
+    {
+      "label": "japandi+little speakeasy tempK strictly between the anchors",
+      "pass": true
+    },
+    {
+      "label": "blend carries both anchors, japandi outweighs speakeasy",
+      "pass": true
+    },
+    {
+      "label": "novel vibe words still produce a full valid DNA (and get logged)",
+      "pass": true
+    },
+    {
+      "label": "\"walnut\" lands in materialSet + provenance",
+      "pass": true
+    },
+    {
+      "label": "walnut floor hex is the library color",
+      "pass": true
+    },
+    {
+      "label": "\"marble and brass\" both land",
+      "pass": true
+    },
+    {
+      "label": "\"concrete\" overrides gallery defaults",
+      "pass": true
+    },
+    {
+      "label": "oak + linen both extract",
+      "pass": true
+    },
+    {
+      "label": "distinct vibes → distinct palettes",
+      "pass": true
+    },
+    {
+      "label": "#1 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#2 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#3 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#4 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#5 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#6 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#7 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#8 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#9 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#10 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#11 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#12 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#13 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#14 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#15 four directions: distinct sigs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "directions differ structurally (openings or ceiling or furnishing count)",
+      "pass": true
+    },
+    {
+      "label": "directions carry labels",
+      "pass": true
+    },
+    {
+      "label": "morning: sun key exists outside a windowed wall",
+      "pass": true
+    },
+    {
+      "label": "night: fixture pool emits point lights (sconce mounts)",
+      "pass": true
+    },
+    {
+      "label": "morning ≠ night rig (color/intensity/positions)",
+      "pass": true
+    },
+    {
+      "label": "speakeasy: windowless → no daylight; pendant+sconce pool ≥4 points",
+      "pass": true
+    },
+    {
+      "label": "kitchen: pendant pool sits over the island",
+      "pass": true
+    },
+    {
+      "label": "morning vs evening differ",
+      "pass": true
+    },
+    {
+      "label": "moody: high contrast → key dominates fill",
+      "pass": true
+    },
+    {
+      "label": "catalog ≥60 concepts (got 75)",
+      "pass": true
+    },
+    {
+      "label": "every catalog concept emits parts",
+      "pass": true
+    },
+    {
+      "label": "no concept falls through to the default box",
+      "pass": true
+    },
+    {
+      "label": "concept dims stay inside plausible furniture bounds",
+      "pass": true
+    },
+    {
+      "label": "every zone concept resolves to a catalog entry",
+      "pass": true
+    },
+    {
+      "label": "furnishingConceptFor bridges entity names (\"the fireplace\")",
+      "pass": true
+    },
+    {
+      "label": "reading: plausible (9 items, 3 drops)",
+      "pass": true
+    },
+    {
+      "label": "bar: plausible (24 items, 0 drops)",
+      "pass": true
+    },
+    {
+      "label": "bedroom: plausible (10 items, 1 drops)",
+      "pass": true
+    },
+    {
+      "label": "kitchen: plausible (10 items, 0 drops)",
+      "pass": true
+    },
+    {
+      "label": "spa: plausible (10 items, 0 drops)",
+      "pass": true
+    },
+    {
+      "label": "office: plausible (7 items, 0 drops)",
+      "pass": true
+    },
+    {
+      "label": "lounge: plausible (13 items, 1 drops)",
+      "pass": true
+    },
+    {
+      "label": "tearoom: plausible (11 items, 1 drops)",
+      "pass": true
+    },
+    {
+      "label": "bathroom: plausible (10 items, 0 drops)",
+      "pass": true
+    },
+    {
+      "label": "retail: plausible (11 items, 2 drops)",
+      "pass": true
+    },
+    {
+      "label": "serve: plausible (22 items, 0 drops)",
+      "pass": true
+    },
+    {
+      "label": "display: plausible (9 items, 0 drops)",
+      "pass": true
+    },
+    {
+      "label": "lobby: plausible (18 items, 0 drops)",
+      "pass": true
+    },
+    {
+      "label": "dine: plausible (12 items, 0 drops)",
+      "pass": true
+    },
+    {
+      "label": "cabin: plausible (9 items, 1 drops)",
+      "pass": true
+    },
+    {
+      "label": "studio: plausible (11 items, 0 drops)",
+      "pass": true
+    },
+    {
+      "label": "room: plausible (6 items, 0 drops)",
+      "pass": true
+    },
+    {
+      "label": "every room type packs ≥60% of its zone asks",
+      "pass": true
+    },
+    {
+      "label": "drops across prompts 1–15 < 35 (baseline) — got 5, 41 rescued",
+      "pass": true
+    },
+    {
+      "label": "drops are honest — every dropped item named in buildNotes",
+      "pass": true
+    },
+    {
+      "label": "kyoto tea room drops ≤ 4 (was 8)",
+      "pass": true
+    },
+    {
+      "label": "spa drops ≤ 2 (was 4)",
+      "pass": true
+    },
+    {
+      "label": "reading room solves a fireplace placement",
+      "pass": true
+    },
+    {
+      "label": "\"a fireplace\" binds to the solved placement (entityId)",
+      "pass": true
+    },
+    {
+      "label": "bound entity renders AT the solved spot, not the generic grid",
+      "pass": true
+    },
+    {
+      "label": "no duplicate fireplace node (inferred + entity)",
+      "pass": true
+    },
+    {
+      "label": "\"move the fireplace left\" shifts the bound node",
+      "pass": true
+    },
+    {
+      "label": "\"remove the fireplace\" deletes entity AND placement",
+      "pass": true
+    },
+    {
+      "label": "removed fireplace leaves no node behind",
+      "pass": true
+    },
+    {
+      "label": "non-furnishing entities bind nothing",
+      "pass": true
+    }
+  ],
+  "failures": 0,
+  "catalog": {
+    "concepts": 75,
+    "emptyConcepts": [],
+    "defaultBoxed": []
+  },
+  "dropRate": {
+    "baseline": 35,
+    "total": 5,
+    "rescues": 41,
+    "perPrompt": [
+      {
+        "id": 1,
+        "drops": 1,
+        "rescues": 3
+      },
+      {
+        "id": 2,
+        "drops": 0,
+        "rescues": 9
+      },
+      {
+        "id": 3,
+        "drops": 0,
+        "rescues": 2
+      },
+      {
+        "id": 4,
+        "drops": 0,
+        "rescues": 3
+      },
+      {
+        "id": 5,
+        "drops": 0,
+        "rescues": 4
+      },
+      {
+        "id": 6,
+        "drops": 0,
+        "rescues": 1
+      },
+      {
+        "id": 7,
+        "drops": 1,
+        "rescues": 4
+      },
+      {
+        "id": 8,
+        "drops": 2,
+        "rescues": 2
+      },
+      {
+        "id": 9,
+        "drops": 1,
+        "rescues": 5
+      },
+      {
+        "id": 10,
+        "drops": 0,
+        "rescues": 3
+      },
+      {
+        "id": 11,
+        "drops": 0,
+        "rescues": 0
+      },
+      {
+        "id": 12,
+        "drops": 0,
+        "rescues": 1
+      },
+      {
+        "id": 13,
+        "drops": 0,
+        "rescues": 1
+      },
+      {
+        "id": 14,
+        "drops": 0,
+        "rescues": 0
+      },
+      {
+        "id": 15,
+        "drops": 0,
+        "rescues": 3
+      }
+    ]
+  },
+  "roomTypes": [
+    {
+      "type": "reading",
+      "furn": 9,
+      "drops": 3,
+      "rescues": 1,
+      "problems": []
+    },
+    {
+      "type": "bar",
+      "furn": 24,
+      "drops": 0,
+      "rescues": 7,
+      "problems": []
+    },
+    {
+      "type": "bedroom",
+      "furn": 10,
+      "drops": 1,
+      "rescues": 4,
+      "problems": []
+    },
+    {
+      "type": "kitchen",
+      "furn": 10,
+      "drops": 0,
+      "rescues": 4,
+      "problems": []
+    },
+    {
+      "type": "spa",
+      "furn": 10,
+      "drops": 0,
+      "rescues": 6,
+      "problems": []
+    },
+    {
+      "type": "office",
+      "furn": 7,
+      "drops": 0,
+      "rescues": 1,
+      "problems": []
+    },
+    {
+      "type": "lounge",
+      "furn": 13,
+      "drops": 1,
+      "rescues": 3,
+      "problems": []
+    },
+    {
+      "type": "tearoom",
+      "furn": 11,
+      "drops": 1,
+      "rescues": 3,
+      "problems": []
+    },
+    {
+      "type": "bathroom",
+      "furn": 10,
+      "drops": 0,
+      "rescues": 5,
+      "problems": []
+    },
+    {
+      "type": "retail",
+      "furn": 11,
+      "drops": 2,
+      "rescues": 3,
+      "problems": []
+    },
+    {
+      "type": "serve",
+      "furn": 22,
+      "drops": 0,
+      "rescues": 5,
+      "problems": []
+    },
+    {
+      "type": "display",
+      "furn": 9,
+      "drops": 0,
+      "rescues": 0,
+      "problems": []
+    },
+    {
+      "type": "lobby",
+      "furn": 18,
+      "drops": 0,
+      "rescues": 1,
+      "problems": []
+    },
+    {
+      "type": "dine",
+      "furn": 12,
+      "drops": 0,
+      "rescues": 4,
+      "problems": []
+    },
+    {
+      "type": "cabin",
+      "furn": 9,
+      "drops": 1,
+      "rescues": 3,
+      "problems": []
+    },
+    {
+      "type": "studio",
+      "furn": 11,
+      "drops": 0,
+      "rescues": 5,
+      "problems": []
+    },
+    {
+      "type": "room",
+      "furn": 6,
+      "drops": 0,
+      "rescues": 0,
+      "problems": []
+    }
+  ],
+  "directions": [
+    {
+      "id": 1,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "approximation",
+        "approximation",
+        "approximation"
+      ]
+    },
+    {
+      "id": 2,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "built",
+        "built",
+        "built",
+        "built"
+      ]
+    },
+    {
+      "id": 3,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "built",
+        "built",
+        "approximation",
+        "approximation"
+      ]
+    },
+    {
+      "id": 4,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "built",
+        "built",
+        "approximation",
+        "approximation"
+      ]
+    },
+    {
+      "id": 5,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "built",
+        "built",
+        "built",
+        "built"
+      ]
+    },
+    {
+      "id": 6,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "built",
+        "built",
+        "built",
+        "built"
+      ]
+    },
+    {
+      "id": 7,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "built",
+        "approximation",
+        "built"
+      ]
+    },
+    {
+      "id": 8,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "built",
+        "approximation",
+        "approximation"
+      ]
+    },
+    {
+      "id": 9,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "built",
+        "built",
+        "approximation"
+      ]
+    },
+    {
+      "id": 10,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "built",
+        "built",
+        "built",
+        "built"
+      ]
+    },
+    {
+      "id": 11,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "approximation",
+        "approximation",
+        "approximation"
+      ]
+    },
+    {
+      "id": 12,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "approximation",
+        "approximation",
+        "approximation"
+      ]
+    },
+    {
+      "id": 13,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "approximation",
+        "approximation",
+        "approximation"
+      ]
+    },
+    {
+      "id": 14,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "approximation",
+        "approximation",
+        "approximation"
+      ]
+    },
+    {
+      "id": 15,
+      "distinctSigs": 4,
+      "distinctDna": 4,
+      "distinctLayouts": 4,
+      "buildStates": [
+        "approximation",
+        "approximation",
+        "approximation",
+        "approximation"
+      ]
+    }
+  ]
+}

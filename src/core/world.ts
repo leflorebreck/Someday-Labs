@@ -21,7 +21,7 @@ import { compareSims } from '../sim/compare';
 import { canonicalJSON } from './hash';
 import { hashString } from './prng';
 import { migrateWorld } from './migrate';
-import { validateSpace } from './spaceSpec';
+import { validateSpace, furnishingConceptFor } from './spaceSpec';
 import { resolveObject } from './references';
 import { isMetric, formTransforms, spatialProblems } from './formLayout';
 import { groundingProblem, groundedObjects, verifyGrounding } from './grounding';
@@ -372,20 +372,38 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         break;
       case 'add-object': {
         if (i.object.id && w.objects.some((o) => o.id === i.object.id)) break;
-        if (!w.objects.some((o) => o.name === i.object.name))
-          w.objects.push({ ...i.object, id: i.object.id ?? entityId(w, 'object'), v: 1, parent: i.object.parent === 'subject' ? w.subjectId : w.objects.find((o) => o.name === i.object.parent)?.id ?? i.object.parent });
-        else {
+        let bound: WorldObject | undefined;
+        if (!w.objects.some((o) => o.name === i.object.name)) {
+          bound = { ...i.object, id: i.object.id ?? entityId(w, 'object'), v: 1, parent: i.object.parent === 'subject' ? w.subjectId : w.objects.find((o) => o.name === i.object.parent)?.id ?? i.object.parent };
+          w.objects.push(bound);
+        } else {
           const o = w.objects.find((o) => o.name === i.object.name)!;
           i.object.descriptors.forEach((d) => attribute(o.descriptors, d));
           if (i.object.material) o.material = i.object.material;
           bump(o);
+          bound = o;
         }
+        // S3 placement↔entity unification — a named furnishing object
+        // claims the spec's unclaimed placement of that concept, so the
+        // entity renders at the solver's spot and moves/removes take it
+        // with them ("move the fireplace" moves the placed fireplace)
+        const concept = bound && furnishingConceptFor(bound.name);
+        const spot = concept && w.space?.furnishing.find((p) => p.concept === concept && !p.entityId);
+        if (spot) spot.entityId = bound!.id;
         break;
       }
       case 'remove-object': {
         const gone = new Set(w.objects.filter((o) => i.id !== undefined ? o.id === i.id : o.name.includes(i.match) || i.match.includes(o.name)).map((o) => o.id));
+        const goneNames = w.objects.filter((o) => gone.has(o.id)).map((o) => o.name);
         const transforms = formTransforms(w);
         w.objects = w.objects.filter((o) => !gone.has(o.id));
+        // a removed entity's claimed placement goes with it — otherwise
+        // "remove the fireplace" deletes the object and the spec's
+        // inferred fireplace pops back into the room
+        if (w.space?.furnishing.length) {
+          const goneConcepts = new Set(goneNames.map((n) => furnishingConceptFor(n)).filter((c): c is string => !!c));
+          w.space.furnishing = w.space.furnishing.filter((p) => !p.entityId || (!gone.has(p.entityId) && !goneConcepts.has(p.concept)));
+        }
         // structural honesty — relationships to a deleted entity die
         // with it; nothing may point at a ghost id
         for (const o of w.objects) {

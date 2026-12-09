@@ -58,27 +58,54 @@ function surfaceTex(T: THREE, kind: NonNullable<MaterialSpec['texture']> | 'smud
       g.addColorStop(1, 'rgba(148,146,140,0)');
       ctx.fillStyle = g; ctx.beginPath(); ctx.arc(px, py, pr, 0, 7); ctx.fill();
     }
-    // veins wander across the face — long bezier runs, a few thick mains
-    for (let v = 0; v < 18; v++) {
-      const main = v < 5;
-      ctx.strokeStyle = `rgba(88,88,94,${main ? 0.38 + rnd() * 0.25 : 0.06 + rnd() * 0.14})`;
-      ctx.lineWidth = main ? 1.6 + rnd() * 1.6 : 0.5 + rnd() * 0.8;
-      ctx.beginPath();
-      let x = rnd() * S, y = rnd() * S;
-      ctx.moveTo(x, y);
-      for (let sgm = 0; sgm < 4; sgm++) {
-        const nx = x + (rnd() - 0.3) * S * 0.5, ny = y + (rnd() - 0.5) * S * 0.4;
-        ctx.quadraticCurveTo(x + (rnd() - 0.5) * S * 0.4, y + (rnd() - 0.5) * S * 0.4, nx, ny);
-        x = nx; y = ny;
-        // a main vein sometimes forks — the branching reads as mineral
-        if (main && rnd() > 0.6) {
-          ctx.moveTo(x, y);
-          ctx.lineTo(x + (rnd() - 0.5) * S * 0.25, y + (rnd() - 0.5) * S * 0.25);
-          ctx.moveTo(x, y);
+    // veins are mineral seams, not pencil marks — they share a drift
+    // direction (the stone's bedding), wander with low-frequency
+    // wobble, and carry a soft tonal halo around a thin dark core
+    const drift = rnd() * Math.PI;
+    const veinRun = (alpha: number, coreW: number, wander: number, forkP: number) => {
+      // a run enters on one face and leaves on another — no endpoints
+      // dangling mid-slab (that read as drawing, not geology)
+      let x = rnd() * S, y = rnd() * S, heading = drift + (rnd() - 0.5) * 0.5;
+      if (rnd() > 0.5) heading += Math.PI * 0.2 * (rnd() - 0.5);
+      const step = S * 0.055;
+      const pts: [number, number][] = [[x - Math.cos(heading) * S, y - Math.sin(heading) * S]];
+      for (let s = 0; s < Math.ceil(S * 2.2 / step); s++) {
+        heading += (rnd() - 0.5) * wander;
+        x += Math.cos(heading) * step; y += Math.sin(heading) * step;
+        pts.push([x, y]);
+      }
+      // halo — wide, faint, slightly waxy
+      ctx.strokeStyle = `rgba(130,128,124,${alpha * 0.35})`;
+      ctx.lineWidth = coreW * 5 + 3;
+      ctx.lineJoin = 'round'; ctx.lineCap = 'round';
+      ctx.beginPath(); ctx.moveTo(pts[0][0], pts[0][1]);
+      for (const [px, py] of pts.slice(1)) ctx.lineTo(px, py);
+      ctx.stroke();
+      // core — thin, opacity breathes along the run like density varies
+      for (let sgm = 1; sgm < pts.length; sgm++) {
+        ctx.strokeStyle = `rgba(86,86,92,${alpha * (0.55 + rnd() * 0.45)})`;
+        ctx.lineWidth = coreW * (0.7 + rnd() * 0.6);
+        ctx.beginPath();
+        ctx.moveTo(pts[sgm - 1][0], pts[sgm - 1][1]);
+        ctx.lineTo(pts[sgm][0], pts[sgm][1]);
+        ctx.stroke();
+        // sparse fine fork off the seam, faded fast
+        if (rnd() < forkP) {
+          let fx = pts[sgm][0], fy = pts[sgm][1], fh = heading + (rnd() > 0.5 ? 1 : -1) * (0.5 + rnd() * 0.6);
+          ctx.strokeStyle = `rgba(96,96,100,${alpha * 0.5})`;
+          ctx.lineWidth = coreW * 0.5;
+          ctx.beginPath(); ctx.moveTo(fx, fy);
+          for (let fs = 0; fs < 4; fs++) {
+            fh += (rnd() - 0.5) * 0.5;
+            fx += Math.cos(fh) * step * 0.5; fy += Math.sin(fh) * step * 0.5;
+            ctx.lineTo(fx, fy);
+          }
+          ctx.stroke();
         }
       }
-      ctx.stroke();
-    }
+    };
+    for (let v = 0; v < 4; v++) veinRun(0.30 + rnd() * 0.18, 0.9 + rnd() * 0.7, 0.5, 0.10);   // mains
+    for (let v = 0; v < 8; v++) veinRun(0.08 + rnd() * 0.08, 0.5, 0.8, 0);                   // wisps
     for (let i = 0; i < 900; i++) {
       ctx.fillStyle = `rgba(120,118,112,${0.02 + rnd() * 0.05})`;
       ctx.fillRect(rnd() * S, rnd() * S, 1.5, 1.5);

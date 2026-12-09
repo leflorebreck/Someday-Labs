@@ -105,6 +105,10 @@ export interface SpacePlacement {
   transform: { position: Vec3; yaw: number };
   zone: string;                     // which zone placed it ('bar','work'…)
   params?: Record<string, number>;  // solved sizes ('counter-run' span, …)
+  /** S3 placement↔entity unification — a canonical object claimed
+      this placement ("a reading room with a fireplace"); the entity
+      renders AT the solved spot and moves/removes take it with them */
+  entityId?: string;
 }
 
 export interface SpaceDNA {
@@ -153,60 +157,196 @@ export interface FurnishConcept {
   surface?: boolean;                // floor covering — others may stand on it
   hanging?: boolean;                // ceiling-mounted (y from ceiling drop)
   onWall?: boolean;                 // mounted to a wall behind an anchor
+  mountY?: number;                  // onWall center height above the floor
+  rotatable?: boolean;              // the solver may try ±90° yaws to fit
 }
 export const FURNISH: Record<string, FurnishConcept> = {
-  'bookshelf':        { size: [0.9, 1.8, 0.32], cat: 'bookshelf' },
-  'sofa':             { size: [2.0, 0.85, 0.9], cat: 'sofa' },
-  'table':            { size: [1.6, 0.75, 0.9], cat: 'table' },
+  // — the S1/S2 core —
+  'bookshelf':        { size: [0.9, 1.8, 0.32], cat: 'bookshelf', rotatable: true },
+  'sofa':             { size: [2.0, 0.85, 0.9], cat: 'sofa', rotatable: true },
+  'table':            { size: [1.6, 0.75, 0.9], cat: 'table', rotatable: true },
   'desk-lamp':        { size: [0.3, 0.55, 0.18], cat: 'desk lamp' },
   'floor-lamp':       { size: [0.3, 1.6, 0.3], cat: 'floor lamp' },
   'potted-plant':     { size: [0.5, 0.8, 0.5], cat: 'potted plant' },
-  'chair':            { size: [0.45, 0.98, 0.45], node: 'chair' },
-  'stool':            { size: [0.38, 0.68, 0.38], node: 'stool' },
-  'bar':              { size: [2.4, 1.1, 0.78], node: 'bar' },
+  'chair':            { size: [0.45, 0.98, 0.45], node: 'chair', rotatable: true },
+  'stool':            { size: [0.38, 0.68, 0.38], node: 'stool', rotatable: true },
+  'bar':              { size: [2.4, 1.1, 0.78], node: 'bar', rotatable: true },
   'counter-run':      { size: [0, 0.95, 0.65], node: 'counter-run' }, // length solved
-  'island':           { size: [2.0, 0.95, 0.9], node: 'island' },
-  'shelf':            { size: [2.0, 1.7, 0.36], node: 'shelf' },
+  'island':           { size: [2.0, 0.95, 0.9], node: 'island', rotatable: true },
+  'shelf':            { size: [2.0, 1.7, 0.36], node: 'shelf', rotatable: true },
   'pendant':          { size: [0.36, 0.8, 0.36], node: 'pendant', hanging: true },
-  'fridge':           { size: [0.9, 1.9, 0.7], node: 'fridge' },
-  'sign':             { size: [1.1, 0.7, 0.05], node: 'sign' },
-  'fireplace':        { size: [1.3, 1.2, 0.5], node: 'fireplace' },
-  'bed':              { size: [1.7, 0.6, 2.15], node: 'bed' },
-  'nightstand':       { size: [0.5, 0.55, 0.45], node: 'nightstand' },
-  'bathtub':          { size: [1.75, 0.62, 0.8], node: 'bathtub' },
-  'treatment-table':  { size: [1.9, 0.78, 0.75], node: 'treatment-table' },
+  'fridge':           { size: [0.9, 1.9, 0.7], node: 'fridge', rotatable: true },
+  'sign':             { size: [1.1, 0.7, 0.05], node: 'sign', onWall: true, mountY: 1.75 },
+  'fireplace':        { size: [1.3, 1.2, 0.5], node: 'fireplace', rotatable: true },
+  'bed':              { size: [1.7, 0.6, 2.15], node: 'bed', rotatable: true },
+  'nightstand':       { size: [0.5, 0.55, 0.45], node: 'nightstand', rotatable: true },
+  'bathtub':          { size: [1.75, 0.62, 0.8], node: 'bathtub', rotatable: true },
+  'treatment-table':  { size: [1.9, 0.78, 0.75], node: 'treatment-table', rotatable: true },
   'tatami':           { size: [0.9, 0.05, 1.8], node: 'tatami', surface: true },
-  'low-table':        { size: [1.0, 0.35, 0.6], node: 'low-table' },
-  'coffee-table':     { size: [1.1, 0.42, 0.6], node: 'coffee-table' },
-  'desk':             { size: [1.4, 0.75, 0.7], node: 'desk' },
-  'cushion':          { size: [0.55, 0.12, 0.55], node: 'cushion' },
-  'plinth':           { size: [0.45, 1.1, 0.45], node: 'plinth' },
-  'vanity':           { size: [1.2, 0.9, 0.55], node: 'vanity' },
-  'sconce':           { size: [0.2, 0.3, 0.14], node: 'sconce', onWall: true },
-  'mirror':           { size: [1.0, 0.9, 0.04], node: 'mirror', onWall: true },
-  'wall-shelf':       { size: [1.4, 0.8, 0.25], node: 'wall-shelf', onWall: true },
-  'candle':           { size: [0.14, 0.24, 0.14], node: 'candle' },
+  'low-table':        { size: [1.0, 0.35, 0.6], node: 'low-table', rotatable: true },
+  'coffee-table':     { size: [1.1, 0.42, 0.6], node: 'coffee-table', rotatable: true },
+  'desk':             { size: [1.4, 0.75, 0.7], node: 'desk', rotatable: true },
+  'cushion':          { size: [0.55, 0.12, 0.55], node: 'cushion', rotatable: true },
+  'plinth':           { size: [0.45, 1.1, 0.45], node: 'plinth', rotatable: true },
+  'vanity':           { size: [1.2, 0.9, 0.55], node: 'vanity', rotatable: true },
+  'sconce':           { size: [0.2, 0.3, 0.14], node: 'sconce', onWall: true, mountY: 1.8 },
+  'mirror':           { size: [1.0, 0.9, 0.04], node: 'mirror', onWall: true, mountY: 1.55 },
+  'wall-shelf':       { size: [1.4, 0.8, 0.25], node: 'wall-shelf', onWall: true, mountY: 1.45 },
+  'candle':           { size: [0.14, 0.24, 0.14], node: 'candle', rotatable: true },
   'rug':              { size: [2.4, 0.02, 1.7], node: 'rug', surface: true },
+  // — S3: seating —
+  'sectional':        { size: [2.6, 0.85, 1.6], rotatable: true },
+  'lounge-chair':     { size: [0.85, 0.95, 0.9], rotatable: true },
+  'banquette':        { size: [1.8, 1.05, 0.55], rotatable: true },
+  'booth':            { size: [1.5, 1.15, 1.35], rotatable: true },
+  'ottoman':          { size: [0.6, 0.42, 0.6], rotatable: true },
+  'bench':            { size: [1.4, 0.45, 0.38], rotatable: true },
+  // — S3: tables & case goods —
+  'side-table':       { size: [0.45, 0.55, 0.45], rotatable: true },
+  'bistro-table':     { size: [0.7, 0.75, 0.7], rotatable: true },
+  'console':          { size: [1.4, 0.78, 0.4], rotatable: true },
+  'credenza':         { size: [1.6, 0.75, 0.45], rotatable: true },
+  'wardrobe':         { size: [1.6, 2.0, 0.6], rotatable: true },
+  'dresser':          { size: [1.2, 0.9, 0.5], rotatable: true },
+  'filing-cabinet':   { size: [0.45, 1.3, 0.6], rotatable: true },
+  // — S3: kitchen, bar & serve —
+  'back-bar':         { size: [2.0, 0.9, 0.35], onWall: true, mountY: 1.05 },
+  'wine-rack':        { size: [0.9, 1.8, 0.35], rotatable: true },
+  'range':            { size: [0.7, 0.95, 0.65], rotatable: true },
+  'espresso':         { size: [0.42, 0.45, 0.42] },
+  'display-case':     { size: [1.2, 1.15, 0.6], rotatable: true },
+  'host-stand':       { size: [0.5, 1.1, 0.5], rotatable: true },
+  'reception':        { size: [2.2, 1.05, 0.7], rotatable: true },
+  'cart':             { size: [0.8, 0.9, 0.5], rotatable: true },
+  // — S3: bath —
+  'shower':           { size: [0.9, 2.1, 0.9], rotatable: true },
+  'toilet':           { size: [0.4, 0.78, 0.7], rotatable: true },
+  'towel-rail':       { size: [0.6, 0.08, 0.1], onWall: true, mountY: 1.35 },
+  // — S3: light —
+  'chandelier':       { size: [0.7, 0.8, 0.7], hanging: true },
+  'table-lamp':       { size: [0.24, 0.42, 0.24] },
+  // — S3: decor & dressing —
+  'curtain':          { size: [1.6, 2.4, 0.14], onWall: true, mountY: 1.35 },
+  'art':              { size: [0.8, 1.0, 0.04], onWall: true, mountY: 1.55 },
+  'planter':          { size: [0.4, 0.5, 0.4], rotatable: true },
+  'floor-vase':       { size: [0.35, 0.7, 0.35], rotatable: true },
+  'divider':          { size: [1.6, 1.75, 0.05], rotatable: true },
+  'piano':            { size: [1.5, 1.3, 0.65], rotatable: true },
+  // — S3: retail —
+  'clothes-rack':     { size: [1.2, 1.6, 0.5], rotatable: true },
+  'display-bin':      { size: [1.2, 0.9, 0.6], rotatable: true },
+  'mannequin':        { size: [0.45, 1.7, 0.45], rotatable: true },
+  // — S3: studio / workshop / office —
+  'workbench':        { size: [1.8, 0.9, 0.75], rotatable: true },
+  'pegboard':         { size: [1.6, 1.1, 0.08], onWall: true, mountY: 1.35 },
+  'whiteboard':       { size: [1.8, 1.2, 0.06], onWall: true, mountY: 1.4 },
+  'easel':            { size: [0.7, 1.7, 0.7], rotatable: true },
+  // — S3: structure —
+  'column':           { size: [0.35, 2.7, 0.35] },
+  'beam':             { size: [3.0, 0.28, 0.2], hanging: true },
+  'stair':            { size: [1.0, 2.6, 2.8], rotatable: true },
+  'railing':          { size: [2.0, 1.0, 0.08], rotatable: true },
 };
 
 /** nouns that belong to a space's program — the interpreter uses
     this to keep "with a fireplace" out of the object harvest when a
     space was already claimed this utterance */
-export const FURNISH_ALIAS = /\b(fireplace|island|bathtub|tub|library|bar|counter|desk|bed|sofa|couch|settee|mirror|rug|carpet|shelf|shelves|bookshelf|bookcase|table|chair|stool|seat|lamp|pendant|chandelier|plant|flower|candle|sign|window|skylight|fridge|refrigerator|plinth|vanity|sconce|tatami|cushion|nightstand|kitchen|patio|terrace|loft|garden|deck|rooftop|basement|garage|courtyard|balcony|porch|stairs|staircase|pool)\b/;
+export const FURNISH_ALIAS = /\b(fireplace|island|bathtub|tub|shower|toilet|library|bar|counter|desk|bed|sofa|couch|settee|sectional|chaise|armchair|lounge chair|dining chair|bench|booth|banquette|ottoman|pouf|mirror|rug|carpet|curtains?|blinds|art|painting|shelf|shelves|bookshelf|bookcase|wardrobe|dresser|console|credenza|sideboard|table|chair|stool|seat|lamp|pendant|chandelier|sconce|plant|planter|flower|vase|candle|sign|window|skylight|fridge|refrigerator|oven|range|stove|espresso|plinth|vanity|sconce|tatami|cushion|nightstand|piano|divider|screen|easel|workbench|whiteboard|pegboard|column|mannequin|kitchen|patio|terrace|loft|garden|deck|rooftop|basement|garage|courtyard|balcony|porch|stairs|staircase|pool)\b/;
 
-/** a furnishing want word → concept id + how many */
+/** every furnishing concept id an entity name can stand in for — the
+    S3 placement↔entity bridge: the scene builder checks this to drop
+    a placement the named entity replaces; world.ts uses the same map
+    to bind placements to entity ids so "move the fireplace" moves the
+    solved placement's spot (§7 identity). */
+export const PLACEMENT_ALIAS: [string, RegExp][] = [
+  ['fireplace', /fire ?place|hearth/],
+  ['bathtub', /tub|bath\b/],
+  ['shower', /shower/],
+  ['toilet', /toilet|wc\b/],
+  ['bar', /\bbar\b|counter|reception/],
+  ['counter-run', /counter|worktop|kitchen/],
+  ['island', /island/],
+  ['bookshelf', /bookshelf|bookcase|library/],
+  ['shelf', /\bshelf\b|shelves|rack/],
+  ['wardrobe', /wardrobe|closet|armoire/],
+  ['dresser', /dresser|chest of drawers/],
+  ['credenza', /credenza|sideboard|buffet/],
+  ['console', /console/],
+  ['sofa', /sofa|couch|settee/],
+  ['sectional', /sectional/],
+  ['lounge-chair', /armchair|lounge chair|club chair/],
+  ['chair', /chair|seat/],
+  ['stool', /stool/],
+  ['banquette', /banquette/],
+  ['booth', /booth/],
+  ['bench', /bench/],
+  ['ottoman', /ottoman|pouf|footrest/],
+  ['table', /table\b/],
+  ['bistro-table', /bistro|cafe table/],
+  ['desk', /desk/],
+  ['bed', /\bbed\b/],
+  ['piano', /piano/],
+  ['divider', /divider|screen/],
+  ['easel', /easel/],
+  ['workbench', /workbench|work bench/],
+  ['potted-plant', /plant|tree|flower/],
+  ['planter', /planter/],
+  ['floor-vase', /vase|urn/],
+  ['floor-lamp', /lamp/],
+  ['desk-lamp', /desk lamp|lamp/],
+  ['table-lamp', /table lamp/],
+  ['chandelier', /chandelier/],
+  ['pendant', /pendant/],
+  ['sconce', /sconce/],
+  ['rug', /rug|carpet/],
+  ['curtain', /curtains?|drapes|blinds/],
+  ['art', /\bart\b|painting|picture|frame/],
+  ['mirror', /mirror/],
+  ['fridge', /fridge|refrigerator/],
+  ['range', /range|stove|oven|cooker/],
+  ['espresso', /espresso|coffee machine/],
+  ['wine-rack', /wine rack|wine cellar/],
+  ['clothes-rack', /clothes rack|clothing rack/],
+  ['mannequin', /mannequin|dummy/],
+  ['whiteboard', /whiteboard/],
+  ['pegboard', /pegboard/],
+  ['reception', /reception|front desk/],
+  ['column', /column|pillar/],
+];
+
+/** the furnishing concept an entity name binds to — first match wins
+    (same rule the named-wins renderer check uses) */
+export function furnishingConceptFor(name: string): string | undefined {
+  const n = name.toLowerCase();
+  return PLACEMENT_ALIAS.find(([, re]) => re.test(n))?.[0];
+}
+
+/** a furnishing want word → concept id */
 const WANT_CONCEPT: [RegExp, string][] = [
   [/\bfire ?place|hearth\b/, 'fireplace'],
   [/\bisland\b/, 'island'],
   [/\b(soaking |bath ?)?tub\b|\bbath\b/, 'bathtub'],
+  [/\bshower\b/, 'shower'],
   [/\blibrary|bookshelves\b/, 'bookshelf'],
   [/\bbar\b/, 'bar'],
   [/\bdesk\b/, 'desk'],
-  [/\bpiano\b/, 'plinth'],          // closest honest renderable
+  [/\bpiano\b/, 'piano'],
   [/\bbed\b/, 'bed'],
   [/\bsofa|couch\b/, 'sofa'],
+  [/\bsectional\b/, 'sectional'],
+  [/\barmchair|club chair\b/, 'lounge-chair'],
+  [/\bbooth\b/, 'booth'],
+  [/\bbench\b/, 'bench'],
   [/\bmirror\b/, 'mirror'],
   [/\brug|carpet\b/, 'rug'],
+  [/\bcurtains?|drapes\b/, 'curtain'],
+  [/\bchandelier\b/, 'chandelier'],
+  [/\bwardrobe|closet\b/, 'wardrobe'],
+  [/\beasel\b/, 'easel'],
+  [/\bplanter\b/, 'planter'],
+  [/\bcolumn|pillar\b/, 'column'],
+  [/\bworkbench|work bench\b/, 'workbench'],
+  [/\bwhiteboard\b/, 'whiteboard'],
 ];
 
 // ── room type registry ───────────────────────────────────────
@@ -224,10 +364,11 @@ type Anchor =
   | `wall:${string}`                 // wall-mounted above/behind a concept
   | 'grid'                           // even grid inside the room
   | 'rows'                           // parallel rows from the north wall
-  | 'floor';                         // covering a floor patch (tatami/rug)
+  | 'floor'                          // covering a floor patch (tatami/rug)
+  | 'window';                        // mounted at a window opening (curtains)
 
 interface ZonePlan { c: string; n: number; a: Anchor; /** spacing along `along` rows */ gap?: number }
-interface RoomDef {
+export interface RoomDef {
   area: number; ceiling: number; aspect: number;
   windows: 'none' | 'some' | 'expansive';
   /** vibe-library anchor id used as the room's prior — a 'record shop'
@@ -240,68 +381,85 @@ interface RoomDef {
 }
 const Z = (c: string, n: number, a: Anchor, gap?: number): ZonePlan => ({ c, n, a, gap });
 
-const ROOM_DEFS: Record<string, RoomDef> = {
+export const ROOM_DEFS: Record<string, RoomDef> = {
   reading: { area: 15, ceiling: 2.7, aspect: 1.15, windows: 'some', vibe: 'cozy', mats: { floor: 'oak', wall: 'plaster' }, zones: [
     Z('fireplace', 1, 'w'), Z('bookshelf', 2, 'n'), Z('sofa', 1, 'facing:fireplace'),
-    Z('coffee-table', 1, 'front:sofa'), Z('floor-lamp', 1, 'corner'), Z('potted-plant', 1, 'corner'), Z('rug', 1, 'c'),
+    Z('lounge-chair', 1, 'facing:fireplace'), Z('coffee-table', 1, 'front:sofa'), Z('side-table', 1, 'flank:sofa'),
+    Z('floor-lamp', 1, 'corner'), Z('potted-plant', 1, 'corner'), Z('rug', 1, 'c'), Z('sconce', 2, 'wall:fireplace'),
   ]},
   bar: { area: 22, ceiling: 2.55, aspect: 1.5, windows: 'none', vibe: 'speakeasy', mats: { floor: 'dark-walnut', wall: 'dark-walnut', counter: 'walnut' }, zones: [
-    Z('bar', 1, 'n'), Z('stool', 5, 'along:bar', 0.62), Z('table', 2, 'c'), Z('chair', 4, 'around:table'),
-    Z('wall-shelf', 1, 'wall:bar'), Z('pendant', 3, 'over:bar', 0.8), Z('sconce', 2, 'wall:bar'), Z('potted-plant', 1, 'corner'),
+    Z('bar', 1, 'n'), Z('back-bar', 1, 'wall:bar'), Z('stool', 5, 'along:bar', 0.62),
+    Z('table', 2, 'c'), Z('chair', 4, 'around:table'), Z('booth', 1, 'w'), Z('wine-rack', 1, 'e'),
+    Z('pendant', 3, 'over:bar', 0.8), Z('sconce', 2, 'wall:bar'), Z('potted-plant', 1, 'corner'), Z('candle', 1, 'on:table'),
   ]},
   bedroom: { area: 15, ceiling: 2.6, aspect: 1.15, windows: 'some', vibe: 'serene', mats: { floor: 'white-oak', wall: 'plaster' }, zones: [
-    Z('bed', 1, 'n'), Z('nightstand', 2, 'flank:bed'), Z('shelf', 1, 'w'), Z('sconce', 2, 'wall:bed'),
-    Z('floor-lamp', 1, 'corner'), Z('potted-plant', 1, 'corner'), Z('rug', 1, 'front:bed'),
+    Z('bed', 1, 'n'), Z('nightstand', 2, 'flank:bed'), Z('dresser', 1, 'e'), Z('wardrobe', 1, 'w'),
+    Z('bench', 1, 'front:bed'), Z('sconce', 2, 'wall:bed'), Z('floor-lamp', 1, 'corner'),
+    Z('curtain', 1, 'window'), Z('rug', 1, 'front:bed'), Z('potted-plant', 1, 'corner'), Z('art', 1, 'wall:dresser'),
   ]},
   kitchen: { area: 14, ceiling: 2.7, aspect: 1.3, windows: 'some', vibe: 'contemporary', mats: { floor: 'oak', wall: 'ceramic', counter: 'granite' }, zones: [
     Z('counter-run', 1, 'n'), Z('island', 1, 'c'), Z('stool', 2, 'along:island', 0.6),
-    Z('fridge', 1, 'w'), Z('pendant', 2, 'over:island', 0.9), Z('potted-plant', 1, 'corner'),
+    Z('fridge', 1, 'w'), Z('range', 1, 'n'), Z('pendant', 2, 'over:island', 0.9),
+    Z('shelf', 1, 'w'), Z('potted-plant', 1, 'corner'),
   ]},
   spa: { area: 12, ceiling: 2.6, aspect: 1.1, windows: 'some', vibe: 'wellness', mats: { floor: 'travertine', wall: 'lime-plaster' }, zones: [
-    Z('treatment-table', 1, 'c'), Z('shelf', 1, 'e'), Z('nightstand', 1, 'front:treatment-table'),
-    Z('potted-plant', 2, 'corner'), Z('candle', 2, 'corner'), Z('rug', 1, 'c'),
+    Z('treatment-table', 1, 'c'), Z('shelf', 1, 'e'), Z('cart', 1, 'front:treatment-table'),
+    Z('stool', 1, 'flank:treatment-table'), Z('potted-plant', 2, 'corner'), Z('candle', 2, 'corner'),
+    Z('divider', 1, 'w'), Z('rug', 1, 'c'),
   ]},
   office: { area: 10, ceiling: 2.6, aspect: 1.15, windows: 'some', vibe: 'minimal', mats: { floor: 'oak', wall: 'plaster' }, zones: [
-    Z('desk', 1, 'n'), Z('chair', 1, 'front:desk'), Z('bookshelf', 1, 'e'),
-    Z('desk-lamp', 1, 'on:desk'), Z('potted-plant', 1, 'corner'),
+    Z('desk', 1, 'n'), Z('chair', 1, 'front:desk'), Z('bookshelf', 1, 'e'), Z('filing-cabinet', 1, 'e'),
+    Z('desk-lamp', 1, 'on:desk'), Z('whiteboard', 1, 'w'), Z('potted-plant', 1, 'corner'),
   ]},
   lounge: { area: 18, ceiling: 3.0, aspect: 1.25, windows: 'some', vibe: 'mid-century', mats: { floor: 'walnut', wall: 'plaster' }, zones: [
-    Z('sofa', 2, 'facing:c'), Z('coffee-table', 1, 'c'), Z('floor-lamp', 2, 'corner'),
-    Z('potted-plant', 1, 'corner'), Z('rug', 1, 'c'),
+    Z('sofa', 2, 'facing:c'), Z('lounge-chair', 2, 'facing:c'), Z('coffee-table', 1, 'c'),
+    Z('console', 1, 'n'), Z('side-table', 1, 'flank:sofa'), Z('floor-lamp', 2, 'corner'), Z('table-lamp', 1, 'on:console'),
+    Z('potted-plant', 1, 'corner'), Z('ottoman', 1, 'c'), Z('art', 1, 'wall:console'), Z('rug', 1, 'c'),
   ]},
   tearoom: { area: 10, ceiling: 2.4, aspect: 1.05, windows: 'some', vibe: 'kyoto-tea-house', mats: { floor: 'tatami-rush', wall: 'paper' }, zones: [
     Z('tatami', 4, 'floor'), Z('low-table', 1, 'c'), Z('cushion', 4, 'around:low-table'),
-    Z('potted-plant', 1, 'corner'), Z('shelf', 1, 'n'),
+    Z('shelf', 1, 'n'), Z('floor-vase', 1, 'corner'), Z('potted-plant', 1, 'corner'), Z('divider', 1, 'w'),
   ]},
   bathroom: { area: 10, ceiling: 2.6, aspect: 1.1, windows: 'some', vibe: 'wellness', mats: { floor: 'porcelain', wall: 'ceramic', counter: 'marble' }, zones: [
-    Z('bathtub', 1, 'e'), Z('vanity', 1, 'n'), Z('potted-plant', 1, 'corner'),
-    Z('sconce', 2, 'wall:vanity'), Z('rug', 1, 'c'),
+    Z('bathtub', 1, 'e'), Z('vanity', 1, 'n'), Z('toilet', 1, 'w'), Z('shower', 1, 'corner'),
+    Z('sconce', 2, 'wall:vanity'), Z('mirror', 1, 'wall:vanity'), Z('towel-rail', 1, 'w'),
+    Z('potted-plant', 1, 'corner'), Z('rug', 1, 'c'),
   ]},
   retail: { area: 28, ceiling: 3.0, aspect: 1.6, windows: 'some', vibe: 'contemporary', mats: { floor: 'polished-concrete', wall: 'plaster', counter: 'walnut' }, zones: [
-    Z('shelf', 3, 'rows'), Z('bar', 1, 's'), Z('table', 2, 'c'), Z('pendant', 3, 'c'),
-    Z('sign', 1, 'n'), Z('potted-plant', 1, 'corner'),
+    Z('shelf', 3, 'rows'), Z('display-bin', 2, 'grid'), Z('clothes-rack', 1, 'e'), Z('bar', 1, 's'),
+    Z('mannequin', 1, 'c'), Z('sign', 1, 'n'), Z('pendant', 3, 'c'), Z('potted-plant', 1, 'corner'),
   ]},
   serve: { area: 34, ceiling: 2.9, aspect: 1.4, windows: 'some', vibe: 'cozy', mats: { floor: 'oak', wall: 'plaster', counter: 'walnut' }, zones: [
-    Z('bar', 1, 'n'), Z('table', 3, 'c'), Z('chair', 6, 'around:table'), Z('sconce', 2, 'wall:bar'),
+    Z('bar', 1, 'n'), Z('back-bar', 1, 'wall:bar'), Z('espresso', 1, 'on:bar'), Z('host-stand', 1, 's'),
+    Z('booth', 2, 'w'), Z('table', 3, 'c'), Z('chair', 6, 'around:table'), Z('sconce', 2, 'wall:bar'),
     Z('pendant', 3, 'over:table', 1.6), Z('potted-plant', 2, 'corner'),
   ]},
   display: { area: 32, ceiling: 3.4, aspect: 1.5, windows: 'some', vibe: 'gallery', mats: { floor: 'polished-concrete', wall: 'plaster' }, zones: [
-    Z('plinth', 4, 'grid'), Z('sign', 2, 'n'), Z('pendant', 3, 'c'), Z('potted-plant', 1, 'corner'),
+    Z('plinth', 4, 'grid'), Z('bench', 1, 'c'), Z('sign', 2, 'n'), Z('art', 2, 'n'),
+    Z('pendant', 3, 'c'), Z('potted-plant', 1, 'corner'),
   ]},
   lobby: { area: 38, ceiling: 3.6, aspect: 1.5, windows: 'expansive', vibe: 'luxury-hotel', mats: { floor: 'marble', wall: 'plaster', counter: 'marble' }, zones: [
-    Z('bar', 1, 'n'), Z('sofa', 2, 'facing:c'), Z('coffee-table', 1, 'c'),
-    Z('pendant', 3, 'over:bar', 0.8), Z('sconce', 2, 'wall:bar'), Z('potted-plant', 2, 'corner'), Z('bookshelf', 2, 'e'),
+    Z('reception', 1, 'n'), Z('column', 2, 'flank:reception'), Z('sofa', 2, 'facing:c'), Z('lounge-chair', 2, 'facing:c'),
+    Z('coffee-table', 1, 'c'), Z('console', 1, 'w'), Z('bookshelf', 2, 'e'), Z('chandelier', 1, 'c'),
+    Z('sconce', 2, 'wall:reception'), Z('planter', 2, 'corner'), Z('art', 1, 'wall:console'), Z('rug', 1, 'c'),
   ]},
   dine: { area: 14, ceiling: 2.7, aspect: 1.15, windows: 'some', vibe: 'elegant', mats: { floor: 'oak', wall: 'plaster' }, zones: [
-    Z('table', 1, 'c'), Z('chair', 4, 'around:table'), Z('pendant', 1, 'over:table'), Z('sconce', 2, 'wall:shelf'), Z('shelf', 1, 'n'),
+    Z('table', 1, 'c'), Z('chair', 4, 'around:table'), Z('credenza', 1, 'n'), Z('pendant', 1, 'over:table'),
+    Z('sconce', 2, 'wall:credenza'), Z('art', 1, 'wall:credenza'), Z('potted-plant', 1, 'corner'), Z('rug', 1, 'c'),
   ]},
   cabin: { area: 18, ceiling: 2.6, aspect: 1.15, windows: 'some', vibe: 'alpine-lodge', mats: { floor: 'reclaimed-wood', wall: 'reclaimed-wood', counter: 'walnut' }, zones: [
-    Z('fireplace', 1, 'w'), Z('sofa', 1, 'facing:fireplace'), Z('low-table', 1, 'c'),
-    Z('cushion', 2, 'around:low-table'), Z('shelf', 1, 'n'), Z('floor-lamp', 1, 'corner'),
+    Z('fireplace', 1, 'w'), Z('sofa', 1, 'facing:fireplace'), Z('lounge-chair', 1, 'facing:fireplace'),
+    Z('low-table', 1, 'c'), Z('cushion', 2, 'around:low-table'), Z('shelf', 1, 'n'),
+    Z('floor-lamp', 1, 'corner'), Z('bench', 1, 'front:fireplace'), Z('rug', 1, 'front:fireplace'),
+  ]},
+  studio: { area: 20, ceiling: 2.8, aspect: 1.3, windows: 'some', vibe: 'workshop', mats: { floor: 'raw-concrete', wall: 'plaster' }, zones: [
+    Z('workbench', 1, 'n'), Z('pegboard', 1, 'wall:workbench'), Z('stool', 1, 'front:workbench'),
+    Z('shelf', 2, 'e'), Z('easel', 1, 'c'), Z('workbench', 1, 'w'), Z('filing-cabinet', 1, 'w'),
+    Z('floor-lamp', 1, 'corner'), Z('potted-plant', 1, 'corner'), Z('cart', 1, 'c'),
   ]},
   room: { area: 16, ceiling: 2.7, aspect: 1.2, windows: 'some', vibe: 'serene', mats: { floor: 'oak', wall: 'plaster' }, zones: [
     Z('sofa', 1, 'w'), Z('coffee-table', 1, 'c'), Z('floor-lamp', 1, 'corner'),
-    Z('potted-plant', 1, 'corner'), Z('bookshelf', 1, 'n'),
+    Z('potted-plant', 1, 'corner'), Z('bookshelf', 1, 'n'), Z('rug', 1, 'c'),
   ]},
 };
 
@@ -323,6 +481,7 @@ const ROOM_LEX: [RegExp, string][] = [
   [/\b(gallery|showroom|exhibition (?:space|hall|room)|museum|studio gallery)\b/, 'display'],
   [/\b(dining room|banquet hall|breakfast room)\b/, 'dine'],
   [/\b(mountain )?cabin|hut|bothy\b/, 'cabin'],
+  [/\b(workshop|maker ?space|atelier|pottery|art studio|music studio|recording studio|dance studio|yoga studio|photo studio|rehearsal (?:room|space)|studio)\b/, 'studio'],
   [/\broom\b/, 'room'],
 ];
 
@@ -928,11 +1087,17 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
   const orient = { north: 0, east: 90, south: 180, west: 270 }[draft.facing ?? 'south'];
 
   // ── furnishing — anchor-driven, seeded, collision-checked ──
+  // S3 solver: anchor pieces place before their dependents; a failed
+  // candidate retries rotated before moving on; a failed anchor falls
+  // back to a wall-adjacency scan, then a proximity ring — drops are
+  // recorded honestly only when nothing fits.
   const placed: SpacePlacement[] = [];
   const boxes: Box[] = [];
   const dropped: string[] = [];
+  let rescued = 0;
   const corridor: Box = { x: doorX - W / 2, z: D / 2 - Math.min(2.6, D * 0.55) / 2, hx: 0.48, hz: Math.min(2.6, D * 0.55) / 2 };
   const findPlaced = (concept: string) => placed.find((p) => p.concept === concept);
+  const findAllPlaced = (concept: string) => placed.filter((p) => p.concept === concept);
 
   const fits = (b: Box, surface = false) =>
     Math.abs(b.x) + b.hx <= W / 2 - 0.04 && Math.abs(b.z) + b.hz <= D / 2 - 0.04
@@ -940,18 +1105,24 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
       && boxes.every((o) => !overlap(b, o, 0.06))));
 
   const commit = (concept: string, x: number, z: number, yaw: number, zone: string, opts?: { y?: number; surface?: boolean }) => {
-    const [l, , w] = FURNISH[concept].size;
-    const b = boxOf(x, z, l, w, yaw);
-    placed.push({ id: id('f'), concept, transform: { position: [x, opts?.y ?? (FURNISH[concept].hanging ? H - 0.75 : 0), z], yaw }, zone });
-    if (!FURNISH[concept].surface) { b.tag = concept; boxes.push(b); }
+    const fc = FURNISH[concept];
+    const b = boxOf(x, z, fc.size[0], fc.size[2], yaw);
+    placed.push({ id: id('f'), concept, transform: { position: [x, opts?.y ?? (fc.hanging ? H - 0.75 : 0), z], yaw }, zone });
+    // surfaces ride under other items; wall-hung pieces ride above them
+    if (!fc.surface && !fc.onWall) { b.tag = concept; boxes.push(b); }
   };
 
+  // rotation alternatives before dropping: a rotatable concept tries
+  // ±90°/180° at each candidate before the next position is tried
   const tryPositions = (concept: string, cands: [number, number][], yaw: (x: number, z: number) => number, zone: string): boolean => {
     const fc = FURNISH[concept];
     for (const [x, z] of cands) {
-      const y = yaw(x, z);
-      const b = boxOf(x, z, fc.size[0], fc.size[2], y);
-      if (fits(b, fc.surface)) { commit(concept, x, z, y, zone); return true; }
+      const y0 = yaw(x, z);
+      const yaws = fc.rotatable ? [y0, y0 + Math.PI / 2, y0 - Math.PI / 2, y0 + Math.PI] : [y0];
+      for (const y of yaws) {
+        const b = boxOf(x, z, fc.size[0], fc.size[2], y);
+        if (fits(b, fc.surface)) { commit(concept, x, z, y, zone); return true; }
+      }
     }
     return false;
   };
@@ -994,6 +1165,86 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
   const faceCenter = (x: number, z: number) => Math.atan2(-x, -z);
   const faceToward = (from: [number, number], to: [number, number]) => Math.atan2(to[0] - from[0], to[1] - from[1]);
 
+  // wall-adjacency fallback (S3) — sweep slots along every wall,
+  // nearest wall to the preferred spot first; then rings around the
+  // preferred point. Deterministic; the concept's own yaw rules apply.
+  const wallOrder = (px: number, pz: number): WallSide[] =>
+    (['north', 'east', 'west', 'south'] as WallSide[]).sort((a, b) => {
+      const d = (w: WallSide) => w === 'north' ? pz + D / 2 : w === 'south' ? D / 2 - pz : w === 'east' ? W / 2 - px : px + W / 2;
+      return d(a) - d(b);
+    });
+  const fallbackSpot = (concept: string, prefer: [number, number], face: [number, number] | undefined, zone: string): boolean => {
+    const fc = FURNISH[concept];
+    if (fc.hanging || fc.onWall) return false;
+    const [px, pz] = prefer;
+    for (const wall of wallOrder(px, pz)) {
+      const along = wall === 'north' || wall === 'south' ? W : D;
+      const step = Math.max(0.3, Math.min(fc.size[0], fc.size[2]) * 0.6);
+      const count = Math.max(2, Math.round((along - 0.4) / step));
+      for (let k = 0; k <= count; k++) {
+        const u = 0.06 + 0.88 * (k / count);
+        const depth = fc.size[2] / 2;
+        const a = -along / 2 + along * u;
+        const [x, zz]: [number, number] =
+          wall === 'north' ? [a, -D / 2 + depth + 0.06] :
+          wall === 'south' ? [a, D / 2 - depth - 0.06] :
+          wall === 'east' ? [W / 2 - depth - 0.06, a] : [-W / 2 + depth + 0.06, a];
+        const yaws = face ? [faceToward([x, zz], face)]
+          : fc.rotatable ? [WALL_YAW[wall], WALL_YAW[wall] + Math.PI / 2, WALL_YAW[wall] - Math.PI / 2] : [WALL_YAW[wall]];
+        for (const y of yaws) {
+          if (fits(boxOf(x, zz, fc.size[0], fc.size[2], y), fc.surface)) { commit(concept, x, zz, y, zone); return true; }
+        }
+      }
+    }
+    // interior proximity rings around the preferred point
+    for (let ring = 0; ring < 6; ring++) {
+      const r = 0.35 + ring * 0.45;
+      const steps = Math.max(6, Math.round(r * 10));
+      for (let s = 0; s < steps; s++) {
+        const a = (s / steps) * Math.PI * 2;
+        const x = px + Math.sin(a) * r, zz = pz + Math.cos(a) * r;
+        const yaws = face ? [faceToward([x, zz], face), faceToward([x, zz], face) + Math.PI / 2] : [faceCenter(x, zz)];
+        for (const y of yaws) {
+          if (fits(boxOf(x, zz, fc.size[0], fc.size[2], y), fc.surface)) { commit(concept, x, zz, y, zone); return true; }
+        }
+      }
+    }
+    return false;
+  };
+
+  // floor coverings tile a centered patch; the layout search tries the
+  // honest count first, then sheds mats until a grid fits the shell —
+  // a 3.3×3 tea room gets 3 tatami in a row + a fallback slot, not 0
+  const floorTiling = (concept: string, n: number): { pos: [number, number][]; yaw: number } => {
+    const [l, , wd] = FURNISH[concept].size;
+    for (let count = n; count >= 1; count--) {
+      for (let cols = 1; cols <= count; cols++) {
+        const rows = Math.ceil(count / cols);
+        for (const rot of [0, Math.PI / 2]) {
+          const mw = rot ? wd : l, md = rot ? l : wd;
+          const gw = cols * mw, gd = rows * md;
+          if (gw > W - 0.1 || gd > D - 0.1) continue;
+          const pos: [number, number][] = [];
+          for (let k = 0; k < count; k++) {
+            const c = k % cols, r = Math.floor(k / cols);
+            const rowItems = Math.min(cols, count - r * cols);
+            pos.push([(c - (rowItems - 1) / 2) * mw, (r - (rows - 1) / 2) * md]);
+          }
+          return { pos, yaw: rot };
+        }
+      }
+    }
+    return { pos: [], yaw: 0 };
+  };
+
+  const windowXY = (o: SpaceOpening, depth: number): [number, number] => {
+    const inset = depth + 0.02;
+    if (o.wall === 'north') return [o.centerM - W / 2, -D / 2 + inset];
+    if (o.wall === 'south') return [o.centerM - W / 2, D / 2 - inset];
+    if (o.wall === 'east') return [W / 2 - inset, o.centerM - D / 2];
+    return [-W / 2 + inset, o.centerM - D / 2];
+  };
+
   // density scales repeatable furnishing counts (never below 1
   // structural item, never dropping wall anchors)
   const density = Math.min(1, Math.max(0, dna.density));
@@ -1014,35 +1265,70 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
     else if (/fire ?place/.test(ex) && !covered.has('fireplace')) { covered.add('fireplace'); zones.push(Z('fireplace', 1, 'e')); }
   }
 
+  // anchor pieces before dependents — a relational anchor resolves
+  // only after its host exists, and structural pieces claim floor area
+  // ahead of the fillers that gather around them (S3 §4.5)
+  const ordered = zones
+    .map((z, i) => ({ z, i }))
+    .sort((a, b) => (a.z.a.includes(':') ? 1 : 0) - (b.z.a.includes(':') ? 1 : 0) || a.i - b.i)
+    .map((x) => x.z);
+
   let tableCount = 0;
-  for (const z of zones) {
+  for (const z of ordered) {
     const fc = FURNISH[z.c];
     if (!fc) { dropped.push(`${z.c} — no furnishing concept`); continue; }
     const n = Math.max(1, Math.round(z.n * (z.a === 'floor' || fc.surface ? 1 : 0.6 + density * 0.8)));
+    // 'floor' coverings lay out as a unit — the tiling search picks the
+    // largest honest grid first, leftovers fall back or drop
+    if (z.a === 'floor') {
+      const tiling = floorTiling(z.c, n);
+      tiling.pos.forEach((p) => commit(z.c, p[0], p[1], tiling.yaw, z.c));
+      for (let i = tiling.pos.length; i < n; i++)
+        if (!fallbackSpot(z.c, [0, 0], undefined, z.c)) dropped.push(`${z.c} — no clear spot (${z.a})`);
+      continue;
+    }
     for (let i = 0; i < n; i++) {
       const [l, , wd] = fc.size;
       let ok = false;
-      if (z.a === 'floor') {
-        // floor covering: a woven patch under the center — 2×2
-        const col = i % 2, row = Math.floor(i / 2);
-        ok = tryPositions(z.c, [[(col - 0.5) * l, (row - 0.5) * wd]], () => 0, z.c);
-      } else if (z.a === 'grid') {
+      let prefer: [number, number] = [0, 0];
+      let face: [number, number] | undefined;
+      if (z.a === 'grid') {
         const cols = Math.ceil(Math.sqrt(n)), gx = W * 0.55 / Math.max(1, cols - 1), gz = D * 0.55 / Math.max(1, Math.ceil(n / cols) - 1);
-        ok = tryPositions(z.c, [[-W * 0.275 + (i % cols) * gx, -D * 0.275 + Math.floor(i / cols) * gz]], () => 0, z.c);
+        prefer = [-W * 0.275 + (i % cols) * gx, -D * 0.275 + Math.floor(i / cols) * gz];
+        ok = tryPositions(z.c, [prefer], () => 0, z.c);
       } else if (z.a === 'rows') {
-        ok = tryPositions(z.c, [[0, -D / 2 + 0.7 + i * Math.min(1.5, (D - 1.8) / Math.max(1, n - 1) || 0)]], () => 0, z.c);
+        prefer = [0, -D / 2 + 0.7 + i * Math.min(1.5, (D - 1.8) / Math.max(1, n - 1) || 0)];
+        ok = tryPositions(z.c, [prefer], () => 0, z.c);
       } else if (z.a === 'c' || z.a === 'facing:c') {
         // keep center items out of the door corridor — biased north half
-        ok = tryPositions(z.c, jittered((rng() - 0.5) * W * 0.3, -D * (0.12 + rng() * 0.2), W * 0.25), faceCenter, z.c);
+        const cands = jittered((rng() - 0.5) * W * 0.3, -D * (0.12 + rng() * 0.2), W * 0.25);
+        prefer = cands[0];
+        ok = tryPositions(z.c, cands, faceCenter, z.c);
       } else if (z.a === 'corner') {
-        ok = tryPositions(z.c, cornersCycle(l, wd), (x, zz) => faceCenter(x, zz) + (rng() - 0.5) * 0.4, z.c);
+        const cands = cornersCycle(l, wd);
+        prefer = cands[0];
+        ok = tryPositions(z.c, cands, (x, zz) => faceCenter(x, zz) + (rng() - 0.5) * 0.4, z.c);
+      } else if (z.a === 'window') {
+        const wins = openings.filter((o) => o.kind === 'window');
+        if (!wins.length) { dropped.push(`${z.c} — no window to dress`); break; }
+        const win = wins[Math.min(i, wins.length - 1)];
+        const [wx, wz] = windowXY(win, fc.size[2] / 2);
+        commit(z.c, wx, wz, WALL_YAW[win.wall], z.c, { y: fc.mountY ?? 1.3 });
+        ok = true;
       } else if (z.a === 'n' || z.a === 's' || z.a === 'e' || z.a === 'w') {
         const wall = ({ n: 'north', s: 'south', e: 'east', w: 'west' } as const)[z.a];
-        ok = tryPositions(z.c, wallCands(wall, l, wd, n, i), () => WALL_YAW[wall], z.c);
+        const cands = wallCands(wall, l, fc.onWall ? 0.05 : wd, n, i);
+        prefer = cands[0];
+        if (fc.onWall) {
+          // wall-hung pieces mount at height — no floor clearance needed
+          commit(z.c, cands[0][0], cands[0][1], WALL_YAW[wall], z.c, { y: fc.mountY ?? 1.45 });
+          ok = true;
+        } else ok = tryPositions(z.c, cands, () => WALL_YAW[wall], z.c);
       } else if (z.a.startsWith('along:')) {
         const host = findPlaced(z.a.slice(6));
         if (!host) { dropped.push(`${z.c} — no ${z.a.slice(6)} to sit along`); break; }
         const [hx, , hz] = host.transform.position;
+        prefer = [hx, hz]; face = [hx, hz];
         const gap = z.gap ?? 0.6;
         const total = (n - 1) * gap;
         // sit on the side the host faces, facing back at it
@@ -1061,6 +1347,7 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
         const host = z.a === 'facing:c' ? undefined : findPlaced(z.a.slice(7));
         const tx = host ? host.transform.position[0] : 0;
         const tz = host ? host.transform.position[2] : 0;
+        prefer = [tx, tz]; face = [tx, tz];
         const dist = (host ? FURNISH[host.concept].size[0] / 2 : 0) + wd / 2 + (i === 0 ? 1.05 : 1.7 + i * 0.5);
         const ang = host ? rng() * Math.PI * 0.5 - Math.PI * 0.25 : (i === 0 ? 0.35 : Math.PI - 0.35);
         const base: [number, number] = [tx + Math.sin(ang) * dist, tz + Math.cos(ang) * dist];
@@ -1069,6 +1356,7 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
         const host = findPlaced(z.a.slice(6));
         if (!host) { dropped.push(`${z.c} — no ${z.a.slice(6)} in front`); break; }
         const [hx, , hz] = host.transform.position;
+        prefer = [hx, hz]; face = [hx, hz];
         const front = host.transform.yaw === 0 ? 1 : host.transform.yaw === Math.PI ? -1 : 0;
         const cands: [number, number][] = front !== 0
           ? [[hx, hz + front * (FURNISH[host.concept].size[2] / 2 + wd / 2 + 0.15)]]
@@ -1076,11 +1364,12 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
         ok = tryPositions(z.c, cands.concat(jittered(...cands[0], 0.5)), (x, zz) => faceToward([x, zz], [hx, hz]), z.c);
       } else if (z.a.startsWith('around:')) {
         // chairs gather around tables — when several exist they share
-        const hosts = placed.filter((p) => p.concept === z.a.slice(7) || p.concept.startsWith(z.a.slice(7)));
+        const hosts = placed.filter((p) => p.concept === z.a.slice(7));
         const host = hosts.length ? hosts[tableCount % hosts.length] : findPlaced('table');
         if (!host) { dropped.push(`${z.c} — no ${z.a.slice(7)} to gather around`); break; }
         if (host.concept === 'table') tableCount++;
         const [hx, , hz] = host.transform.position;
+        prefer = [hx, hz]; face = [hx, hz];
         const r = Math.max(FURNISH[host.concept].size[0], FURNISH[host.concept].size[2]) / 2 + 0.42;
         const ang = (i * 2 * Math.PI) / Math.max(n, 4) + (rng() - 0.5) * 0.3;
         const base: [number, number] = [hx + Math.sin(ang) * r, hz + Math.cos(ang) * r];
@@ -1089,28 +1378,40 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
         const host = findPlaced(z.a.slice(6));
         if (!host) { dropped.push(`${z.c} — no ${z.a.slice(6)} to flank`); break; }
         const [hx, , hz] = host.transform.position;
+        prefer = [hx, hz]; face = [hx, hz];
         const side = i === 0 ? -1 : 1;
         const x = hx + side * (FURNISH[host.concept].size[0] / 2 + l / 2 + 0.12);
         ok = tryPositions(z.c, [[x, hz], ...jittered(x, hz, 0.4)], () => host.transform.yaw, z.c);
       } else if (z.a.startsWith('on:')) {
-        const host = findPlaced(z.a.slice(3));
+        // surfaces distribute across like hosts — two lamps, two stands
+        const hosts = findAllPlaced(z.a.slice(3));
+        const host = hosts.length ? hosts[i % hosts.length] : undefined;
         if (!host) { dropped.push(`${z.c} — nothing to sit on`); break; }
         const [hx, , hz] = host.transform.position;
         commit(z.c, hx + (FURNISH[host.concept].size[0] / 2 - l / 2 - 0.05) * Math.cos(host.transform.yaw), hz, host.transform.yaw, z.c, { y: FURNISH[host.concept].size[1] });
         ok = true;
       } else if (z.a.startsWith('wall:')) {
-        const host = findPlaced(z.a.slice(5));
+        const hosts = findAllPlaced(z.a.slice(5));
+        const host = hosts.length ? hosts[i % hosts.length] : undefined;
         if (!host) { dropped.push(`${z.c} — no ${z.a.slice(5)} to hang above`); break; }
         const [hx, , hz] = host.transform.position;
         const inward = host.transform.yaw === 0 ? -1 : 1;
-        commit(z.c, hx + (i - (n - 1) / 2) * (l + 0.4), hz + inward * (FURNISH[host.concept].size[2] / 2 + wd / 2 + 0.02), host.transform.yaw, z.c, { y: z.c === 'sconce' ? 1.8 : 1.45 });
+        // a pair of sconces flanks the piece it lights, not crowds it —
+        // the spread is measured from the host's edges, not its center
+        const spread = n === 1 ? 0
+          : ((i - (n - 1) / 2) / Math.max(1, (n - 1) / 2)) * (FURNISH[host.concept].size[0] / 2 + l / 2 + 0.18);
+        commit(z.c, hx + spread, hz + inward * (FURNISH[host.concept].size[2] / 2 + wd / 2 + 0.02), host.transform.yaw, z.c, { y: fc.mountY ?? 1.45 });
         ok = true;
       } else {
         ok = tryPositions(z.c, jittered((rng() - 0.5) * W * 0.4, (rng() - 0.5) * D * 0.4, 0.8), faceCenter, z.c);
       }
-      if (!ok) dropped.push(`${z.c} — no clear spot (${z.a})`);
+      if (!ok) {
+        if (fallbackSpot(z.c, prefer, face, z.c)) rescued++;
+        else dropped.push(`${z.c} — no clear spot (${z.a})`);
+      }
     }
   }
+  if (rescued) notes.push(`${rescued} furnishing item${rescued > 1 ? 's' : ''} moved off their anchor to a clear spot`);
   // counter-run needs a real length — stretch it along the wall it
   // sits on (x runs along n/s walls, z along e/w walls)
   for (const p of placed) if (p.concept === 'counter-run') {
@@ -1158,7 +1459,7 @@ export function spaceProblems(spec: SpaceSpec): string[] {
     const corr: Box = { x: cx, z: D / 2 - Math.min(2.6, D * 0.55) / 2, hx: 0.45, hz: Math.min(2.6, D * 0.55) / 2 };
     for (const p of spec.furnishing) {
       const fc = FURNISH[p.concept];
-      if (!fc || fc.surface || fc.hanging) continue;
+      if (!fc || fc.surface || fc.hanging || fc.onWall) continue;
       const b = boxOf(p.transform.position[0], p.transform.position[2], (p.params?.span as number) ?? fc.size[0], fc.size[2], p.transform.yaw);
       if (overlap(corr, b)) problems.push(`walkway from ${d.id} blocked by ${p.concept} <0.9m`);
     }

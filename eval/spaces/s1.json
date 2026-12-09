@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-09T04:38:06.005Z",
+  "generated": "2026-12-09T07:30:05.561Z",
   "rows": [
     {
       "id": 1,
@@ -9,9 +9,10 @@
       "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":2400,\"contrast\":0.4,\"density\":0",
       "problems": [],
       "notes": [
-        "dropped 3 furnishing items for clearance — sofa — no clear spot (facing:fireplace); coffee-table — no sofa in front; rug — no clear spot (c)"
+        "3 furnishing items moved off their anchor to a clear spot",
+        "dropped 1 furnishing item for clearance — coffee-table — no clear spot (front:sofa)"
       ],
-      "nodes": 5,
+      "nodes": 11,
       "room": {
         "w": 4.3,
         "d": 3.5,
@@ -23,13 +24,13 @@
       "id": 2,
       "category": "single-room",
       "text": "A speakeasy bar for 30 people.",
-      "buildState": "approximation",
+      "buildState": "built",
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":2200,\"contrast\":0.8,\"density\":0.6",
       "problems": [],
       "notes": [
-        "dropped 3 furnishing items for clearance — chair — no clear spot (around:table); chair — no clear spot (around:table); potted-plant — no clear spot (corner)"
+        "9 furnishing items moved off their anchor to a clear spot"
       ],
-      "nodes": 18,
+      "nodes": 24,
       "room": {
         "w": 7.3,
         "d": 4.7,
@@ -41,13 +42,13 @@
       "id": 3,
       "category": "single-room",
       "text": "A Scandinavian bedroom with morning light.",
-      "buildState": "approximation",
+      "buildState": "built",
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":5393,\"contrast\":0.149999999999999",
       "problems": [],
       "notes": [
-        "dropped 3 furnishing items for clearance — floor-lamp — no clear spot (corner); potted-plant — no clear spot (corner); rug — no clear spot (front:bed)"
+        "2 furnishing items moved off their anchor to a clear spot"
       ],
-      "nodes": 4,
+      "nodes": 11,
       "room": {
         "w": 4.3,
         "d": 3.5,
@@ -59,13 +60,13 @@
       "id": 4,
       "category": "single-room",
       "text": "A chef's kitchen with an island.",
-      "buildState": "approximation",
+      "buildState": "built",
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4300,\"contrast\":0.3,\"density\":0.3",
       "problems": [],
       "notes": [
-        "dropped 2 furnishing items for clearance — stool — no clear spot (along:island); stool — no clear spot (along:island)"
+        "3 furnishing items moved off their anchor to a clear spot"
       ],
-      "nodes": 6,
+      "nodes": 10,
       "room": {
         "w": 4.4,
         "d": 3.2,
@@ -77,13 +78,13 @@
       "id": 5,
       "category": "single-room",
       "text": "A spa treatment room.",
-      "buildState": "approximation",
+      "buildState": "built",
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":3200,\"contrast\":0.25,\"density\":0.",
       "problems": [],
       "notes": [
-        "dropped 4 furnishing items for clearance — nightstand — no clear spot (front:treatment-table); potted-plant — no clear spot (corner); potted-plant — no clear spot (corner); rug — no clear spot (c)"
+        "4 furnishing items moved off their anchor to a clear spot"
       ],
-      "nodes": 4,
+      "nodes": 10,
       "room": {
         "w": 3.5,
         "d": 3.4,
@@ -95,13 +96,13 @@
       "id": 6,
       "category": "single-room",
       "text": "A minimalist home office.",
-      "buildState": "approximation",
+      "buildState": "built",
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4500,\"contrast\":0.15,\"density\":0.",
       "problems": [],
       "notes": [
-        "dropped 1 furnishing item for clearance — chair — no clear spot (front:desk)"
+        "1 furnishing item moved off their anchor to a clear spot"
       ],
-      "nodes": 4,
+      "nodes": 7,
       "room": {
         "w": 3.3,
         "d": 3,
@@ -117,9 +118,10 @@
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":2830,\"contrast\":0.374074074074074",
       "problems": [],
       "notes": [
-        "dropped 2 furnishing items for clearance — sofa — no clear spot (facing:c); coffee-table — no clear spot (c)"
+        "4 furnishing items moved off their anchor to a clear spot",
+        "dropped 1 furnishing item for clearance — sofa — no clear spot (facing:c)"
       ],
-      "nodes": 5,
+      "nodes": 13,
       "room": {
         "w": 4.6,
         "d": 3.9,
@@ -135,9 +137,10 @@
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":3400,\"contrast\":0.3,\"density\":0.1",
       "problems": [],
       "notes": [
-        "dropped 8 furnishing items for clearance — tatami — no clear spot (floor); tatami — no clear spot (floor); tatami — no clear spot (floor); tatami — no clear spot (floor); cushion — no clear spot (around:low-table); cushion — no clear spot (around:low-table); potted-plant — no clear spot (corner); shelf — no clear spot (n)"
+        "2 furnishing items moved off their anchor to a clear spot",
+        "dropped 2 furnishing items for clearance — cushion — no clear spot (around:low-table); cushion — no clear spot (around:low-table)"
       ],
-      "nodes": 2,
+      "nodes": 10,
       "room": {
         "w": 3.3,
         "d": 3,
@@ -153,9 +156,10 @@
       "signature": "{\"dna\":{\"ceilingCharacter\":\"coffered\",\"colorTempK\":2978,\"contrast\":0.39814814814",
       "problems": [],
       "notes": [
-        "dropped 1 furnishing item for clearance — bathtub — no clear spot (e)"
+        "5 furnishing items moved off their anchor to a clear spot",
+        "dropped 1 furnishing item for clearance — potted-plant — no clear spot (corner)"
       ],
-      "nodes": 5,
+      "nodes": 9,
       "room": {
         "w": 3.3,
         "d": 3,
@@ -167,13 +171,13 @@
       "id": 10,
       "category": "single-room",
       "text": "A record shop.",
-      "buildState": "approximation",
+      "buildState": "built",
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4300,\"contrast\":0.3,\"density\":0.3",
       "problems": [],
       "notes": [
-        "dropped 4 furnishing items for clearance — shelf — no clear spot (rows); shelf — no clear spot (rows); table — no clear spot (c); table — no clear spot (c)"
+        "3 furnishing items moved off their anchor to a clear spot"
       ],
-      "nodes": 8,
+      "nodes": 14,
       "room": {
         "w": 6.8,
         "d": 4.1,
@@ -191,7 +195,7 @@
       "notes": [
         "no room type named — built as a lounge-scale room on the stated vibe"
       ],
-      "nodes": 5,
+      "nodes": 6,
       "room": {
         "w": 4.3,
         "d": 3.7,
@@ -208,9 +212,9 @@
       "problems": [],
       "notes": [
         "no room type named — built as a lounge-scale room on the stated vibe",
-        "dropped 1 furnishing item for clearance — floor-lamp — no clear spot (corner)"
+        "1 furnishing item moved off their anchor to a clear spot"
       ],
-      "nodes": 4,
+      "nodes": 6,
       "room": {
         "w": 4.5,
         "d": 3.6,
@@ -227,9 +231,9 @@
       "problems": [],
       "notes": [
         "no room type named — built as a lounge-scale room on the stated vibe",
-        "dropped 1 furnishing item for clearance — bookshelf — no clear spot (n)"
+        "1 furnishing item moved off their anchor to a clear spot"
       ],
-      "nodes": 4,
+      "nodes": 6,
       "room": {
         "w": 4.5,
         "d": 3.6,
@@ -247,7 +251,7 @@
       "notes": [
         "no room type named — built as a lounge-scale room on the stated vibe"
       ],
-      "nodes": 5,
+      "nodes": 6,
       "room": {
         "w": 4.3,
         "d": 3.7,
@@ -264,9 +268,9 @@
       "problems": [],
       "notes": [
         "no room type named — built as a lounge-scale room on the stated vibe",
-        "dropped 2 furnishing items for clearance — sofa — no clear spot (w); bookshelf — no clear spot (n)"
+        "3 furnishing items moved off their anchor to a clear spot"
       ],
-      "nodes": 3,
+      "nodes": 6,
       "room": {
         "w": 4.4,
         "d": 3.6,
@@ -291,13 +295,13 @@
       "id": 17,
       "category": "multi-room",
       "text": "A boutique hotel lobby with a bar and a library.",
-      "buildState": "approximation",
+      "buildState": "built",
       "signature": "{\"dna\":{\"ceilingCharacter\":\"coffered\",\"colorTempK\":2900,\"contrast\":0.45,\"density",
       "problems": [],
       "notes": [
-        "dropped 1 furnishing item for clearance — sofa — no clear spot (facing:c)"
+        "3 furnishing items moved off their anchor to a clear spot"
       ],
-      "nodes": 12,
+      "nodes": 19,
       "room": {
         "w": 7.8,
         "d": 4.9,
@@ -313,10 +317,10 @@
       "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":2400,\"contrast\":0.4,\"density\":0",
       "problems": [],
       "notes": [
-        "dropped 4 furnishing items for clearance — table — no clear spot (c); table — no clear spot (c); chair — no clear spot (around:table); chair — no clear spot (around:table)",
+        "7 furnishing items moved off their anchor to a clear spot",
         "patio — a second space; only the room was built"
       ],
-      "nodes": 14,
+      "nodes": 23,
       "room": {
         "w": 6.9,
         "d": 4.9,
@@ -332,10 +336,11 @@
       "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":2600,\"contrast\":0.45,\"density\":",
       "problems": [],
       "notes": [
-        "dropped 2 furnishing items for clearance — sofa — no clear spot (facing:fireplace); shelf — no clear spot (n)",
+        "4 furnishing items moved off their anchor to a clear spot",
+        "dropped 1 furnishing item for clearance — bench — no clear spot (front:fireplace)",
         "loft — a second space; only the room was built"
       ],
-      "nodes": 5,
+      "nodes": 9,
       "room": {
         "w": 4.6,
         "d": 3.9,
@@ -360,13 +365,13 @@
       "id": 21,
       "category": "multi-room",
       "text": "A small restaurant with an open kitchen.",
-      "buildState": "approximation",
+      "buildState": "built",
       "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":2400,\"contrast\":0.4,\"density\":0",
       "problems": [],
       "notes": [
-        "dropped 3 furnishing items for clearance — table — no clear spot (c); chair — no clear spot (around:table); chair — no clear spot (around:table)"
+        "9 furnishing items moved off their anchor to a clear spot"
       ],
-      "nodes": 16,
+      "nodes": 24,
       "room": {
         "w": 7,
         "d": 4.9,

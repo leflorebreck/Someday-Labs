@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-09T04:37:33.216Z",
+  "generated": "2026-12-09T07:19:19.247Z",
   "checks": [
     {
       "label": "prompts 1–15 all produce a space spec",
@@ -245,10 +245,10 @@
       "distinctDna": 4,
       "distinctLayouts": 4,
       "buildStates": [
-        "approximation",
-        "approximation",
-        "approximation",
-        "approximation"
+        "built",
+        "built",
+        "built",
+        "built"
       ]
     },
     {
@@ -257,8 +257,8 @@
       "distinctDna": 4,
       "distinctLayouts": 4,
       "buildStates": [
-        "approximation",
-        "approximation",
+        "built",
+        "built",
         "approximation",
         "approximation"
       ]
@@ -269,9 +269,9 @@
       "distinctDna": 4,
       "distinctLayouts": 4,
       "buildStates": [
-        "approximation",
-        "approximation",
         "built",
+        "built",
+        "approximation",
         "approximation"
       ]
     },
@@ -281,10 +281,10 @@
       "distinctDna": 4,
       "distinctLayouts": 4,
       "buildStates": [
-        "approximation",
-        "approximation",
-        "approximation",
-        "approximation"
+        "built",
+        "built",
+        "built",
+        "built"
       ]
     },
     {
@@ -293,8 +293,8 @@
       "distinctDna": 4,
       "distinctLayouts": 4,
       "buildStates": [
-        "approximation",
-        "approximation",
+        "built",
+        "built",
         "built",
         "built"
       ]
@@ -306,9 +306,9 @@
       "distinctLayouts": 4,
       "buildStates": [
         "approximation",
+        "built",
         "approximation",
-        "approximation",
-        "approximation"
+        "built"
       ]
     },
     {
@@ -318,7 +318,7 @@
       "distinctLayouts": 4,
       "buildStates": [
         "approximation",
-        "approximation",
+        "built",
         "approximation",
         "approximation"
       ]
@@ -330,9 +330,9 @@
       "distinctLayouts": 4,
       "buildStates": [
         "approximation",
-        "approximation",
-        "approximation",
-        "built"
+        "built",
+        "built",
+        "approximation"
       ]
     },
     {
@@ -341,10 +341,10 @@
       "distinctDna": 4,
       "distinctLayouts": 4,
       "buildStates": [
-        "approximation",
-        "approximation",
-        "approximation",
-        "approximation"
+        "built",
+        "built",
+        "built",
+        "built"
       ]
     },
     {

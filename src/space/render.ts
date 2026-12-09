@@ -18,6 +18,8 @@ import { POSE_LIFT } from '../motion/rocketPose';
 import { canMove } from '../core/manipulate';
 import { isRocketAssembly } from './strategy';
 import { buildScene, type SceneSpec, type Part, type MaterialSpec, type Ground } from './scene';
+import { roomWalkable, roomWalls, doorSpawn, centerSpawn, clampInside, aabbSegs, WALK_EYE } from './walk';
+import { bodyFrom, stepAvatar, type AvatarBody, type ColliderSeg } from '../core/avatar';
 
 type THREE = typeof import('three') & {
   RoundedBoxGeometry: typeof import('three/examples/jsm/geometries/RoundedBoxGeometry.js').RoundedBoxGeometry;
@@ -997,6 +999,20 @@ export interface SpatialView {
       supports it, else the raster frame (R0). Same contract as
       WorldView.capturePhoto. Never mutates world state. */
   capturePhoto(): Promise<{ url: string; tier: string; samples: number } | null>;
+  /** step inside a built room — first-person camera at eye height,
+      WASD/arrows + drag-look (pointer lock when granted), collision
+      against the shell walls and furnishing. View-only: entering
+      writes no intents and commits nothing; `onExit` fires when the
+      view itself ends the walk (Esc). False when there's no
+      walkable shell. */
+  enterWalkthrough(onExit?: () => void): boolean;
+  /** back to the orbit stage — the camera returns to exactly where
+      it was; still no state touched. */
+  leaveWalkthrough(): void;
+  walkthroughActive(): boolean;
+  /** the live (derived) walk pose — for the HUD and for tests; never
+      canonical state */
+  walkthroughPose(): { position: [number, number, number]; yaw: number; pitch: number } | null;
   dispose(): void;
 }
 
@@ -1020,6 +1036,11 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
   let resetView: (() => void) | null = null;
   let frameEntity: ((id: string) => void) | null = null;
   let photoFn: (() => Promise<{ url: string; tier: string; samples: number } | null>) | null = null;
+  // first-person walkthrough — wired once three.js is up
+  let walkEnter: ((onExit?: () => void) => boolean) | null = null;
+  let walkLeave: (() => void) | null = null;
+  let walkActive: (() => boolean) | null = null;
+  let walkPose: (() => { position: [number, number, number]; yaw: number; pitch: number } | null) | null = null;
   void (async () => {
     const T = await three();
     const { OrbitControls } = await import('three/examples/jsm/controls/OrbitControls.js');
@@ -1406,6 +1427,22 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       | { kind: 'rotate'; id: string; g: InstanceType<THREE['Object3D']>; baseRot: number; centerN: InstanceType<THREE['Vector2']>; a0: number; rad: number; followers: { g: InstanceType<THREE['Group']>; base: InstanceType<THREE['Vector3']> }[] };
     let drag: DragState | null = null;
 
+    // ── first-person walkthrough — state. `walk` is null in orbit;
+    // the machinery lives below the drag handlers (it's wired before
+    // any of them can fire). Details in the walk block itself.
+    type WalkState = {
+      body: AvatarBody;
+      look: { yaw: number; pitch: number };
+      keys: Set<string>;
+      down: { x: number; y: number } | null;
+      wheel: number;                            // scroll accumulates into a glide
+      walls: ColliderSeg[];
+      savedCam: { pos: InstanceType<THREE['Vector3']>; target: InstanceType<THREE['Vector3']>; fov: number };
+      disposers: (() => void)[];
+      onExit?: () => void;
+    };
+    let walk: WalkState | null = null;
+
     const screenAngle = (centerN: InstanceType<THREE['Vector2']>, nx: number, ny: number) =>
       Math.atan2(1 - ny * 2 - centerN.y, nx * 2 - 1 - centerN.x);
     // members of a carrier's parent-graph — local walk over the
@@ -1451,7 +1488,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     };
 
     beginDrag = (nx: number, ny: number, mods?: DragMods): DragBegin | null => {
-      if (drag) return null;
+      if (drag || walk) return null;             // inside the room the hand is the walker
       // a recorded pose owns the transforms mid-motion; at t=0 the
       // record equals the design pose and the hand may work again
       if (latestPose && latestPose.t > 1e-3) return null;
@@ -1561,6 +1598,103 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       drag = null; controls.enabled = true;
     };
 
+    // ── first-person walkthrough — step inside a built room. The
+    //    avatar capsule (src/core/avatar — the same step the world
+    //    view drives) walks colliders derived from the very shell and
+    //    furniture the renderer drew. View-only: no intents, no
+    //    commits; Esc or leaveWalkthrough restores the orbit camera
+    //    exactly as it was. A mid-walk re-validation just refreshes
+    //    the colliders — the camera never jumps.
+    // furnishing + entity boxes — measured off the built meshes so the
+    // collider matches what you actually see (bound entities ride
+    // their placements; free entities collide too)
+    const walkObstacles = (): ColliderSeg[] => {
+      const segs: ColliderSeg[] = [];
+      const r = spec.room;
+      if (!r) return segs;
+      for (const g of groups.values()) {
+        const b = new T.Box3().setFromObject(g);
+        if (b.isEmpty()) continue;
+        const cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2;
+        if (Math.abs(cx) > r.width / 2 + 0.5 || Math.abs(cz) > r.depth / 2 + 0.5) continue;
+        const s = aabbSegs(b.min.x, b.min.z, b.max.x, b.max.z, b.min.y, b.max.y - b.min.y);
+        if (s) segs.push(...s);
+      }
+      return segs;
+    };
+    const walkColliders = (): ColliderSeg[] => (spec.room ? [...roomWalls(spec.room), ...walkObstacles()] : []);
+    const endWalk = () => {
+      const wk = walk;
+      if (!wk) return;
+      walk = null;
+      for (const d of wk.disposers) d();
+      controls.enabled = true;
+      try { if (document.pointerLockElement === canvas) document.exitPointerLock(); } catch { /* no lock held */ }
+      cam.position.copy(wk.savedCam.pos);
+      controls.target.copy(wk.savedCam.target);
+      cam.fov = wk.savedCam.fov;
+      cam.updateProjectionMatrix();
+      wk.onExit?.();
+    };
+    walkEnter = (onExit) => {
+      if (walk || !roomWalkable(spec.room)) return false;
+      const spawn = doorSpawn(spec.room) ?? centerSpawn(spec.room);
+      const keys = new Set<string>();
+      const state: WalkState = {
+        body: bodyFrom({ position: spawn.position, heading: spawn.heading, mode: 'walk' }),
+        look: { yaw: spawn.heading, pitch: 0.03 },
+        keys, down: null, wheel: 0,
+        walls: walkColliders(),
+        savedCam: { pos: cam.position.clone(), target: controls.target.clone(), fov: cam.fov },
+        disposers: [], onExit,
+      };
+      const kd = (e: KeyboardEvent) => {
+        if (e.target instanceof HTMLElement && /^(INPUT|TEXTAREA|SELECT)$/.test(e.target.tagName)) return;
+        if (e.key === 'Escape') { endWalk(); return; }
+        keys.add(e.key.toLowerCase());
+      };
+      const ku = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase());
+      // drag-look always; pointer lock when the browser grants it
+      const pd = (e: PointerEvent) => {
+        state.down = { x: e.clientX, y: e.clientY };
+        try { (canvas.requestPointerLock?.() as unknown as Promise<void> | undefined)?.catch?.(() => {}); } catch { /* lock denied — drag still works */ }
+      };
+      const pm = (e: PointerEvent) => {
+        const locked = document.pointerLockElement === canvas;
+        if (!locked && !state.down) return;
+        const dx = locked ? e.movementX : e.clientX - state.down!.x;
+        const dy = locked ? e.movementY : e.clientY - state.down!.y;
+        if (!locked) state.down = { x: e.clientX, y: e.clientY };
+        state.look.yaw -= dx * 0.0042;
+        state.look.pitch = Math.max(-1.25, Math.min(1.25, state.look.pitch - dy * 0.0042));
+      };
+      const pu = () => { state.down = null; };
+      const wh = (e: WheelEvent) => { e.preventDefault(); state.wheel = Math.max(-3, Math.min(3, state.wheel - e.deltaY * 0.012)); };
+      window.addEventListener('keydown', kd);
+      window.addEventListener('keyup', ku);
+      canvas.addEventListener('pointerdown', pd);
+      window.addEventListener('pointermove', pm);
+      window.addEventListener('pointerup', pu);
+      canvas.addEventListener('wheel', wh, { passive: false });
+      state.disposers.push(() => {
+        window.removeEventListener('keydown', kd);
+        window.removeEventListener('keyup', ku);
+        canvas.removeEventListener('pointerdown', pd);
+        window.removeEventListener('pointermove', pm);
+        window.removeEventListener('pointerup', pu);
+        canvas.removeEventListener('wheel', wh);
+      });
+      walk = state;
+      controls.enabled = false;
+      cam.fov = 62; cam.updateProjectionMatrix();
+      return true;
+    };
+    walkLeave = () => endWalk();
+    walkActive = () => !!walk;
+    walkPose = () => walk
+      ? { position: [...walk.body.position] as [number, number, number], yaw: walk.look.yaw, pitch: walk.look.pitch }
+      : null;
+
     const resize = () => {
       const w = canvas.clientWidth, h = canvas.clientHeight;
       if (!w || !h) return;
@@ -1663,7 +1797,25 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       cameraLift = Math.max(latestPose && 'climb' in latestPose ? latestPose.climb : 0,
         latestGhost && 'climb' in latestGhost ? latestGhost.climb : 0) * POSE_LIFT;
       cam.position.y += cameraLift; controls.target.y += cameraLift;
-      controls.update(); if (!tracingPhoto) composer.render();
+      if (walk) {
+        // the avatar capsule owns the camera — same step the world
+        // view runs, on the room's own colliders
+        const dt = Math.min(0.05, (now - prevT) / 1000);
+        const k = walk.keys;
+        const axis = (neg: string[], pos: string[]) => (pos.some((x) => k.has(x)) ? 1 : 0) - (neg.some((x) => k.has(x)) ? 1 : 0);
+        walk.wheel *= 0.86;
+        const forward = axis(['s', 'arrowdown'], ['w', 'arrowup']) + Math.max(-1, Math.min(1, walk.wheel));
+        walk.body = stepAvatar(walk.body, {
+          forward, strafe: axis(['a', 'arrowleft'], ['d', 'arrowright']),
+          up: k.has(' ') ? 1 : 0, sprint: k.has('shift'), yaw: walk.look.yaw,
+        }, dt, () => 0, { gravity: 9.81 }, -Infinity, walk.walls);
+        cam.position.set(walk.body.position[0], walk.body.position[1] + WALK_EYE, walk.body.position[2]);
+        const cp = Math.cos(walk.look.pitch);
+        cam.lookAt(cam.position.x - Math.sin(walk.look.yaw) * cp,
+          cam.position.y + Math.sin(walk.look.pitch),
+          cam.position.z - Math.cos(walk.look.yaw) * cp);
+      } else controls.update();
+      if (!tracingPhoto) composer.render();
       aoFrames++; aoClock += now - prevT; prevT = now;
       if (aoFrames >= 120) {
         const fps = aoFrames / Math.max(1e-3, aoClock / 1000);
@@ -1762,7 +1914,18 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
           num(li as unknown as Record<string, number>, 'intensity', toI, 700);
           col(li.color, toC, 700);
         });
-        if (!keepOrbit) swingCamera(nextSpec.camera.position, nextSpec.camera.target, nextSpec.camera.fov);
+        if (walk) {
+          // a mid-walk re-validation refreshes the colliders under
+          // the walker — the camera stays put, a shrunken shell
+          // clamps them back inside. If the room itself went away,
+          // the walk ends back at the orbit camera.
+          if (!nextSpec.room || !roomWalkable(nextSpec.room)) endWalk();
+          else {
+            walk.walls = walkColliders();
+            const [cx, cz] = clampInside(nextSpec.room, walk.body.position[0], walk.body.position[2]);
+            walk.body.position[0] = cx; walk.body.position[2] = cz;
+          }
+        } else if (!keepOrbit) swingCamera(nextSpec.camera.position, nextSpec.camera.target, nextSpec.camera.fov);
         s2.add(selRing, selHandle, dropRing);           // adornments ride the swap
         scene = s2;
         lapFramed = false;
@@ -1773,7 +1936,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         prev.traverse((o) => { const m = o as InstanceType<THREE['Mesh']>; m.geometry?.dispose(); (m.material as InstanceType<THREE['Material']>)?.dispose?.(); });
       },
       dispose() {
-        alive = false; cancelAnimationFrame(raf); ro.disconnect(); controls.dispose();
+        alive = false; cancelAnimationFrame(raf); ro.disconnect(); endWalk(); controls.dispose();
         scene.traverse((o) => { const m = o as InstanceType<THREE['Mesh']>; m.geometry?.dispose(); });
         composer.dispose(); renderer.dispose();
       },
@@ -1847,6 +2010,10 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     resetView: () => { resetView?.(); },
     frameEntity: (id: string) => { frameEntity?.(id); },
     capturePhoto: () => photoFn ? photoFn() : Promise.resolve(canvas.toDataURL('image/png') ? { url: canvas.toDataURL('image/png'), tier: 'R0', samples: 1 } : null),
+    enterWalkthrough: (onExit?: () => void) => walkEnter?.(onExit) ?? false,
+    leaveWalkthrough: () => { walkLeave?.(); },
+    walkthroughActive: () => walkActive?.() ?? false,
+    walkthroughPose: () => walkPose?.() ?? null,
     dispose: () => { inner?.dispose(); inner = null; },
   };
 }

@@ -30,7 +30,7 @@ function FadingImg({ url, kind, description }: { url: string; kind: Snapshot['fr
 // poster img underneath is the latest rendered snapshot (also
 // what persists into history); if WebGL is missing, the poster
 // is the view and nothing pretends otherwise.
-function SpatialStage({ world, poster, selected, selectedId, pose, playback, ghost, onSelect, onGesture, onIdeaDrag, onIdeaLabel, onReturnToDesign }: { world: Snapshot['world']; poster: string | null; selected: string | null; selectedId: string | null; pose: Snapshot['pose']; playback: Snapshot['playback']; ghost: Snapshot['ghostPose']; onSelect: (id: string | null) => void; onGesture: (intents: Intent[], label: string) => void; onIdeaDrag?: (end: DragEnd) => void; onIdeaLabel?: (g: DragBegin, d: DragDelta) => string; onReturnToDesign: () => void }) {
+function SpatialStage({ world, poster, selected, selectedId, pose, playback, ghost, onSelect, onGesture, onIdeaDrag, onIdeaLabel, onReturnToDesign, walkApi }: { world: Snapshot['world']; poster: string | null; selected: string | null; selectedId: string | null; pose: Snapshot['pose']; playback: Snapshot['playback']; ghost: Snapshot['ghostPose']; onSelect: (id: string | null) => void; onGesture: (intents: Intent[], label: string) => void; onIdeaDrag?: (end: DragEnd) => void; onIdeaLabel?: (g: DragBegin, d: DragDelta) => string; onReturnToDesign: () => void; walkApi?: { current: { enter(): boolean; leave(): void } | null } }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<SpatialView | null>(null);
   const worldRef = useRef(world);
@@ -38,6 +38,7 @@ function SpatialStage({ world, poster, selected, selectedId, pose, playback, gho
   const dragRef = useRef<DragBegin | null>(null);
   const [dragLabel, setDragLabel] = useState<string | null>(null);
   const [poseBlock, setPoseBlock] = useState(false);
+  const [walking, setWalking] = useState(false);
   const selectedIdRef = useRef(selectedId);
   const frac = (e: { clientX: number; clientY: number }, el: HTMLElement) => {
     const r = el.getBoundingClientRect();
@@ -49,9 +50,15 @@ function SpatialStage({ world, poster, selected, selectedId, pose, playback, gho
       if (dead || !canvasRef.current) return;
       viewRef.current = m.createSpatialView(canvasRef.current, worldRef.current);
       viewRef.current.setSelected(selectedIdRef.current);
+      // the walkthrough is a view mode — the shell's utterance path
+      // reaches it through this handle, no intents involved
+      if (walkApi) walkApi.current = {
+        enter: () => (viewRef.current?.enterWalkthrough(() => setWalking(false)) ?? false) && (setWalking(true), true),
+        leave: () => { viewRef.current?.leaveWalkthrough(); setWalking(false); },
+      };
     }).catch(() => { /* no WebGL — the poster remains the honest view */ });
     return () => { dead = true; viewRef.current?.dispose(); viewRef.current = null; };
-  }, []);
+  }, [walkApi]);
   useEffect(() => { worldRef.current = world; viewRef.current?.setWorld(world); }, [world]);
   // playback pose → live 3D every tick; the photo layer is suppressed
   // for the whole session (it depicts the at-rest design, not flight)
@@ -68,6 +75,7 @@ function SpatialStage({ world, poster, selected, selectedId, pose, playback, gho
       onPointerDown={(e) => {
         downAt.current = { x: e.clientX, y: e.clientY };
         dragRef.current = null;
+        if (walking) return;                         // inside the room the pointer is the look
         if (playback && playback.t > 0.001) {          // a recorded pose owns the transforms
           setPoseBlock(true);                          // — refuse honestly, offer the way back
           return;
@@ -106,7 +114,7 @@ function SpatialStage({ world, poster, selected, selectedId, pose, playback, gho
       onPointerUp={(e) => {
         const d = downAt.current; downAt.current = null;
         const g = dragRef.current; dragRef.current = null;
-        if (!d) return;
+        if (!d || walking) return;
         if (g) {
           const end = viewRef.current?.endDrag() ?? null;
           setDragLabel(null);
@@ -167,6 +175,15 @@ function SpatialStage({ world, poster, selected, selectedId, pose, playback, gho
       {marbleWorld && <div className="rocket-status marble-status">
         <strong>{playback ? 'Recorded run' : 'Marble table'}</strong>
         <span>{playback ? 'Planar rigid body · solver record on the shared clock' : 'Drag a rail or a peg · ring to turn · say “release the marble”'}</span>
+      </div>}
+      {world.space?.shell && !walking && <div className="select-chip gesture" style={{ pointerEvents: 'auto' }}>
+        <button style={{ border: '1px solid rgba(185,151,91,.8)', background: 'none', color: 'inherit', borderRadius: 99, padding: '2px 10px', fontSize: 10, letterSpacing: '.08em', textTransform: 'uppercase', cursor: 'pointer', fontFamily: 'inherit' }}
+          onPointerDown={(e) => e.stopPropagation()}
+          onClick={() => { if (viewRef.current?.enterWalkthrough(() => setWalking(false))) setWalking(true); }}>step inside</button>
+      </div>}
+      {walking && <div className="select-chip gesture pose-block">
+        inside — WASD walks · drag to look · Esc steps out
+        <button onPointerDown={(e) => e.stopPropagation()} onClick={() => viewRef.current?.leaveWalkthrough()}>step out</button>
       </div>}
       {dragLabel && <div className="select-chip gesture">{dragLabel}</div>}
       {poseBlock && <div className="select-chip gesture pose-block">
@@ -306,6 +323,9 @@ export default function App() {
   const [quiet, setQuiet] = useState(false);
   const quietTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const inputRef = useRef<HTMLTextAreaElement>(null);
+  // the room walkthrough — a view mode the stage registers; utterances
+  // like "walk through it" reach it here without touching the engine
+  const walkApi = useRef<{ enter(): boolean; leave(): void } | null>(null);
   const photoRef = useRef<HTMLInputElement>(null);
   const priorParticipants = useRef(1);
 
@@ -327,7 +347,7 @@ export default function App() {
     const wake = () => { setQuiet(false); if (quietTimer.current) clearTimeout(quietTimer.current); quietTimer.current = setTimeout(() => setQuiet(true), 4500); };
     const onKey = (e: KeyboardEvent) => {
       wake();
-      if (e.key === 'Escape') { setSurface(null); engine.dismissDevelopment(); engine.dismissAlternates(); engine.dismissSimulation(); inputRef.current?.blur(); return; }
+      if (e.key === 'Escape') { walkApi.current?.leave(); setSurface(null); engine.dismissDevelopment(); engine.dismissAlternates(); engine.dismissSimulation(); inputRef.current?.blur(); return; }
       if (e.target instanceof HTMLElement && (e.target.matches('input, textarea, select, button, summary') || e.target.isContentEditable)) return;
       if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) engine.redo(); else engine.undo(); }
       if (e.key === '/') { e.preventDefault(); inputRef.current?.focus(); }
@@ -340,11 +360,24 @@ export default function App() {
     return () => { window.removeEventListener('pointermove', wake); window.removeEventListener('pointerdown', wake); window.removeEventListener('keydown', onKey); if (quietTimer.current) clearTimeout(quietTimer.current); };
   }, [engine, snap?.micSupported]);
 
+  // "walk through it" / "step inside" on a built room is a view mode,
+  // not a thought — intercept before the engine ever sees it
+  const WALK_RE = /\b(?:walk\s+through|walk\s+(?:around\s+)?inside|walkthrough|step\s+inside|step\s+into|go\s+inside|be\s+inside|enter\s+(?:the\s+)?room)\b/i;
+  const WALK_BLOCK = /\b(?:door|window|opening|wall|edit|moved?|add|resize|widen|narrow|rehearse)\b/i;
+  const maybeWalk = (text: string): boolean => {
+    if (!snap?.world.space?.shell) return false;
+    const t = text.trim();
+    if (walkApi.current && /^(?:leave|exit|step out|back outside|back to orbit|come out)\b/i.test(t)) { walkApi.current.leave(); return true; }
+    if (WALK_RE.test(t) && !WALK_BLOCK.test(t)) return !!walkApi.current?.enter();
+    return false;
+  };
   const submit = () => {
     if (!draft.trim()) return;
-    engine.type(draft); setDraft(''); setSurface(null); inputRef.current?.blur();
+    const d = draft;
+    if (maybeWalk(d)) { setDraft(''); return; }
+    engine.type(d); setDraft(''); setSurface(null); inputRef.current?.blur();
   };
-  const express = (text: string) => { setSurface(null); engine.type(text); };
+  const express = (text: string) => { setSurface(null); if (maybeWalk(text)) return; engine.type(text); };
   // photo → twin — a real photo file seeds an idea doc via the vision
   // lane; unknown objects answer honestly through the MeshProvider
   // ladder instead of drawing a made-up shape
@@ -376,7 +409,7 @@ export default function App() {
     <input ref={photoRef} type="file" accept="image/*" hidden aria-hidden="true" tabIndex={-1}
       onChange={(e) => { photoTwin(e.target.files?.[0]); e.target.value = ''; }} />
     {snap.channel === 'spatial'
-      ? <SpatialStage world={w} poster={hasImage || snap.frameKind === 'sketch' ? snap.frame : null} selected={snap.selected} selectedId={snap.selectedId} pose={snap.pose} playback={snap.playback} ghost={snap.ghostPose} onReturnToDesign={() => engine.stopSim()}
+      ? <SpatialStage world={w} poster={hasImage || snap.frameKind === 'sketch' ? snap.frame : null} selected={snap.selected} selectedId={snap.selectedId} pose={snap.pose} playback={snap.playback} ghost={snap.ghostPose} onReturnToDesign={() => engine.stopSim()} walkApi={walkApi}
           onSelect={(id) => engine.selectEntity(id)}
           onGesture={(intents, label) => engine.gesture(intents, label)}
           onIdeaDrag={(end) => engine.gestureIdeaDrag(end)}

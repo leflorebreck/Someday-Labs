@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-09T07:30:05.561Z",
+  "generated": "2026-12-09T20:37:38.111Z",
   "rows": [
     {
       "id": 1,
@@ -46,6 +46,7 @@
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":5393,\"contrast\":0.149999999999999",
       "problems": [],
       "notes": [
+        "the west wall is full — window 4 dropped",
         "2 furnishing items moved off their anchor to a clear spot"
       ],
       "nodes": 11,
@@ -64,6 +65,7 @@
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4300,\"contrast\":0.3,\"density\":0.3",
       "problems": [],
       "notes": [
+        "the north wall is full — window 4 dropped",
         "3 furnishing items moved off their anchor to a clear spot"
       ],
       "nodes": 10,
@@ -212,6 +214,7 @@
       "problems": [],
       "notes": [
         "no room type named — built as a lounge-scale room on the stated vibe",
+        "the east wall is full — window 4 dropped",
         "1 furnishing item moved off their anchor to a clear spot"
       ],
       "nodes": 6,
@@ -410,7 +413,7 @@
       "category": "worlds",
       "text": "A mountain village at night in the snow.",
       "buildState": "needs_input",
-      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4800,\"contrast\":0.15,\"density\":0.",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":3170,\"contrast\":0.3722222222222",
       "problems": [],
       "notes": [
         "world generation is S6 — a village is beyond the single-room builder"

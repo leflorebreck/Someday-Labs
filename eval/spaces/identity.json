@@ -1,0 +1,1610 @@
+{
+  "generated": "2026-12-09T20:37:42.311Z",
+  "checks": [
+    {
+      "label": "\"a cafe\" builds a shell",
+      "pass": true
+    },
+    {
+      "label": "#1 \"make the room bigger\" → space-edit:resize",
+      "pass": true
+    },
+    {
+      "label": "#1 \"make the room bigger\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#1 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#1 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#1 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#2 \"add a window facing east\" → space-edit:add-opening",
+      "pass": true
+    },
+    {
+      "label": "#2 \"add a window facing east\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#2 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#2 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#2 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#3 \"move the door to the west wall\" → space-edit:move-opening",
+      "pass": true
+    },
+    {
+      "label": "#3 \"move the door to the west wall\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#3 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#3 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#3 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#4 \"bigger windows\" → space-edit:resize-opening",
+      "pass": true
+    },
+    {
+      "label": "#4 \"bigger windows\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#4 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#4 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#4 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#5 \"paint the walls deep red\" → space-edit:surface",
+      "pass": true
+    },
+    {
+      "label": "#5 \"paint the walls deep red\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#5 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#5 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#5 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#6 \"the floors are black\" → space-edit:surface",
+      "pass": true
+    },
+    {
+      "label": "#6 \"the floors are black\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#6 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#6 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#6 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#7 \"raise the ceiling\" → space-edit:ceiling",
+      "pass": true
+    },
+    {
+      "label": "#7 \"raise the ceiling\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#7 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#7 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#7 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#8 \"wider\" → space-edit:resize",
+      "pass": true
+    },
+    {
+      "label": "#8 \"wider\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#8 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#8 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#8 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#9 \"another door on the south wall\" → space-edit:add-opening",
+      "pass": true
+    },
+    {
+      "label": "#9 \"another door on the south wall\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#9 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#9 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#9 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#10 \"make the ceiling white\" → space-edit:surface",
+      "pass": true
+    },
+    {
+      "label": "#10 \"make the ceiling white\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#10 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#10 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#10 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "\"a speakeasy bar\" builds a shell",
+      "pass": true
+    },
+    {
+      "label": "#1 \"the room is too big\" → space-edit:resize",
+      "pass": true
+    },
+    {
+      "label": "#1 \"the room is too big\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#1 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#1 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#1 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#2 \"add a window on the north wall\" → space-edit:add-opening",
+      "pass": true
+    },
+    {
+      "label": "#2 \"add a window on the north wall\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#2 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#2 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#2 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#3 \"narrower windows\" → space-edit:resize-opening",
+      "pass": true
+    },
+    {
+      "label": "#3 \"narrower windows\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#3 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#3 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#3 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#4 \"make the ceiling white\" → space-edit:surface",
+      "pass": true
+    },
+    {
+      "label": "#4 \"make the ceiling white\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#4 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#4 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#4 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#5 \"3.5 m ceilings\" → space-edit:ceiling",
+      "pass": true
+    },
+    {
+      "label": "#5 \"3.5 m ceilings\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#5 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#5 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#5 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#6 \"slide the door to the east wall\" → space-edit:move-opening",
+      "pass": true
+    },
+    {
+      "label": "#6 \"slide the door to the east wall\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#6 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#6 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#6 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#7 \"deeper\" → space-edit:resize",
+      "pass": true
+    },
+    {
+      "label": "#7 \"deeper\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#7 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#7 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#7 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#8 \"taller windows\" → space-edit:resize-opening",
+      "pass": true
+    },
+    {
+      "label": "#8 \"taller windows\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#8 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#8 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#8 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#9 \"the walls are sage\" → space-edit:surface",
+      "pass": true
+    },
+    {
+      "label": "#9 \"the walls are sage\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#9 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#9 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#9 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#10 \"make the room bigger\" → space-edit:resize",
+      "pass": true
+    },
+    {
+      "label": "#10 \"make the room bigger\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#10 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#10 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#10 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "\"a reading room\" builds a shell",
+      "pass": true
+    },
+    {
+      "label": "#1 \"add a door on the east wall\" → space-edit:add-opening",
+      "pass": true
+    },
+    {
+      "label": "#1 \"add a door on the east wall\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#1 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#1 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#1 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#2 \"make the room bigger\" → space-edit:resize",
+      "pass": true
+    },
+    {
+      "label": "#2 \"make the room bigger\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#2 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#2 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#2 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#3 \"taller windows\" → space-edit:resize-opening",
+      "pass": true
+    },
+    {
+      "label": "#3 \"taller windows\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#3 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#3 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#3 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#4 \"move the window to the north wall\" → space-edit:move-opening",
+      "pass": true
+    },
+    {
+      "label": "#4 \"move the window to the north wall\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#4 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#4 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#4 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#5 \"the walls are sage\" → space-edit:surface",
+      "pass": true
+    },
+    {
+      "label": "#5 \"the walls are sage\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#5 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#5 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#5 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#6 \"lower the ceiling\" → space-edit:ceiling",
+      "pass": true
+    },
+    {
+      "label": "#6 \"lower the ceiling\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#6 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#6 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#6 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#7 \"the room feels too small\" → space-edit:resize",
+      "pass": true
+    },
+    {
+      "label": "#7 \"the room feels too small\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#7 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#7 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#7 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#8 \"narrower\" → space-edit:resize",
+      "pass": true
+    },
+    {
+      "label": "#8 \"narrower\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#8 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#8 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#8 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#9 \"add two windows on the south wall\" → space-edit:add-opening",
+      "pass": true
+    },
+    {
+      "label": "#9 \"add two windows on the south wall\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#9 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#9 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#9 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#10 \"the floors are black\" → space-edit:surface",
+      "pass": true
+    },
+    {
+      "label": "#10 \"the floors are black\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#10 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#10 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#10 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "\"an art gallery\" builds a shell",
+      "pass": true
+    },
+    {
+      "label": "#1 \"wider\" → space-edit:resize",
+      "pass": true
+    },
+    {
+      "label": "#1 \"wider\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#1 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#1 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#1 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#2 \"raise the ceiling\" → space-edit:ceiling",
+      "pass": true
+    },
+    {
+      "label": "#2 \"raise the ceiling\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#2 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#2 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#2 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#3 \"add a window facing west\" → space-edit:add-opening",
+      "pass": true
+    },
+    {
+      "label": "#3 \"add a window facing west\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#3 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#3 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#3 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#4 \"smaller windows\" → space-edit:resize-opening",
+      "pass": true
+    },
+    {
+      "label": "#4 \"smaller windows\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#4 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#4 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#4 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#5 \"make the ceiling white\" → space-edit:surface",
+      "pass": true
+    },
+    {
+      "label": "#5 \"make the ceiling white\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#5 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#5 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#5 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#6 \"move the door to the south wall\" → space-edit:move-opening",
+      "pass": true
+    },
+    {
+      "label": "#6 \"move the door to the south wall\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#6 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#6 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#6 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#7 \"the room is too cramped\" → space-edit:resize",
+      "pass": true
+    },
+    {
+      "label": "#7 \"the room is too cramped\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#7 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#7 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#7 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#8 \"make the walls white\" → space-edit:surface",
+      "pass": true
+    },
+    {
+      "label": "#8 \"make the walls white\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#8 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#8 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#8 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#9 \"the room is too big\" → space-edit:resize",
+      "pass": true
+    },
+    {
+      "label": "#9 \"the room is too big\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#9 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#9 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#9 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#10 \"another door\" → space-edit:add-opening",
+      "pass": true
+    },
+    {
+      "label": "#10 \"another door\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#10 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#10 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#10 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "\"a bedroom\" builds a shell",
+      "pass": true
+    },
+    {
+      "label": "#1 \"the room feels too big\" → space-edit:resize",
+      "pass": true
+    },
+    {
+      "label": "#1 \"the room feels too big\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#1 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#1 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#1 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#2 \"paint the walls dusty blue\" → space-edit:surface",
+      "pass": true
+    },
+    {
+      "label": "#2 \"paint the walls dusty blue\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#2 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#2 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#2 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#3 \"add a window on the east wall\" → space-edit:add-opening",
+      "pass": true
+    },
+    {
+      "label": "#3 \"add a window on the east wall\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#3 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#3 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#3 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#4 \"bigger door\" → space-edit:resize-opening",
+      "pass": true
+    },
+    {
+      "label": "#4 \"bigger door\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#4 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#4 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#4 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#5 \"deeper\" → space-edit:resize",
+      "pass": true
+    },
+    {
+      "label": "#5 \"deeper\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#5 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#5 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#5 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#6 \"4 m ceilings\" → space-edit:ceiling",
+      "pass": true
+    },
+    {
+      "label": "#6 \"4 m ceilings\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#6 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#6 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#6 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#7 \"the floors are black\" → space-edit:surface",
+      "pass": true
+    },
+    {
+      "label": "#7 \"the floors are black\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#7 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#7 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#7 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#8 \"move the window to the west wall\" → space-edit:move-opening",
+      "pass": true
+    },
+    {
+      "label": "#8 \"move the window to the west wall\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#8 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#8 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#8 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#9 \"wider\" → space-edit:resize",
+      "pass": true
+    },
+    {
+      "label": "#9 \"wider\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#9 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#9 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#9 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "#10 \"lower the ceiling\" → space-edit:ceiling",
+      "pass": true
+    },
+    {
+      "label": "#10 \"lower the ceiling\" landed in the spec",
+      "pass": true
+    },
+    {
+      "label": "#10 zero untargeted drift (canonical minus space byte-identical)",
+      "pass": true
+    },
+    {
+      "label": "#10 deterministic re-solve",
+      "pass": true
+    },
+    {
+      "label": "#10 no unexplained new problems (clean)",
+      "pass": true
+    },
+    {
+      "label": "a cafe: file decodes",
+      "pass": true
+    },
+    {
+      "label": "a cafe: world canonical bytes survive",
+      "pass": true
+    },
+    {
+      "label": "a cafe: stateHash survives",
+      "pass": true
+    },
+    {
+      "label": "a cafe: version node survives",
+      "pass": true
+    },
+    {
+      "label": "a speakeasy bar: file decodes",
+      "pass": true
+    },
+    {
+      "label": "a speakeasy bar: world canonical bytes survive",
+      "pass": true
+    },
+    {
+      "label": "a speakeasy bar: stateHash survives",
+      "pass": true
+    },
+    {
+      "label": "a speakeasy bar: version node survives",
+      "pass": true
+    },
+    {
+      "label": "a reading room: file decodes",
+      "pass": true
+    },
+    {
+      "label": "a reading room: world canonical bytes survive",
+      "pass": true
+    },
+    {
+      "label": "a reading room: stateHash survives",
+      "pass": true
+    },
+    {
+      "label": "a reading room: version node survives",
+      "pass": true
+    },
+    {
+      "label": "an art gallery: file decodes",
+      "pass": true
+    },
+    {
+      "label": "an art gallery: world canonical bytes survive",
+      "pass": true
+    },
+    {
+      "label": "an art gallery: stateHash survives",
+      "pass": true
+    },
+    {
+      "label": "an art gallery: version node survives",
+      "pass": true
+    },
+    {
+      "label": "a bedroom: file decodes",
+      "pass": true
+    },
+    {
+      "label": "a bedroom: world canonical bytes survive",
+      "pass": true
+    },
+    {
+      "label": "a bedroom: stateHash survives",
+      "pass": true
+    },
+    {
+      "label": "a bedroom: version node survives",
+      "pass": true
+    },
+    {
+      "label": "a cafe: scene room is walkable",
+      "pass": true
+    },
+    {
+      "label": "a cafe: wall colliders exist",
+      "pass": true
+    },
+    {
+      "label": "a cafe: spawn lands inside the shell (-4.48, -1.50)",
+      "pass": true
+    },
+    {
+      "label": "a cafe: spawn clears all 16 furnishing solids",
+      "pass": true
+    },
+    {
+      "label": "a cafe: 2 door(s) → 6 wall segs (gaps exist)",
+      "pass": true
+    },
+    {
+      "label": "a cafe: clampInside pulls an outlier back",
+      "pass": true
+    },
+    {
+      "label": "a speakeasy bar: scene room is walkable",
+      "pass": true
+    },
+    {
+      "label": "a speakeasy bar: wall colliders exist",
+      "pass": true
+    },
+    {
+      "label": "a speakeasy bar: spawn lands inside the shell (2.13, 0.00)",
+      "pass": true
+    },
+    {
+      "label": "a speakeasy bar: spawn clears all 17 furnishing solids",
+      "pass": true
+    },
+    {
+      "label": "a speakeasy bar: 1 door(s) → 5 wall segs (gaps exist)",
+      "pass": true
+    },
+    {
+      "label": "a speakeasy bar: clampInside pulls an outlier back",
+      "pass": true
+    },
+    {
+      "label": "a reading room: scene room is walkable",
+      "pass": true
+    },
+    {
+      "label": "a reading room: wall colliders exist",
+      "pass": true
+    },
+    {
+      "label": "a reading room: spawn lands inside the shell (-0.95, 2.08)",
+      "pass": true
+    },
+    {
+      "label": "a reading room: spawn clears all 9 furnishing solids",
+      "pass": true
+    },
+    {
+      "label": "a reading room: 2 door(s) → 6 wall segs (gaps exist)",
+      "pass": true
+    },
+    {
+      "label": "a reading room: clampInside pulls an outlier back",
+      "pass": true
+    },
+    {
+      "label": "an art gallery: scene room is walkable",
+      "pass": true
+    },
+    {
+      "label": "an art gallery: wall colliders exist",
+      "pass": true
+    },
+    {
+      "label": "an art gallery: spawn lands inside the shell (0.00, 1.48)",
+      "pass": true
+    },
+    {
+      "label": "an art gallery: spawn clears all 5 furnishing solids",
+      "pass": true
+    },
+    {
+      "label": "an art gallery: 2 door(s) → 6 wall segs (gaps exist)",
+      "pass": true
+    },
+    {
+      "label": "an art gallery: clampInside pulls an outlier back",
+      "pass": true
+    },
+    {
+      "label": "a bedroom: scene room is walkable",
+      "pass": true
+    },
+    {
+      "label": "a bedroom: wall colliders exist",
+      "pass": true
+    },
+    {
+      "label": "a bedroom: spawn lands inside the shell (0.90, 1.08)",
+      "pass": true
+    },
+    {
+      "label": "a bedroom: spawn clears all 7 furnishing solids",
+      "pass": true
+    },
+    {
+      "label": "a bedroom: 1 door(s) → 5 wall segs (gaps exist)",
+      "pass": true
+    },
+    {
+      "label": "a bedroom: clampInside pulls an outlier back",
+      "pass": true
+    }
+  ],
+  "failures": 0,
+  "sequences": [
+    {
+      "room": "a cafe",
+      "edits": [
+        {
+          "t": "make the room bigger",
+          "kind": "resize",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "add a window facing east",
+          "kind": "add-opening",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "move the door to the west wall",
+          "kind": "move-opening",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "bigger windows",
+          "kind": "resize-opening",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "paint the walls deep red",
+          "kind": "surface",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "the floors are black",
+          "kind": "surface",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "raise the ceiling",
+          "kind": "ceiling",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "wider",
+          "kind": "resize",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "another door on the south wall",
+          "kind": "add-opening",
+          "drift": false,
+          "det": true,
+          "problems": 2
+        },
+        {
+          "t": "make the ceiling white",
+          "kind": "surface",
+          "drift": false,
+          "det": true,
+          "problems": 2
+        }
+      ]
+    },
+    {
+      "room": "a speakeasy bar",
+      "edits": [
+        {
+          "t": "the room is too big",
+          "kind": "resize",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "add a window on the north wall",
+          "kind": "add-opening",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "narrower windows",
+          "kind": "resize-opening",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "make the ceiling white",
+          "kind": "surface",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "3.5 m ceilings",
+          "kind": "ceiling",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "slide the door to the east wall",
+          "kind": "move-opening",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "deeper",
+          "kind": "resize",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "taller windows",
+          "kind": "resize-opening",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "the walls are sage",
+          "kind": "surface",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "make the room bigger",
+          "kind": "resize",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        }
+      ]
+    },
+    {
+      "room": "a reading room",
+      "edits": [
+        {
+          "t": "add a door on the east wall",
+          "kind": "add-opening",
+          "drift": false,
+          "det": true,
+          "problems": 4
+        },
+        {
+          "t": "make the room bigger",
+          "kind": "resize",
+          "drift": false,
+          "det": true,
+          "problems": 2
+        },
+        {
+          "t": "taller windows",
+          "kind": "resize-opening",
+          "drift": false,
+          "det": true,
+          "problems": 2
+        },
+        {
+          "t": "move the window to the north wall",
+          "kind": "move-opening",
+          "drift": false,
+          "det": true,
+          "problems": 2
+        },
+        {
+          "t": "the walls are sage",
+          "kind": "surface",
+          "drift": false,
+          "det": true,
+          "problems": 2
+        },
+        {
+          "t": "lower the ceiling",
+          "kind": "ceiling",
+          "drift": false,
+          "det": true,
+          "problems": 2
+        },
+        {
+          "t": "the room feels too small",
+          "kind": "resize",
+          "drift": false,
+          "det": true,
+          "problems": 2
+        },
+        {
+          "t": "narrower",
+          "kind": "resize",
+          "drift": false,
+          "det": true,
+          "problems": 2
+        },
+        {
+          "t": "add two windows on the south wall",
+          "kind": "add-opening",
+          "drift": false,
+          "det": true,
+          "problems": 2
+        },
+        {
+          "t": "the floors are black",
+          "kind": "surface",
+          "drift": false,
+          "det": true,
+          "problems": 2
+        }
+      ]
+    },
+    {
+      "room": "an art gallery",
+      "edits": [
+        {
+          "t": "wider",
+          "kind": "resize",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "raise the ceiling",
+          "kind": "ceiling",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "add a window facing west",
+          "kind": "add-opening",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "smaller windows",
+          "kind": "resize-opening",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "make the ceiling white",
+          "kind": "surface",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "move the door to the south wall",
+          "kind": "move-opening",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "the room is too cramped",
+          "kind": "resize",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "make the walls white",
+          "kind": "surface",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "the room is too big",
+          "kind": "resize",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "another door",
+          "kind": "add-opening",
+          "drift": false,
+          "det": true,
+          "problems": 1
+        }
+      ]
+    },
+    {
+      "room": "a bedroom",
+      "edits": [
+        {
+          "t": "the room feels too big",
+          "kind": "resize",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "paint the walls dusty blue",
+          "kind": "surface",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "add a window on the east wall",
+          "kind": "add-opening",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "bigger door",
+          "kind": "resize-opening",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "deeper",
+          "kind": "resize",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "4 m ceilings",
+          "kind": "ceiling",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "the floors are black",
+          "kind": "surface",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "move the window to the west wall",
+          "kind": "move-opening",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "wider",
+          "kind": "resize",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        },
+        {
+          "t": "lower the ceiling",
+          "kind": "ceiling",
+          "drift": false,
+          "det": true,
+          "problems": 0
+        }
+      ]
+    }
+  ],
+  "roundTrips": [
+    "a cafe",
+    "a speakeasy bar",
+    "a reading room",
+    "an art gallery",
+    "a bedroom"
+  ]
+}

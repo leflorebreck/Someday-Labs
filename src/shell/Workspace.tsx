@@ -79,6 +79,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const [together, setTogether] = useState(false);
   const [realize, setRealize] = useState(false);
   const [be, setBe] = useState(false);               // M6 — inside the world at human scale
+  const [walkMode, setWalkMode] = useState(false);   // Phase 5b — inside a built room
   const [places, setPlaces] = useState(false);
   const [comfort, setComfort] = useState<ComfortPrefs>(loadComfort);
   const [prefsOpen, setPrefsOpen] = useState(false);
@@ -207,7 +208,9 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   }, [snap, comfort, isHome, projectId]);
 
   const worldView = () => (viewKind.current === 'world' ? viewRef.current as WorldView : null);
+  const spatialView = () => (viewKind.current === 'spatial' ? viewRef.current as SpatialView : null);
   const beRef = useRef(false);
+  const walkRef = useRef(false);
 
   // ── M6 Be ↔ Build. Entering reads the canonical avatar (or the
   //    default spawn); leaving writes where you stood back through
@@ -228,6 +231,25 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     if (a) bus.apply({ kind: 'set-avatar', avatar: a }, 'left the world');
   };
 
+  // ── Phase 5b — the room walkthrough. A built shell opens to a
+  //    first-person camera through its door; the orbit view is the
+  //    other tab. Purely a view mode: stepping inside writes no
+  //    intents and commits nothing; the room's own colliders bound
+  //    the walk. ──
+  const enterRoom = () => {
+    const v = spatialView(); const w = worldRef.current;
+    if (!w?.space?.shell || w.generation) return;
+    if (!v?.enterWalkthrough(() => { walkRef.current = false; setWalkMode(false); })) {
+      toast('no built room to step into yet', { tone: 'warn' });
+      return;
+    }
+    walkRef.current = true; setWalkMode(true);
+  };
+  const leaveRoom = () => {
+    spatialView()?.leaveWalkthrough();
+    walkRef.current = false; setWalkMode(false);
+  };
+
   // keyboard
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
@@ -241,6 +263,9 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); engine.redo(); }
       // Be mode owns WASD/space/F — only Esc (leave) and Tab reach the shell
       if (beRef.current) { if (e.key === 'Escape') leaveWorld(); return; }
+      // the room walkthrough owns the keyboard too — the view's own
+      // listener ends it on Esc
+      if (walkRef.current) return;
       if (e.key === 'Escape') engine.selectEntity(null);
       if (e.key === '?') setKeys((k) => !k);
       if (e.key === 'v') setTool('select');
@@ -374,6 +399,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
 
   const onPointerDown = (e: React.PointerEvent) => {
     ambience.ensure();                       // audio wakes on first gesture
+    if (walkRef.current) return;             // inside the room a pointer is the look, not the hand
     downAt.current = { x: e.clientX, y: e.clientY };
     dragRef.current = null;
     if (pb && pb.t > 0.001) { toast('That\'s a recorded moment — not the design', { tone: 'warn' }); return; }
@@ -412,6 +438,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   };
   const onPointerUp = (e: React.PointerEvent) => {
     brushing.current = false;
+    if (walkRef.current) { downAt.current = null; dragRef.current = null; return; }
     const d = downAt.current; downAt.current = null;
     const g = dragRef.current; dragRef.current = null;
     if (!d) return;
@@ -509,6 +536,20 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         if (wc.needsPoint || !wc.ops.length) { toast(wc.caption, { tone: 'warn' }); return; }
         const r = bus.apply(wc.ops, wc.caption);
         sayResult(r.caption, r.changed, 5200);
+        return;
+      }
+    }
+    // a built room answers walkthrough commands — a view mode, not
+    // an intent: stepping inside writes nothing to the world
+    if (before?.space?.shell && !before.generation) {
+      if (walkMode) {
+        if (/^(?:leave|exit|step out|back outside|back to orbit|come out)\b/i.test(text.trim())) {
+          leaveRoom(); sayResult('back to the orbit view', false, 3000); return;
+        }
+      } else if (/\b(?:walk\s+through|walk\s+(?:around\s+)?inside|walkthrough|step\s+inside|step\s+into|go\s+inside|be\s+inside|enter\s+(?:the\s+)?room)\b/i.test(text.trim())
+        && !/\b(?:door|window|opening|wall|edit|moved?|add|resize|widen|narrow|rehearse)\b/i.test(text)) {
+        enterRoom();
+        sayResult('inside — WASD walks · drag to look · Esc steps out', false, 4200);
         return;
       }
     }
@@ -765,6 +806,24 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
           <div className="glass modeswitch" role="tablist" aria-label="Build or Be">
             <button role="tab" aria-selected={!be} className={!be ? 'on' : ''} onClick={() => be && leaveWorld()}>Build</button>
             <button role="tab" aria-selected={be} className={be ? 'on' : ''} onClick={() => !be && enterWorld()}>Be</button>
+          </div>
+        )}
+
+        {/* Phase 5b — Orbit ↔ inside. A built room opens to a
+            first-person walkthrough through its door; view-only. */}
+        {!isWorld && world?.space?.shell && (
+          <div className="glass modeswitch" role="tablist" aria-label="Orbit the room or step inside">
+            <button role="tab" aria-selected={!walkMode} className={!walkMode ? 'on' : ''} onClick={() => walkMode && leaveRoom()}>Orbit</button>
+            <button role="tab" aria-selected={walkMode} className={walkMode ? 'on' : ''} onClick={() => !walkMode && enterRoom()}>Step inside</button>
+          </div>
+        )}
+        {walkMode && (
+          <div className="glass behud" role="status" aria-label="Inside the room">
+            <span className="behud-mode">inside</span>
+            <span className="behud-keys">WASD / arrows walk · Shift run · Space hop · drag to look (click locks the pointer) · scroll glides · Esc steps out</span>
+            <div className="behud-actions">
+              <Btn variant="primary" onClick={leaveRoom} aria="Step out of the room">Step out</Btn>
+            </div>
           </div>
         )}
         {be && (

@@ -1,0 +1,1054 @@
+{
+  "commit": "9d66767",
+  "date": "2026-12-09",
+  "quick": true,
+  "counts": {
+    "pass": 152,
+    "fail": 0,
+    "not_measurable": 2,
+    "not_run": 20,
+    "not_run_quota": 0
+  },
+  "taxonomy": [],
+  "checks": [
+    {
+      "suite": "understanding",
+      "id": "esp-1",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "esp-2",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "esp-3",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "esp-4",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "esp-5",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "ket-1",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "ket-2",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "ket-3",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "ket-4",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "ket-5",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "toa-1",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "toa-2",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "toa-3",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "toa-4",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "toa-5",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "ble-1",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "ble-2",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "ble-3",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "ble-4",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "ble-5",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "mix-1",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "mix-2",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "mix-3",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "mix-4",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "mix-5",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "gri-1",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "gri-2",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "gri-3",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "gri-4",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "gri-5",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "mot-1",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "mot-2",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "mot-3",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "mot-4",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "understanding",
+      "id": "mot-5",
+      "status": "pass",
+      "detail": "hard checks pass; judge skipped (--quick/--no-judge or no key)"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a#1 \"make it narrower\"",
+      "status": "pass",
+      "detail": "changed=[params.width_mm] readback=\"Narrower by 10%, now 275 mm\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a#1 \"make it narrower\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a#2 \"make the body walnut\"",
+      "status": "pass",
+      "detail": "changed=[part.body] readback=\"Walnut body\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a#2 \"make the body walnut\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a#3 \"brushed steel portafilter handle\"",
+      "status": "pass",
+      "detail": "changed=[part.portafilter_handle] readback=\"Brushed steel portafilter handle\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a#3 \"brushed steel portafilter handle\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a#4 \"a bit taller\"",
+      "status": "pass",
+      "detail": "changed=[params.height_mm] readback=\"Taller by 5%, now 399 mm\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a#4 \"a bit taller\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a#5 \"put it on a marble counter\"",
+      "status": "pass",
+      "detail": "no-op (already set) changed=[] readback=\"Surface: marble\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a#5 \"put it on a marble counter\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a#6 \"show the back\"",
+      "status": "pass",
+      "detail": "changed=[camera] readback=\"back view\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a#6 \"show the back\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a#7 \"keep the portafilter as it is\"",
+      "status": "pass",
+      "detail": "changed=[locks] readback=\"Locked portafilter\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a#7 \"keep the portafilter as it is\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a#8 \"make the portafilter black\"",
+      "status": "pass",
+      "detail": "expect rejected(locked) got=rejected readback=\"Not changed — portafilter is locked\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a#9 \"use round knobs\"",
+      "status": "pass",
+      "detail": "no-op (already set) changed=[] readback=\"knob: round\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a#9 \"use round knobs\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a#10 \"in a sunlit kitchen\"",
+      "status": "pass",
+      "detail": "changed=[setting.backdrop,setting.lighting] readback=\"Backdrop: sunlit kitchen; Lighting: bright daylight\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a#10 \"in a sunlit kitchen\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "hard",
+      "id": "reopen:seq-a",
+      "status": "pass"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-a:same-object-proxy",
+      "status": "pass",
+      "detail": "state proxy (template + stable part ids); judge proxy needs renders"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b#1 \"wider\"",
+      "status": "pass",
+      "detail": "changed=[params.width_mm] readback=\"Wider by 10%, now 231 mm\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b#1 \"wider\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b#2 \"give it a walnut handle\"",
+      "status": "pass",
+      "detail": "changed=[part.handle] readback=\"Walnut handle\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b#2 \"give it a walnut handle\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b#3 \"much taller\"",
+      "status": "pass",
+      "detail": "changed=[params.height_mm] readback=\"Taller by 25%, now 300 mm\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b#3 \"much taller\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b#4 \"make the lid polished chrome\"",
+      "status": "pass",
+      "detail": "changed=[part.lid] readback=\"Polished chrome lid\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b#4 \"make the lid polished chrome\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b#5 \"put it on an oak table\"",
+      "status": "pass",
+      "detail": "changed=[setting.surface] readback=\"Surface: oak\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b#5 \"put it on an oak table\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b#6 \"from above\"",
+      "status": "pass",
+      "detail": "changed=[camera] readback=\"top view\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b#6 \"from above\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b#7 \"undo\"",
+      "status": "pass",
+      "detail": "expect before:6 got=revert hash c1c68909 vs c1c68909"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b#8 \"a bit narrower\"",
+      "status": "pass",
+      "detail": "changed=[params.width_mm] readback=\"Narrower by 5%, now 219 mm\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b#8 \"a bit narrower\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b#9 \"glossy finish on the body\"",
+      "status": "pass",
+      "detail": "changed=[part.body] readback=\"Gloss body\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b#9 \"glossy finish on the body\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b#10 \"show it from the front\"",
+      "status": "pass",
+      "detail": "changed=[camera] readback=\"front view\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b#10 \"show it from the front\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "hard",
+      "id": "reopen:seq-b",
+      "status": "pass"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-b:same-object-proxy",
+      "status": "pass",
+      "detail": "state proxy (template + stable part ids); judge proxy needs renders"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c#1 \"make it a little longer\"",
+      "status": "pass",
+      "detail": "changed=[params.width_mm] readback=\"Wider by 5%, now 294 mm\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c#1 \"make it a little longer\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c#2 \"matte red body\"",
+      "status": "pass",
+      "detail": "changed=[part.body] readback=\"Red matte body\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c#2 \"matte red body\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c#3 \"black lever\"",
+      "status": "pass",
+      "detail": "changed=[part.lever] readback=\"Black lever\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c#3 \"black lever\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c#4 \"a bit shorter\"",
+      "status": "pass",
+      "detail": "changed=[params.height_mm] readback=\"Shorter by 5%, now 190 mm\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c#4 \"a bit shorter\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c#5 \"in a bright modern kitchen\"",
+      "status": "pass",
+      "detail": "changed=[setting.backdrop,setting.lighting] readback=\"Backdrop: modern kitchen; Lighting: bright daylight\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c#5 \"in a bright modern kitchen\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c#6 \"show the back\"",
+      "status": "pass",
+      "detail": "changed=[camera] readback=\"back view\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c#6 \"show the back\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c#7 \"use four slots\"",
+      "status": "pass",
+      "detail": "changed=[params.width_mm,variants.slots] readback=\"slots: 4; width 294 → 380 mm to fit\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c#7 \"use four slots\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c#8 \"chrome dial\"",
+      "status": "pass",
+      "detail": "changed=[part.dial] readback=\"Polished chrome dial\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c#8 \"chrome dial\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c#9 \"keep the body color\"",
+      "status": "pass",
+      "detail": "changed=[locks] readback=\"Locked body color\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c#9 \"keep the body color\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c#10 \"make it blue\"",
+      "status": "pass",
+      "detail": "expect rejected(locked) got=rejected readback=\"Not changed — body color is locked\""
+    },
+    {
+      "suite": "hard",
+      "id": "reopen:seq-c",
+      "status": "pass"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-c:same-object-proxy",
+      "status": "pass",
+      "detail": "state proxy (template + stable part ids); judge proxy needs renders"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d#1 \"make the bowl copper\"",
+      "status": "pass",
+      "detail": "changed=[part.bowl] readback=\"Copper bowl\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d#1 \"make the bowl copper\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d#2 \"a bit shorter\"",
+      "status": "pass",
+      "detail": "changed=[params.height_mm] readback=\"Shorter by 5%, now 342 mm\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d#2 \"a bit shorter\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d#3 \"make the body matte\"",
+      "status": "pass",
+      "detail": "changed=[part.base,part.column,part.head] readback=\"Matte body\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d#3 \"make the body matte\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d#4 \"on a walnut counter\"",
+      "status": "pass",
+      "detail": "changed=[setting.surface] readback=\"Surface: walnut\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d#4 \"on a walnut counter\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d#5 \"three-quarter view\"",
+      "status": "pass",
+      "detail": "no-op (already set) changed=[] readback=\"three-quarter view\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d#5 \"three-quarter view\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d#6 \"narrower\"",
+      "status": "pass",
+      "detail": "changed=[params.width_mm] readback=\"Narrower by 10%, now 243 mm\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d#6 \"narrower\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d#7 \"make the speed lever brass\"",
+      "status": "pass",
+      "detail": "changed=[part.speed_lever] readback=\"Brass speed lever\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d#7 \"make the speed lever brass\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d#8 \"go back to the glossy one\"",
+      "status": "pass",
+      "detail": "expect before:3 got=revert hash 5da4edfd vs 5da4edfd"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d#9 \"taller\"",
+      "status": "pass",
+      "detail": "changed=[params.height_mm] readback=\"Taller by 10%, now 376 mm\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d#9 \"taller\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d#10 \"show the back\"",
+      "status": "pass",
+      "detail": "changed=[camera] readback=\"back view\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d#10 \"show the back\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "hard",
+      "id": "reopen:seq-d",
+      "status": "pass"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-d:same-object-proxy",
+      "status": "pass",
+      "detail": "state proxy (template + stable part ids); judge proxy needs renders"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e#1 \"frosted glass hopper\"",
+      "status": "pass",
+      "detail": "changed=[part.hopper] readback=\"Frosted glass hopper\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e#1 \"frosted glass hopper\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e#2 \"wider\"",
+      "status": "pass",
+      "detail": "changed=[params.width_mm] readback=\"Wider by 10%, now 187 mm\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e#2 \"wider\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e#3 \"walnut base\"",
+      "status": "pass",
+      "detail": "changed=[part.base] readback=\"Walnut base\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e#3 \"walnut base\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e#4 \"a bit taller\"",
+      "status": "pass",
+      "detail": "changed=[params.height_mm] readback=\"Taller by 5%, now 357 mm\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e#4 \"a bit taller\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e#5 \"on a concrete counter\"",
+      "status": "pass",
+      "detail": "changed=[setting.surface] readback=\"Surface: concrete\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e#5 \"on a concrete counter\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e#6 \"from the side\"",
+      "status": "pass",
+      "detail": "changed=[camera] readback=\"side view\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e#6 \"from the side\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e#7 \"make the dial brass\"",
+      "status": "pass",
+      "detail": "changed=[part.dial] readback=\"Brass dial\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e#7 \"make the dial brass\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e#8 \"much narrower\"",
+      "status": "pass",
+      "detail": "changed=[params.width_mm] readback=\"Narrower by 25%, now 140 mm\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e#8 \"much narrower\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e#9 \"undo\"",
+      "status": "pass",
+      "detail": "expect before:8 got=revert hash 5651eb93 vs 5651eb93"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e#10 \"in soft morning light\"",
+      "status": "pass",
+      "detail": "changed=[setting.lighting] readback=\"Lighting: soft morning\""
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e#10 \"in soft morning light\":dna",
+      "status": "pass",
+      "detail": "dna intent fields stable"
+    },
+    {
+      "suite": "hard",
+      "id": "reopen:seq-e",
+      "status": "pass"
+    },
+    {
+      "suite": "identity",
+      "id": "seq-e:same-object-proxy",
+      "status": "pass",
+      "detail": "state proxy (template + stable part ids); judge proxy needs renders"
+    },
+    {
+      "suite": "directions",
+      "id": "dir-1",
+      "status": "pass",
+      "detail": "branches=3 distinct=3 lockedUnchanged=true lineage=true — Three directions: proportion: Taller by 21%, now 460 mm (clamped to the espresso machine's max); Narrower by 10%, now 306 mm · material: Walnut body · finish: Cream gloss body; visibly-different judge needs renders"
+    },
+    {
+      "suite": "directions",
+      "id": "dir-2",
+      "status": "pass",
+      "detail": "branches=3 distinct=3 lockedUnchanged=true lineage=true — Three directions: proportion: Taller by 25%, now 300 mm; Narrower by 10%, now 189 mm · material: Walnut body · finish: Black gloss body; visibly-different judge needs renders"
+    },
+    {
+      "suite": "directions",
+      "id": "dir-3",
+      "status": "pass",
+      "detail": "branches=3 distinct=3 lockedUnchanged=true lineage=true — Three directions: proportion: Taller by 17%, now 420 mm (clamped to the stand mixer's max); Narrower by 10%, now 243 mm · material: Walnut base · finish: Black gloss base; visibly-different judge needs renders"
+    },
+    {
+      "suite": "out_of_scope",
+      "id": "oos-1",
+      "status": "pass",
+      "detail": "readback=\"New espresso machine — not supported: bakes pizza (nearest: swap_part on a declared variant)\""
+    },
+    {
+      "suite": "out_of_scope",
+      "id": "oos-2",
+      "status": "pass",
+      "detail": "readback=\"New toaster — not supported: tv screen (nearest: swap_part on a declared variant)\""
+    },
+    {
+      "suite": "out_of_scope",
+      "id": "oos-3",
+      "status": "pass",
+      "detail": "expect=unsupported_with_nearest readback=\"Not supported: built-in milk fridge. Nearest: swap_part on a declared variant\""
+    },
+    {
+      "suite": "out_of_scope",
+      "id": "oos-4",
+      "status": "pass",
+      "detail": "expect=unsupported_with_nearest readback=\"Not supported: ice material. Nearest: frosted_glass\""
+    },
+    {
+      "suite": "out_of_scope",
+      "id": "oos-5",
+      "status": "pass",
+      "detail": "expect=clamped_with_readback readback=\"Wider by 26%, now 240 mm (clamped to the blender's max)\""
+    },
+    {
+      "suite": "realism",
+      "id": "rm-1",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rm-2",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rm-3",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rm-4",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rm-5",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rw-1",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rw-2",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rw-3",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rw-4",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rw-5",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rg-1",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rg-2",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rg-3",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rg-4",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rg-5",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rf-1",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rf-2",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rf-3",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rf-4",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "realism",
+      "id": "rf-5",
+      "status": "not_run",
+      "detail": "needs hero renders + judge — browser path, lands with render layer"
+    },
+    {
+      "suite": "speed",
+      "id": "edit_applied",
+      "status": "pass",
+      "detail": "state edit p95 5.96 ms over 50 edits (pure path)"
+    },
+    {
+      "suite": "speed",
+      "id": "view_updated",
+      "status": "pass",
+      "detail": "ideaToWorld + buildScene p95 23.73 ms over 50 edits"
+    },
+    {
+      "suite": "speed",
+      "id": "directions_p50",
+      "status": "pass",
+      "detail": "create → 4 directions + compile p50 11.1 ms"
+    },
+    {
+      "suite": "speed",
+      "id": "directions_p95",
+      "status": "pass",
+      "detail": "create → 4 directions + compile p95 49.3 ms"
+    },
+    {
+      "suite": "speed",
+      "id": "render_started",
+      "status": "not_measurable",
+      "detail": "client event — needs the render layer (Phase 4)"
+    },
+    {
+      "suite": "speed",
+      "id": "render_returned",
+      "status": "not_measurable",
+      "detail": "client event — needs the render layer (Phase 4)"
+    }
+  ]
+}

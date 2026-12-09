@@ -1262,6 +1262,10 @@ export class ImagineEngine {
         next.requirements = [...(next.requirements ?? []), t].slice(-8);
       this.trace('mutation', `applied ${worldOps.length} intent(s)${scope?.length ? ` (protected: ${scope.join('/')})` : ''}`);
       if (worldOps.some((i) => i.type === 'invite')) this.flashHint('They’re on the local list. Share a copy to show them; live collaboration isn’t connected.', 6500);
+      // spaces S1 — an approximation speaks its assumptions; a
+      // needs_input draft already asks via the clarify intent
+      if (worldOps.some((i) => i.type === 'imagine' && (i as { space?: unknown }).space) && next.space?.buildState === 'approximation')
+        this.flashHint(`approximation — ${next.space.buildNotes[0] ?? 'built with assumptions'}`, 8000);
       const changed = WORLD(next) !== WORLD(prev);
       if (worldOps.some((i) => i.type === 'materialize')) this.devOpen = true;
       const simGrew = (next.simulations?.length ?? 0) > (this.working.simulations?.length ?? 0);

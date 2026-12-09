@@ -1,0 +1,496 @@
+{
+  "generated": "2026-12-09T03:47:18.644Z",
+  "rows": [
+    {
+      "id": 1,
+      "category": "single-room",
+      "text": "A cozy reading room with a fireplace.",
+      "buildState": "approximation",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":2400,\"contrast\":0.55,\"density\":",
+      "problems": [],
+      "notes": [
+        "dropped 3 furnishing items for clearance — sofa — no clear spot (facing:fireplace); coffee-table — no sofa in front; rug — no clear spot (c)"
+      ],
+      "nodes": 5,
+      "room": {
+        "w": 4.3,
+        "d": 3.5,
+        "h": 2.7
+      },
+      "legacy": false
+    },
+    {
+      "id": 2,
+      "category": "single-room",
+      "text": "A speakeasy bar for 30 people.",
+      "buildState": "approximation",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":2200,\"contrast\":0.8,\"density\":0.6",
+      "problems": [],
+      "notes": [
+        "dropped 2 furnishing items for clearance — table — no clear spot (c); chair — no clear spot (around:table)"
+      ],
+      "nodes": 15,
+      "room": {
+        "w": 7.3,
+        "d": 4.7,
+        "h": 2.6
+      },
+      "legacy": false
+    },
+    {
+      "id": 3,
+      "category": "single-room",
+      "text": "A Scandinavian bedroom with morning light.",
+      "buildState": "approximation",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":5600,\"contrast\":0.2,\"density\":0.2",
+      "problems": [],
+      "notes": [
+        "dropped 2 furnishing items for clearance — potted-plant — no clear spot (corner); rug — no clear spot (front:bed)"
+      ],
+      "nodes": 5,
+      "room": {
+        "w": 4.3,
+        "d": 3.5,
+        "h": 2.6
+      },
+      "legacy": false
+    },
+    {
+      "id": 4,
+      "category": "single-room",
+      "text": "A chef's kitchen with an island.",
+      "buildState": "approximation",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4000,\"contrast\":0.35,\"density\":0.",
+      "problems": [],
+      "notes": [
+        "dropped 1 furnishing item for clearance — stool — no clear spot (along:island)"
+      ],
+      "nodes": 7,
+      "room": {
+        "w": 4.4,
+        "d": 3.2,
+        "h": 2.7
+      },
+      "legacy": false
+    },
+    {
+      "id": 5,
+      "category": "single-room",
+      "text": "A spa treatment room.",
+      "buildState": "approximation",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4000,\"contrast\":0.35,\"density\":0.",
+      "problems": [],
+      "notes": [
+        "dropped 4 furnishing items for clearance — nightstand — no clear spot (front:treatment-table); potted-plant — no clear spot (corner); potted-plant — no clear spot (corner); rug — no clear spot (c)"
+      ],
+      "nodes": 4,
+      "room": {
+        "w": 3.5,
+        "d": 3.4,
+        "h": 2.6
+      },
+      "legacy": false
+    },
+    {
+      "id": 6,
+      "category": "single-room",
+      "text": "A minimalist home office.",
+      "buildState": "approximation",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":3500,\"contrast\":0.35,\"density\":0.",
+      "problems": [],
+      "notes": [
+        "dropped 1 furnishing item for clearance — chair — no clear spot (front:desk)"
+      ],
+      "nodes": 4,
+      "room": {
+        "w": 3.3,
+        "d": 3,
+        "h": 2.6
+      },
+      "legacy": false
+    },
+    {
+      "id": 7,
+      "category": "single-room",
+      "text": "A 1970s conversation pit.",
+      "buildState": "approximation",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4000,\"contrast\":0.35,\"density\":0.",
+      "problems": [],
+      "notes": [
+        "dropped 2 furnishing items for clearance — sofa — no clear spot (facing:c); coffee-table — no clear spot (c)"
+      ],
+      "nodes": 5,
+      "room": {
+        "w": 4.6,
+        "d": 3.9,
+        "h": 3
+      },
+      "legacy": false
+    },
+    {
+      "id": 8,
+      "category": "single-room",
+      "text": "A Kyoto tea room.",
+      "buildState": "approximation",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":3500,\"contrast\":0.35,\"density\":0.",
+      "problems": [],
+      "notes": [
+        "dropped 8 furnishing items for clearance — tatami — no clear spot (floor); tatami — no clear spot (floor); tatami — no clear spot (floor); tatami — no clear spot (floor); cushion — no clear spot (around:low-table); cushion — no clear spot (around:low-table); potted-plant — no clear spot (corner); shelf — no clear spot (n)"
+      ],
+      "nodes": 2,
+      "room": {
+        "w": 3.3,
+        "d": 3,
+        "h": 2.4
+      },
+      "legacy": false
+    },
+    {
+      "id": 9,
+      "category": "single-room",
+      "text": "A luxury hotel bathroom with a soaking tub.",
+      "buildState": "approximation",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":3000,\"contrast\":0.5,\"density\":0.4",
+      "problems": [],
+      "notes": [
+        "dropped 1 furnishing item for clearance — bathtub — no clear spot (e)"
+      ],
+      "nodes": 5,
+      "room": {
+        "w": 3.3,
+        "d": 3,
+        "h": 2.8
+      },
+      "legacy": false
+    },
+    {
+      "id": 10,
+      "category": "single-room",
+      "text": "A record shop.",
+      "buildState": "approximation",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4000,\"contrast\":0.35,\"density\":0.",
+      "problems": [],
+      "notes": [
+        "dropped 4 furnishing items for clearance — shelf — no clear spot (rows); shelf — no clear spot (rows); table — no clear spot (c); table — no clear spot (c)"
+      ],
+      "nodes": 8,
+      "room": {
+        "w": 6.8,
+        "d": 4.1,
+        "h": 3
+      },
+      "legacy": false
+    },
+    {
+      "id": 11,
+      "category": "vibe-only",
+      "text": "Moody, warm, expensive.",
+      "buildState": "approximation",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":2200,\"contrast\":0.8,\"density\":0.6",
+      "problems": [],
+      "notes": [
+        "no room type named — built as a lounge-scale room on the stated vibe"
+      ],
+      "nodes": 5,
+      "room": {
+        "w": 4.3,
+        "d": 3.7,
+        "h": 2.8
+      },
+      "legacy": false
+    },
+    {
+      "id": 12,
+      "category": "vibe-only",
+      "text": "Bright, calm, coastal.",
+      "buildState": "approximation",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":5600,\"contrast\":0.2,\"density\":0.2",
+      "problems": [],
+      "notes": [
+        "no room type named — built as a lounge-scale room on the stated vibe",
+        "dropped 1 furnishing item for clearance — floor-lamp — no clear spot (corner)"
+      ],
+      "nodes": 4,
+      "room": {
+        "w": 4.5,
+        "d": 3.6,
+        "h": 2.7
+      },
+      "legacy": false
+    },
+    {
+      "id": 13,
+      "category": "vibe-only",
+      "text": "Brutalist but soft.",
+      "buildState": "approximation",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4250,\"contrast\":0.3,\"density\":0.4",
+      "problems": [],
+      "notes": [
+        "no room type named — built as a lounge-scale room on the stated vibe",
+        "dropped 1 furnishing item for clearance — bookshelf — no clear spot (n)"
+      ],
+      "nodes": 4,
+      "room": {
+        "w": 4.5,
+        "d": 3.6,
+        "h": 2.7
+      },
+      "legacy": false
+    },
+    {
+      "id": 14,
+      "category": "vibe-only",
+      "text": "Like a ski lodge at midnight.",
+      "buildState": "approximation",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":2300,\"contrast\":0.675,\"density\"",
+      "problems": [],
+      "notes": [
+        "no room type named — built as a lounge-scale room on the stated vibe",
+        "dropped 1 furnishing item for clearance — coffee-table — no clear spot (c)"
+      ],
+      "nodes": 4,
+      "room": {
+        "w": 4.3,
+        "d": 3.7,
+        "h": 2.7
+      },
+      "legacy": false
+    },
+    {
+      "id": 15,
+      "category": "vibe-only",
+      "text": "Japandi with a little speakeasy.",
+      "buildState": "approximation",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":2850,\"contrast\":0.575,\"density\":0",
+      "problems": [],
+      "notes": [
+        "no room type named — built as a lounge-scale room on the stated vibe",
+        "dropped 1 furnishing item for clearance — sofa — no clear spot (w)"
+      ],
+      "nodes": 4,
+      "room": {
+        "w": 4.4,
+        "d": 3.6,
+        "h": 2.8
+      },
+      "legacy": false
+    },
+    {
+      "id": 16,
+      "category": "multi-room",
+      "text": "A two-bedroom apartment with an open kitchen.",
+      "buildState": "needs_input",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4000,\"contrast\":0.35,\"density\":0.",
+      "problems": [],
+      "notes": [
+        "multi-room solving is S4 — this ask names \"two-bedroom\"; the single-room builder holds"
+      ],
+      "nodes": 1,
+      "legacy": false
+    },
+    {
+      "id": 17,
+      "category": "multi-room",
+      "text": "A boutique hotel lobby with a bar and a library.",
+      "buildState": "approximation",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4000,\"contrast\":0.35,\"density\":0.",
+      "problems": [],
+      "notes": [
+        "dropped 1 furnishing item for clearance — sofa — no clear spot (facing:c)"
+      ],
+      "nodes": 10,
+      "room": {
+        "w": 7.8,
+        "d": 4.9,
+        "h": 3.6
+      },
+      "legacy": false
+    },
+    {
+      "id": 18,
+      "category": "multi-room",
+      "text": "A café with a back patio.",
+      "buildState": "approximation",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4000,\"contrast\":0.35,\"density\":0.",
+      "problems": [],
+      "notes": [
+        "dropped 4 furnishing items for clearance — table — no clear spot (c); table — no clear spot (c); chair — no clear spot (around:table); chair — no clear spot (around:table)",
+        "patio — a second space; only the room was built"
+      ],
+      "nodes": 12,
+      "room": {
+        "w": 6.9,
+        "d": 4.9,
+        "h": 2.9
+      },
+      "legacy": false
+    },
+    {
+      "id": 19,
+      "category": "multi-room",
+      "text": "A mountain cabin with a loft.",
+      "buildState": "approximation",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":2400,\"contrast\":0.55,\"density\":",
+      "problems": [],
+      "notes": [
+        "dropped 2 furnishing items for clearance — sofa — no clear spot (facing:fireplace); shelf — no clear spot (n)",
+        "loft — a second space; only the room was built"
+      ],
+      "nodes": 5,
+      "room": {
+        "w": 4.6,
+        "d": 3.9,
+        "h": 2.6
+      },
+      "legacy": false
+    },
+    {
+      "id": 20,
+      "category": "multi-room",
+      "text": "A gallery with three connected rooms.",
+      "buildState": "needs_input",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4000,\"contrast\":0.35,\"density\":0.",
+      "problems": [],
+      "notes": [
+        "multi-room solving is S4 — this ask names \"connected rooms\"; the single-room builder holds"
+      ],
+      "nodes": 0,
+      "legacy": false
+    },
+    {
+      "id": 21,
+      "category": "multi-room",
+      "text": "A small restaurant with an open kitchen.",
+      "buildState": "approximation",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4000,\"contrast\":0.35,\"density\":0.",
+      "problems": [],
+      "notes": [
+        "dropped 3 furnishing items for clearance — table — no clear spot (c); chair — no clear spot (around:table); chair — no clear spot (around:table)"
+      ],
+      "nodes": 14,
+      "room": {
+        "w": 7,
+        "d": 4.9,
+        "h": 2.9
+      },
+      "legacy": false
+    },
+    {
+      "id": 22,
+      "category": "multi-room",
+      "text": "A glass house on a cliff, facing east.",
+      "buildState": "needs_input",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4000,\"contrast\":0.35,\"density\":0.",
+      "problems": [],
+      "notes": [
+        "multi-room solving is S4 — this ask names \"house\"; the single-room builder holds"
+      ],
+      "nodes": 0,
+      "legacy": false
+    },
+    {
+      "id": 23,
+      "category": "multi-room",
+      "text": "A ski lodge with a lobby, a bar and ten rooms.",
+      "buildState": "needs_input",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4000,\"contrast\":0.35,\"density\":0.",
+      "problems": [],
+      "notes": [
+        "multi-room solving is S4 — this ask names \"ten rooms\"; the single-room builder holds"
+      ],
+      "nodes": 0,
+      "legacy": false
+    },
+    {
+      "id": 24,
+      "category": "worlds",
+      "text": "A mountain village at night in the snow.",
+      "buildState": "needs_input",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4000,\"contrast\":0.35,\"density\":0.",
+      "problems": [],
+      "notes": [
+        "world generation is S6 — a village is beyond the single-room builder"
+      ],
+      "nodes": 0,
+      "legacy": false
+    },
+    {
+      "id": 25,
+      "category": "worlds",
+      "text": "A desert oasis town.",
+      "buildState": "needs_input",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4000,\"contrast\":0.35,\"density\":0.",
+      "problems": [],
+      "notes": [
+        "world generation is S6 — a oasis is beyond the single-room builder"
+      ],
+      "nodes": 0,
+      "legacy": false
+    },
+    {
+      "id": 26,
+      "category": "worlds",
+      "text": "A floating archipelago at sunrise.",
+      "buildState": "needs_input",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4000,\"contrast\":0.35,\"density\":0.",
+      "problems": [],
+      "notes": [
+        "world generation is S6 — a archipelago is beyond the single-room builder"
+      ],
+      "nodes": 0,
+      "legacy": false
+    },
+    {
+      "id": 27,
+      "category": "worlds",
+      "text": "A coastal town on cliffs.",
+      "buildState": "needs_input",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":5600,\"contrast\":0.2,\"density\":0.2",
+      "problems": [],
+      "notes": [
+        "world generation is S6 — a coastal town is beyond the single-room builder"
+      ],
+      "nodes": 0,
+      "legacy": false
+    },
+    {
+      "id": 28,
+      "category": "worlds",
+      "text": "A forest with a hidden tea house.",
+      "buildState": "needs_input",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4000,\"contrast\":0.35,\"density\":0.",
+      "problems": [],
+      "notes": [
+        "world generation is S6 — a forest is beyond the single-room builder"
+      ],
+      "nodes": 0,
+      "legacy": false
+    },
+    {
+      "id": 29,
+      "category": "worlds",
+      "text": "A future city with gardens on every roof.",
+      "buildState": "needs_input",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4000,\"contrast\":0.35,\"density\":0.",
+      "problems": [],
+      "notes": [
+        "world generation is S6 — a city is beyond the single-room builder"
+      ],
+      "nodes": 0,
+      "legacy": false
+    },
+    {
+      "id": 30,
+      "category": "worlds",
+      "text": "Telluride's box canyon with a new hotel on the ridge.",
+      "buildState": "needs_input",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4000,\"contrast\":0.35,\"density\":0.",
+      "problems": [],
+      "notes": [
+        "world generation is S6 — a canyon is beyond the single-room builder"
+      ],
+      "nodes": 2,
+      "legacy": false
+    }
+  ]
+}

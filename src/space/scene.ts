@@ -15,6 +15,7 @@ import { isRocketAssembly, isMarbleAssembly } from './strategy';
 import { marbleSurface, marbleLift, MARBLE_SNAP } from '../construct/marbleAssembly';
 import { formTransforms, formBounds, scaleOf, heightOf, widthOf } from '../core/formLayout';
 import { migrateWorld } from '../core/migrate';
+import { buildSpaceScene } from './spaces';
 
 // ── the spec the renderer instantiates ───────────────────────
 export interface MaterialSpec {
@@ -89,7 +90,20 @@ export interface SceneSpec {
   room?: {                       // spatial view: enclosing architecture
     width: number; depth: number; height: number;
     wallMaterial: MaterialSpec; floorMaterial: MaterialSpec;
+    ceilingMaterial?: MaterialSpec;
+    /** generated shells (spaces.md S1) — absent on the legacy sample
+        room, which is only emitted when the user explicitly asks for it */
+    thickness?: number;
+    ceiling?: 'flat' | 'beamed' | 'vaulted' | 'coffered';
+    openCeiling?: boolean;       // aerial shots look inside
+    openings?: {
+      kind: 'door' | 'window'; wall: 'north' | 'south' | 'east' | 'west';
+      center: number; width: number; height: number; sill: number;
+      glazed?: boolean;
+    }[];
   };
+  /** honest build log from a generated space (approximation notes) */
+  buildNotes?: string[];
   ground: Ground;
   lights: LightSpec[];
   camera: { position: [number, number, number]; target: [number, number, number]; fov: number };
@@ -143,12 +157,12 @@ const MATERIALS: [RegExp, Partial<MaterialSpec>][] = [
   [/\bcopper|brass|bronze\b/, { color: '#a8734a', metalness: 0.85, roughness: 0.35 }],
 ];
 
-function colorOf(words: string[]): string | null {
+export function colorOf(words: string[]): string | null {
   for (const w of words) for (const [re, hex] of COLORS) if (re.test(w)) return hex;
   return null;
 }
 
-function materialOf(words: string[], fallback: MaterialSpec): MaterialSpec {
+export function materialOf(words: string[], fallback: MaterialSpec): MaterialSpec {
   const m: MaterialSpec = { ...fallback };
   for (const w of words) for (const [re, patch] of MATERIALS) if (re.test(w)) Object.assign(m, patch);
   const c = colorOf([...words].reverse()); if (c) m.color = c;
@@ -452,7 +466,7 @@ function rocketParts(mat: MaterialSpec): Part[] {
   return parts;
 }
 
-function shapePartsFor(o: WorldObject, mat: MaterialSpec, w?: WorldState): Part[] {
+export function shapePartsFor(o: WorldObject, mat: MaterialSpec, w?: WorldState): Part[] {
   const n = o.name.toLowerCase();
   if (/rocket|missile|launch(?:er| vehicle)|spacecraft|sounding/.test(n)) return rocketParts(mat);
   // named rocket components
@@ -978,23 +992,29 @@ export function buildScene(w: WorldState): SceneSpec {
     return { nodes, ground, lights: lightsFor(mood, false, allWords), camera: cameraFor(w, 1), ambient: mood === 'night' ? 0.2 : 0.45, mood, sky: skyFor(w, ground, mood) };
   }
 
-  // spatial subject — a room the objects live inside
+  // spatial subject — a room the objects live inside.
+  // spaces.md S1: a validated SpaceSpec builds a REAL room (shell
+  // with openings + solved furnishing). The literal 6×6×3.2m box is
+  // emitted only when the person explicitly asks for the legacy
+  // sample room — never as a silent fallback (§10 rule 1).
+  const built = buildSpaceScene(w, allWords);
+  const space = w.space;
+  const legacyRoom = !built && /(?:legacy|sample|demo)\s+room|the\s+(?:sample|demo)\s+room/.test((w.subject ?? '').toLowerCase());
   const roomScale = w.descriptors.some((d) => /tiny|small|little|intimate/.test(d)) ? 0.8 : 1;
-  const wallMat = materialOf(allWords, { color: '#d8cfbf', roughness: 0.85 });
-  const floorMat = materialOf(allWords.filter((x) => /wood|marble|concrete|tile/.test(x)), { color: '#6b5138', roughness: 0.6 });
-  wallMat.texture ??= 'plaster';
-  floorMat.texture ??= 'wood';
+  const W = built?.room.width ?? 6 * roomScale;
+  const D = built?.room.depth ?? 6 * roomScale;
   const objs = w.objects;
   objs.forEach((o, i) => {
     const ow = [o.name, ...o.descriptors, o.material ?? ''];
     const mat = materialOf(ow, materialOf(allWords, { color: '#8a7360', roughness: 0.6 }));
     const col = (i % 3) - 1, row = Math.floor(i / 3);
-    const base: [number, number, number] = [col * 1.5, 0, row * -1.4];
+    const base: [number, number, number] = [col * Math.min(1.5, W * 0.25), 0, row * Math.min(-1.4, -D * 0.22)];
     nodes.push({ id: o.id, name: o.name, parts: shapePartsFor(o, mat, w), position: withOffset(o, positionOf(o, base)), rotationY: (/bar|counter/.test(o.name) ? 0 : 0.2 * (i % 2 ? 1 : -1)) + (o.rotateY ?? 0), scale: sizeOf(o, ow), heightScale: heightOf(ow), widthScale: widthOf(ow) });
   });
+  if (built) nodes.push(...built.nodes);
   // world knowledge furnishes what the user hasn't named yet —
   // a restaurant isn't an empty room while it's still being imagined
-  for (const f of furnishRoom(w, roomScale)) nodes.push(f);
+  else if (!space) for (const f of furnishRoom(w, roomScale)) nodes.push(f);
   w.characters.forEach((c, i) => nodes.push({
     id: c.id, name: c.name,
     parts: [{ shape: 'capsule', radius: 0.22, height: 1.1, material: materialOf(c.descriptors, { color: '#5a5248', roughness: 0.8 }), castShadow: true, name: c.name }],
@@ -1003,9 +1023,24 @@ export function buildScene(w: WorldState): SceneSpec {
   applyAttachments(nodes, objs, w.subjectId);
   applyLabels(nodes, w);
   applyStacking(nodes, objs);
+  if (built) {
+    return {
+      nodes, room: built.room, buildNotes: built.notes.length ? built.notes : undefined,
+      ground: 'room',
+      lights: built.lights,
+      camera: built.camera,
+      ambient: built.ambient,
+      mood,
+      sky: skyFor(w, 'room', mood),
+    };
+  }
+  const wallMat = materialOf(allWords, { color: '#d8cfbf', roughness: 0.85 });
+  const floorMat = materialOf(allWords.filter((x) => /wood|marble|concrete|tile/.test(x)), { color: '#6b5138', roughness: 0.6 });
+  wallMat.texture ??= 'plaster';
+  floorMat.texture ??= 'wood';
   return {
     nodes,
-    room: { width: 6 * roomScale, depth: 6 * roomScale, height: 3.2 * roomScale, wallMaterial: wallMat, floorMaterial: floorMat },
+    room: legacyRoom ? { width: 6 * roomScale, depth: 6 * roomScale, height: 3.2 * roomScale, wallMaterial: wallMat, floorMaterial: floorMat } : undefined,
     ground: 'room',
     lights: lightsFor(mood, interior, allWords),
     camera: cameraFor(w, roomScale),

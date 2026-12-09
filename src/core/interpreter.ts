@@ -13,6 +13,7 @@ import { rocketScope } from '../construct/rocketAssembly';
 import { domainFor } from '../construct/domains';
 import { resolveObject } from './references';
 import { isMetric } from './formLayout';
+import { spaceDraftFromText } from './spaceSpec';
 
 const PERSPECTIVES: Record<string, Perspective> = {
   observer: 'observer', owner: 'owner', founder: 'owner',
@@ -133,12 +134,13 @@ function extractLocation(part: string): string | null {
   return loc.replace(/\bthe\b/g,'the').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-function extractObjects(part: string, intents: Intent[]) {
+function extractObjects(part: string, intents: Intent[], skip?: RegExp) {
   const objs = part.match(OBJECT_WORDS) ?? [];
   const mats = part.match(MATERIALS) ?? [];
   const descriptors = part.match(/\b(long|short|tall|small|large|big|round|square|wooden|marble|brass|leather|velvet|stone|glass|open|hidden|antique|modern|minimal|white|black|red|blue|green|silver|gold|golden|pink|purple|orange|yellow|brown|grey|gray|cream|ivory|navy|teal|maroon|beige|charcoal|amber|copper|bronze|crimson|scarlet|violet)\b/g) ?? [];
   for (const o of new Set(objs)) {
     const name = o.replace(/s$/, (s) => (o === 'blinds' || o === 'stairs' || o === 'glass' || o === 'lens' ? s : ''));
+    if (skip?.test(name)) continue;
     intents.push({
       type: 'add-object',
       object: { kind: 'object', name, descriptors, material: mats[0] },
@@ -1095,6 +1097,29 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   if (/\b(inside|interior|go inside|the inside)\b/.test(t)) { intents.push({ type: 'set-interior', interior: true }); caption ??= 'moved inside'; }
   if (/\b(outside|exterior|facade|façade|street view|from the street)\b/.test(t)) { intents.push({ type: 'set-interior', interior: false }); caption ??= 'moved outside'; }
 
+  // ── spaces — an architecture ask becomes a SpaceDraft riding the
+  // imagine intent; applyIntents validates it into a SpaceSpec (or an
+  // honest needs_input record) instead of the collapsed subject kinds
+  // that used to land every room on the same 6×6×3.2m box. Runs ahead
+  // of story beats, the generic subject path and the object harvest:
+  // furnishing nouns are program, not entities.
+  let spaceClaimed = false;
+  {
+    const draft = spaceDraftFromText(t, { hasSubject: ctx.hasSubject });
+    if (draft) {
+      const prevIdx = intents.findIndex((i) => i.type === 'imagine' && (i as { space?: unknown }).space);
+      const vibeOnly = !draft.roomLabel;
+      if (prevIdx < 0 || !vibeOnly) {
+        if (prevIdx >= 0) intents.splice(prevIdx, 1); // a later clause re-imagines the space
+        intents.push({ type: 'imagine', subject: draft.label, kind: draft.kind, space: draft });
+        if (draft.question) intents.push({ type: 'clarify', question: draft.question });
+        if (draft.era) intents.push({ type: 'set-era', era: draft.era });
+        caption ??= draft.label;
+        spaceClaimed = true;
+      }
+    }
+  }
+
   // ── future / scenario ───────────────────────────────────
   const fut = match(t, /(\w+\s+years? from now|in (\w+) years?|next year|someday|ten years from now|five years from now)/);
   const assume = match(t, /\bif\s+(.+?)(?:\bwhat|show|,|$)/) ?? match(t, /\bassuming\s+(.+)/);
@@ -1111,7 +1136,8 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     caption = facetM ? `possible future — ${facetM[1]}` : 'possible future';
   } else if (facetM && /\b(show me|see|look at|inside|inside of)\b/.test(t)) {
     // look at a facet of the current world ("show me the kitchen")
-    intents.push(ctx.hasSubject ? { type: 'set-representation', kind: 'scene', facet: facetM[1] } : { type: 'imagine', subject: facetM[1], kind: 'scene' });
+    if (ctx.hasSubject) intents.push({ type: 'set-representation', kind: 'scene', facet: facetM[1] });
+    else if (!spaceClaimed) intents.push({ type: 'imagine', subject: facetM[1], kind: 'scene' });
     caption ??= facetM[1];
   }
 
@@ -1154,7 +1180,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   // ── new subject ─────────────────────────────────────────
   if (/\b(imagining|imagine|pictur|i want|open|thinking (?:of|about)|dreaming of|show me|i have an idea|idea for|idea is|concept for|invent|build me|create|design)\b/.test(t)) {
     const s = extractSubject(t);
-    if (s && !(ctx.hasSubject && (futureSignal || facetM))) {
+    if (s && !spaceClaimed && !(ctx.hasSubject && (futureSignal || facetM))) {
       intents.push({ type: 'imagine', subject: s.subject, kind: s.kind, mode: mode ?? undefined });
       caption ??= s.subject;
     }
@@ -1224,8 +1250,13 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     && !/\b(is|are|was|were|be|been|looks?|feels?|should|could|would|will|make|makes|put|move|go|goes|show|see|want|need|like|love|hate|run|open|close|change|imagine|what|how|why)\b/.test(t);
   if (/\b(add|there'?s|there is|there are|with|has|have|put|place|include|filled with|full of|sitting|standing)\b/.test(t)
     || bareNoun
-    || (objWords && (COLOR_RE.test(t) || /^[a-z]+ (bottle|cap|lid|label|liquid)$/.test(t.trim()))))
+    || (objWords && (COLOR_RE.test(t) || /^[a-z]+ (bottle|cap|lid|label|liquid)$/.test(t.trim())))) {
+    // furnishing nouns in a space ask are ALSO real entities — "with a
+    // fireplace" names one: the spec records it as program AND the
+    // object list gets it, so referents/resizes keep working; the scene
+    // builder's named-wins rule drops the duplicate placement
     extractObjects(t, intents);
+  }
   // a comparative riff on a named thing is a mutation — "longer bar"
   const compNoun = match(t, /^(\w+er)\s+(?:the\s+|a\s+)?(\w+?)s?$/);
   if (compNoun && objWords?.includes(compNoun[2])) intents.push({ type: 'modify-entity', match: compNoun[2], attribute: compNoun[1] });

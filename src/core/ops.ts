@@ -206,10 +206,13 @@ export function diffWorlds(a: WorldState, b: WorldState): DiffEntry[] {
     out.push({ field: 'world.weather', before: a.weather, after: b.weather });
   // avatar/spawn/reality are canonical state too — the bus drops ops
   // whose diff is empty, so these must be visible
-  for (const f of ['avatar', 'spawn', 'reality', 'placements', 'challenge', 'grounding'] as const) {
+  for (const f of ['avatar', 'spawn', 'reality', 'placements', 'challenge', 'grounding', 'space'] as const) {
     if (JSON.stringify(a[f] ?? null) !== JSON.stringify(b[f] ?? null))
       out.push({ field: `world.${f}`, before: a[f] ? 'set' : null, after: b[f] ? 'set' : null });
   }
+  // the space build state is the honest headline, not just 'set'
+  if (a.space?.buildState !== b.space?.buildState)
+    out.push({ field: 'space.buildState', before: a.space?.buildState ?? null, after: b.space?.buildState ?? null });
   return out;
 }
 

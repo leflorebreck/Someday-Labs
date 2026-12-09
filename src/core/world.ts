@@ -21,6 +21,7 @@ import { compareSims } from '../sim/compare';
 import { canonicalJSON } from './hash';
 import { hashString } from './prng';
 import { migrateWorld } from './migrate';
+import { validateSpace } from './spaceSpec';
 import { resolveObject } from './references';
 import { isMetric, formTransforms, spatialProblems } from './formLayout';
 import { groundingProblem, groundedObjects, verifyGrounding } from './grounding';
@@ -294,7 +295,10 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
       case 'imagine': {
         if (w.subject && w.subject !== i.subject) {
           const { seed, entitySequence, participants } = w;
-          Object.assign(w, emptyWorld(seed), { subjectId: undefined, entitySequence, participants, development: undefined, product: undefined, facet: undefined, direction: undefined, perspective: undefined, experience: undefined, grounding: undefined });
+          // RC-6 — a generated world survives a subject swap: the
+          // world-engine sections are the setting, not the subject
+          const worldSections = { generation: w.generation, deltas: w.deltas, laws: w.laws, time: w.time, weather: w.weather, spawn: w.spawn, avatar: w.avatar, reality: w.reality, placements: w.placements, challenge: w.challenge };
+          Object.assign(w, emptyWorld(seed), { subjectId: undefined, entitySequence, participants, development: undefined, product: undefined, facet: undefined, direction: undefined, perspective: undefined, experience: undefined, grounding: undefined, space: undefined }, worldSections);
         }
         if (!w.subjectId || w.subject !== i.subject) w.subjectId = entityId(w, 'subject');
         w.subject = i.subject;
@@ -306,6 +310,9 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         w.facet = undefined;
         if (i.mode && i.mode !== 'open') w.mode = i.mode;
         else if (w.mode === 'open') w.mode = i.kind === 'business' ? 'business' : 'idea';
+        // a space ask validates into a SpaceSpec — or an honest
+        // needs_input record; never a silent fallback (spaces.md §10)
+        if (i.space) w.space = validateSpace(i.space, w.seed);
         push(w.narrative.timeline, i.subject);
         break;
       }

@@ -50,6 +50,9 @@ export function accuracyLabel(w: ImaginationState): AccuracyLabel | null {
   // objects emitted by a grounded build carry their spec keys; construct
   // assemblies carry components — both are 'assumed dims, real structure'
   if (w.objects.some((o) => o.groundingKeys?.length || o.kind === 'component')) return 'grounded';
+  // a validated SpaceSpec with solved furnishing is 'typical/assumed
+  // dims, real structure' — grounded; an unbuilt record stays a sketch
+  if (w.space) return w.space.buildState === 'built' || w.space.buildState === 'approximation' ? 'grounded' : 'sketch';
   if (w.subject || w.objects.length || w.generation) return 'sketch';
   return null;
 }

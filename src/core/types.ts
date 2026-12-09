@@ -398,6 +398,9 @@ export interface ImaginationState {
   placements?: Record<string, { x: number; z: number; yaw?: number }>;
   /** a declared goal ("reach 30 km") evaluated against recorded runs */
   challenge?: import('./worldmodel').WorldChallenge;
+  /** a validated space program — the room the subject IS (spaces.md S1).
+      Plain JSON, hashed, migrated; absent on non-space ideas. */
+  space?: import('./spaceSpec').SpaceSpec;
 }
 
 /** @deprecated canonical name is ImaginationState */
@@ -419,7 +422,7 @@ export interface OptGoal {
 export type Intent =
   | { type: 'set-grounding'; grounding: import('./grounding').Grounding }
   | { type: 'build-grounded' }
-  | { type: 'imagine'; subject: string; kind: SubjectKind; mode?: Mode }
+  | { type: 'imagine'; subject: string; kind: SubjectKind; mode?: Mode; space?: import('./spaceSpec').SpaceDraft }
   | { type: 'describe'; descriptors: string[] }
   | { type: 'refine'; adds?: string[]; removes?: string[]; lighting?: string; scale?: 'smaller' | 'larger' | 'intimate' | 'grand' }  // taste: "warmer" / "less gold" / "too busy"
   | { type: 'set-location'; location: string }

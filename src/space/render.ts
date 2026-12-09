@@ -391,11 +391,95 @@ function cycloramaGeometry(T: THREE, size = 44, knee = -4, radius = 8) {
   return geo;
 }
 
+// a generated room shell (spaces.md S1) — walls are real boxes with
+// thickness, segmented around doors and windows; the legacy sample
+// room keeps its four planes and is only emitted on explicit request
+type RoomSpec = NonNullable<SceneSpec['room']>;
+function buildGeneratedRoom(T: THREE, r: RoomSpec, scene: InstanceType<THREE['Scene']>) {
+  const mat = (m: MaterialSpec, rep?: number) => makeMaterial(T, m, rep);
+  const W = r.width, D = r.depth, H = r.height, th = r.thickness ?? 0.15;
+  const wallMat = mat(r.wallMaterial, 2);
+  const trimMat = mat({ color: '#8a8178', roughness: 0.6 });
+  const add = (w: number, h: number, d: number, x: number, y: number, z: number, m = wallMat, receive = true) => {
+    const mesh = new T.Mesh(new T.BoxGeometry(w, h, d), m);
+    mesh.position.set(x, y, z); mesh.receiveShadow = receive; mesh.castShadow = true;
+    scene.add(mesh); return mesh;
+  };
+  // floor slab + ceiling slab
+  const floor = add(W + th * 2, 0.1, D + th * 2, 0, -0.04, 0, mat(r.floorMaterial, 3));
+  floor.castShadow = false;
+  if (!r.openCeiling && r.ceiling !== 'vaulted')
+    add(W + th * 2, 0.1, D + th * 2, 0, H + 0.04, 0, mat(r.ceilingMaterial ?? { ...r.wallMaterial, color: '#3a3530', texture: 'plaster' }));
+  if (r.ceiling === 'beamed') {
+    const n = Math.max(2, Math.round(W / 1.2));
+    for (let i = 0; i < n; i++)
+      add(0.14, 0.2, D, -W / 2 + (i + 0.5) * (W / n), H - 0.15, 0, trimMat, false);
+  }
+  // wall segments — each wall runs along its local u axis; openings
+  // split it into left/right fills + sill + header
+  const walls: { side: string; len: number; origin: [number, number]; dir: [number, number]; out: [number, number] }[] = [
+    { side: 'north', len: W, origin: [-W / 2, -D / 2], dir: [1, 0], out: [0, -1] },
+    { side: 'south', len: W, origin: [-W / 2, D / 2], dir: [1, 0], out: [0, 1] },
+    { side: 'west', len: D, origin: [-W / 2, -D / 2], dir: [0, 1], out: [-1, 0] },
+    { side: 'east', len: D, origin: [W / 2, -D / 2], dir: [0, 1], out: [1, 0] },
+  ];
+  for (const wl of walls) {
+    const ops = (r.openings ?? []).filter((o) => o.wall === wl.side).sort((a, b) => a.center - b.center);
+    const at = (u: number, y: number): [number, number, number] => [wl.origin[0] + wl.dir[0] * u + wl.out[0] * th / 2, y, wl.origin[1] + wl.dir[1] * u + wl.out[1] * th / 2];
+    const box = (u0: number, u1: number, y0: number, y1: number, m = wallMat) => {
+      if (u1 - u0 < 0.01 || y1 - y0 < 0.01) return;
+      const [cx, cy, cz] = at((u0 + u1) / 2, (y0 + y1) / 2);
+      const along = wl.dir[0] !== 0;
+      add(along ? u1 - u0 : th, y1 - y0, along ? th : u1 - u0, cx, cy, cz, m);
+    };
+    let u = 0;
+    for (const o of ops) {
+      const o0 = o.center - o.width / 2, o1 = o.center + o.width / 2;
+      box(u, o0, 0, H);                                    // fill before the opening
+      box(o0, o1, o.sill + o.height, H);                   // header
+      if (o.sill > 0.01) box(o0, o1, 0, o.sill);           // sill fill
+      // glazing + frame + leaf
+      if (o.glazed) {
+        const [cx, cy, cz] = at(o.center, o.sill + o.height / 2);
+        const along = wl.dir[0] !== 0;
+        const pane = new T.Mesh(new T.BoxGeometry(along ? o.width : 0.02, o.height, along ? 0.02 : o.width),
+          mat({ color: '#cfd8dc', transmission: 0.6, opacity: 0.3, roughness: 0.08 }));
+        pane.position.set(cx, cy, cz); scene.add(pane);
+        add(along ? o.width : 0.06, 0.05, along ? 0.06 : o.width, ...at(o.center, o.sill + 0.025), trimMat, false);
+        add(along ? 0.05 : 0.06, o.height, along ? 0.06 : o.width, ...at(o0 + 0.025, o.sill + o.height / 2), trimMat, false);
+        add(along ? 0.05 : 0.06, o.height, along ? 0.06 : o.width, ...at(o1 - 0.025, o.sill + o.height / 2), trimMat, false);
+        add(along ? o.width : 0.06, 0.05, along ? 0.06 : o.width, ...at(o.center, o.sill + o.height - 0.025), trimMat, false);
+      } else if (o.kind === 'door') {
+        // the door leaf stands ajar — real clearance reads as a door
+        const along = wl.dir[0] !== 0;
+        const [hx, , hz] = at(o0 + 0.02, 0);
+        const leaf = new T.Mesh(new T.BoxGeometry(along ? o.width - 0.06 : 0.04, o.height - 0.04, along ? 0.04 : o.width - 0.06),
+          mat({ color: '#6b563d', roughness: 0.6, texture: 'wood' }));
+        leaf.geometry.translate((along ? 1 : 0) * (o.width - 0.06) / 2, 0, (along ? 0 : 1) * (o.width - 0.06) / 2);
+        leaf.position.set(hx, o.height / 2 - 0.02, hz);
+        leaf.rotation.y = (wl.out[0] !== 0 ? Math.PI / 2 : 0) + 0.5;
+        leaf.castShadow = true; scene.add(leaf);
+        // jamb
+        add(along ? 0.05 : 0.08, o.height, along ? 0.08 : 0.05, ...at(o0 + 0.025, o.height / 2), trimMat, false);
+        add(along ? 0.05 : 0.08, o.height, along ? 0.08 : 0.05, ...at(o1 - 0.025, o.height / 2), trimMat, false);
+      }
+      u = o1;
+    }
+    box(u, wl.len, 0, H);                                  // fill after the last opening
+  }
+  // baseboards on solid walls
+  const baseMat = mat({ color: '#9a8f7f', roughness: 0.7 });
+  add(W, 0.1, 0.02, 0, 0.05, -D / 2 + 0.011, baseMat, false);
+  add(0.02, 0.1, D, -W / 2 + 0.011, 0.05, 0, baseMat, false);
+  add(0.02, 0.1, D, W / 2 - 0.011, 0.05, 0, baseMat, false);
+}
+
 // grounding/context — the environment around the subject
 function buildGround(T: THREE, ground: Ground, spec: SceneSpec, scene: InstanceType<THREE['Scene']>) {
   const mat = (m: MaterialSpec, rep?: number) => makeMaterial(T, m, rep);
   if (ground === 'room' && spec.room) {
     const r = spec.room;
+    if (r.openings) { buildGeneratedRoom(T, r, scene); return; }
     const floor = new T.Mesh(new T.PlaneGeometry(r.width, r.depth), mat(r.floorMaterial, 3));
     floor.rotation.x = -Math.PI / 2; floor.receiveShadow = true; scene.add(floor);
     const wallGeo = new T.PlaneGeometry(r.width, r.height);

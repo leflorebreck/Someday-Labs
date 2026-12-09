@@ -12,7 +12,8 @@ export type Route =
   | { name: 'accuracy' }
   | { name: 'design' }
   | { name: 'perf' }
-  | { name: 'legacy' };
+  | { name: 'legacy' }
+  | { name: 'lookdev' };
 
 // /accuracy is a dev/QA route — unreachable in production builds unless
 // flagged on for a QA build (VITE_IMAGINE_ACCURACY=1 or the global).
@@ -28,6 +29,9 @@ export function matchRoute(path: string): Route {
   if (path === '/design') return { name: 'design' };
   if (path === '/perf') return { name: 'perf' };
   if (path === '/legacy') return { name: 'legacy' };
+  // /lookdev is the I1 dev harness — a single authored frame of the
+  // Act 3/4 boundary, unlinked from the shipping intro path.
+  if (path === '/lookdev') return { name: 'lookdev' };
   if (path === '/accuracy') return ACCURACY_ROUTE ? { name: 'accuracy' } : { name: 'home' };
   const play = path.match(/^\/play(?:\/([^/?#]+))?\/?$/);
   if (play) return { name: 'play', projectId: play[1] };

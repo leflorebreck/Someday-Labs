@@ -12,6 +12,7 @@ import { introShouldPlay } from './intro-gate';
 const Shell = lazy(() => import('./Shell').then((m) => ({ default: m.Shell })));
 const DesignPage = lazy(() => import('./DesignPage').then((m) => ({ default: m.DesignPage })));
 const PerfOverlay = lazy(() => import('./PerfOverlay').then((m) => ({ default: m.PerfOverlay })));
+const LookdevPage = lazy(() => import('./LookdevPage').then((m) => ({ default: m.LookdevPage })));
 
 function Root() {
   const { route } = useRoute();
@@ -22,6 +23,8 @@ function Root() {
   let page: ReactNode = null;
   if (route.name === 'design') {
     page = <Suspense fallback={null}><DesignPage /></Suspense>;
+  } else if (route.name === 'lookdev') {
+    page = <Suspense fallback={null}><LookdevPage /></Suspense>;
   } else if (route.name === 'perf') {
     page = <div className="perf-standalone" />; // the overlay carries the page
   } else if (route.name === 'home' && !introDone) {

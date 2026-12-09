@@ -1,0 +1,55 @@
+{
+  "url": "http://127.0.0.1:5199/lookdev?tier=high&shot=land&bench=1",
+  "viewport": [
+    2560,
+    1440
+  ],
+  "settle": {
+    "tier": "high",
+    "reason": "?tier=high override",
+    "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
+    "drawCalls": 120,
+    "triangles": 260181,
+    "frames": 182,
+    "fps": 30,
+    "p50ms": 33.3,
+    "p95ms": 34.2,
+    "renderMs": {
+      "p50": 2.7,
+      "p95": 4.5
+    },
+    "downgrades": 0,
+    "sun": {
+      "el": 1.173092800000191,
+      "az": 8
+    },
+    "sunScreen": [
+      0.2,
+      0.13
+    ]
+  },
+  "measured": {
+    "tier": "high",
+    "reason": "?tier=high override",
+    "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
+    "drawCalls": 120,
+    "triangles": 260181,
+    "frames": 182,
+    "fps": 23.2,
+    "p50ms": 33.9,
+    "p95ms": 41.5,
+    "renderMs": {
+      "p50": 2.7,
+      "p95": 4.8
+    },
+    "downgrades": 0,
+    "sun": {
+      "el": 1.210259199999809,
+      "az": 8
+    },
+    "sunScreen": [
+      0.2,
+      0.13
+    ]
+  }
+}

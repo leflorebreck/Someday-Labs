@@ -13,7 +13,7 @@ import { rocketScope } from '../construct/rocketAssembly';
 import { domainFor } from '../construct/domains';
 import { resolveObject } from './references';
 import { isMetric } from './formLayout';
-import { spaceDraftFromText } from './spaceSpec';
+import { spaceDraftFromText, spaceEditsFromText, surfacesFromText, SURFACE_WORD_RE } from './spaceSpec';
 
 const PERSPECTIVES: Record<string, Perspective> = {
   observer: 'observer', owner: 'owner', founder: 'owner',
@@ -193,6 +193,7 @@ const FACET_WORDS: Record<string, string> = {
   location: 'location', place: 'location',
   style: 'style', colors: 'style', palette: 'style',
   camera: 'camera', angle: 'camera', shot: 'camera', view: 'camera',
+  room: 'space', space: 'space', walls: 'space', floors: 'space', ceiling: 'space',
 };
 
 // "go back to before the lighting change" → label anchor
@@ -334,6 +335,21 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     intents.push({ type: 'alternate', count: Math.max(count, Math.min(named.length, 4) || 1), directions: named.length ? named : undefined });
     return named.length > 1 ? `branched: ${named.join(' · ')}` : count > 1 ? `branched ${count} directions` : 'branched a new version';
   }
+  // ── space edits — Phase 5 typed shell ops on a live room.
+  // Emitted before the object/material rules so "make the room
+  // bigger" reflows the solver instead of spawning a 'room' entity,
+  // and "add a window" becomes an opening, not a floating object.
+  // `spaceEditKinds` lets the rules below stand down on shell nouns
+  // once a shell op claimed the clause.
+  const spaceEditKinds = new Set<import('./spaceSpec').SpaceEdit['kind']>();
+  if (w?.space?.shell) {
+    for (const edit of spaceEditsFromText(t)) {
+      intents.push({ type: 'space-edit', edit });
+      spaceEditKinds.add(edit.kind);
+    }
+  }
+  const shellNoun = /\b(rooms?|space|interior|footprint|walls?|floors?|ceilings?|doors?|windows?|openings?)\b/;
+
   // design-language op — "make it more minimal / brutalist / retro…"
   // restyle with language:true appends to style + designDNA, recorded
   // as 'modify'. Fires alongside the style-word describe below.
@@ -470,7 +486,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   if (typeSize) { intents.push({ type: 'set-label', sizeScale: /huge/.test(typeSize[1]) ? 2 : /bigger|larger/.test(typeSize[1]) ? 1.35 : /tiny/.test(typeSize[1]) ? 0.5 : 0.74 }); return `${typeSize[1]} type`; }
   const typeSpace = match(t, new RegExp(`\\b(?:make\\s+)?(?:the\\s+)?${TN}\\s+(wide|wider|loose|looser|tight|tighter|narrow)\\s*(?:tracking|spacing)?\\s*$`))
     ?? match(t, /\b(wide|wider|loose|tight|letter[- ]?spaced|tracked)\s*(?:tracking|spacing|letters?)?\s*$/);
-  if (typeSpace) { intents.push({ type: 'set-label', spacing: /tight|narrow/.test(typeSpace[1]) ? 0.02 : /letter|track/.test(typeSpace[1]) ? 0.16 : 0.22 }); return `${typeSpace[1]} tracking`; }
+  if (typeSpace && !spaceEditKinds.size) { intents.push({ type: 'set-label', spacing: /tight|narrow/.test(typeSpace[1]) ? 0.02 : /letter|track/.test(typeSpace[1]) ? 0.16 : 0.22 }); return `${typeSpace[1]} tracking`; }
   const typeAlign = match(t, /\b(center|centre|left|right)[-\s]?align(?:ed)?\s+(?:the\s+)?(?:label|text|title|words?)\b|\b(?:center|centre|align)\s+(?:the\s+)?(?:label|text|title|words?)\s+(?:to the\s+)?(left|center|centre|right)\b|\b(center|centre)\s+(?:the\s+)?(?:label|text|title|words?)\s*$/);
   if (typeAlign) { intents.push({ type: 'set-label', align: ((typeAlign[1] ?? typeAlign[2] ?? typeAlign[3]).replace('centre', 'center')) as 'left' | 'center' | 'right' }); return 'aligned'; }
   if (match(t, new RegExp(`\\b(?:make\\s+)?(?:the\\s+)?${TN}\\s+italic\\s*$`)) ?? match(t, new RegExp(`\\bitalics?\\s+${TN}\\s*$`))) { intents.push({ type: 'set-label', italic: true }); return 'italic'; }
@@ -583,7 +599,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
       if (d) { intents.push({ type: 'refine', ...d }); return `more ${x}`; }
       // unknown adjective still lands as a descriptor — taste learns.
       // time/weather/scale words have dedicated rules downstream — don't eat them
-      if (x.length > 2 && !TIMES.some(([re]) => re.test(x)) && !WEATHERS.some(([re]) => re.test(x))
+      if (x.length > 2 && !spaceEditKinds.size && !TIMES.some(([re]) => re.test(x)) && !WEATHERS.some(([re]) => re.test(x))
         && !/\b(watercolor|painting|illustration|cartoon|anime|pixel|storybook|gouache|charcoal|pastel|noir|photograph(?:y|ic)?|realistic|photorealistic|stylized|sketch)\b/.test(x)
         && !/\b(version|one|thing|stuff|room|space|light|time|people|money|seats?|tables?|rooms?|of|the|and|to|smaller|bigger|larger|taller|shorter|longer|wider|narrower|nighttime|night|darker)\b/.test(x)) {
         intents.push({ type: 'describe', descriptors: [x] });
@@ -606,7 +622,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   // "give it red liquid" / "give the product a wooden handle" —
   // color+component (with or without the article)
   const give = match(t, /\bgive\s+(?:it|the\s+\w+|him|her|them)\s+(?:a\s+|an\s+)?(\w+\s+)?(\w+)\b/);
-  if (give && !COLORS.has(give[2])) {
+  if (give && !COLORS.has(give[2]) && !(spaceEditKinds.size && /\b(doors?|windows?|openings?)\b/.test(give[2]))) {
     const color = give[1] && COLORS.has(give[1].trim()) ? give[1].trim() : undefined;
     intents.push({ type: 'add-component', name: give[2], material: undefined, descriptors: color ? [color] : [] });
     return `${give[2]} ${color ? `(${color}) ` : ''}added`;
@@ -635,7 +651,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   const tmatName = (useOn?.[2] ?? inMat?.[1] ?? bareIn?.[1] ?? makeMat?.[1])?.trim();
   const tmatRaw = (useOn?.[1] ?? inMat?.[2] ?? bareIn?.[2] ?? makeMat?.[2])?.trim();
   const tmatSpec = tmatRaw && matSpec(tmatRaw);
-  if (tmatName && tmatSpec) {
+  if (tmatName && tmatSpec && !(spaceEditKinds.size && shellNoun.test(tmatName))) {
     const colors = tmatRaw.split(/\s+/).filter((x) => COLORS.has(x));
     intents.push({ type: 'use-material', material: tmatSpec, scope: 'all', match: tmatName });
     if (colors[0]) intents.push({ type: 'set-color', match: tmatName, color: colors[0] });
@@ -643,7 +659,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   }
 
   const targeted = match(t, /^make\s+(the\s+\w+|that\s+\w+|him|her|them)\s+(\w+)(?:\s+and\s+(\w+))?$/);
-  if (targeted && !/\b(lighting|lights?|mood|weather|time|palette|atmosphere)\b/.test(targeted[1]) && !/^(a|an|the)$/.test(targeted[2])) {
+  if (targeted && !(spaceEditKinds.size && shellNoun.test(targeted[1])) && !/\b(lighting|lights?|mood|weather|time|palette|atmosphere)\b/.test(targeted[1]) && !/^(a|an|the)$/.test(targeted[2])) {
     for (const value of targeted.slice(2).filter(Boolean))
       intents.push(COLORS.has(value) ? { type: 'set-color', match: targeted[1], color: value } : { type: 'modify-entity', match: targeted[1], attribute: value });
     return `${targeted[1]} → ${targeted.slice(2).filter(Boolean).join(' + ')}`;
@@ -651,7 +667,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
 
   // colors — "make the cap silver", "a white bottle", "red liquid"
   const colTarget = match(t, /\b(?:make|give|paint|color|colour|turn|dye)\s+(?:the\s+|it\s+|him\s+|her\s+|them\s+)?(\w+)?\s*(white|black|red|blue|green|silver|gold|golden|pink|purple|orange|yellow|brown|grey|gray|cream|ivory|navy|teal|maroon|beige|charcoal|amber|copper|bronze|crimson|scarlet|violet)\b/);
-  if (colTarget && !/lighting|light|mood|feel|vibe/.test(colTarget[1] ?? '')) {
+  if (colTarget && !(spaceEditKinds.size && shellNoun.test(colTarget[1] ?? '')) && !/lighting|light|mood|feel|vibe/.test(colTarget[1] ?? '')) {
     intents.push({ type: 'set-color', match: colTarget[1] ?? 'it', color: colTarget[2] });
     return `${colTarget[1] ?? 'it'} → ${colTarget[2]}`;
   }
@@ -746,7 +762,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   // measured moves — "shift the table 2 meters left" — the same
   // intent a pointer drag releases, reachable by voice too
   const shove = match(t, /\b(?:shift|slide|move|drag|nudge|relocate)\s+(?:the\s+|a\s+|that\s+|this\s+)?(\w[\w ]*?)\s+(\d+(?:\.\d+)?)\s*(?:m|meters?|metres?)\s+(left|right|forward|back|backward|closer|away)/);
-  if (shove) {
+  if (shove && !(spaceEditKinds.has('move-opening') && /\b(doors?|windows?|openings?)\b/.test(shove[1]))) {
     const n = +shove[2], dir = shove[3];
     const dx = /left/.test(dir) ? -n : /right/.test(dir) ? n : 0;
     const dz = /forward|closer/.test(dir) ? n : /back|away/.test(dir) ? -n : 0;
@@ -847,7 +863,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   // moves — "move the bar outside", "put the counter in the corner", "move it inside"
   const mv = match(t, /\b(?:move|put|place|drag|shift|relocate)\s+(the|a|an|that|it|him|her)\s*(.*?)\s+(?:to|into|in|on|near|by|against)\s+(.+)/)
     ?? match(t, /\b(?:move|put|place|drag|shift|relocate)\s+(the|a|an|that|it|him|her)\s*(.*?)\s+(outside|inside|outdoors?|indoors?|upstairs|downstairs)\b/);
-  if (mv) {
+  if (mv && !(spaceEditKinds.has('move-opening') && /\b(doors?|windows?|openings?)\b/.test(mv[2] ?? ''))) {
     const ref = (mv[1] + ' ' + mv[2]).trim() || mv[1];
     const e = w ? findEntity(w, ref) : null;
     const to = mv[3].trim();
@@ -1028,8 +1044,10 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     intents.push({ type: 'sim-solve', param: solve[1].trim(), goal: 'break-even' });
     return `solve for ${solve[1].trim()}`;
   }
+  // a shell-edit clause ("make the room 8 by 6 meters") already
+  // consumed the measurement — it is not a model assumption
   const simHit = parseAssumption(t);
-  if (simHit) {
+  if (simHit && !spaceEditKinds.size) {
     // selection scopes the edit: a clicked stage/engine component
     // targets that stage's keys — unless the utterance already named
     // a stage ("first-stage thrust" carries its own scope)
@@ -1089,7 +1107,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     return 'cleared';
   }
   if (/\b(zoom in|closer|get closer|move in)\b/.test(t)) { intents.push({ type: 'zoom', direction: 'in' }); return 'moved closer'; }
-  if (/\b(zoom out|further|farther|pull back|wider|step back|from above|aerial|bird's eye)\b/.test(t)) {
+  if (/\b(zoom out|further|farther|pull back|wider|step back|from above|aerial|bird's eye)\b/.test(t) && !spaceEditKinds.has('resize')) {
     if (/\b(above|aerial|bird)\b/.test(t)) intents.push({ type: 'set-shot', shot: 'aerial' });
     intents.push({ type: 'zoom', direction: 'out' });
     return 'pulled back';
@@ -1104,7 +1122,9 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   // of story beats, the generic subject path and the object harvest:
   // furnishing nouns are program, not entities.
   let spaceClaimed = false;
-  {
+  // a clause the shell-edit rules claimed ("make the room bigger")
+  // is an edit on THIS room — not a fresh space ask to re-imagine
+  if (!spaceEditKinds.size) {
     const draft = spaceDraftFromText(t, { hasSubject: ctx.hasSubject });
     if (draft) {
       const prevIdx = intents.findIndex((i) => i.type === 'imagine' && (i as { space?: unknown }).space);
@@ -1178,9 +1198,24 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
 
 
   // ── new subject ─────────────────────────────────────────
+  // a clause that is ONLY a shell-surface ask ("i want black floors
+  // and deep red walls") feeds the room's draft or a space edit —
+  // it must not become a subject and wipe the world
+  const surfaceOnlyClause = (spaceClaimed || spaceEditKinds.size > 0 || w?.space?.shell || intents.some((i) => i.type === 'imagine' && (i as { space?: unknown }).space))
+    ? (() => {
+        if (!surfacesFromText(t)) return false;
+        const rest = t
+          .replace(/^(?:i\s+)?(?:want|need|would like|love|prefer|give me|go for|make)\s+/, '')
+          .replace(new RegExp(`\\b(?:${SURFACE_WORD_RE})\\b`, 'g'), ' ')
+          .replace(/\b(?:floors?|flooring|walls?|ceilings?|surfaces?)\b/g, ' ')
+          .replace(/\b(?:and|with|the|a|an|of|in|on|my|its|to|for|be|as|also|too|very|really)\b/g, ' ')
+          .trim();
+        return !rest;
+      })()
+    : false;
   if (/\b(imagining|imagine|pictur|i want|open|thinking (?:of|about)|dreaming of|show me|i have an idea|idea for|idea is|concept for|invent|build me|create|design)\b/.test(t)) {
     const s = extractSubject(t);
-    if (s && !spaceClaimed && !(ctx.hasSubject && (futureSignal || facetM))) {
+    if (s && !spaceClaimed && !surfaceOnlyClause && !(ctx.hasSubject && (futureSignal || facetM))) {
       intents.push({ type: 'imagine', subject: s.subject, kind: s.kind, mode: mode ?? undefined });
       caption ??= s.subject;
     }
@@ -1209,8 +1244,11 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   if (era) intents.push({ type: 'set-era', era: era[1] });
 
   // ── attributes / objects / people ───────────────────────
+  // a shell edit already consumed the size word ("make the room
+  // bigger", "bigger windows") — it must not also land as a
+  // world-scale descriptor
   for (const [re, scale] of SCALE_WORDS)
-    if (re.test(t)) { intents.push({ type: 'set-scale', scale }); break; }
+    if (!spaceEditKinds.size && re.test(t)) { intents.push({ type: 'set-scale', scale }); break; }
   if (t.match(MATERIALS) && !t.match(OBJECT_WORDS) && t.split(/\s+/).length <= 4 && !/^use\b/.test(t))
     intents.push({ type: 'describe', descriptors: [t] });
   const styles = t.match(STYLE_RE);
@@ -1255,11 +1293,13 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     // fireplace" names one: the spec records it as program AND the
     // object list gets it, so referents/resizes keep working; the scene
     // builder's named-wins rule drops the duplicate placement
-    extractObjects(t, intents);
+    // shell nouns a space edit already claimed stay out of the object
+    // list — "add a window" makes an opening, not a floating entity
+    extractObjects(t, intents, spaceEditKinds.size ? /\b(doors?|windows?|openings?)$/ : undefined);
   }
   // a comparative riff on a named thing is a mutation — "longer bar"
   const compNoun = match(t, /^(\w+er)\s+(?:the\s+|a\s+)?(\w+?)s?$/);
-  if (compNoun && objWords?.includes(compNoun[2])) intents.push({ type: 'modify-entity', match: compNoun[2], attribute: compNoun[1] });
+  if (compNoun && objWords?.includes(compNoun[2]) && !(spaceEditKinds.size && /\b(doors?|windows?|openings?)\b/.test(compNoun[2]))) intents.push({ type: 'modify-entity', match: compNoun[2], attribute: compNoun[1] });
 
   // bare product fragment with no subject → that IS the idea ("white bottle")
   if (!ctx.hasSubject && intents.length === 0 && objWords && t.split(/\s+/).length <= 4) {
@@ -1318,7 +1358,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   // world facets (lighting, mood, palette…) have dedicated rules —
   // they're not entities and must not spawn objects
   const FACET = /^(?:the\s+|that\s+)?(?:lighting|light|lights|mood|atmosphere|palette|colors?|time|weather|camera|temperature|ambiance|ambience)$/i;
-  if (modE && !FACET.test(modE[1]) && !/^(a|an|the)$/i.test(modE[2]) && !TIMES.some(([re]) => re.test(modE[2])) && !/^\d/.test(modE[2])) {
+  if (modE && !(spaceEditKinds.size && shellNoun.test(modE[1])) && !FACET.test(modE[1]) && !/^(a|an|the)$/i.test(modE[2]) && !TIMES.some(([re]) => re.test(modE[2])) && !/^\d/.test(modE[2])) {
     intents.push({ type: 'modify-entity', match: modE[1], attribute: modE[2].trim() });
     if (modE[3]) {
       if (COLORS.has(modE[3])) intents.push({ type: 'set-color', match: modE[1], color: modE[3] });
@@ -1425,6 +1465,16 @@ export function interpret(text: string, ctx: Ctx): Interpretation {
         const idx = intents.findIndex((i) => i.type === 'describe' && i.descriptors.length === 1 && i.descriptors[0] === word);
         if (idx >= 0) intents.splice(idx, 1);
       }
+    }
+  }
+
+  // surface clauses can trail the room ask in another clause
+  // ("…, i want black floors and deep red walls") — the draft keeps
+  // them exact rather than letting walls/floors become entities
+  for (const i of intents) {
+    if (i.type === 'imagine' && i.space) {
+      const stated = surfacesFromText(t0);
+      if (stated) i.space = { ...i.space, surfaces: { ...stated, ...i.space.surfaces } };
     }
   }
 

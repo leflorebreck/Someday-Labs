@@ -477,6 +477,7 @@ export type Intent =
   | { type: 'set-perspective'; perspective: Perspective } // "from the customer's perspective"
   | { type: 'rename-branch'; name: string }               // "call this direction X"
   | { type: 'delete-branch' }                             // "drop this direction"
+  | { type: 'space-edit'; edit: import('./spaceSpec').SpaceEdit }  // typed room ops (Phase 5): resize, openings, shell surfaces, ceiling
   | { type: 'materialize'; focus?: string }               // "make it real" / "start with the bottle"
   | { type: 'develop-query'; query: 'plan' | 'next' | 'blocked' | 'missing' | 'fastest' | 'cheapest'; focus?: string }
   | { type: 'run-action'; match: string }                 // "build the website" / "find a manufacturer"

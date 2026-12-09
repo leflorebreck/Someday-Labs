@@ -44,12 +44,23 @@ export interface SpaceDraft {
   /** material ids named in the prompt ("oak", "marble", "brutalist"→concrete)
       — reference extraction (S2 §5.3); they override vibe defaults */
   materials?: string[];
+  /** stated shell surfaces ("black floors", "deep red walls") — the
+      stated words are kept exactly; the library never overrides them */
+  surfaces?: { floor?: string; wall?: string; ceiling?: string };
+  /** "inspired by the Madeline Auberge Collection" — recorded as
+      provenance; its words feed the vibe blend, the reference is
+      never copied */
+  inspiredBy?: string;
   /** per-vibe-word weight — "a little speakeasy" lands at 0.35 (S2) */
   vibeWeight?: Record<string, number>;
   /** direction reading applied on a re-validation (four-directions, S2) */
   bias?: DirectionBias;
   /** which direction this spec reads ("Warm and low") — label only */
   direction?: string;
+  /** shell edits the person asked for AFTER the room existed —
+      recorded so a re-validation replays them: an added window
+      survives "make the room bigger" (Phase 5, contract 1) */
+  edits?: SpaceEdit[];
   /** interpreter already knows this can't build — reason to record */
   needsInput?: string;
   /** a question worth asking the person instead of guessing */
@@ -138,6 +149,9 @@ export interface SpaceSpec {
   shell?: SpaceShell;               // absent until a room is actually solvable
   furnishing: SpacePlacement[];     // solved placements — canonical positions
   dna: SpaceDNA;
+  /** stated shell surfaces kept exact — resolved over the DNA picks
+      in the space layer (spaces.md §12: stated always wins) */
+  surfaces?: { floor?: string; wall?: string; ceiling?: string };
   /** the draft this spec was validated from — directions re-validate
       from it with a lens + a new seed (S2 four-directions) */
   draft?: SpaceDraft;
@@ -502,7 +516,7 @@ const SECONDARY_SPACE = /\b(patio|terrace|loft|garden|deck|rooftop|roof terrace|
 
 /** vibe/style words that shape the DNA — beyond STYLE_RE's design
     languages, these are mood and materiality */
-const VIBE_WORD = /\b(moody|warm|cool|cozy|cosy|bright|calm|airy|expensive|luxurious|luxury|elegant|grand|soft|coastal|brutalist|industrial|rustic|scandinavian|nordic|japandi|japanese|zen|kyoto|minimal|minimalist|modern|contemporary|retro|vintage|mid-?century|speakeasy|alpine|lodge|cabin|hygge|wabi ?sabi|dark|candlelit|intimate|snug|french|italian|mediterranean|moroccan|parisian|tuscan|victorian|gothic|colonial|bauhaus|futurist|cyberpunk|art ?deco|clinical|monastic|tropical|bohemian|theatrical|midnight|noir|serene|tranquil|lush|glass|ski|chalet|fantasy|enchanted|baroque|rococo|tiki|desert|adobe|warehouse|onsen|hammam|conservatory|greenhouse|bunker|grotto|cellar|maximalist|eclectic|boho|gatsby|pavilion|bookish|sterile|shadowy|dim|pastel|sparse|formal|sophisticated|refined|functionalist|opulent|palatial|subterranean|academic|breezy|earthy|futuristic)\b/g;
+const VIBE_WORD = /\b(moody|warm|cool|cozy|cosy|bright|calm|airy|expensive|luxurious|luxury|elegant|grand|soft|coastal|brutalist|industrial|rustic|scandinavian|nordic|japandi|japanese|zen|kyoto|minimal|minimalist|modern|contemporary|retro|vintage|mid-?century|speakeasy|alpine|lodge|cabin|hygge|wabi ?sabi|dark|candlelit|intimate|snug|french|italian|mediterranean|moroccan|parisian|tuscan|victorian|gothic|colonial|bauhaus|futurist|cyberpunk|art ?deco|clinical|monastic|tropical|bohemian|theatrical|midnight|noir|serene|tranquil|lush|glass|ski|chalet|fantasy|enchanted|baroque|rococo|tiki|desert|adobe|warehouse|onsen|hammam|conservatory|greenhouse|bunker|grotto|cellar|maximalist|eclectic|boho|gatsby|pavilion|bookish|sterile|shadowy|dim|pastel|sparse|formal|sophisticated|refined|functionalist|opulent|palatial|subterranean|academic|breezy|earthy|futuristic|mountain|auberge)\b/g;
 
 /** material words that override vibe defaults into the DNA (S2 §5.3 —
     reference extraction; provenance lands on the spec) */
@@ -526,6 +540,190 @@ const MATERIAL_ALIAS: [RegExp, string][] = [
 ];
 
 const CREATION_VERB = /^(?:imagine|imagining|picture|show me|let'?s (?:do|make|build|imagine|design)|build|design|create|make|open|i want|i'?d like|i'?m (?:thinking of|imagining|picturing|dreaming of)|dreaming of|thinking (?:of|about)|how about|what about|invent|like a)\b/;
+
+// stated shell surfaces — "black floors", "deep red walls", "walnut
+// flooring", "walls in marble". The adjective vocabulary is colors,
+// finishes and material nouns; the stated word is kept verbatim (§12:
+// stated always wins over the library pick).
+export const SURFACE_WORD_RE =
+  '(?:deep |dark |light |matte |glossy |charred |warm )?(?:black|white|red|blue|green|gre[yi]|charcoal|cream|ivory|navy|teal|terracotta|burgundy|oxblood|sage|pink|yellow|orange|purple|brown|gold|silver|copper|bronze)' +
+  '|white oak|oak|walnut|mahogany|teak|pine|cedar|bamboo|birch|ash|reclaimed(?: wood)?|marble|travertine|granite|slate|terrazzo|limestone|polished concrete|concrete|brick|terra ?cotta|zellige|tile|ceramic|porcelain|stone|wood|wooden|plaster|stucco|shoji|tatami|velvet|linen|wool';
+const SURFACE_ROLES: [string, 'floor' | 'wall' | 'ceiling'][] = [
+  ['floors?|flooring', 'floor'], ['walls?', 'wall'], ['ceilings?', 'ceiling'],
+];
+/** surface asks anywhere in a clause — "black floors and deep red
+    walls" yields both. Also "the walls are sage" / "floors in oak". */
+export function surfacesFromText(t: string): NonNullable<SpaceSpec['surfaces']> | undefined {
+  const out: NonNullable<SpaceSpec['surfaces']> = {};
+  for (const [alt, role] of SURFACE_ROLES) {
+    const m = t.match(new RegExp(`\\b(${SURFACE_WORD_RE})\\s+(?:${alt})\\b`))
+      ?? t.match(new RegExp(`\\b(?:${alt})\\s+(?:in|of|painted|are|be|should be|become|made of|go|turn)\\s+(${SURFACE_WORD_RE})\\b`));
+    if (m) out[role] = m[1].replace(/\s+/g, ' ').trim();
+  }
+  return Object.keys(out).length ? out : undefined;
+}
+
+// ══ SPACE EDITS — Phase 5 typed shell ops ════════════════════
+// The `space-edit` intent (types.ts): resize the footprint or
+// ceiling, add/resize/move an opening, set a shell surface. The
+// interpreter emits them; applySpaceEdit folds the edit into the
+// spec's draft and re-validates — one solver path, same seed, so a
+// change touches only what it targets and furnishing reflows through
+// real dependencies. An edit that can't land rejects with a reason
+// and changes nothing (contract 1).
+export type SpaceEdit =
+  | { kind: 'resize'; factor?: number; widthFactor?: number; depthFactor?: number; areaFactor?: number; sizeM?: [number, number]; areaM2?: number }
+  | { kind: 'ceiling'; factor?: number; heightM?: number }
+  | { kind: 'add-opening'; opening: 'door' | 'window'; wall?: WallSide; centerM?: number; widthM?: number; heightM?: number; sillM?: number; count?: number; lateral?: 'left' | 'center' | 'right' }
+  | { kind: 'resize-opening'; opening: 'door' | 'window'; wall?: WallSide; factor?: number; heightFactor?: number; widthM?: number; heightM?: number }
+  | { kind: 'move-opening'; opening: 'door' | 'window'; wall?: WallSide; centerM?: number; lateral?: 'left' | 'center' | 'right' }
+  | { kind: 'surface'; role: 'floor' | 'wall' | 'ceiling'; value: string };
+
+const OPENING_MARGIN = 0.3;           // same clearance the generated windows keep
+const wallSpan = (wall: WallSide, W: number, D: number): number => (wall === 'north' || wall === 'south') ? W : D;
+const clampCenter = (c: number, w2: number, span: number): number =>
+  Math.min(Math.max(c, w2 / 2 + OPENING_MARGIN), span - w2 / 2 - OPENING_MARGIN);
+const LATERAL_FRAC = { left: 0.28, center: 0.5, right: 0.72 } as const;
+
+/** is `center` free of same-wall openings? (±0.3 m clearance on edges) */
+const openingCollides = (openings: SpaceOpening[], wall: WallSide, centerM: number, widthM: number, ignoreId?: string) =>
+  openings.some((o) => o.wall === wall && o.id !== ignoreId && Math.abs(o.centerM - centerM) < (o.widthM + widthM) / 2 + 0.3);
+
+/** a working center on the wall — the asked spot first, then
+    alternating offsets outward; null when no real gap remains */
+function placeCenter(openings: SpaceOpening[], wall: WallSide, requested: number, widthM: number, span: number, ignoreId?: string): number | null {
+  const c = +clampCenter(requested, widthM, span).toFixed(2);
+  if (!openingCollides(openings, wall, c, widthM, ignoreId)) return c;
+  for (let k = 1; k <= 12; k++) {
+    for (const sign of [-1, 1]) {
+      const cand = +clampCenter(requested + sign * k * 0.25, widthM, span).toFixed(2);
+      if (!openingCollides(openings, wall, cand, widthM, ignoreId)) return cand;
+    }
+  }
+  return null;
+}
+
+/** the clear path a door opening needs into the room — derived from
+    the door's actual wall so a moved door re-solves circulation
+    (§10.5: the walkway assert reads the same box) */
+function openingCorridor(o: SpaceOpening, W: number, D: number): { x: number; z: number; hx: number; hz: number } {
+  const along = o.wall === 'north' || o.wall === 'south' ? D : W;
+  const len = Math.min(2.6, along * 0.55);
+  if (o.wall === 'south') return { x: o.centerM - W / 2, z: D / 2 - len / 2, hx: 0.48, hz: len / 2 };
+  if (o.wall === 'north') return { x: o.centerM - W / 2, z: -D / 2 + len / 2, hx: 0.48, hz: len / 2 };
+  if (o.wall === 'east') return { x: W / 2 - len / 2, z: o.centerM - D / 2, hx: len / 2, hz: 0.48 };
+  return { x: -W / 2 + len / 2, z: o.centerM - D / 2, hx: len / 2, hz: 0.48 };
+}
+
+/** one recorded shell edit applied to generated openings — returns
+    an error string when it can't land (validateSpace logs it; the
+    reducer rejects the intent that introduced it, never half-applies) */
+function applyOpeningEdit(openings: SpaceOpening[], W: number, D: number, H: number, edit: SpaceEdit, mkId: () => string): string | null {
+  switch (edit.kind) {
+    case 'add-opening': {
+      const kind = edit.opening;
+      const wall = edit.wall ?? WALL_SIDES.find((s) => !openings.some((o) => o.kind === kind && o.wall === s)) ?? 'north';
+      const span = wallSpan(wall, W, D);
+      const widthM = edit.widthM ?? (kind === 'door' ? 0.92 : 1.2);
+      const heightM = edit.heightM ?? (kind === 'door' ? 2.1 : 1.2);
+      const sillM = edit.sillM ?? (kind === 'door' ? 0 : 0.9);
+      if (kind === 'door' && widthM < 0.8) return `a door needs ≥0.8 m clear width — ${widthM} m asked`;
+      if (widthM > span - 2 * OPENING_MARGIN) return `a ${widthM} m ${kind} can't fit the ${span.toFixed(1)} m ${wall} wall`;
+      if (sillM + heightM > H + 0.01) return `a ${heightM} m ${kind} at a ${sillM} m sill tops the ${H} m wall`;
+      const n = Math.max(1, Math.min(4, Math.round(edit.count ?? 1)));
+      const frac = edit.lateral ? LATERAL_FRAC[edit.lateral] : 0.5;
+      for (let k = 0; k < n; k++) {
+        const requested = edit.centerM ?? span * (n === 1 ? frac : (k + 1) / (n + 1));
+        const centerM = placeCenter(openings, wall, requested, widthM, span);
+        if (centerM == null) return `the ${span.toFixed(1)} m ${wall} wall has no ${widthM} m gap left for a ${kind}`;
+        openings.push({ id: mkId(), kind, wall, centerM, widthM, heightM, sillM, glazed: kind === 'window' });
+      }
+      return null;
+    }
+    case 'resize-opening': {
+      const targets = openings.filter((o) => o.kind === edit.opening && (!edit.wall || o.wall === edit.wall));
+      if (!targets.length) return `no ${edit.opening}${edit.wall ? ` on the ${edit.wall} wall` : ''} to resize`;
+      // plan all sizes first — a failure on any target lands nothing
+      const planned = targets.map((o) => {
+        const span = wallSpan(o.wall, W, D);
+        return {
+          o, span,
+          widthM: edit.widthM ?? +(o.widthM * (edit.factor ?? 1)).toFixed(2),
+          heightM: edit.heightM ?? +(o.heightM * (edit.heightFactor ?? edit.factor ?? 1)).toFixed(2),
+        };
+      });
+      for (const p of planned) {
+        if (p.o.kind === 'door' && p.widthM < 0.8) return `narrowing ${p.o.id} to ${p.widthM} m drops the door under the 0.8 m minimum`;
+        if (p.widthM > p.span - 2 * OPENING_MARGIN) return `a ${p.widthM} m ${p.o.kind} can't fit the ${p.span.toFixed(1)} m ${p.o.wall} wall`;
+        if (p.o.sillM + p.heightM > H + 0.01) return `a ${p.heightM} m ${p.o.kind} at a ${p.o.sillM} m sill tops the ${H} m wall`;
+      }
+      for (const p of planned) {
+        p.o.widthM = p.widthM; p.o.heightM = p.heightM;
+        const c = placeCenter(openings, p.o.wall, p.o.centerM, p.widthM, p.span, p.o.id);
+        if (c == null) return `widening ${p.o.id} to ${p.widthM} m leaves it no room on the ${p.o.wall} wall`;
+        p.o.centerM = c;
+      }
+      return null;
+    }
+    case 'move-opening': {
+      const o = openings.find((x) => x.kind === edit.opening);
+      if (!o) return `no ${edit.opening} to move`;
+      const wall = edit.wall ?? o.wall;
+      const span = wallSpan(wall, W, D);
+      if (o.widthM > span - 2 * OPENING_MARGIN) return `the ${o.widthM} m ${o.kind} can't fit the ${span.toFixed(1)} m ${wall} wall`;
+      const requested = edit.centerM
+        ?? (edit.lateral ? LATERAL_FRAC[edit.lateral] * span
+        : (wall !== o.wall ? (o.centerM / wallSpan(o.wall, W, D)) * span : span / 2));
+      const centerM = placeCenter(openings, wall, requested, o.widthM, span, o.id);
+      if (centerM == null) return `no gap for the ${o.kind} on the ${wall} wall`;
+      o.wall = wall;
+      o.centerM = centerM;
+      return null;
+    }
+    default: return null;
+  }
+}
+
+const shade = (hex: string, f: number): string =>
+  '#' + [1, 3, 5].map((i) => Math.round(Math.min(255, Math.max(0, parseInt(hex.slice(i, i + 2), 16) * f))).toString(16).padStart(2, '0')).join('');
+
+// color words a stated surface can name — tuned to sit inside the
+// Someday palette (deep, matte, mineral), not pure primaries
+const SURFACE_COLORS: [RegExp, string][] = [
+  [/\bcharcoal\b/, '#2d2d30'], [/\bblack\b/, '#1a1a1d'],
+  [/\bivory\b/, '#efe8d6'], [/\bcream\b/, '#e6dcc6'], [/\bwhite\b/, '#f2efe8'],
+  [/\bdeep red\b/, '#7c231e'], [/\bcrimson\b/, '#7c231e'], [/\bburgundy\b/, '#571f2c'],
+  [/\boxblood\b/, '#461a1c'], [/\bred\b/, '#8a2a22'],
+  [/\bnavy\b/, '#1e2a44'], [/\bteal\b/, '#2a5854'], [/\bblue\b/, '#33507a'],
+  [/\bsage\b/, '#87967e'], [/\bgreen\b/, '#3c5a40'],
+  [/\borange\b/, '#bd6530'], [/\byellow\b/, '#d4ba6e'], [/\bpink\b/, '#d0a0a0'],
+  [/\bpurple\b/, '#53385a'], [/\bbrown\b/, '#64452e'], [/\bgre[yi]\b/, '#8b8b89'],
+  [/\bsilver\b/, '#b3b7bb'], [/\bgold\b/, '#a9863f'], [/\bcopper\b/, '#a4684a'], [/\bbronze\b/, '#7c5a35'],
+];
+
+/** a stated shell surface ("black", "deep red", "dark walnut") → a
+    resolvable material. Material-library ids win — "walnut walls" is
+    the walnut entry, tinted by the stated modifier ("dark walnut").
+    Color phrases map to tuned hexes; unresolvable words return null
+    and the spec notes the vibe pick stands (stated, never faked). */
+export function statedSurface(word: string): { color: string; roughness: number; clearcoat?: number; texture?: SpaceMaterial['texture']; materialId?: string } | null {
+  const w = word.toLowerCase().replace(/\s+/g, ' ').trim();
+  if (!w) return null;
+  const mid = MATERIAL_ALIAS.find(([re]) => re.test(w))?.[1]
+    ?? MATERIAL_ALIAS.find(([re]) => new RegExp(re.source.replace(/^\^|\$$/g, '')).test(w))?.[1];
+  const m = mid && MATERIAL_LIBRARY[mid];
+  if (m) {
+    const color = /\b(?:dark|deep|charred|blackened)\b/.test(w) ? shade(m.color, 0.7)
+      : /\b(?:light|pale|bleached)\b/.test(w) ? shade(m.color, 1.22) : m.color;
+    return { materialId: mid, color, roughness: m.roughness, clearcoat: m.clearcoat, texture: m.texture };
+  }
+  const hit = SURFACE_COLORS.find(([re]) => re.test(w));
+  if (!hit) return null;
+  let color = hit[1];
+  if (/\b(?:dark|charred)\b/.test(w)) color = shade(color, 0.72);
+  else if (/\b(?:light|pale)\b/.test(w)) color = shade(color, 1.18);
+  return { color, roughness: /\b(?:glossy|polished)\b/.test(w) ? 0.3 : /\bmatte\b/.test(w) ? 0.92 : 0.78 };
+}
 
 // ══ THE RULES INTERPRETER ════════════════════════════════════
 // A space ask → a SpaceDraft, or null (not a space ask). The caller
@@ -653,6 +851,11 @@ export function spaceDraftFromText(text: string, opts: { hasSubject: boolean }):
   // reference extraction — material words in the ask override vibe
   // defaults ("oak", "marble", "brutalist" already rides the vibe table)
   const materials = [...new Set([...t.matchAll(MATERIAL_WORD)].map((m) => MATERIAL_ALIAS.find(([re]) => re.test(m[1]))?.[1]).filter((x): x is string => !!x))];
+  // stated shell surfaces + inspiration — "black floors and deep red
+  // walls" keeps its exact words; "inspired by X" is provenance, its
+  // words already feed the vibe blend where the library knows them
+  const surfaces = surfacesFromText(t);
+  const inspiredBy = raw.match(/\binspired\s+by\s+([^,.;]+)/)?.[1]?.trim();
   const eraM = t.match(/\b(19\d0s|19\d{2}s|medieval|victorian|edwardian|fifties|sixties|seventies|eighties|nineties|retro|mid-?century)\b/);
   if (eraM) vibe.push(eraM[1]);
   const timeOfDay: Environment['timeOfDay'] =
@@ -672,6 +875,7 @@ export function spaceDraftFromText(text: string, opts: { hasSubject: boolean }):
     .replace(/^like a\s+/, '')
     .replace(/^(?:to\s+)?(?:open|start|launch|found|run|build|create|design|imagine|make)\s+/, '')
     .replace(/\s+in\s+(?:19|20|21)\d{2}\s*$/, '')
+    .replace(/\s+inspired\s+by\s+.+$/, '')
     .replace(/\s+(?:with|for|facing)\s+.+$/, '')
     .replace(/\s+(?:in|at|on|near|by|under|above|beneath)\s+(?:the\s+)?[a-z][a-z .'-]+$/, '')
     .replace(/^(?:a|an|the|some|my|our)\s+/, '')
@@ -693,6 +897,8 @@ export function spaceDraftFromText(text: string, opts: { hasSubject: boolean }):
     vibe: [...new Set(vibe)],
     vibeWeight,
     materials: materials.length ? materials : undefined,
+    surfaces,
+    inspiredBy,
     wants: wantWords,
     secondary: secondary.length ? secondary : undefined,
     extraRooms: extraRooms.length ? extraRooms : undefined,
@@ -829,14 +1035,14 @@ const V = (id: string, match: RegExp, axes: VibeAnchor['axes'], windows: VibeAnc
 export const VIBE_ANCHORS: VibeAnchor[] = [
   // hospitality
   V('speakeasy', /speakeasy|noir|midnight|theatrical|candlelit|shadowy/, [0.78, 0.62, 0.68, 0.4, 0.3, 0.55, 2200, 0.8], 'none', 'flat', ['dark-walnut', 'brass', 'leather', 'smoked-glass'], '#7a4a2a'),
-  V('luxury-hotel', /luxury|luxurious|expensive|premium|grand|palatial|opulent|hotel/, [0.65, 0.9, 0.5, 0.6, 0.75, 0.4, 2900, 0.45], 'expansive', 'coffered', ['marble', 'brass', 'velvet', 'walnut'], '#c9a15a'),
+  V('luxury-hotel', /luxury|luxurious|expensive|premium|grand|palatial|opulent|hotel|auberge/, [0.65, 0.9, 0.5, 0.6, 0.75, 0.4, 2900, 0.45], 'expansive', 'coffered', ['marble', 'brass', 'velvet', 'walnut'], '#c9a15a'),
   V('art-deco', /art ?deco|deco|gatsby|1920s|twenties/, [0.65, 0.9, 0.55, 0.85, 0.2, 0.35, 2800, 0.6], 'some', 'coffered', ['marble', 'brass', 'velvet', 'smoked-glass'], '#c9a15a'),
   V('tropical', /tropical|tiki|balinese|bali|jungle|island/, [0.7, 0.2, 0.5, 0.4, 0.6, 0.65, 4800, 0.3], 'expansive', 'vaulted', ['bamboo', 'rattan', 'teak', 'linen'], '#3a7a4a'),
   V('moroccan', /moroccan|riad|marrakech|marrakesh/, [0.8, 0.6, 0.6, 0.85, 0.2, 0.7, 2800, 0.5], 'some', 'flat', ['zellige', 'plaster', 'brass', 'wool'], '#3a6b66'),
   V('mediterranean', /mediterranean|tuscan|italian|greek|ibiza/, [0.7, 0.4, 0.35, 0.35, 0.25, 0.6, 4000, 0.3], 'expansive', 'beamed', ['terracotta', 'lime-plaster', 'travertine', 'iron'], '#c97c3f'),
   V('parisian-salon', /parisian|french|salon|haussmann/, [0.6, 0.85, 0.5, 0.75, 0.15, 0.4, 3000, 0.35], 'some', 'coffered', ['marble', 'velvet', 'brass', 'oak'], '#c9a15a'),
   V('kyoto-tea-house', /kyoto|tea house|chashitsu|japanese|zen|wabi ?sabi|onsen/, [0.55, 0.7, 0.12, 0.1, 0.3, 0.35, 3400, 0.3], 'some', 'flat', ['tatami-rush', 'cedar', 'paper', 'bamboo'], '#5a6b4a'),
-  V('alpine-lodge', /alpine|ski|chalet|lodge|cabin|hunting/, [0.85, 0.35, 0.55, 0.35, 0.35, 0.7, 2600, 0.45], 'some', 'beamed', ['reclaimed-wood', 'stone', 'wool', 'iron'], '#8a3b2a'),
+  V('alpine-lodge', /alpine|ski|chalet|lodge|cabin|hunting|mountain/, [0.85, 0.35, 0.55, 0.35, 0.35, 0.7, 2600, 0.45], 'some', 'beamed', ['reclaimed-wood', 'stone', 'wool', 'iron'], '#8a3b2a'),
   V('wellness', /spa|wellness|therapeutic|hammam|bath/, [0.6, 0.5, 0.2, 0.2, 0.7, 0.4, 3200, 0.25], 'some', 'flat', ['travertine', 'cedar', 'linen', 'slate'], '#7a8a7a'),
   // residential
   V('scandinavian', /scandinavian|nordic|hygge|bright|airy|breezy/, [0.5, 0.3, 0.2, 0.08, 0.85, 0.3, 5600, 0.15], 'expansive', 'flat', ['white-oak', 'linen', 'wool', 'pine'], '#8fa8a0'),
@@ -1031,6 +1237,18 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
   if (unmatched.length) notes.push(`vibe word(s) with no library anchor — blended on the defaults: ${unmatched.join(', ')}`);
   if (dna.provenance?.promptMaterials?.length) notes.push(`materials named in the ask: ${dna.provenance.promptMaterials.join(', ')}`);
   if (draft.direction) notes.push(`direction "${draft.direction}" — a re-reading of the same ask`);
+  if (draft.inspiredBy) notes.push(`inspired by ${draft.inspiredBy} — the design language is translated, never copied`);
+  if (draft.surfaces) notes.push(`stated surfaces kept exact: ${Object.entries(draft.surfaces).map(([r, w]) => `${w} ${r}`).join(', ')}`);
+  // stated surfaces wear the shell — "black floors" shows the floor
+  // black. The palette reports the color the room actually is, so a
+  // declared surface always beats the vibe pick on its own role.
+  for (const role of ['floor', 'wall', 'ceiling'] as const) {
+    const word = draft.surfaces?.[role];
+    if (!word) continue;
+    const st = statedSurface(word);
+    if (st) dna.palette = dna.palette.map((p) => p.role === role ? { ...p, hex: st.color } : p);
+    else notes.push(`surface "${word}" (${role}) — no material or color match; the vibe pick stands`);
+  }
   const rng = prng(seed ^ hashString(draft.label));
   let ids = 0;
   const id = (p: string) => `${p}-${++ids}`;
@@ -1040,6 +1258,7 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
     version: 1, seed, intent: draft.label, scope: draft.scope, draft,
     program: { rooms: draft.roomType ? [{ id: id('room'), type: draft.roomType, label: draft.roomLabel ?? draft.label, targetAreaM2: draft.areaM2 ?? ROOM_DEFS[draft.roomType]?.area ?? 16, ceilingHeightM: draft.ceilingM ?? ROOM_DEFS[draft.roomType]?.ceiling ?? 2.7 }] : [] },
     furnishing: [], dna,
+    surfaces: draft.surfaces,
   };
   if (draft.needsInput) {
     return { ...base, buildState: 'needs_input', buildNotes: [draft.needsInput, ...(draft.secondary ?? []).map((s) => `${s} — a second space; outdoor/level work lands later`)] };
@@ -1081,8 +1300,19 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
     const wall = winWalls[i % winWalls.length];
     const span = wall === 'north' ? W : D;
     const center = Math.round((0.2 + rng() * 0.6) * span * 20) / 20;
-    openings.push({ id: id('op'), kind: 'window', wall, centerM: Math.min(Math.max(center, winW / 2 + 0.3), span - winW / 2 - 0.3), widthM: winW, heightM: 1.2, sillM: 0.9, glazed: true });
+    // a reused wall nudges the new window into a real gap; a wall
+    // with no gap left drops the window honestly
+    const centerM = placeCenter(openings, wall, center, winW, span);
+    if (centerM == null) { notes.push(`the ${wall} wall is full — window ${i + 1} dropped`); continue; }
+    openings.push({ id: id('op'), kind: 'window', wall, centerM, widthM: winW, heightM: 1.2, sillM: 0.9, glazed: true });
   }
+  // recorded shell edits replay on every re-validation — an added
+  // window survives "make the room bigger"; an opening a shrunken
+  // wall can't hold is reported, never silently kept (Phase 5).
+  (draft.edits ?? []).forEach((e, idx) => {
+    const err = applyOpeningEdit(openings, W, D, H, e, () => id('op'));
+    if (err) notes.push(`edit ${idx + 1} could not apply — ${err}`);
+  });
   // rotate the whole plan so 'facing' puts glazing toward the view
   const orient = { north: 0, east: 90, south: 180, west: 270 }[draft.facing ?? 'south'];
 
@@ -1095,7 +1325,11 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
   const boxes: Box[] = [];
   const dropped: string[] = [];
   let rescued = 0;
-  const corridor: Box = { x: doorX - W / 2, z: D / 2 - Math.min(2.6, D * 0.55) / 2, hx: 0.48, hz: Math.min(2.6, D * 0.55) / 2 };
+  // the corridor reads the ACTUAL door — a moved door re-solves
+  // circulation instead of leaving an invisible block where it was
+  const doorOp = openings.find((o) => o.kind === 'door');
+  const corridor: Box = doorOp ? openingCorridor(doorOp, W, D)
+    : { x: doorX - W / 2, z: D / 2 - Math.min(2.6, D * 0.55) / 2, hx: 0.48, hz: Math.min(2.6, D * 0.55) / 2 };
   const findPlaced = (concept: string) => placed.find((p) => p.concept === concept);
   const findAllPlaced = (concept: string) => placed.filter((p) => p.concept === concept);
 
@@ -1453,10 +1687,17 @@ export function spaceProblems(spec: SpaceSpec): string[] {
   if (!doors.length) problems.push('no door — the room is unreachable');
   for (const d of doors) if (d.widthM < 0.8) problems.push(`door ${d.id} clear width ${d.widthM}m < 0.8m`);
   for (const o of openings) if (!WALL_SIDES.includes(o.wall)) problems.push(`opening ${o.id} on a non-wall`);
-  // the door corridor must stay clear ≥0.9m wide into the room
+  // openings can't share a stretch of wall — an edited plan is held
+  // to the same standard as a generated one
+  for (let i = 0; i < openings.length; i++) for (let j = i + 1; j < openings.length; j++) {
+    const a = openings[i], b = openings[j];
+    if (a.wall === b.wall && Math.abs(a.centerM - b.centerM) < (a.widthM + b.widthM) / 2)
+      problems.push(`openings ${a.id} and ${b.id} overlap on the ${a.wall} wall`);
+  }
+  // the door corridor must stay clear ≥0.9m wide into the room —
+  // the same box the solver reserved, so the check and the build agree
   for (const d of doors) {
-    const cx = d.centerM - W / 2;
-    const corr: Box = { x: cx, z: D / 2 - Math.min(2.6, D * 0.55) / 2, hx: 0.45, hz: Math.min(2.6, D * 0.55) / 2 };
+    const corr = openingCorridor(d, W, D);
     for (const p of spec.furnishing) {
       const fc = FURNISH[p.concept];
       if (!fc || fc.surface || fc.hanging || fc.onWall) continue;
@@ -1479,4 +1720,174 @@ export function spaceProblems(spec: SpaceSpec): string[] {
     }
   }
   return problems;
+}
+
+// ══ live edits — the person speaks, the room re-solves (Phase 5) ══
+
+/** fold a shell edit into the spec's draft and re-validate — the
+    same solver + seed re-runs, so a footprint change reflows every
+    placement honestly: bound entities stay bound, what no longer
+    fits lands in buildNotes, and the added window survives because
+    it's recorded on the draft. Returns an error and NO spec when the
+    edit can't land — never a half-applied state. */
+export function applySpaceEdit(spec: SpaceSpec, edit: SpaceEdit): { spec?: SpaceSpec; note?: string; error?: string } {
+  if (!spec.shell) return { error: 'no built room to edit — the ask is still a record' };
+  if (!spec.draft) return { error: 'this room has no editable draft — it was built before live edits' };
+  const { widthM: W, depthM: D, heightM: H } = spec.shell;
+  const draft: SpaceDraft = { ...spec.draft, edits: [...(spec.draft.edits ?? [])] };
+  switch (edit.kind) {
+    case 'resize': {
+      let w = W, d = D;
+      if (edit.sizeM) [w, d] = edit.sizeM;
+      else {
+        const wf = edit.widthFactor ?? edit.factor ?? 1, df = edit.depthFactor ?? edit.factor ?? 1;
+        w = W * wf; d = D * df;
+        if (edit.areaFactor) { const f = Math.sqrt(edit.areaFactor); w = W * f; d = D * f; }
+        if (edit.areaM2) { const a = Math.max(w * d, 1); const f = Math.sqrt(edit.areaM2 / a); w = W * f; d = D * f; }
+      }
+      // the room's real floor and cap — an out-of-range ask is
+      // invalid and rejects, not silently repaired (contract 1)
+      const area = w * d;
+      if (area < 6) return { error: `the room can't shrink under 6 m² — ${w.toFixed(1)}×${d.toFixed(1)} m asked` };
+      if (area > 400) return { error: `a single room caps at 400 m² — ${w.toFixed(1)}×${d.toFixed(1)} m asked` };
+      // keep the draft's stated intent intact — only dimensions change
+      draft.sizeM = [Math.round(w * 10) / 10, Math.round(d * 10) / 10];
+      draft.areaM2 = undefined;
+      break;
+    }
+    case 'ceiling':
+      draft.ceilingM = edit.heightM ?? Math.round(H * (edit.factor ?? 1) * 10) / 10;
+      break;
+    case 'add-opening': case 'resize-opening': case 'move-opening':
+      draft.edits!.push(edit);
+      break;
+    case 'surface':
+      draft.surfaces = { ...draft.surfaces, [edit.role]: edit.value };
+      break;
+  }
+  const next = validateSpace(draft, spec.seed);
+  if (!next.shell) return { error: next.buildNotes[0] ?? 'the edit left no buildable room' };
+  // entity bindings ride across the re-solve — "the fireplace" the
+  // person named keeps pointing at the fireplace after a resize; a
+  // placement that no longer fits is reported in buildNotes instead
+  for (const b of spec.furnishing.filter((p) => p.entityId)) {
+    const spot = next.furnishing.find((p) => p.concept === b.concept && !p.entityId);
+    if (spot) spot.entityId = b.entityId;
+  }
+  // opening-planning failures are stated during replay; anything left
+  // as a build note the intent layer also says out loud
+  const missed = next.buildNotes.filter((n) => /could not apply/.test(n));
+  return { spec: next, note: describeSpaceEdit(spec, next, edit), error: missed.length ? `applied; ${missed[0]}` : undefined };
+}
+
+/** the readback for a landed edit — what changed, measured against
+    the previous spec. The same intent that failed pushes a
+    "spec edit rejected — <reason>" event; never a silent skip. */
+function describeSpaceEdit(before: SpaceSpec, after: SpaceSpec, edit: SpaceEdit): string {
+  const dims = (s: SpaceSpec) => s.shell ? `${s.shell.widthM}×${s.shell.depthM}×${s.shell.heightM} m` : '';
+  switch (edit.kind) {
+    case 'resize': return `room resized — ${dims(before)} → ${dims(after)}`;
+    case 'ceiling': return `ceiling ${before.shell!.heightM} m → ${after.shell!.heightM} m`;
+    case 'add-opening': return `added a ${edit.opening}${edit.wall ? ` on the ${edit.wall} wall` : ''}`;
+    case 'resize-opening': return `${edit.opening}s resized`;
+    case 'move-opening': return `moved the ${edit.opening}${edit.wall ? ` to the ${edit.wall} wall` : ''}`;
+    case 'surface': return `${edit.role} → ${edit.value}`;
+  }
+}
+
+const ROOM_NOUN = '(?:the\\s+)?(?:room|space|place|hall|interior|footprint|caf[ée]|lounge|lobby|bedroom|bathroom|kitchen|studio|den|parlou?r|salon)';
+const SIDE = '(north|south|east|west)';
+
+/** utterance → typed shell edits. Runs only on a world with a built
+    space; the reducer re-validates through applySpaceEdit. Returns
+    [] when the clause names no shell op — downstream rules handle it. */
+export function spaceEditsFromText(text: string): SpaceEdit[] {
+  const t = text.toLowerCase().replace(/[’]/g, "'").replace(/[éèêë]/g, 'e').replace(/[àâä]/g, 'a').replace(/[ôö]/g, 'o').replace(/[ûü]/g, 'u').replace(/\s+/g, ' ').trim();
+  const edits: SpaceEdit[] = [];
+  const kindOf = (w: string): 'door' | 'window' => (/door/.test(w) ? 'door' : 'window');
+  const wall = t.match(new RegExp(`\\b(?:on|in|into|to|facing|towards?|along)\\s+(?:the\\s+)?${SIDE}\\s*(?:wall|side|end)?\\b`))?.[1] as WallSide | undefined;
+
+  // ── shell surfaces — "the walls are sage", "paint the walls deep
+  // red", "make the floors marble". Same vocabulary the draft speaks.
+  const surf = surfacesFromText(t);
+  for (const role of ['floor', 'wall', 'ceiling'] as const)
+    if (surf?.[role]) edits.push({ kind: 'surface', role, value: surf[role]! });
+  const paint = t.match(new RegExp(`\\b(?:paint|make|turn|change|finish|clad|cover|do)\\s+(?:the\\s+|its\\s+)?(floors?|walls?|ceilings?)\\s+(?:to\\s+|into\\s+|in\\s+|with\\s+)?(\\w[\\w -]*?)$`));
+  if (paint && statedSurface(paint[2].trim())) {
+    const role = paint[1].startsWith('floor') ? 'floor' : paint[1].startsWith('wall') ? 'wall' : 'ceiling';
+    if (!edits.some((e) => e.kind === 'surface' && e.role === role)) edits.push({ kind: 'surface', role, value: paint[2].trim() });
+  }
+
+  // ── move an opening — "move the door to the east wall",
+  // "slide the window left". Needs a destination: a wall, a lateral
+  // nudge, or a center ask; a bare "move the door" lands mid-wall.
+  const mv = t.match(/\b(?:move|slide|shift|relocate|swap)\s+(?:the\s+|a\s+|that\s+)?(doors?|windows?)\b(.*)$/);
+  if (mv && !/\b(next to|beside|against)\b/.test(mv[2])) {
+    const dest = mv[2];
+    const lateral: 'left' | 'center' | 'right' | undefined = /\bleft\b/.test(dest) ? 'left'
+      : /\bright\b/.test(dest) ? 'right'
+      : /\b(?:center|centre|middle)\b/.test(dest) ? 'center' : 'center';
+    edits.push({ kind: 'move-opening', opening: kindOf(mv[1]), wall, lateral });
+  }
+
+  // ── resize openings — "bigger windows", "make the door wider",
+  // "widen the windows". Width vs height follows the word.
+  const rz = t.match(/\b(bigger|larger|wider|narrower|smaller|taller|shorter|broader)\s+(?:the\s+)?(windows?|doors?|openings?)\b/)
+    ?? t.match(/\b(?:make|grow|shrink)\s+(?:the\s+|its\s+)?(windows?|doors?|openings?)\s+(?:a\s+(?:bit|little)\s+)?(bigger|larger|wider|narrower|smaller|taller|shorter|broader)\b/)
+    ?? t.match(/\b(widen|enlarge|narrow)\s+(?:the\s+|its\s+)?(windows?|doors?|openings?)\b/);
+  if (rz) {
+    const word = rz[2] && /window|door|opening/.test(rz[1]) ? rz[2] : rz[1];
+    const noun = /window|door|opening/.test(rz[1]) ? rz[1] : rz[2];
+    const wUp = /bigger|larger|wider|broader|widen|enlarge/.test(word) ? 1.3 : /narrower|narrow|smaller/.test(word) ? 0.77 : 1;
+    const hUp = /bigger|larger/.test(word) ? 1.3 : /smaller/.test(word) ? 0.77 : /taller/.test(word) ? 1.3 : /shorter/.test(word) ? 0.77 : 1;
+    edits.push({ kind: 'resize-opening', opening: kindOf(noun), wall, factor: wUp, heightFactor: hUp });
+  }
+
+  // ── add openings — "add a window facing east", "another door",
+  // "two windows on the north wall". Verb first, then a bare
+  // directional ask ("a window facing east").
+  for (const m of t.matchAll(/\b(?:add|put in|install|build|make|want|need|another|one more|a second|a new|an extra)\s+(?:(a|an|the|one|some|two|three|four|\d+)\s+)?(door|window)s?\b(?!\s+(?:bigger|larger|wider|narrower|smaller|taller|shorter|broader))/g)) {
+    const n = { two: 2, three: 3, four: 4 }[m[1] ?? ''] ?? (m[1] && /^\d+$/.test(m[1]) ? +m[1] : 1);
+    edits.push({ kind: 'add-opening', opening: kindOf(m[2]), wall, count: n });
+  }
+  if (!edits.some((e) => e.kind === 'add-opening')) {
+    const bare = t.match(new RegExp(`\\b(?:a|an|one|new|another)\\s+(door|window)\\s+(?:facing|on|in)\\s+(?:the\\s+)?${SIDE}\\s*(?:wall|side|end)?\\b`));
+    if (bare) edits.push({ kind: 'add-opening', opening: kindOf(bare[1]), wall: bare[2] as WallSide });
+  }
+
+  // ── footprint — "make the room bigger", "the room is too small",
+  // "wider", "8 by 6 meters". Comparative words scale; digits set.
+  const dim = t.match(/\b(\d+(?:\.\d+)?)\s*(?:m|meter|metre|meters|metres)?\s*(?:by|x|×)\s*(\d+(?:\.\d+)?)\s*(?:m|meter|metre|meters|metres)?\b/);
+  const grow = t.match(new RegExp(`\\b(?:make|grow|expand|stretch|enlarge)\\s+${ROOM_NOUN}\\s+((?:much|a lot|way|a bit|a little|slightly|twice)\\s+)?(bigger|larger|smaller|wider|narrower|deeper|longer|taller|shorter|more spacious|more intimate)\\b`));
+  const feels = t.match(new RegExp(`\\b${ROOM_NOUN}\\s+(?:is|feels?|looks?|seems?)\\s+(?:too\\s+|a bit\\s+|way\\s+|kind of\\s+|a little\\s+)?(small|cramped|tight|big|huge|cavernous|narrow)\\b`));
+  const bare = t.match(/^(?:make (?:it|this|the room|the space) )?(wider|narrower|bigger|larger|smaller|deeper|taller|shorter)$/);
+  if (dim && /\b(room|space|place|it|this|size|footprint|make|bigger|smaller|to|by)\b/.test(t)) {
+    edits.push({ kind: 'resize', sizeM: [parseFloat(dim[1]), parseFloat(dim[2])] });
+  } else {
+    const word = grow?.[2] ?? feels?.[1] ?? bare?.[1];
+    const boost = grow && /much|a lot|way|twice/.test(grow[1] ?? '') ? 1.5 : 1;
+    if (word) {
+      if (/bigger|larger|more spacious|small|cramped|tight/.test(word)) edits.push({ kind: 'resize', factor: 1.25 * boost });
+      else if (/smaller|more intimate|big|huge|cavernous/.test(word)) edits.push({ kind: 'resize', factor: 1 / 1.25 });
+      else if (/wider/.test(word)) edits.push({ kind: 'resize', widthFactor: 1.25 * boost });
+      else if (/narrower|narrow/.test(word)) edits.push({ kind: 'resize', widthFactor: 1 / 1.25 });
+      else if (/deeper|longer/.test(word)) edits.push({ kind: 'resize', depthFactor: 1.25 * boost });
+      else if (/taller/.test(word)) edits.push({ kind: 'ceiling', factor: 1.2 });
+      else if (/shorter/.test(word)) edits.push({ kind: 'ceiling', factor: 0.85 });
+    }
+  }
+
+  // ── ceiling — "raise the ceiling", "ceilings are too low",
+  // "3.5 m ceilings". Absolute wins over factor.
+  const ceilM = t.match(/\b(\d+(?:\.\d+)?)\s*(?:m|meter|metre|meters|metres)\s+ceilings?\b|\bceilings?\s+(?:of|at|to)\s+(\d+(?:\.\d+)?)\s*(?:m|meter|metre|meters|metres)\b/);
+  const ceil = t.match(/\b(?:raise|lift|heighten|lower|drop|bring down)\s+(?:the\s+)?ceilings?\b/)
+    ?? t.match(/\b(higher|lower|taller|shorter|loftier)\s+ceilings?\b/)
+    ?? t.match(/\bceilings?\s+(?:are|feel|look|seem)s?\s*(?:too\s+)?(low|high|short|oppressive|cramped)\b/);
+  if (ceilM) edits.push({ kind: 'ceiling', heightM: parseFloat(ceilM[1] ?? ceilM[2]) });
+  else if (ceil) {
+    const up = /raise|lift|heighten|higher|taller|loftier|low|cramped|oppressive/.test(ceil[0]);
+    edits.push({ kind: 'ceiling', factor: up ? 1.2 : 0.85 });
+  }
+
+  return edits;
 }

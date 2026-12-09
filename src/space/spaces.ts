@@ -11,7 +11,7 @@
 
 import type { WorldState, WorldObject } from '../core/types';
 import type { SpaceSpec, SpacePlacement, SpaceOpening, ResolvedMaterials } from '../core/spaceSpec';
-import { FURNISH, spaceMaterial, resolveMaterialSet, PLACEMENT_ALIAS } from '../core/spaceSpec';
+import { FURNISH, spaceMaterial, resolveMaterialSet, PLACEMENT_ALIAS, statedSurface } from '../core/spaceSpec';
 import { CATALOG } from '../core/catalog';
 import type { CatalogSpec } from '../core/catalog';
 import { hashString, prng } from '../core/prng';
@@ -509,16 +509,31 @@ function shellMaterials(spec: SpaceSpec, words: string[]): { wall: MaterialSpec;
   const dna = spec.dna;
   const resolved = resolveMaterialSet(dna.materialSet, spec.program.rooms[0]?.type, dna.warmth, dna.formality);
   const hex = (role: string) => dna.palette.find((p) => p.role === role)?.hex;
+  // stated surfaces win verbatim — "deep red walls" is the wall
+  // material, not a palette hint (Phase 5, contract 3)
+  const stW = spec.surfaces?.wall ? statedSurface(spec.surfaces.wall) : null;
+  const stF = spec.surfaces?.floor ? statedSurface(spec.surfaces.floor) : null;
+  const stC = spec.surfaces?.ceiling ? statedSurface(spec.surfaces.ceiling) : null;
   const wall = materialOf(words, {
-    ...matSpecOf(resolved.wall, { color: '#d8cfbf', roughness: 0.8, texture: 'plaster' }),
-    color: hex('wall') ?? spaceMaterial(resolved.wall)?.color ?? '#d8cfbf',
-    roughness: Math.min(0.97, (spaceMaterial(resolved.wall)?.roughness ?? 0.8) + dna.textureLevel * 0.1),
+    ...matSpecOf(stW?.materialId ?? resolved.wall, { color: '#d8cfbf', roughness: 0.8, texture: 'plaster' }),
+    color: stW?.color ?? hex('wall') ?? spaceMaterial(resolved.wall)?.color ?? '#d8cfbf',
+    roughness: stW?.roughness ?? Math.min(0.97, (spaceMaterial(resolved.wall)?.roughness ?? 0.8) + dna.textureLevel * 0.1),
+    ...(stW?.clearcoat !== undefined ? { clearcoat: stW.clearcoat } : {}),
+    ...(stW?.texture ? { texture: stW.texture } : {}),
   });
   const floor = materialOf(words.filter((w) => /wood|marble|concrete|tile|stone/.test(w)), {
-    ...matSpecOf(resolved.floor, { color: '#6b5138', roughness: 0.62, texture: 'wood' }),
-    color: hex('floor') ?? spaceMaterial(resolved.floor)?.color ?? '#6b5138',
+    ...matSpecOf(stF?.materialId ?? resolved.floor, { color: '#6b5138', roughness: 0.62, texture: 'wood' }),
+    color: stF?.color ?? hex('floor') ?? spaceMaterial(resolved.floor)?.color ?? '#6b5138',
+    ...(stF?.roughness !== undefined ? { roughness: stF.roughness } : {}),
+    ...(stF?.clearcoat !== undefined ? { clearcoat: stF.clearcoat } : {}),
+    ...(stF?.texture ? { texture: stF.texture } : {}),
   });
-  const ceiling: MaterialSpec = { color: hex('ceiling') ?? '#efe9df', roughness: 0.9, texture: 'plaster' };
+  const ceiling: MaterialSpec = {
+    color: stC?.color ?? hex('ceiling') ?? '#efe9df',
+    roughness: stC?.roughness ?? 0.9,
+    texture: stC?.texture ?? 'plaster',
+    ...(stC?.clearcoat !== undefined ? { clearcoat: stC.clearcoat } : {}),
+  };
   return { wall, floor, ceiling, resolved };
 }
 

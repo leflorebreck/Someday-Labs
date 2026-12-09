@@ -21,7 +21,7 @@ import { compareSims } from '../sim/compare';
 import { canonicalJSON } from './hash';
 import { hashString } from './prng';
 import { migrateWorld } from './migrate';
-import { validateSpace, furnishingConceptFor } from './spaceSpec';
+import { validateSpace, furnishingConceptFor, applySpaceEdit } from './spaceSpec';
 import { resolveObject } from './references';
 import { isMetric, formTransforms, spatialProblems } from './formLayout';
 import { groundingProblem, groundedObjects, verifyGrounding } from './grounding';
@@ -216,6 +216,7 @@ const FACET: Record<string, string> = {
   describe: 'style', restyle: 'style', 'set-shot': 'camera', zoom: 'camera',
   'set-atmosphere': 'atmosphere', 'set-interior': 'location', 'set-era': 'era', 'set-backdrop': 'atmosphere',
   'set-perspective': 'camera', rehearse: 'experience',
+  'space-edit': 'space',
 };
 
 // experiment records — bounded history; each new run carries its
@@ -314,6 +315,17 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         // needs_input record; never a silent fallback (spaces.md §10)
         if (i.space) w.space = validateSpace(i.space, w.seed);
         push(w.narrative.timeline, i.subject);
+        break;
+      }
+      case 'space-edit': {
+        // a typed shell op on a live room — the draft absorbs it and
+        // the solver re-validates, so a resize reflows furnishing and
+        // an invalid ask rejects with a reason, never half-applies
+        if (!w.space?.shell) { w.narrative.events.push('space edit — no built room on this world yet'); break; }
+        const res = applySpaceEdit(w.space, i.edit);
+        if (!res.spec) { w.narrative.events.push(`spec edit rejected — ${res.error}`); break; }
+        w.space = res.spec;
+        w.narrative.events.push(res.note ?? 'room edited');
         break;
       }
       case 'describe':

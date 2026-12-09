@@ -39,7 +39,7 @@ export function operationOf(i: Intent): OperationKind {
     case 'set-weather': case 'world-time': case 'world-weather': case 'use-material':
     case 'restyle': case 'narrate': case 'describe': case 'decide': case 'clarify':
     case 'refine': case 'spec-update': case 'run-action': case 'dimension-metric':
-    case 'position-metric': case 'remove-delta':
+    case 'position-metric': case 'remove-delta': case 'space-edit':
       return 'modify';
     // inspect — looking, never changing
     case 'focus': case 'zoom': case 'develop-query':

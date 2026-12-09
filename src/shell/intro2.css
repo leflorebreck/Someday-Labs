@@ -1,0 +1,265 @@
+/* ─────────────────────────────────────────────────────────────
+   THE JOURNEY — I2 intro styles. UI tokens only; First Light
+   appears exactly twice — the boot hairline (the reveal) and the
+   prompt's collapse line (the moment of commitment). Enforced by
+   scripts/firstlight.mts.
+   ───────────────────────────────────────────────────────────── */
+
+/* the scroller — .shell is fixed+clipped, so the journey owns its
+   own native-scroll container: spacer height inside, sticky stage.
+   Native scroll physics apply; back/forward never breaks (§5). */
+.journey-root {
+  position: absolute; inset: 0;
+  overflow-y: auto; overflow-x: hidden;
+  background: var(--night);
+  overscroll-behavior: none;
+}
+.journey-track { width: 100%; height: 1200vh; }
+
+.journey-stage {
+  position: sticky; top: 0;
+  width: 100%; height: 100vh; height: 100dvh;
+  overflow: hidden;
+  background: var(--night);
+}
+.journey-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.journey-still {
+  position: absolute; inset: 0;
+  background: linear-gradient(180deg, #10141f 0%, #1b2333 55%, #0B0B0D 100%);
+}
+
+/* ── the eyelids (Act 3 reveal) ── */
+.journey-lid {
+  position: absolute; left: 0; right: 0; height: 50.5%;
+  background: var(--night);
+  z-index: 6; pointer-events: none;
+  will-change: transform;
+  display: none;   /* JS shows them only across the reveal window */
+}
+.journey-lid-t { top: 0; }
+.journey-lid-b { bottom: 0; }
+
+/* ── the boot — hairline + wordmark + promise ── */
+.journey-boot {
+  position: absolute; inset: 0; z-index: 7;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 22px; opacity: 0; pointer-events: none;
+}
+.journey-hair {
+  height: 2px; width: 8%;
+  background: var(--first-light);
+  border-radius: 2px;
+}
+.journey-mark {
+  color: var(--ivory);
+  font: 600 30px/1 var(--font-ui);
+  letter-spacing: 0.6em; text-indent: 0.6em;   /* tracking tightens via JS */
+  text-transform: uppercase;
+}
+.journey-promise {
+  color: var(--titanium);
+  font: 400 15px/20px var(--font-ui);
+  opacity: 0;
+}
+
+/* ── act copy — one line at a time ── */
+.journey-copy {
+  position: absolute; z-index: 8; pointer-events: none;
+  left: 50%; transform: translateX(-50%);
+  width: min(680px, 86vw);
+  text-align: center;
+}
+.journey-copy.lower { bottom: 12vh; }
+.journey-copy.center { top: 50%; transform: translate(-50%, -50%); }
+.journey-copy p {
+  margin: 0;
+  color: var(--ivory);
+  font: 600 clamp(28px, 4.2vw, 44px)/1.18 var(--font-ui);
+  letter-spacing: -0.022em;
+  opacity: 0; transform: translateY(12px);
+  transition: opacity 400ms cubic-bezier(.22, 1, .36, 1),
+              transform 400ms cubic-bezier(.22, 1, .36, 1);
+  text-shadow: 0 1px 24px rgba(11, 11, 13, .55);
+}
+.journey-copy.on p {
+  opacity: 1; transform: translateY(0);
+  transition-duration: 600ms;
+}
+/* hero captions — smaller, quoted sentences (§2A rule 4) */
+.journey-copy p.cap { font-size: clamp(18px, 2.1vw, 26px); font-weight: 500; }
+
+/* ── Act 5a proof — the live-build field (flagged off) ── */
+.journey-proof {
+  position: absolute; left: 0; right: 0; top: 62%; z-index: 9;
+  display: flex; flex-direction: column; align-items: center; gap: 10px;
+  opacity: 0; pointer-events: none;
+  transition: opacity 400ms ease;
+}
+.journey-proof.on { opacity: 1; }
+.journey-proof-pill {
+  min-width: min(560px, 88vw); min-height: 52px;
+  display: flex; align-items: center; justify-content: center;
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-pill);
+  padding: 0 28px;
+}
+.journey-proof-typed { color: var(--ivory); font: 400 17px/1.4 var(--font-ui); }
+.journey-caret {
+  display: inline-block; width: 1px; height: 1.05em;
+  background: var(--ivory); vertical-align: -0.15em; margin-left: 1px;
+  animation: journey-caret 1s steps(2) infinite;
+}
+@keyframes journey-caret { 50% { opacity: 0; } }
+.journey-proof-ms { margin: 0; color: var(--titanium); font: 400 15px/20px var(--font-ui); }
+
+/* ── Act 5b ── */
+.journey-yours {
+  position: absolute; inset: 0; z-index: 9;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: 18px; padding: 0 20px;
+  opacity: 0; pointer-events: none;
+  transform: translateY(12px);
+  transition: opacity 600ms cubic-bezier(.22, 1, .36, 1),
+              transform 600ms cubic-bezier(.22, 1, .36, 1);
+}
+.journey-yours.on { opacity: 1; pointer-events: auto; transform: none; }
+.journey-headline {
+  margin: 0 0 8px;
+  color: var(--ivory);
+  font: 600 clamp(40px, 5.6vw, 72px)/1.11 var(--font-ui);
+  letter-spacing: -0.022em;
+  text-align: center;
+  text-shadow: 0 1px 24px rgba(11, 11, 13, .55);
+}
+.journey-form {
+  display: flex; flex-direction: column; align-items: center; gap: 14px;
+  width: min(560px, 92vw);
+  transition: all 600ms cubic-bezier(.22, 1, .36, 1);
+}
+.journey-label { color: var(--titanium); font: 400 15px/20px var(--font-ui); }
+.journey-pill {
+  display: flex; align-items: center; gap: 8px;
+  width: 100%; height: 56px;
+  background: var(--glass);
+  backdrop-filter: var(--glass-blur);
+  -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--hairline);
+  border-radius: var(--r-pill);
+  padding: 0 8px 0 24px;
+  transition: height 600ms cubic-bezier(.22, 1, .36, 1),
+              padding 600ms cubic-bezier(.22, 1, .36, 1),
+              background 400ms ease;
+}
+.journey-pill input {
+  flex: 1; min-width: 0; height: 100%;
+  background: transparent; border: 0; outline: 0;
+  color: var(--ivory); font: 400 17px/1 var(--font-ui);
+}
+.journey-pill input::placeholder { color: var(--titanium); }
+.journey-pill:focus-within { border-color: var(--hairline-hi); }
+.journey-make {
+  height: 40px; padding: 0 22px;
+  border: 0; border-radius: var(--r-pill);
+  background: var(--ivory); color: var(--night);
+  font: 600 15px/1 var(--font-ui); cursor: pointer;
+}
+.journey-mic {
+  display: inline-flex; align-items: center; gap: 8px;
+  background: none; border: 0; cursor: pointer;
+  color: var(--titanium); font: 400 13px/18px var(--font-ui);
+}
+.journey-mic:hover { color: var(--silver); }
+.journey-claims { display: flex; flex-direction: column; gap: 2px; margin-top: 6px; }
+.journey-claim {
+  margin: 0; text-align: center;
+  color: var(--titanium); font: 400 15px/22px var(--font-ui);
+}
+.journey-signature {
+  margin: 10px 0 0;
+  color: var(--silver); font: 500 15px/20px var(--font-ui);
+  letter-spacing: .01em;
+}
+.journey-explore {
+  margin-top: 2px;
+  background: none; border: 0; cursor: pointer;
+  color: var(--titanium); font: 400 13px/18px var(--font-ui);
+  text-decoration: underline; text-underline-offset: 3px;
+  text-decoration-color: rgba(138, 141, 147, .4);
+}
+.journey-explore:hover { color: var(--silver); }
+
+/* the moment of commitment — the field collapses into a thin
+   line of First Light, then the product takes over (§6.1) */
+.journey-form.committing .journey-label,
+.journey-form.committing .journey-mic,
+.journey-form.committing .journey-claims,
+.journey-form.committing .journey-signature,
+.journey-form.committing .journey-explore {
+  opacity: 0; transition: opacity 300ms ease;
+}
+.journey-form.committing .journey-pill {
+  height: 2px; padding: 0; border: 0;
+  background: var(--first-light);
+}
+.journey-form.committing .journey-pill > * { display: none; }
+
+/* ── chrome ── */
+.journey-chrome {
+  position: absolute; top: 0; left: 0; right: 0; z-index: 10;
+  display: flex; align-items: center; justify-content: space-between;
+  padding: max(20px, env(safe-area-inset-top)) 28px 0;
+}
+.journey-brand {
+  color: var(--ivory); opacity: .92;
+  font: 600 15px/1 var(--font-ui);
+  letter-spacing: .2em; text-transform: uppercase;
+}
+.journey-skip {
+  background: none; border: 0; cursor: pointer;
+  color: var(--titanium); font: 400 14px/1 var(--font-ui);
+  padding: 8px 4px;
+}
+.journey-skip:hover { color: var(--ivory); }
+.journey-sound {
+  position: absolute; left: 28px; bottom: calc(24px + env(safe-area-inset-bottom)); z-index: 10;
+  background: none; border: 0; cursor: pointer;
+  color: var(--titanium); font: 400 13px/1 var(--font-ui);
+}
+.journey-sound.on { color: var(--silver); }
+.journey-progress {
+  position: absolute; left: 0; right: 0; bottom: 0; z-index: 10;
+  height: 2px; background: transparent; pointer-events: none;
+}
+.journey-progress i {
+  display: block; height: 100%; width: 100%;
+  background: var(--titanium); opacity: .4;
+  transform-origin: left center; transform: scaleX(0);
+}
+
+/* focus — every control carries the visible Ivory-adjacent ring (§8) */
+.journey-skip:focus-visible,
+.journey-sound:focus-visible,
+.journey-mic:focus-visible,
+.journey-explore:focus-visible,
+.journey-make:focus-visible,
+.journey-pill:focus-within {
+  outline: none;
+  box-shadow: var(--ring);
+}
+
+@media (max-width: 760px) {
+  .journey-copy.lower { bottom: 10vh; }
+  .journey-copy p { font-size: 28px; }
+  .journey-headline { font-size: 40px; line-height: 44px; }
+  .journey-mark { font-size: 22px; }
+  .journey-chrome { padding: max(16px, env(safe-area-inset-top)) 20px 0; }
+  .journey-sound { left: 20px; }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .journey-copy p, .journey-yours, .journey-pill,
+  .journey-form.committing .journey-pill { transition: opacity 200ms linear; transform: none; }
+}

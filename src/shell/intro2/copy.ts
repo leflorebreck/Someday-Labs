@@ -38,7 +38,7 @@ export const liveClaims = () => CLAIMS.filter((c) => CAPABILITIES[c.flag]);
 
 // ── act copy (§2 verbatim) ────────────────────────────────────
 export const COPY = {
-  act1a: "Every building you've ever walked into was once a sentence.",
+  act1a: 'Someday is today.',
   act1b: 'Most never leave the notebook.',
   seal: 'Close your eyes.',
   wordmark: 'SOMEDAY',

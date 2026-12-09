@@ -42,7 +42,7 @@ export async function createLookdev(T: THREE, canvas: HTMLCanvasElement): Promis
   const renderer = new T.WebGLRenderer({ canvas, antialias: false, alpha: false, powerPreference: 'high-performance' });
   renderer.outputColorSpace = T.SRGBColorSpace;
   renderer.toneMapping = T.AgXToneMapping;
-  renderer.toneMappingExposure = 1.12;
+  renderer.toneMappingExposure = 1.05;
   renderer.shadowMap.enabled = true;
   renderer.shadowMap.type = T.PCFSoftShadowMap;
   renderer.info.autoReset = false; // accumulate across all composer passes
@@ -56,13 +56,13 @@ export async function createLookdev(T: THREE, canvas: HTMLCanvasElement): Promis
   const camera = new T.PerspectiveCamera(52, 1, 0.5, 90000);
 
   // ── sky: single-scattering atmosphere → background + IBL ──
-  const sky = createSky(T, renderer, { width: budget.atmoSize[0], height: budget.atmoSize[1], sunI: 1.15, mie: 4.2e-3, mieG: 0.83 });
-  sky.setSun(qf('sun', 1.1), qf('sunaz', 8.0));
+  const sky = createSky(T, renderer, { width: budget.atmoSize[0], height: budget.atmoSize[1], sunI: 1.15, mie: 3.2e-3, mieG: 0.79 });
+  sky.setSun(qf('sun', 1.9), qf('sunaz', -33.0));
   sky.update(true);
   scene.background = sky.texture;
   scene.backgroundIntensity = 1.0;
   scene.environment = sky.env;
-  scene.environmentIntensity = 0.8;
+  scene.environmentIntensity = q('noenv') ? 0 : 0.8;
 
   // ── aerial perspective — sun-tinted distance + height fog ──
   const aerial = createAerial(T);
@@ -71,14 +71,20 @@ export async function createLookdev(T: THREE, canvas: HTMLCanvasElement): Promis
   // First Light as literal in-scatter: #F3C98B→#F7E6CF in linear HDR
   aerial.u.sun.value.setRGB(1.30, 0.72, 0.36);
   aerial.u.amb.value.setRGB(0.20, 0.26, 0.38);
-  aerial.u.d.value = 4.5e-6;
-  aerial.u.hd.value = 6.5e-5;
+  aerial.u.d.value = 4.0e-6;
+  aerial.u.hd.value = 5.0e-5;
+  aerial.u.hf.value = 380;
 
   // ── sun + ambient light ──
   const sun = new T.DirectionalLight(0xf3c98b, 2.9);
   sun.position.copy(sky.sunDir).multiplyScalar(300);
   sun.target.position.set(0, 0, 0);
-  sun.castShadow = true;
+  // I1: the shadow map is OFF. The platform is empty — nothing inside
+  // the ±21 m ortho box casts, yet at ~1° sun elevation the empty-map
+  // compare still darkens the deck into a ragged wedge. Real near-
+  // field shadows return in I2 with the hero objects and a proper
+  // cascade rig (§4.8) — not this fixed box.
+  sun.castShadow = false;
   sun.shadow.mapSize.set(budget.shadowMap, budget.shadowMap);
   const sc = sun.shadow.camera;
   sc.near = 258; sc.far = 342;
@@ -89,13 +95,18 @@ export async function createLookdev(T: THREE, canvas: HTMLCanvasElement): Promis
   sun.shadow.intensity = 0.82;
   scene.add(sun, sun.target);
   // the sky env already lights; the cloud sea bounces warm light up
-  scene.add(new T.HemisphereLight(0x5a6a8a, 0x4a4038, 0.52));
+  scene.add(new T.HemisphereLight(0x7a86a0, 0x5a463a, 1.0));
+  // a whisper of warm bounce off the lit sea onto the deck's west
+  // faces — dawn fill, not a second sun
+  const bounce = new T.DirectionalLight(0xe0b088, 0.38);
+  bounce.position.set(-140, 60, 30);
+  scene.add(bounce, bounce.target);
 
   // ── the world ──
   const platform = createPlatform(T, aerial, { w: 30, d: 20, pylonH: 150 });
   scene.add(platform.group);
 
-  const house = createHouse(T, aerial, { pos: [300, -15, -64] });
+  const house = createHouse(T, aerial, { pos: [150, -25, -60] });
   scene.add(house.group);
 
   let terrain: TerrainHandle | null = null;
@@ -113,6 +124,13 @@ export async function createLookdev(T: THREE, canvas: HTMLCanvasElement): Promis
   });
   scene.add(clouds.mesh, clouds.wisps);
 
+  // probe bisection — ?hide=deck,clouds,terrain,house,rail
+  const hide = (q('hide') ?? '').split(',');
+  if (hide.includes('deck')) platform.group.visible = false;
+  if (hide.includes('clouds')) { clouds.mesh.visible = false; clouds.wisps.visible = false; }
+  if (hide.includes('terrain') && terrain) terrain.mesh.visible = false;
+  if (hide.includes('house')) house.group.visible = false;
+
   // ── post chain — GTAO clipped to the platform's near field ──
   const aoClip = new T.Box3(
     new T.Vector3(-80, -50, -60), new T.Vector3(80, 40, 60));
@@ -126,8 +144,8 @@ export async function createLookdev(T: THREE, canvas: HTMLCanvasElement): Promis
 
   // ── camera — two authored frames; aspect picks one ──
   const shots = {
-    land: { pos: new T.Vector3(-7.0, 1.75, 0.6), tgt: new T.Vector3(900, -38, -30), fov: 52 },
-    port: { pos: new T.Vector3(-8.2, 1.8, 0.5), tgt: new T.Vector3(800, -52, -42), fov: 64 },
+    land: { pos: new T.Vector3(5.0, 1.9, 2.2), tgt: new T.Vector3(300, -30, -10), fov: 52 },
+    port: { pos: new T.Vector3(12.0, 2.1, 4.5), tgt: new T.Vector3(281, -48, -127), fov: 74 },
   };
   const shotP = q('shot');
   const aim = new T.Vector3();
@@ -238,6 +256,9 @@ export async function createLookdev(T: THREE, canvas: HTMLCanvasElement): Promis
     };
   };
   (window as unknown as { __LOOKDEV?: () => LookdevStats }).__LOOKDEV = stats;
+  (window as unknown as { __WORLD?: { setSun: (el: number, az: number) => void; stats: () => LookdevStats } }).__WORLD = {
+    setSun: (el, az) => sky.setSun(el, az), stats,
+  };
 
   return {
     stats,

@@ -75,10 +75,15 @@ void main() {
   vec2 dp = vW.xz * 0.012 + vec2(uTime * 0.010, uTime * 0.004);
   float fluff = fbm2(dp);
   float ragged = fbm2(vW.xz * 0.0035 - vec2(uTime * 0.006, 0.0));
+  // very-large-scale streaking — stratus bands stretched along the
+  // wind, so the far sea reads as layered weather, not a sheet
+  float streak = fbm2(vec2(vW.x * 0.000055 + vW.z * 0.00016, vW.z * 0.00038 - uTime * 0.0008));
 
-  // cloud-sea coverage — crests dense, edges + far distance dissolve
+  // cloud-sea coverage — crests dense, streak-carved, edges + far
+  // distance dissolve
   float density = smoothstep(0.30, 0.66, vCrest * 0.80 + fluff * 0.32);
-  float edge = 1.0 - smoothstep(14000.0, 26000.0, dist);        // far melt
+  density *= mix(0.55, 1.0, streak);
+  float edge = 1.0 - smoothstep(11000.0, 23000.0, dist);        // far melt
   float alpha = density * edge;
   // thin veils between mounds
   alpha = max(alpha, smoothstep(0.42, 0.95, ragged) * 0.35 * edge);
@@ -87,10 +92,12 @@ void main() {
   vec3 n = normalize(vN);
   float nl = clamp(dot(n, uSunDir) * 0.5 + 0.5, 0.0, 1.0);
   float nlw = pow(nl, 1.35);
-  // interior shading — crevices cooler, crests brighter
-  float shade = mix(0.52, 1.0, vCrest) * mix(0.78, 1.0, fluff);
+  // interior shading — crevices cooler and darker, crests brighter
+  float shade = mix(0.40, 1.0, vCrest) * mix(0.70, 1.0, fluff) * mix(0.82, 1.0, streak);
   vec3 col = uSkyCol * (0.22 + 0.55 * nlw) + uSunCol * nlw * 1.30;
   col *= shade;
+  // crevices keep the cool ambient of the night side
+  col = mix(uSkyCol * 0.30, col, clamp(vCrest * 1.4, 0.0, 1.0));
 
   // silver linings — forward scatter when looking toward the sun,
   // strongest on thin/grazing cloud (density low, normal grazing)
@@ -145,7 +152,7 @@ export function createCloudSea(T: THREE, aerial: AerialHandle, opts: {
     const h2 = vnoise(x * 0.0009 + 40, z * 0.0009 - 13, 4);
     const h3 = vnoise(x * 0.0042 - 7, z * 0.0042 + 31, 3);
     const mound = h1 * 0.62 + h2 * 0.28 + h3 * 0.10;
-    const y = topY + (mound - 0.5) * 2.0 * 78.0;
+    const y = topY + (mound - 0.5) * 2.0 * 95.0;
     pos.setY(i, y);
     crest[i] = mound;
   }

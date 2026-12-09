@@ -25,9 +25,15 @@ export function createPlatform(T: THREE, aerial: AerialHandle, opts: {
   // uniform roughness — a mapped roughness texture mip-bands at grazing
   // sun angles and reads as blocky patches on the specular fan
   void stoneRough;
-  const deckMat = track(new T.MeshStandardMaterial({
-    map: stoneMap, roughness: 0.74, metalness: 0.0,
-    color: 0xf4f0e8,
+  const deckMat = track(new T.MeshPhysicalMaterial({
+    map: stoneMap, roughness: 0.94, metalness: 0.0,
+    color: 0xf2ece0,
+    // the baked-sky PMREM's low mips are coarse enough that grazing-
+    // angle Fresnel reflection tiles the deck in blocky patches —
+    // damp the env specular; hemisphere + sun still light it. A weak
+    // specularIntensity keeps a soft dawn sheen without a razor
+    // streak the bloom mips can alias into blocks.
+    envMapIntensity: 0.12, specularIntensity: 0.35,
   }));
   const deck = new T.Mesh(track(new T.BoxGeometry(W, 1.1, D)), deckMat);
   deck.position.y = -0.55;
@@ -50,7 +56,11 @@ export function createPlatform(T: THREE, aerial: AerialHandle, opts: {
   fascia.receiveShadow = true;
   g.add(fascia);
   const fascia2 = new T.Mesh(track(new T.BoxGeometry(W + 0.28, 0.12, D + 0.28)), ti);
-  fascia2.position.y = -0.06;
+  // top at −0.03, not flush with the deck top — a coplanar trim face
+  // z-fights the deck across its whole span (blocky dark wedge whose
+  // diagonal boundary is the deck quad's triangle split). A 3 cm
+  // reveal reads as a recessed metal channel instead.
+  fascia2.position.y = -0.09;
   g.add(fascia2);
 
   // ── tapered pylon — the platform is a viewing deck on a spire ──
@@ -80,7 +90,9 @@ export function createPlatform(T: THREE, aerial: AerialHandle, opts: {
     const ch = new T.Mesh(track(new T.BoxGeometry(len, 0.14, 0.09)), channelMat);
     ch.position.copy(mid).setY(0.07);
     ch.rotation.y = -yaw;
-    ch.castShadow = true;
+    // at ~1° sun elevation the channel's ribbon shadow smears ~7 m of
+    // grazing-incidence depth comparisons into striped acne bands —
+    // a thin titanium rail throws no legible dawn shadow anyway
     rail.add(ch);
     // glass panel
     const glass = new T.Mesh(track(new T.BoxGeometry(len, railH, panelT)), glassMat);

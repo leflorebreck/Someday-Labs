@@ -33,11 +33,11 @@ export function createHouse(T: THREE, aerial: AerialHandle, opts: {
 
   // ── cliff pillar — displaced column of rock out of the cloud sea ──
   const cliffH = 150;
-  const cliffGeo = track(new T.CylinderGeometry(13, 30, cliffH, 22, 9));
+  const cliffGeo = track(new T.CylinderGeometry(16, 32, cliffH, 22, 9));
   {
     const p = cliffGeo.attributes.position!;
     const col = new Float32Array(p.count * 3);
-    const rock = new T.Color(0x8a8078), dark = new T.Color(0x565558);
+    const rock = new T.Color(0x91897f), dark = new T.Color(0x5e5a55);
     for (let i = 0; i < p.count; i++) {
       const x = p.getX(i), y = p.getY(i), z = p.getZ(i);
       const a = Math.atan2(z, x);
@@ -62,7 +62,7 @@ export function createHouse(T: THREE, aerial: AerialHandle, opts: {
   const house = new T.Group();
   house.position.set(px, py, pz);
   house.rotation.y = opts.yaw ?? 0;
-  house.scale.setScalar(1.8);                  // readable silhouette at ~300 m
+  house.scale.setScalar(2.2);                  // readable silhouette at ~230 m
   const LW = 21, LH = 4.4, LD = 9.5;          // long axis = X (east-west)
 
   const { map: brMap, rough: brRough, metal: brMetal } = brushed(T, 256, '#6b6e73');
@@ -131,20 +131,20 @@ export function createHouse(T: THREE, aerial: AerialHandle, opts: {
   // interior — a warm-lit volume behind the glass: emissive inner
   // shell + a lit end wall so the glow has depth, plus a floor wash
   const innerGlow = track(new T.MeshStandardMaterial({
-    color: 0x2a2018, emissive: 0xffa04f, emissiveIntensity: 3.4, roughness: 0.9,
+    color: 0x2a2018, emissive: 0xff9a45, emissiveIntensity: 5.2, roughness: 0.9,
   }));
   const inner = new T.Mesh(track(new T.BoxGeometry(LW - 7, LH - 0.7, LD - 1.6)), innerGlow);
   inner.position.set(1.4, LH / 2 + 0.5, 0);
   house.add(inner);
   // interior spill — lights the mullions and slabs from within so the
   // pavilion reads lit even from its shaded (west) side
-  const lamp = new T.PointLight(0xffa050, 30, 70, 1.8);
+  const lamp = new T.PointLight(0xffa050, 90, 120, 1.8);
   lamp.position.set(1, LH / 2 + 0.6, 0);
   house.add(lamp);
   // hearth wall — a hot vertical plane at the core edge
   const hearth = new T.Mesh(
     track(new T.PlaneGeometry(LD - 1.4, LH - 0.9)),
-    track(new T.MeshStandardMaterial({ color: 0x111111, emissive: 0xffc06a, emissiveIntensity: 3.4 })),
+    track(new T.MeshStandardMaterial({ color: 0x111111, emissive: 0xffc06a, emissiveIntensity: 5.0 })),
   );
   hearth.position.set(-4.9, LH / 2 + 0.5, 0);
   hearth.rotation.y = Math.PI / 2;

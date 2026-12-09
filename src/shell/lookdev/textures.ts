@@ -41,7 +41,7 @@ export function stoneDeck(T: THREE, size = 1024): { map: InstanceType<THREE['Can
   // slab joints — 4×4 large-format grid, seeded dark lines + slight per-slab tone
   const tile = size / 4;
   for (let ty = 0; ty < 4; ty++) for (let tx = 0; tx < 4; tx++) {
-    const d = (rnd() - 0.5) * 0.06;
+    const d = (rnd() - 0.5) * 0.012;
     g.fillStyle = `rgba(${d > 0 ? 235 : 190},${d > 0 ? 230 : 185},${d > 0 ? 218 : 172},${Math.abs(d)})`;
     g.fillRect(tx * tile, ty * tile, tile, tile);
   }
@@ -52,7 +52,7 @@ export function stoneDeck(T: THREE, size = 1024): { map: InstanceType<THREE['Can
   }
   const map = new T.CanvasTexture(c); map.colorSpace = T.SRGBColorSpace;
   map.wrapS = map.wrapT = T.RepeatWrapping;
-  map.anisotropy = 8;
+  map.anisotropy = 16;
 
   // roughness — joints rougher, slab centers smoother
   const rc = document.createElement('canvas'); rc.width = rc.height = 256;

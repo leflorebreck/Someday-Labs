@@ -32,7 +32,7 @@ vec3 aerialColor(vec3 col, vec3 wp) {
   float mu = clamp(dot(rd, uAerSunDir), -1.0, 1.0);
   float g = 0.55;
   float ph = (1.0 - g * g) / pow(1.0 + g * g - 2.0 * g * mu, 1.5); // ~HG, unnormalized
-  vec3 scatter = uAerAmb * 0.22 + uAerSun * (0.10 + ph * 0.085);
+  vec3 scatter = uAerAmb * 0.22 + uAerSun * (0.10 + ph * 0.070);
   return col * tr + scatter * (1.0 - tr);
 }
 `;

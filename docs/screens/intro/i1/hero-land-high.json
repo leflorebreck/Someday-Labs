@@ -8,40 +8,40 @@
     "tier": "high",
     "reason": "?tier=high override",
     "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
-    "drawCalls": 120,
-    "triangles": 260181,
-    "frames": 182,
-    "fps": 30,
-    "p50ms": 33.3,
-    "p95ms": 34.3,
+    "drawCalls": 96,
+    "triangles": 259904,
+    "frames": 362,
+    "fps": 60,
+    "p50ms": 16.7,
+    "p95ms": 18.1,
     "downgrades": 0,
     "sun": {
-      "el": 1.1728535999994285,
-      "az": 8
+      "el": 1.9727439999999794,
+      "az": -33
     },
     "sunScreen": [
-      0.2,
-      0.13
+      -0.69,
+      0.3
     ]
   },
   "measured": {
     "tier": "high",
     "reason": "?tier=high override",
     "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
-    "drawCalls": 120,
-    "triangles": 260181,
-    "frames": 182,
-    "fps": 26.4,
-    "p50ms": 33.3,
-    "p95ms": 34.2,
+    "drawCalls": 96,
+    "triangles": 259904,
+    "frames": 362,
+    "fps": 56.6,
+    "p50ms": 16.7,
+    "p95ms": 18.1,
     "downgrades": 0,
     "sun": {
-      "el": 1.2083327999997135,
-      "az": 8
+      "el": 2.006603999999972,
+      "az": -33
     },
     "sunScreen": [
-      0.2,
-      0.13
+      -0.69,
+      0.3
     ]
   }
 }

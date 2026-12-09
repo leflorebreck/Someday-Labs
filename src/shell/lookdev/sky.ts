@@ -124,8 +124,9 @@ void main() {
     tCam = e2.y;
   }
 
-  // below the horizon: a dim warm-dark floor the cloud sea covers
-  if (tE.y > 0.0) col = mix(col, vec3(0.012, 0.010, 0.009) * uSunI, 0.82);
+  // below the horizon: the cloud-sea albedo the camera can't see in
+  // the sky but every specular surface reflects — warm lit tops
+  if (tE.y > 0.0) col = mix(col, vec3(0.30, 0.26, 0.22) * uSunI, 0.85);
   gl_FragColor = vec4(col, 1.0);
 }
 `;
@@ -164,6 +165,7 @@ export function createSky(T: THREE, renderer: InstanceType<THREE['WebGLRenderer'
   const sunDir = new T.Vector3(1, 0.02, 0).normalize();
   const sun = { el: 1.2, az: 0 };
   let bakedEl = NaN, bakedAz = NaN, pending = true;
+  let lastEnvMs = 0;
 
   const bake = () => {
     // sun dir: azimuth 0 = +X (east), elevation up
@@ -173,8 +175,14 @@ export function createSky(T: THREE, renderer: InstanceType<THREE['WebGLRenderer'
     renderer.setRenderTarget(rt);
     renderer.render(scene, cam);
     renderer.setRenderTarget(null);
-    envRT?.dispose();
-    envRT = pmrem.fromEquirectangular(rt.texture);
+    // PMREM regen is a ~10 ms hitch — the equirect rebakes with every
+    // sun tick but the env light only needs to track every ~20 s
+    const now = performance.now();
+    if (!envRT || now - lastEnvMs > 20000) {
+      envRT?.dispose();
+      envRT = pmrem.fromEquirectangular(rt.texture);
+      lastEnvMs = now;
+    }
     bakedEl = sun.el; bakedAz = sun.az; pending = false;
   };
   bake();

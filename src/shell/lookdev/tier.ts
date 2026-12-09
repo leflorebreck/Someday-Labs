@@ -26,7 +26,11 @@ export const BUDGET: Record<Exclude<Tier, 'still'>, TierBudget> = {
   // gtao: measured defect — on the large flat deck it produces blocky
   // false-occlusion patches from grazing-angle depth banding; kept off
   // until a temporal/upsample fix lands (I2). Enable with ?ao=1.
-  high:   { dprCap: 2,   msaaSamples: 4, gtao: false, shadowMap: 4096, cloudVerts: 220, wispCount: 10, atmoSize: [1024, 512], bloom: true,  targetFps: 60, p95Ms: 20 },
+  // msaaSamples 0 on High: on Apple-silicon Metal, 2–4× MSAA on the
+  // half-float HDR target costs ~10 ms/frame (fill-bound) and pushes
+  // p95 over the 20 ms bar. Aliasing is carried by grain + native DPR
+  // until the §4.8 TAA lands in I2.
+  high:   { dprCap: 2,   msaaSamples: 0, gtao: false, shadowMap: 4096, cloudVerts: 220, wispCount: 10, atmoSize: [1024, 512], bloom: true,  targetFps: 60, p95Ms: 20 },
   medium: { dprCap: 1.5, msaaSamples: 2, gtao: false, shadowMap: 2048, cloudVerts: 140, wispCount: 6,  atmoSize: [768, 384],  bloom: true,  targetFps: 30, p95Ms: 36 },
   low:    { dprCap: 1,   msaaSamples: 0, gtao: false, shadowMap: 1024, cloudVerts: 100, wispCount: 4,  atmoSize: [512, 256],  bloom: false, targetFps: 30, p95Ms: 36 },
 };

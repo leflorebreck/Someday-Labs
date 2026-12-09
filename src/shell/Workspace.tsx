@@ -129,6 +129,24 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         engine.startFresh();
         engine.gesture([{ type: 'world-generate', spec: defaultSpec('your someday home'), seed: 777021 }], 'your someday home');
       } else if (idea) { engine.startFresh(); engine.type(idea); }
+      else {
+        // §6 handoff — the I2 intro journey carries its prompt in
+        // session state, never the URL (docs/product/entry.md).
+        // Consumed once; the dawn environment preset rides with it so
+        // the product opens under the intro's sky where feasible.
+        let p: string | null = null, env: string | null = null;
+        try {
+          p = sessionStorage.getItem('someday.intro.prompt');
+          env = sessionStorage.getItem('someday.intro.env');
+          sessionStorage.removeItem('someday.intro.prompt');
+          sessionStorage.removeItem('someday.intro.env');
+        } catch { /* private mode — nothing carried */ }
+        if (p) {
+          engine.startFresh();
+          engine.type(p);
+          if (env === 'dawn') engine.gesture([{ type: 'set-time', timeOfDay: 'dawn' }], 'at first light');
+        }
+      }
       if (space) engine.joinSpace(space); // invite link → land inside the shared idea
     }
     return off;

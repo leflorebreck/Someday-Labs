@@ -1,0 +1,32 @@
+{
+  "url": "http://127.0.0.1:5199/intro?tier=high&seek=0.66&freeze=1",
+  "stats": {
+    "tier": "high",
+    "reason": "?tier=high override",
+    "gpu": "ANGLE (Apple, ANGLE Metal Renderer: Apple M1, Unspecified Version)",
+    "drawCalls": 33,
+    "triangles": 259290,
+    "frames": 362,
+    "fps": 60,
+    "p50ms": 16.7,
+    "p95ms": 17.3,
+    "downgrades": 0,
+    "act": "world",
+    "u": 0.66,
+    "scene": "world",
+    "sun": {
+      "el": 0.55,
+      "az": -33
+    },
+    "cam": [
+      1050.3,
+      187,
+      -364.2
+    ],
+    "tgt": [
+      1278.6,
+      186.2,
+      -863.5
+    ]
+  }
+}

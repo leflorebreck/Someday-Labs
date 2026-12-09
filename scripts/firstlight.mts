@@ -20,6 +20,10 @@ const ALLOW: Allow[] = [
   { file: /tokens\.css$/, selectors: [/^--first-light$/] },
   { file: /shell\.css$/, selectors: [/^\.btn\.commitment$/, /^\.swatch-fill\.firstlight$/, /^\.delivered-card$/] },  // +.delivered-card (Phase 4): the finished piece's reveal — the directive's second First Light surface
   { file: /intro\.css$/, selectors: [/^\.intro-horizon$/] },
+  // the I2 journey (intro2.css): .journey-hair is the Act-2 boot
+  // reveal (the same surface .intro-horizon served); the committing
+  // pill is the moment of commitment per §6.1
+  { file: /intro2\.css$/, selectors: [/^\.journey-hair$/, /^\.journey-form\.committing \.journey-pill$/] },
   // the /design token sheet documents the token itself — not a product use
   { file: /DesignPage\.tsx$/, selectors: [/.*/] },
   { file: /firstlight\.mts$/, selectors: [/.*/] },

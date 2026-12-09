@@ -5,9 +5,9 @@
 // design: swappable for an LLM behind the same signature later.
 // ─────────────────────────────────────────────────────────────
 
-import type { Interpretation, Intent, Mode, Environment, SubjectKind, WorldState, Perspective, OptGoal } from './types';
+import type { Interpretation, Intent, Mode, Environment, SubjectKind, WorldState, Perspective, OptGoal, MotionSpec } from './types';
 import { findEntity, COLORS } from './world';
-import { parseAssumption, activeModelId } from '../sim/run';
+import { parseAssumption, activeModelId, isMotionModel } from '../sim/run';
 import { packFor } from '../packs';   // index registers the packs — packFor() must see them live
 import { rocketScope } from '../construct/rocketAssembly';
 import { domainFor } from '../construct/domains';
@@ -53,7 +53,7 @@ const KIND_PATTERNS: Array<[RegExp, SubjectKind]> = [
   [/\b(restaurant|café|cafe|coffee shop|bar|bakery|bistro|diner|shop|store|hotel|salon|gallery|gym|studio|office|restaurant)\b/, 'business'],
   [/\b(house|home|cabin|apartment|loft|building|tower|castle|cottage|villa|mansion|church|library|museum|school|hospital)\b/, 'place'],
   [/\b(man|woman|boy|girl|person|founder|chef|artist|child|kid|detective|traveler|traveller|couple|family)\b/, 'character'],
-  [/\b(phone|device|car|vehicle|chair|lamp|table|machine|robot|product|watch|instrument|tool|rocket|missile|drone|satellite|spacecraft|booster)\b/, 'object'],
+  [/\b(phone|device|car|vehicle|chair|lamp|table|machine|robot|product|watch|instrument|tool|rocket|missile|drone|satellite|spacecraft|booster|mechanism|contraption|system|apparatus|appliance)\b/, 'object'],
   [/\b(city|town|village|street|park|forest|beach|coast|mountain|desert|island|garden|room|kitchen|ocean|river|lake|world|landscape|scene)\b/, 'scene'],
 ];
 
@@ -846,6 +846,45 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     }
   }
 
+  // authored/procedural motion — "spin the globe slowly", "rock the
+  // cradle", "orbit the moon", "stop the wheel spinning". A canonical
+  // MotionSpec on the entity; the live view animates it on the
+  // presentation clock — no solver, no run record (motion modes:
+  // authored here, computed through sim-run).
+  const still = match(t, /\b(?:stop|freeze|still|halt|keep)\s+(?:the\s+|a\s+|that\s+|this\s+)?(\w[\w -]{0,30}?)\s+(?:spinning|moving|rotating|rocking|swaying|bobbing|orbiting|turning)\s*$/)
+    ?? match(t, /\b(?:stop|halt)\s+(?:the\s+|a\s+|that\s+|this\s+)?(\w[\w -]{0,30}?)\s+from\s+(?:moving|spinning|turning)\s*$/);
+  if (still) {
+    const e = w ? findEntity(w, still[1]) : null;
+    const eo = e?.kind === 'object' ? w!.objects.find((o) => o.name === e.name) : null;
+    if (eo) { intents.push({ type: 'set-motion', id: eo.id, motion: null }); return `${eo.name} stopped`; }
+  }
+  // bare "stop the wheel" / "freeze it" — binds only to an entity
+  // that actually carries authored motion, so plain stop-talk can
+  // still fall through to other handlers
+  const bareStop = match(t, /\b(?:stop|freeze|halt|hold)\s+(?:the\s+|a\s+|that\s+|this\s+)?(\w[\w -]{0,30}?)\s*(?:still|in place)?\s*$/);
+  if (bareStop) {
+    const e = w ? findEntity(w, bareStop[1]) : null;
+    const eo = e?.kind === 'object' ? w!.objects.find((o) => o.name === e.name) : null;
+    if (eo?.motion) { intents.push({ type: 'set-motion', id: eo.id, motion: null }); return `${eo.name} stopped`; }
+  }
+  const animate = match(t, /\b(spin|rotate|swirl|revolve|turn)\s+(?:the\s+|a\s+|that\s+|this\s+)?(\w[\w -]{0,28}?)\s*(continuously|slowly|gently|quickly|rapidly|fast|forever|on its axis|at\s+\d+(?:\.\d+)?\s*(?:rpm|revolutions? per minute))\s*$/)
+    ?? match(t, /\b(rock|sway|wobble|oscillate|swing)\s+(?:the\s+|a\s+|that\s+|this\s+)?(\w[\w -]{0,28}?)\s*(slowly|gently|quickly|fast|rapidly)?\s*$/)
+    ?? match(t, /\b(bob)\s+(?:the\s+|a\s+|that\s+|this\s+)?(\w[\w -]{0,28}?)\s*(slowly|gently|quickly|fast)?\s*$/)
+    ?? match(t, /\b(orbit)\s+(?:the\s+|a\s+|that\s+|this\s+)?(\w[\w -]{0,28}?)\s*(slowly|quickly|fast|rapidly)?\s*$/);
+  if (animate) {
+    const e = w ? findEntity(w, animate[2]) : null;
+    const eo = e?.kind === 'object' ? w!.objects.find((o) => o.name === e.name) : null;
+    if (eo) {
+      const verb = animate[1], mod = animate[3] ?? '';
+      const rpmM = mod.match(/(\d+(?:\.\d+)?)\s*(?:rpm|revolutions?)/);
+      const rate = rpmM ? +rpmM[1] * Math.PI / 30 : /slowly|gently/.test(mod) ? 0.6 : /quickly|fast|rapidly/.test(mod) ? 4 : 1.5;
+      const kind: MotionSpec['kind'] = /rock|sway|wobble|oscillate|swing/.test(verb) ? 'oscillate'
+        : verb === 'bob' ? 'bob' : verb === 'orbit' ? 'orbit' : 'spin';
+      intents.push({ type: 'set-motion', id: eo.id, motion: { kind, rate, axis: 'z', ...(kind === 'oscillate' ? { amp: 0.35 } : kind === 'bob' ? { amp: 0.06 } : {}), label: t } });
+      return `${kind} — ${eo.name}`;
+    }
+  }
+
   // "another table" / "duplicate the bar" — the alt-drag, spoken.
   // only fires when the named thing exists; otherwise "another X"
   // stays an ordinary add through the normal rules
@@ -962,6 +1001,14 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   }
   // economic hypotheticals ("what if rent goes up 15%") are stated
   // assumptions on the idea, not visual branches
+  // run the machine — "watch it run", "see it move", "start it up":
+  // a recorded kinematics run on the shared clock when a motion
+  // model is live ("watch it run" on a mechanism is the whole point)
+  if (ctx.world && isMotionModel(ctx.world)
+    && /\b(?:watch|see|show me)\s+(?:it|this|the \w+)\s+(?:run|move|go|work|spin|turn|operate|function)\b|\bstart\s+(?:it|this|the \w+)\s*(?:up|running|moving)?\s*$|\bturn\s+(?:it|this)\s+on\b|\bget\s+it\s+(?:going|moving|running)\b/.test(t)) {
+    intents.push({ type: 'sim-run' });
+    return 'watch it run';
+  }
   if (/\b(?:run|simulate|compute|work out|do)\s+(?:it|this|that|the (?:scenario|simulation|numbers?|economics|math|model|forecast))\b|\brun it\b|\b(?:what would (?:this|it) (?:actually )?(?:cost|make)|would (?:this|it) make money|does the math work|the unit economics|the economics)\b|\bstress\s*test\b|\bfeasib(?:le|ility)\b|\bfirst[\s-]?pass (?:model|analysis|feasibility)\b/.test(t)) {
     intents.push({ type: 'sim-run' });
     return 'run the numbers';

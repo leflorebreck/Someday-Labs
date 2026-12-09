@@ -1064,6 +1064,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     let basePos = new Map<string, [number, number, number]>(spec.nodes.map((n) => [n.id, [...n.position] as [number, number, number]]));
     let baseRotX = new Map<string, number>(spec.nodes.map((n) => [n.id, groups.get(n.id)?.rotation.x ?? 0]));
     let baseRotY = new Map<string, number>(spec.nodes.map((n) => [n.id, groups.get(n.id)?.rotation.y ?? 0]));
+    let baseRotZ = new Map<string, number>(spec.nodes.map((n) => [n.id, groups.get(n.id)?.rotation.z ?? 0]));
     type Mat = InstanceType<THREE['MeshPhysicalMaterial']>;
     // exhaust plume — lazily built once per engine group, anchored at
     // the group's bounding-box bottom. Length follows pose.power (the
@@ -1149,7 +1150,11 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       }
       lapFramed = !!lapPose;
       const dropPose = pose && 'banana' in pose ? pose : null;
-      const flyPose = pose && !('spin' in pose) && !('ball' in pose) && !('vehicle' in pose) && !('banana' in pose) ? pose : null;
+      const kinPose = pose && 'kin' in pose ? pose : null;
+      const flyPose = pose && !('spin' in pose) && !('ball' in pose) && !('vehicle' in pose) && !('banana' in pose) && !('kin' in pose) ? pose : null;
+      // authored/procedural motion — MotionSpec by entity id, looked
+      // up once per frame from the canonical world
+      const motionOf = (id: string) => latest.objects.find((o) => o.id === id)?.motion;
       let pivot: InstanceType<THREE['Vector3']> | null = null;
       if (spinPose && spinPose.rad > 1e-6) {
         const box = new T.Box3();
@@ -1158,8 +1163,20 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
           pivot = new T.Vector3((box.min.x + box.max.x) / 2, box.min.y, spinPose.edge === 'rear' ? box.min.z : box.max.z);
       }
       for (const [id, g] of groups) {
-        const inPose = !!pose && (spinPose ? spinPose.spin.includes(id) : ballPose ? id === ballPose.ball : lapPose ? id === lapPose.vehicle : dropPose ? id === dropPose.banana : flyPose!.lift.includes(id));
-        if (inPose && lapPose) {
+        const inPose = !!pose && (spinPose ? spinPose.spin.includes(id) : kinPose ? id in kinPose.kin : ballPose ? id === ballPose.ball : lapPose ? id === lapPose.vehicle : dropPose ? id === dropPose.banana : flyPose!.lift.includes(id));
+        if (inPose && kinPose) {
+          // recorded kinematics — the delta rides on the assembled
+          // transform: crank parts spin about their own axis, the
+          // pin orbits, the yoke frame and output translate. At t=0
+          // every delta is zero — the pose IS the design.
+          g.visible = true;
+          const mv = kinPose.kin[id];
+          const bp = basePos.get(id);
+          if (mv && bp) {
+            g.position.set(bp[0] + mv.d[0], bp[1] + mv.d[1], bp[2] + mv.d[2]);
+            g.rotation.z = (baseRotZ.get(id) ?? 0) + mv.rz;
+          }
+        } else if (inPose && lapPose) {
           // the recorded lap sample carries the car around the
           // display oval — position + heading from the record
           g.visible = true;
@@ -1220,7 +1237,24 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
           const noseId = latest.objects.find((o) => o.name === 'nose')?.id;
           const canopy = g.userData.canopy ?? (flyPose.chute && id === noseId ? canopyFor(g) : undefined);
           if (canopy) canopy.visible = flyPose.chute === true && id === noseId && g.visible;
-        } else if (g.userData.posed) {
+        } else if (!inPose && motionOf(id)) {
+          // authored/procedural motion — canonical MotionSpec on the
+          // entity, animated on the wall clock. Never a world write;
+          // a recorded run's pose (inPose) still wins.
+          const mo = motionOf(id)!;
+          const tt = performance.now() / 1000;
+          const ax = mo.axis ?? 'z';
+          const bp = basePos.get(id);
+          if (mo.kind === 'spin' || mo.kind === 'oscillate') {
+            const b = ax === 'x' ? (baseRotX.get(id) ?? 0) : ax === 'y' ? (baseRotY.get(id) ?? 0) : (baseRotZ.get(id) ?? 0);
+            g.rotation[ax] = mo.kind === 'spin' ? b + tt * (mo.rate ?? 1.5) : b + (mo.amp ?? 0.35) * Math.sin(tt * (mo.rate ?? 1.5));
+          } else if (mo.kind === 'bob' && bp) {
+            g.position.y = bp[1] + (mo.amp ?? 0.06) * Math.sin(tt * (mo.rate ?? 1.5));
+          } else if (mo.kind === 'orbit' && bp) {
+            const rr = mo.amp ?? 0.08, a = tt * (mo.rate ?? 1.5);
+            g.position.set(bp[0] + rr * Math.cos(a), bp[1], bp[2] + rr * Math.sin(a));
+          }
+        } else if (g.userData.posed || g.userData.mot) {
           // released — back to the assembled at-rest presentation
           g.visible = true;
           const bp = basePos.get(id);
@@ -1228,6 +1262,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
           else { const by = baseY.get(id); if (by !== undefined) g.position.y = by; }
           g.rotation.x = baseRotX.get(id) ?? 0;
           g.rotation.y = baseRotY.get(id) ?? 0;
+          g.rotation.z = baseRotZ.get(id) ?? 0;
           const flame = g.userData.flame as InstanceType<THREE['Group']> | undefined;
           if (flame) flame.visible = false;
           const canopy = g.userData.canopy as InstanceType<THREE['Group']> | undefined;
@@ -1240,6 +1275,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
           });
         }
         g.userData.posed = inPose;
+        g.userData.mot = !inPose && !!motionOf(id);
       }
     };
 
@@ -1262,7 +1298,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     };
     const ensureGhosts = () => {
       const p = latestGhost;
-      const ids = p ? ('spin' in p ? p.spin : 'ball' in p ? [p.ball] : 'vehicle' in p ? [p.vehicle] : 'banana' in p ? [p.banana] : p.lift) : [];
+      const ids = p ? ('spin' in p ? p.spin : 'kin' in p ? Object.keys(p.kin) : 'ball' in p ? [p.ball] : 'vehicle' in p ? [p.vehicle] : 'banana' in p ? [p.banana] : p.lift) : [];
       const key = ids.join('|');
       if (key === ghostKey) return;
       clearGhosts();
@@ -1284,6 +1320,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         });
         const bp = basePos.get(id); if (bp) g.position.set(bp[0], bp[1], bp[2]);
         g.rotation.x = baseRotX.get(id) ?? 0;
+        g.rotation.z = baseRotZ.get(id) ?? 0;
         scene.add(g);
         ghosts.set(id, g);
       }
@@ -1319,6 +1356,13 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       } else if ('banana' in p) {
         const g = ghosts.get(p.banana);
         if (g) { g.position.set(p.at[0], p.at[1], p.at[2]); g.rotation.set(p.tilt, 0, 0); }
+      } else if ('kin' in p) {
+        for (const [id, mv] of Object.entries(p.kin)) {
+          const g = ghosts.get(id); const bp = basePos.get(id);
+          if (!g || !bp) continue;
+          g.position.set(bp[0] + mv.d[0], bp[1] + mv.d[1], bp[2] + mv.d[2]);
+          g.rotation.z = (baseRotZ.get(id) ?? 0) + mv.rz;
+        }
       } else {
         for (const id of p.lift) {
           const g = ghosts.get(id); const by = baseY.get(id);
@@ -1879,6 +1923,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         basePos = new Map(nextSpec.nodes.map((n) => [n.id, [...n.position] as [number, number, number]]));
         baseRotX = new Map(nextSpec.nodes.map((n) => [n.id, nextGroups.get(n.id)?.rotation.x ?? 0]));
         baseRotY = new Map(nextSpec.nodes.map((n) => [n.id, nextGroups.get(n.id)?.rotation.y ?? 0]));
+        baseRotZ = new Map(nextSpec.nodes.map((n) => [n.id, nextGroups.get(n.id)?.rotation.z ?? 0]));
         for (const n of nextSpec.nodes) {
           const g = nextGroups.get(n.id)!;
           const old = prevGroups.get(n.id);

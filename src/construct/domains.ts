@@ -297,7 +297,63 @@ const launcherDomain: DomainCapability = {
   },
 };
 
-const DOMAINS: DomainCapability[] = [rocketDomain, chairDomain, marbleDomain, towerDomain, launcherDomain];
+// ── mechanism domain — rotation into translation ──────────────
+// The canonical machine: a Scotch yoke. Params own the kinematics
+// (stroke drives crank radius, rpm drives the input speed); the
+// assembly's own geometry IS the mechanism — pin in slot.
+const MECH_PARTS = ['base', 'pedestal', 'post-l', 'post-r', 'rail-t', 'rail-b', 'wheel', 'shaft', 'crank-web', 'crank-pin', 'yoke-l', 'yoke-r', 'yoke-t', 'yoke-b', 'rod', 'output'] as const;
+const mechanismDomain: DomainCapability = {
+  id: 'mechanism',
+  canHandle: (t) => /scotch[\s-]?yoke|slider[\s-]?crank|crank[\s-]?slider|mechanism|linkage|rotational|rotary\s+motion|linear\s+(?:motion|movement)|motion\s+into|piston|flywheel|camshaft|mechanical\s+(?:system|device|assembly|machine)|converts?(?:ing)?\s+(?:rotation|rotary)/i.test(t),
+  analyses: ['kinematics'],
+  templates: {
+    'scotch-yoke': (objective) => ({
+      version: 1, task: 'create', domain: 'mechanism', objective,
+      entities: [
+        { ref: 'mech', kind: 'assembly', name: 'scotch-yoke mechanism', params: [
+          param('stroke', 'linear stroke', 0.14, 'm', 'length', 0.14, 'estimated'),
+          param('rpm', 'crank speed (rpm)', 60, '', 'dimensionless', 60, 'estimated'),
+        ] },
+        ...MECH_PARTS.map((ref) => ({
+          ref, kind: 'component' as const, name: ref, parent: 'mech', params: [] as PlanParam[],
+        })),
+      ],
+      constraints: [],
+      references: [],
+      assumptions: [
+        'ideal kinematics — constant input speed, rigid members, no clearance or friction',
+        'the slot fits the pin exactly in x and guides it in y — stroke = 2 × crank radius',
+        'forces and torque are not modeled — this is motion, not stress',
+      ],
+      unresolved: [],
+      ops: [
+        { op: 'add-entity', target: 'mech' },
+        { op: 'add-entity', target: 'base' },
+        { op: 'add-entity', target: 'wheel' },
+        { op: 'add-entity', target: 'crank-pin' },
+        { op: 'add-entity', target: 'yoke-l' },
+        { op: 'add-entity', target: 'output' },
+      ],
+      requiredAnalysis: 'kinematics',
+      errors: [],
+    }),
+  },
+  validate: (plan) => {
+    const issues: string[] = [];
+    if (plan.domain !== 'mechanism') return issues;
+    const get = (k: string) => {
+      for (const e of plan.entities) for (const p of e.params) if (p.key === k) return p.siValue ?? p.value;
+      return plan.constraints.find((p) => p.key === k)?.siValue;
+    };
+    const s = get('stroke'); if (s != null && (s <= 0 || s > 2)) issues.push('stroke must be within (0, 2] m');
+    const n = get('rpm'); if (n != null && (n <= 0 || n > 600)) issues.push('crank speed must be within (0, 600] rpm');
+    for (const e of plan.entities.filter((x) => x.kind === 'component' && x.parent === undefined && plan.entities.some((y) => y.kind === 'assembly')))
+      issues.push(`${e.ref}: mechanism component has no parent assembly`);
+    return issues;
+  },
+};
+
+const DOMAINS: DomainCapability[] = [rocketDomain, chairDomain, marbleDomain, towerDomain, launcherDomain, mechanismDomain];
 
 export function domainFor(text: string): DomainCapability | undefined {
   return DOMAINS.find((d) => d.canHandle(text));

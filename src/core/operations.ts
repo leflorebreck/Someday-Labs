@@ -51,7 +51,7 @@ export function operationOf(i: Intent): OperationKind {
     case 'remove-object': case 'delete-branch': case 'clear':
       return 'delete';
     // move — position / attachment, size untouched
-    case 'move-entity': case 'move-object': case 'rotate-entity':
+    case 'move-entity': case 'move-object': case 'rotate-entity': case 'set-motion':
     case 'attach-entity': case 'detach-entity': case 'place-on': case 'unplace-object':
       return 'move';
     // resize

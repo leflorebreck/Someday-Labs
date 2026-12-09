@@ -76,6 +76,20 @@ export interface WorldObject extends Entity {
   attachYaw?: number;              // parent's rotateY at attach — the join's frame; a carrier's turn swings its members by the delta. Canonical.
   moveParam?: string;              // idea part whose position a param owns — the only honest ground-slide the pointer can commit (a wheel's slide IS a wheelbase edit)
   label?: TextSpec;                // editable surface text — real canonical content, rendered as a decal; never a texture fake
+  motion?: MotionSpec;             // authored/procedural motion on this entity — canonical, hashed; the live view animates it
+}
+
+// An authored or procedural motion attached to an entity — NOT a
+// solver record. "spin the globe slowly" writes this; the view
+// plays it on the presentation clock. Kinds name what the words
+// meant: spin (constant angular rate), oscillate (periodic rock),
+// bob (vertical sinusoid), orbit (circular translation).
+export interface MotionSpec {
+  kind: 'spin' | 'oscillate' | 'bob' | 'orbit';
+  axis?: 'x' | 'y' | 'z';          // spin/oscillate axis (default z for spin about a crank axis, y for a turntable)
+  rate?: number;                   // rad/s for spin/oscillate/orbit; Hz-ish angular rate
+  amp?: number;                    // radians (oscillate) or meters (bob/orbit)
+  label?: string;                  // the words that authored it — provenance
 }
 
 // canonical typography — every field independent; absent fields
@@ -247,6 +261,7 @@ export interface Simulation {
     x?: number; z?: number;            // planar position — surface-table models (m)
     vx?: number; vz?: number;          // planar velocity (m/s)
     sp?: number; roll?: number;        // speed + accumulated roll angle (rad)
+    sx?: number; sv?: number; sa?: number;  // slider position/velocity/acceleration — mechanism kinematics (m, m/s, m/s²)
   }[];
   events?: { t: number; kind: string; detail: string }[];  // located events (burnout, separation, apogee, impact)
   warnings?: string[];               // model-limitation notices carried on the result
@@ -482,6 +497,7 @@ export type Intent =
   | { type: 'develop-query'; query: 'plan' | 'next' | 'blocked' | 'missing' | 'fastest' | 'cheapest'; focus?: string }
   | { type: 'run-action'; match: string }                 // "build the website" / "find a manufacturer"
   | { type: 'decide'; value: string; decisionId?: string }                     // "12 oz" / "go with premium" — resolves an open decision
+  | { type: 'set-motion'; id?: string; match?: string; motion: MotionSpec | null }  // "spin the globe slowly" / "stop the wheel" — authored/procedural motion on an entity; null clears it
   | { type: 'sim-assume'; text: string; label: string; scope?: string }        // "what if rent goes up 15%" — scope 's2' scopes the edit to a selected stage/component
   | { type: 'sim-run' }                                                        // "run it" / "run the economics"
   | { type: 'sim-solve'; param: string; goal: string }                         // "what occupancy breaks even"

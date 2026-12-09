@@ -33,6 +33,15 @@ const METRIC_LABELS: Record<string, { label: string; unit?: string; digits?: num
   mass: { label: 'mass', unit: 'kg', digits: 1 },
   height: { label: 'height', unit: 'm', digits: 2 },
   depth: { label: 'base depth', unit: 'm', digits: 2 },
+  // mechanism kinematics — the Scotch-yoke experiment loop
+  stroke: { label: 'stroke', unit: 'm', digits: 3 },
+  crankRadius: { label: 'crank radius', unit: 'm', digits: 3 },
+  rpm: { label: 'crank speed', unit: 'rpm', digits: 0 },
+  omega: { label: 'crank rate', unit: 'rad/s', digits: 2 },
+  period: { label: 'cycle period', unit: 's', digits: 2 },
+  vMax: { label: 'peak slider speed', unit: 'm/s', digits: 2 },
+  aMax: { label: 'peak slider accel', unit: 'm/s²', digits: 2 },
+  cycles: { label: 'cycles', digits: 0 },
 };
 
 const humanize = (key: string) => key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase();

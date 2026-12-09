@@ -578,14 +578,17 @@ const SERIES: Record<string, { label: string; unit: string; scale?: number }> = 
   m: { label: 'vehicle mass', unit: 'kg' },
   q: { label: 'dynamic pressure', unit: 'kPa', scale: 1000 },
   th: { label: 'thrust', unit: 'kN', scale: 1000 },
-  deg: { label: 'tip angle', unit: '°' },
+  deg: { label: 'angle', unit: '°' },
   om: { label: 'angular rate', unit: '°/s' },
   x: { label: 'table x', unit: 'm' },
   z: { label: 'table z', unit: 'm' },
   sp: { label: 'speed', unit: 'm/s' },
+  sx: { label: 'slider position', unit: 'mm', scale: 0.001 },
+  sv: { label: 'slider velocity', unit: 'm/s' },
+  sa: { label: 'slider acceleration', unit: 'm/s²' },
 };
 const HIDE_SERIES = new Set(['stage', 'engine', 'prop', 'drag', 'rho', 'roll']);
-const SERIES_ORDER = ['h', 'v', 'a', 'm', 'q', 'th', 'deg', 'om', 'sp', 'x', 'z'];
+const SERIES_ORDER = ['h', 'v', 'a', 'm', 'q', 'th', 'deg', 'om', 'sp', 'x', 'z', 'sx', 'sv', 'sa'];
 
 // editable model parameters — commits go through the same
 // conversational path as typed commands, so intent, canonical
@@ -648,15 +651,19 @@ function FlightPanel({ sim, runs, engine, pb, w, onCompare }: { sim: Sim; runs: 
   const num = (v: unknown) => typeof v === 'number' ? v : 0;
   const isRocket = sim.model === 'rocket';
   const isMarble = sim.model === 'marble';
+  const isMech = sim.model === 'mechanism';
   const apogeeKm = num(m.apogee) / 1000;
   const targetKm = num(m.targetAlt) / 1000;
   // the chips name their run's headline metric — apogee for rockets,
-  // goal state for the marble table, the outcome for the chair
+  // goal state for the marble table, the outcome for the chair,
+  // stroke for the mechanism
   const chipMetric = (r: Sim) => isRocket
     ? (typeof r.metrics?.apogee === 'number' ? `${((r.metrics.apogee as number) / 1000).toFixed(1)} km` : '—')
     : isMarble
       ? `${r.metrics?.goal ? '✓ ' : ''}${typeof r.metrics?.flightT === 'number' ? `${(r.metrics.flightT as number).toFixed(1)}s` : '—'}`
-      : r.metrics?.outcome === 'fell' ? 'fell' : r.metrics?.outcome === 'recovered' ? 'stood' : '—';
+      : isMech
+        ? (typeof r.metrics?.stroke === 'number' ? `${Math.round((r.metrics.stroke as number) * 1000)} mm` : '—')
+        : r.metrics?.outcome === 'fell' ? 'fell' : r.metrics?.outcome === 'recovered' ? 'stood' : '—';
   const chips = runs.map((r, i) => ({ i, r }));
   // staleness is computed against the CURRENT design each render —
   // stored records are never rewritten to mark themselves
@@ -698,7 +705,15 @@ function FlightPanel({ sim, runs, engine, pb, w, onCompare }: { sim: Sim; runs: 
       <div><small>contacts</small><strong>{m.hits ?? 0}</strong></div>
       {m.missBy ? <div><small>missed by</small><strong>{num(m.missBy).toFixed(2)} m</strong></div> : null}
     </div>}
-    {!isRocket && !isMarble && <div className="flight-metrics" aria-label="Results">
+    {isMech && <div className="flight-metrics" aria-label="Results">
+      <div><small>stroke</small><strong>{m.stroke != null ? `${Math.round(num(m.stroke) * 1000)} mm` : '—'}</strong></div>
+      <div><small>crank radius</small><strong>{m.crankRadius != null ? `${Math.round(num(m.crankRadius) * 1000)} mm` : '—'}</strong></div>
+      <div><small>input</small><strong>{m.rpm != null ? `${num(m.rpm)} rpm` : '—'}</strong></div>
+      <div><small>peak slider speed</small><strong>{m.vMax != null ? `${num(m.vMax).toFixed(3)} m/s` : '—'}</strong></div>
+      <div><small>peak acceleration</small><strong>{m.aMax != null ? `${num(m.aMax).toFixed(1)} m/s²` : '—'}</strong></div>
+      <div><small>revolution</small><strong>{m.period != null ? `${num(m.period).toFixed(2)} s` : '—'}</strong></div>
+    </div>}
+    {!isRocket && !isMarble && !isMech && <div className="flight-metrics" aria-label="Results">
       <div><small>outcome</small><strong>{m.outcome === 'fell' ? 'fell over' : m.outcome === 'recovered' ? 'stood back up' : '—'}</strong></div>
       <div><small>tip time</small><strong>{m.tipT != null ? `${num(m.tipT).toFixed(2)} s` : '—'}</strong></div>
       <div><small>balance angle</small><strong>{m.thetaStar != null ? `${num(m.thetaStar).toFixed(1)}°` : '—'}</strong></div>
@@ -746,7 +761,22 @@ function FlightPanel({ sim, runs, engine, pb, w, onCompare }: { sim: Sim; runs: 
           </div>
         </div>;
       })()}
-      {!isRocket && !isMarble && <div className="flight-track" aria-label="Tip angle track">
+      {isMech && (() => {
+        // the slider's stroke — a straight track from −r to +r; the
+        // dot rides the same recorded sample the viewport plays
+        const r = num(m.crankRadius) || 1;
+        const frac = Math.max(-1, Math.min(1, (cur?.sx ?? 0) / r));
+        return <div className="flight-track mech-track" aria-label="Slider stroke">
+          <div className="track-line" />
+          <div className="track-dot" style={{ bottom: `${50 + frac * 44}%` }} />
+          <div className="track-read">
+            <strong>{((cur?.sx ?? 0) * 1000).toFixed(0)} mm</strong>
+            <span>crank {(cur?.deg ?? 0).toFixed(0)}° · {(cur?.sv ?? 0).toFixed(2)} m/s</span>
+            <em>t+{(cur?.t ?? 0).toFixed(2)}s · {isRecorded(pts, cur?.t ?? 0) ? 'solver' : 'interp'}</em>
+          </div>
+        </div>;
+      })()}
+      {!isRocket && !isMarble && !isMech && <div className="flight-track" aria-label="Tip angle track">
         <div className="track-line" />
         <div className="track-dot" style={{ bottom: `${Math.min(100, (cur?.deg ?? 0) / 90 * 100)}%` }} />
         <div className="track-read">
@@ -980,6 +1010,9 @@ function SimCard({ sim, runs = [], sims = [], subject, engine, pb, opt, w, compa
           </span>)}
       </div>
       {sim.solver && <p className="sim-solver">{sim.solver}</p>}
+      {!!sim.warnings?.length && <ul className="sim-warnings">
+        {sim.warnings.map((w, i) => <li key={i}>{w}</li>)}
+      </ul>}
     </details>}
     <p className="sim-verdict">{sim.verdict}</p>
     {sim.nextTest && <p className="sim-next"><em>Next useful test —</em> {sim.nextTest}</p>}

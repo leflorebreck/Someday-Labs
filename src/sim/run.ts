@@ -19,6 +19,8 @@ import { simulateFlight, TWO_STAGE_30KM } from './rocket2';
 import { simulateTip } from './chairTip';
 import { simulateMarble } from './marble';
 import { simulateLaunch } from './launcher';
+import { simulateMechanism, MECH_WARNINGS } from './mechanism';
+import { MECH_SLIDE } from '../construct/mechanismAssembly';
 import * as marble from '../construct/marbleAssembly';
 import * as launcher from '../construct/launcherAssembly';
 import { TOWER } from '../construct/towerAssembly';
@@ -737,7 +739,91 @@ const WARNINGS_B = [
   'the landing outcome is a qualitative threshold, not a deformation sim',
 ];
 
-const MODELS: FeasModel[] = [rocketModel, chairTipModel, marbleModel, towerModel, launcherModel, vehicleModel, bananaModel, droneModel, vesselModel, hotelModel, restaurantModel, beverageModel];
+// ── mechanism — rotational input → linear output ───────────────
+// The engineering domain: a parametric Scotch yoke (the assembly
+// IS the geometry) plus closed-form kinematics on the shared
+// clock. Stroke drives crank radius; rpm drives input speed.
+// Motion only — the honest label says no forces were computed.
+const mechanismModel: FeasModel = {
+  id: 'mechanism',
+  match: (w) => constructEnabled() && /scotch[\s-]?yoke|slider[\s-]?crank|crank[\s-]?slider|\bmechanisms?\b|\blinkages?\b|\brotational\b|rotary\s+motion|linear\s+(?:motion|movement)|motion\s+into|\bpistons?\b|\bflywheel|\bmechanical\s+(?:system|device|assembly|machine)|converts?(?:ing)?\s+(?:rotational?|rotary)\w*\s+(?:motion\s+)?into/i.test(ideaText(w)),
+  fidelity: 'exploratory kinematic model — ideal Scotch-yoke geometry; requires engineering validation',
+  uncertainty: 'Constant input speed, rigid members, zero clearance and friction. Force, torque, inertia and wear are not modeled — this is motion, not stress.',
+  variables: [
+    { key: 'stroke', label: 'linear stroke', unit: 'm', infer: (w) => { const t = ideaText(w); const s = qty(t, /(\d+(?:\.\d+)?)\s*(?:mm|cm|m)\s*(?:of\s+)?(?:linear\s+)?(?:stroke|travel|throw|movement|displacement)/); if (s != null) return s; const r = qty(t, /(?:crank|wheel)?\s*(?:radius|throw)\s*(?:of|=|is)?\s*(\d+(?:\.\d+)?)\s*(?:mm|cm|m)/); return r != null ? r * 2 : 0.14; }, wasStated: (w) => /stroke|travel|throw|radius|displacement/.test(ideaText(w)) && /\d/.test(ideaText(w)) },
+    { key: 'radius', label: 'crank radius', unit: 'm', infer: (w) => { const t = ideaText(w); const r = qty(t, /(?:crank|wheel)?\s*(?:radius|throw)\s*(?:of|=|is)?\s*(\d+(?:\.\d+)?)\s*(?:mm|cm|m)/); if (r != null) return r; if (w.simParams?.stroke != null) return w.simParams.stroke / 2; const s = qty(t, /(\d+(?:\.\d+)?)\s*(?:mm|cm|m)\s*(?:of\s+)?(?:linear\s+)?(?:stroke|travel|movement)/); return s != null ? s / 2 : 0.07; }, wasStated: (w) => /radius|throw/.test(ideaText(w)) && /\d/.test(ideaText(w)) },
+    { key: 'rpm', label: 'crank speed', unit: 'rpm', infer: (w) => { const t = ideaText(w); const n = qty(t, /(\d+(?:\.\d+)?)\s*(?:rpm|revolutions? per minute|r\.p\.m)/); if (n != null) return n; const hz = qty(t, /(\d+(?:\.\d+)?)\s*(?:hz|hertz|revolutions? per second|turns? per second)/); if (hz != null) return hz * 60; return /slow|gentle|leisurel/.test(t) ? 20 : /fast|quick|rapid|high[\s-]?speed/.test(t) ? 180 : 60; }, wasStated: (w) => /rpm|hertz|revolutions|turns per|\bslow|\bfast/.test(ideaText(w)) },
+  ],
+  requirements: (w) => {
+    // "20 cm of linear travel" is a constraint on the stroke, stated
+    const s = qty(ideaText(w), /(\d+(?:\.\d+)?)\s*mm\s*(?:of\s+)?(?:linear\s+)?(?:stroke|travel|movement)/);
+    const sm = qty(ideaText(w), /(\d+(?:\.\d+)?)\s*(?:cm|m)\s*(?:of\s+)?(?:linear\s+)?(?:stroke|travel|movement)/);
+    const target = s != null ? s / 1000 : sm != null ? (/(?:\d)\s*cm/.test(ideaText(w)) ? sm / 100 : sm) : null;
+    return target ? [{ key: 'stroke', label: `linear travel ≥ ${num(target * 1000)} mm`, target, op: 'at_least' as const, unit: 'm', source: 'stated' as const }] : [];
+  },
+  evaluate: (p, _missing, w) => {
+    if (w && !w.objects.some((o) => o.name === 'wheel'))
+      return { metric: 0, metricLabel: 'unresolved', outcomes: [{ label: 'issue', value: 'the crank wheel is gone — nothing to drive the yoke', kind: 'estimate' as const }], status: 'failed', warnings: MECH_WARNINGS, solver: 'mechanism — no wheel', configSnapshot: { ...p } };
+    if (w && !w.objects.some((o) => MECH_SLIDE.test(o.name ?? '')))
+      return { metric: 0, metricLabel: 'unresolved', outcomes: [{ label: 'issue', value: 'the yoke is gone — nothing to translate', kind: 'estimate' as const }], status: 'failed', warnings: MECH_WARNINGS, solver: 'mechanism — no yoke', configSnapshot: { ...p } };
+    const res = simulateMechanism({ stroke: p.stroke ?? 0.14, rpm: p.rpm ?? 60 });
+    if (!res.ok) return { metric: 0, metricLabel: 'unresolved', outcomes: res.issues.map((i) => ({ label: 'issue', value: i, kind: 'estimate' as const })), status: 'failed', warnings: res.warnings, solver: res.solver, modelVersion: res.modelVersion, configSnapshot: { ...p } };
+    const m = res.metrics;
+    const outcomes: SimOutcome[] = [
+      { label: 'mechanism', value: 'Scotch yoke — crank pin in a slotted yoke; rotation becomes translation', kind: 'known' },
+      { label: 'stroke', value: `${num(m.stroke as number, 3)} m (crank radius ${num(m.crankRadius as number, 3)} m)`, kind: 'derived' },
+      { label: 'peak slider speed', value: `${num(m.vMax as number, 3)} m/s`, kind: 'derived', note: 'mid-stroke — v = rω' },
+      { label: 'peak slider acceleration', value: `${num(m.aMax as number, 2)} m/s²`, kind: 'derived', note: 'at the dead centers — a = rω²' },
+      { label: 'input', value: `${num(p.rpm, 0)} rpm · one revolution in ${num(m.period as number, 2)} s`, kind: 'derived' },
+    ];
+    return {
+      metric: m.vMax as number, metricLabel: 'peak slider speed', metricUnit: 'm/s',
+      actuals: { stroke: m.stroke as number },
+      outcomes,
+      trajectory: res.points,
+      metrics: m,
+      solver: res.solver,
+      modelVersion: res.modelVersion,
+      status: 'completed',
+      events: res.events,
+      warnings: res.warnings,
+      configSnapshot: { ...p },
+    };
+  },
+  nextTest: () => 'State the working load — motion is solved; whether the slider can push what it must is the next model.',
+};
+
+const MODELS: FeasModel[] = [rocketModel, chairTipModel, marbleModel, towerModel, launcherModel, vehicleModel, bananaModel, mechanismModel, droneModel, vesselModel, hotelModel, restaurantModel, beverageModel];
+
+// capabilities — what kind of analysis each registered model
+// provides; providers register by capability (Master Directive §6)
+export const SIM_CAPABILITIES: Record<string, string[]> = {
+  rocket: ['vertical-flight', 'trajectory', 'optimization'],
+  chair: ['topple', 'rigid-body'],
+  marble: ['marble-run', 'planar-dynamics'],
+  tower: ['topple', 'rigid-body'],
+  launcher: ['projectile'],
+  vehicle: ['lap', 'point-mass'],
+  banana: ['drop', 'ballistic'],
+  mechanism: ['kinematics', 'rotation-to-translation'],
+  drone: ['energy-endurance'],
+  vessel: ['displacement-power'],
+  hotel: ['unit-economics'],
+  restaurant: ['unit-economics'],
+  beverage: ['unit-economics', 'volume-margin'],
+};
+
+// per-model limitations used when the model's evaluate() did not
+// declare warnings — the registry enforces the field, the text
+// stays honest about what that model leaves out
+const MODEL_LIMITS: Record<string, string[]> = {
+  rocket: ['a 1-D ascent — no steering, no gravity-turn detail, no structural or thermal margins'],
+  drone: ['energy budget only — aerodynamics, wind, and control margins are outside'],
+  vessel: ['power/speed scaling only — sea state, hull form and propeller details are outside'],
+  hotel: ['unit economics only — demand, seasonality and staffing reality are coarse swings, not a forecast'],
+  restaurant: ['unit economics only — demand, rent and staffing are coarse swings, not a forecast'],
+  beverage: ['volume and cost arithmetic only — formulation, shelf life and channel reality are outside'],
+};
 
 // the canonical entities each model's geometry depends on — a run's
 // dependency signature covers these entities' transform fields
@@ -754,6 +840,7 @@ const MODEL_PARTS: Record<string, RegExp> = {
   launcher: /^launcher$|^ball$|^basket$|^stand$|^base$/,
   vehicle: /car|coupe|sedan|roadster|vehicle|automobile|racer|kart/i,
   banana: /banana|plantain/i,
+  mechanism: /^(base|pedestal|post-[lr]|rail-[tb]|wheel|shaft|crank-web|crank-pin|yoke-[lrtb]|rod|output)$/,
 };
 
 /** the transform fields a model actually consumes on its own entities —
@@ -796,7 +883,7 @@ export function activeModelId(w: WorldState): string | null { return pickModel(w
     whose stated-param edits auto-rerun through the batch pipeline */
 export function isMotionModel(w: WorldState): boolean {
   const id = activeModelId(w);
-  return id === 'rocket' || id === 'chair' || id === 'marble' || id === 'tower' || id === 'launcher' || id === 'vehicle' || id === 'banana';
+  return id === 'rocket' || id === 'chair' || id === 'marble' || id === 'tower' || id === 'launcher' || id === 'vehicle' || id === 'banana' || id === 'mechanism';
 }
 
 // ── persistent stated parameters — the experiment model ──────
@@ -894,6 +981,11 @@ const PARAM_ALIAS: [RegExp, string[]][] = [
   [/peeled|\bpeel\b/, ['peeled']],
   [/drop height|release height|drop it from/, ['height']],
   [/blocks?|slabs?|stack height/, ['blocks']],
+  // mechanism — the Scotch yoke's knobs; candidates bind only when
+  // the mechanism model is live ('stroke'/'rpm' aren't other params)
+  [/stroke|linear travel|displacement|crank throw/, ['stroke']],
+  [/crank radius|throw radius|wheel radius/, ['radius']],
+  [/\brpm\b|revolutions? per minute|crank speed|spin (?:speed|rate)|rotation speed/, ['rpm']],
   [/seats?|covers?/, ['seats']],
   [/rooms?/, ['rooms']],
   [/occupancy/, ['occupancy']],
@@ -1146,12 +1238,24 @@ export function runScenario(w: WorldState, stated: AssumptionSpec[] = [], name?:
   if (!model) {
     // no domain model — still honest structure: the stated requirements
     // and assumptions are the shape of what would have to be true.
+    // The five result fields + the label are enforced even here:
+    // inputs = stated specs, outputs = the honest 'structure only'
+    // status, uncertainty + limitations name what was NOT computed.
     sim.fidelity = 'requirements on record — no first-pass model for this kind of idea yet';
+    sim.uncertainty = 'No domain model owns this idea — stated structure is on record; physics and economics are not computed.';
+    sim.warnings = ['no model ran — this result records stated structure, not computed consequences'];
     const reqs = w.requirements ?? [];
     if (reqs.length) {
       sim.requirements = [...reqs];
       sim.constraints = reqs.map((r) => ({ key: 'req', label: r, target: 0, op: 'at_least' as const, met: 'unresolved' as const, source: 'stated' as const }));
     }
+    // inputs — the stated specs themselves, or the honest empty set
+    sim.variables = stated.length
+      ? stated.map((s) => ({ key: s.candidates[0] ?? 'spec', label: s.label, value: s.value, source: 'known' as const }))
+      : reqs.map((r, i) => ({ key: `req-${i}`, label: r, value: null, source: 'unknown' as const }));
+    if (!sim.variables.length) sim.variables = [{ key: 'scope', label: 'no inputs stated yet', value: null, source: 'unknown' as const }];
+    if (!sim.assumptions.length) sim.assumptions = [{ key: 'structure', label: 'no stated overrides — everything on record is structural', value: 'on record', source: 'inferred' }];
+    sim.outcomes = [{ label: 'status', value: 'structure on record — nothing computed', kind: 'known' }];
     sim.verdict = reqs.length
       ? 'What would have to be true is on record — no first-pass model can evaluate it yet.'
       : 'No first-pass model for this kind of idea yet — the assumptions are on record; the numbers stay honest.';
@@ -1178,7 +1282,15 @@ export function runScenario(w: WorldState, stated: AssumptionSpec[] = [], name?:
   if (ev.modelVersion !== undefined) sim.modelVersion = ev.modelVersion;
   if (ev.status) sim.status = ev.status;
   if (ev.events) sim.events = ev.events;
+  // limitations — the fifth field. Every model either declares its
+  // own warnings or gets the honest default for its result class;
+  // a result without limitations is a registry bug, not coverage.
   if (ev.warnings?.length) sim.warnings = ev.warnings;
+  else sim.warnings = MODEL_LIMITS[model.id] ?? ['a first-pass relationship — inputs were inferred or missing; the numbers are a way to think, not a verified answer'];
+  // the other fields are enforced too: assumptions below the floor
+  // get an honest record entry rather than silently omitting the field
+  if (!sim.assumptions.length) sim.assumptions.push({ key: 'defaults', label: 'inferred model inputs — everything below is a default', value: 'on record', source: 'inferred' });
+  if (!sim.outcomes.length) sim.outcomes.push({ label: 'status', value: 'ran — no reportable outcomes', kind: 'derived' });
   // immutable experiment snapshot — the exact inputs this run
   // used; restore = writing these back as canonical overrides
   if (ev.configSnapshot) {

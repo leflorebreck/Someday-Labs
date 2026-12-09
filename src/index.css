@@ -268,28 +268,9 @@ summary { cursor: pointer; }
 
 .sim-note { position: absolute; left: 50%; transform: translateX(-50%); bottom: 176px; z-index: 8; font-size: 12px; letter-spacing: .04em; color: var(--quiet); text-align: center; animation: arrive .5s var(--ease); }
 
-/* the business ledger — the authored model IS the view */
-.biz-panel { position: absolute; left: 24px; bottom: 150px; z-index: 9; width: min(400px, calc(100vw - 40px)); max-height: 62vh; overflow-y: auto; background: color-mix(in srgb, var(--paper) 94%, transparent); backdrop-filter: blur(14px); border: 1px solid var(--line); padding: 20px 24px 22px; animation: arrive .55s var(--ease); }
-.biz-panel > header { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; }
-.biz-panel > header strong { font-family: var(--serif); font-size: 17px; font-weight: 500; }
-.biz-panel > header .eyebrow { font-size: 10px; letter-spacing: .12em; text-transform: uppercase; color: var(--quiet); margin: 0 0 2px; }
-.biz-panel > header small { font-size: 10px; letter-spacing: .1em; text-transform: uppercase; color: var(--quiet); }
-.biz-lines { list-style: none; margin: 14px 0 0; padding: 0; }
-.biz-lines li { display: grid; grid-template-columns: 1fr auto auto; gap: 0 14px; align-items: baseline; padding: 7px 0; border-top: 1px solid color-mix(in srgb, var(--line) 55%, transparent); }
-.biz-lines li span { font-size: 13px; color: var(--ink); }
-.biz-lines li em { font-style: normal; font-size: 11px; color: var(--quiet); text-align: right; }
-.biz-lines li strong { font-size: 14px; font-weight: 500; font-family: var(--serif); text-align: right; }
-.biz-lines li strong small { display: block; font-size: 10px; font-weight: 400; color: var(--quiet); font-family: inherit; }
-.biz-src { display: inline-block; margin-left: 7px; font-size: 9px; letter-spacing: .1em; text-transform: uppercase; color: var(--quiet); }
-.biz-costs { margin-top: 8px; }
-.biz-totals { margin-top: 12px; }
-.biz-loss strong { color: #a05c4b; }
-.biz-runs { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; }
-.biz-run { display: inline-flex; align-items: baseline; gap: 6px; padding: 3px 10px; border: 1px solid var(--line); border-radius: 99px; font-size: 10px; letter-spacing: .06em; text-transform: uppercase; color: var(--ink); }
-.biz-run small { font-size: 9px; color: var(--quiet); text-transform: none; letter-spacing: 0; }
-.biz-run.stale { opacity: .62; border-style: dashed; }
-.biz-note { margin: 14px 0 0; font-size: 11px; line-height: 1.5; color: var(--quiet); }
-@media (max-width: 760px) { .biz-panel { left: 0; right: 0; bottom: 140px; width: auto; border-left: none; border-right: none; } }
+/* the business ledger styles live in src/shell/shell.css — the panel
+   only ever mounts inside .shell, whose token system (--fg/--surface)
+   is the one the workspace resolves. */
 
 /* a scenario run — a quiet card of consequences */
 .sim-card { position: absolute; left: 50%; transform: translateX(-50%); bottom: 150px; z-index: 9; width: min(480px, calc(100vw - 40px)); background: color-mix(in srgb, var(--paper) 94%, transparent); backdrop-filter: blur(14px); border: 1px solid var(--line); padding: 22px 26px 24px; animation: arrive .55s var(--ease); }

@@ -27,7 +27,8 @@ const LAYERS: Record<string, string[]> = {
   motion: ['core', 'construct'],
   space: ['core', 'construct', 'motion'],
   state: ['core', 'develop', 'sim', 'construct', 'generation', 'motion', 'space', 'speech', 'collab', 'validation', 'optimize', 'idea', 'domains', 'accuracy'],  // +accuracy (Phase 3b): engine runs the twin silhouette gate — ADR 0004 note
-  shell: ['core', 'state', 'sim', 'space', 'speech', 'collab', 'generation', 'world', 'accuracy', 'idea', 'domains', 'data'],
+  shell: ['core', 'state', 'sim', 'space', 'speech', 'collab', 'generation', 'world', 'accuracy', 'idea', 'domains', 'data', 'realize'],  // +realize (Phase 4): the purchase bar + exports live in realize — ADR 0004 note
+  realize: ['core', 'idea', 'space', 'accuracy', 'data'],  // exports-from-state + order ledger + pay handlers — measurement + scene factory shared with accuracy/space
   // world-engine layers (M3+): generators are pure over core
   world: ['core', 'avatar', 'space'],   // the renderer drives the pure avatar controller + reuses the entity→mesh factory for placed objects
   avatar: ['core'],

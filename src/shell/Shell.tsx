@@ -12,6 +12,7 @@ import { ToastHost } from './kit';
 const Workspace = lazy(() => import('./Workspace').then((m) => ({ default: m.Workspace })));
 const Library = lazy(() => import('./Library').then((m) => ({ default: m.Library })));
 const ShareView = lazy(() => import('./ShareView').then((m) => ({ default: m.ShareView })));
+const DeliveredView = lazy(() => import('./DeliveredView').then((m) => ({ default: m.DeliveredView })));
 const EmbedView = lazy(() => import('./Embed').then((m) => ({ default: m.EmbedView })));
 const LegacyApp = lazy(() => import('../App'));
 const AccuracyPage = lazy(() => import('./Accuracy').then((m) => ({ default: m.Accuracy })));
@@ -26,6 +27,8 @@ function Routes() {
       return <Suspense fallback={null}><Library /></Suspense>;
     case 'share':
       return <Suspense fallback={null}><ShareView payload={route.payload} /></Suspense>;
+    case 'delivered':
+      return <Suspense fallback={null}><DeliveredView payload={route.payload} /></Suspense>;
     case 'embed':
       return <Suspense fallback={null}><EmbedView payload={route.payload} /></Suspense>;
     case 'accuracy':

@@ -9,6 +9,7 @@ const steps: [string, string[]][] = [
   ['boundaries', ['tsx', 'scripts/boundaries.mts']],
   ['smoke', ['tsx', 'scripts/smoke.ts']],
   ['acceptance', ['tsx', 'scripts/acceptance.ts']],
+  ['phase4', ['tsx', 'scripts/phase4-tests.mts']],
   ['build', ['run', 'build']],
   ['lint', ['run', 'lint']],
   ['copylint', ['tsx', 'scripts/copylint.mts']],

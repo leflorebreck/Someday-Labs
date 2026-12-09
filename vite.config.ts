@@ -7,6 +7,7 @@ import { llmConfig, llmText, type LlmResult } from './src/generation/llm.ts'
 import { TWIN_INSTRUCTION, validateTwin } from './src/idea/twinSchema.ts'
 import { createCinematicHandlers } from './src/generation/cinematic-server.ts'
 import { groundResponse } from './src/generation/grounding-server.ts'
+import { createPayHandlers } from './src/realize/pay-server.ts'
 
 // ─────────────────────────────────────────────────────────────
 // IMAGINATION PROXY — keeps the image credential server-side.
@@ -313,12 +314,40 @@ function imagineProxy(env: Record<string, string>): Plugin {
     send(res, r.status, r.body)
   }
 
+  // purchase flow — test mode only (rule 9). STRIPE_SECRET_KEY drives
+  // the provider: sk_test_ → real Stripe test mode; sk_live_ is refused
+  // outright; unset → the clearly-labeled simulated test provider so
+  // every money path still completes end to end. The key never leaves
+  // the server.
+  const pay = createPayHandlers({ ...env, ...process.env })
+  const payConfig = async (_req: IncomingMessage, res: ServerResponse) => {
+    const r = await pay.config(); send(res, r.status, r.body)
+  }
+  const payJson = (fn: (body: Record<string, unknown>) => Promise<{ status: number; body: unknown }>) =>
+    async (req: IncomingMessage, res: ServerResponse) => {
+      if (req.method !== 'POST') return send(res, 405, { error: 'method not allowed' })
+      let body: Record<string, unknown>
+      try { body = JSON.parse(await readBody(req)) } catch { return send(res, 400, { error: 'invalid request' }) }
+      const r = await fn(body); send(res, r.status, r.body)
+    }
+  const payWebhook = async (req: IncomingMessage, res: ServerResponse) => {
+    if (req.method !== 'POST') return send(res, 405, { error: 'method not allowed' })
+    const raw = await readBody(req)
+    const r = await pay.webhook(raw, typeof req.headers['stripe-signature'] === 'string' ? req.headers['stripe-signature'] : undefined)
+    send(res, r.status, r.body)
+  }
+
   const mount = (middlewares: { use: (path: string, fn: (req: IncomingMessage, res: ServerResponse, next: () => void) => void) => void }) => {
     middlewares.use('/api/imagine/assemble', (req, res) => void assemble(req, res).catch((e) => { console.error('[assemble]', e); send(res, 502, { error: 'Product interpretation unavailable' }) }))
     middlewares.use('/api/imagine/resolve', (req, res) => void resolve(req, res).catch((e) => { console.error('[resolve]', e); send(res, 502, { error: 'Entity resolver unavailable' }) }))
     middlewares.use('/api/imagine/propose', (req, res) => void propose(req, res).catch((e) => { console.error('[propose]', e); send(res, 502, { error: 'Component proposer unavailable' }) }))
     middlewares.use('/api/imagine/twin', (req, res) => void twin(req, res).catch((e) => { console.error('[twin]', e); send(res, 502, { error: 'Photo twin service unavailable' }) }))
     middlewares.use('/api/imagine/status', (req, res) => void status(req, res))
+    middlewares.use('/api/imagine/pay/config', (req, res) => void payConfig(req, res).catch((e) => { console.error('[pay]', e); send(res, 502, { error: 'Payment service unavailable' }) }))
+    middlewares.use('/api/imagine/pay/intent', (req, res) => void payJson((b) => pay.intent(b as Parameters<typeof pay.intent>[0]))(req, res).catch((e) => { console.error('[pay]', e); send(res, 502, { error: 'Payment service unavailable' }) }))
+    middlewares.use('/api/imagine/pay/status', (req, res) => void payJson((b) => pay.status(String(b.id ?? '')))(req, res).catch((e) => { console.error('[pay]', e); send(res, 502, { error: 'Payment service unavailable' }) }))
+    middlewares.use('/api/imagine/pay/webhook', (req, res) => void payWebhook(req, res).catch((e) => { console.error('[pay]', e); send(res, 502, { error: 'Payment service unavailable' }) }))
+    middlewares.use('/api/imagine/pay/payout', (req, res) => void payJson((b) => pay.payout(b as Parameters<typeof pay.payout>[0]))(req, res).catch((e) => { console.error('[pay]', e); send(res, 502, { error: 'Payment service unavailable' }) }))
     middlewares.use('/api/imagine/cinematic/status', (req, res) => void cinematicStatus(req, res).catch((e) => { console.error('[cinematic]', e); send(res, 502, { error: 'Cinematic service unavailable' }) }))
     middlewares.use('/api/imagine/cinematic/task', (req, res) => void cinematicPoll(req, res).catch((e) => { console.error('[cinematic]', e); send(res, 502, { error: 'Cinematic service unavailable' }) }))
     middlewares.use('/api/imagine/cinematic', (req, res) => void cinematicCreate(req, res).catch((e) => { console.error('[cinematic]', e); send(res, 502, { error: 'Cinematic service unavailable' }) }))

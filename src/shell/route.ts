@@ -8,6 +8,7 @@ export type Route =
   | { name: 'play'; projectId?: string }
   | { name: 'library' }
   | { name: 'share'; payload: string }
+  | { name: 'delivered'; payload: string }
   | { name: 'embed'; payload: string }
   | { name: 'accuracy' }
   | { name: 'design' }
@@ -37,6 +38,8 @@ export function matchRoute(path: string): Route {
   if (play) return { name: 'play', projectId: play[1] };
   const share = path.match(/^\/s\/([^/?#]+)\/?$/);
   if (share) return { name: 'share', payload: share[1] };
+  const delivered = path.match(/^\/d\/([^/?#]+)\/?$/);
+  if (delivered) return { name: 'delivered', payload: delivered[1] };
   const embed = path.match(/^\/e\/([^/?#]+)\/?$/);
   if (embed) return { name: 'embed', payload: embed[1] };
   return { name: 'home' };

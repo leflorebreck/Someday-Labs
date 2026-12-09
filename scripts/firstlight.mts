@@ -18,7 +18,7 @@ const VAR = /--first-light/;
 interface Allow { file: RegExp; selectors: RegExp[] }
 const ALLOW: Allow[] = [
   { file: /tokens\.css$/, selectors: [/^--first-light$/] },
-  { file: /shell\.css$/, selectors: [/^\.btn\.commitment$/, /^\.swatch-fill\.firstlight$/] },
+  { file: /shell\.css$/, selectors: [/^\.btn\.commitment$/, /^\.swatch-fill\.firstlight$/, /^\.delivered-card$/] },  // +.delivered-card (Phase 4): the finished piece's reveal — the directive's second First Light surface
   { file: /intro\.css$/, selectors: [/^\.intro-horizon$/] },
   // the /design token sheet documents the token itself — not a product use
   { file: /DesignPage\.tsx$/, selectors: [/.*/] },

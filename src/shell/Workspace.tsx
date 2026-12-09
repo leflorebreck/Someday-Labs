@@ -28,6 +28,11 @@ import { naturalHeight } from '../world/terrain';
 import { challengeVerdict } from '../core/challenge';
 import { transportKind, setPresence, identity } from '../collab/session';
 import { loadIdea } from '../state/ideas';
+import { headOf } from '../idea/apply';
+import { RealizePanel } from './RealizePanel';
+import { quoteFor, money, fmtDate } from '../realize/quote';
+import { exportBundle, noteExport, drawingSvg } from '../realize/exports';
+import { gltfFromWorld } from '../realize/gltf';
 import { loadComfort, saveComfort, COMFORT_PRESET, type ComfortPrefs } from './prefs';
 import { ambience } from './ambience';
 import { listProjects } from '../state/projects';
@@ -72,6 +77,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const [viewErr, setViewErr] = useState(false);
   const [shareLink, setShareLink] = useState<string | null>(null);
   const [together, setTogether] = useState(false);
+  const [realize, setRealize] = useState(false);
   const [be, setBe] = useState(false);               // M6 — inside the world at human scale
   const [places, setPlaces] = useState(false);
   const [comfort, setComfort] = useState<ComfortPrefs>(loadComfort);
@@ -288,6 +294,15 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       : null);
   const pb = snap?.playback ?? null;
 
+  // Realize — the purchase bar: every reachable Makeable design shows
+  // a price and a date on the affordance itself. quoteFor is a pure
+  // function of state through the maker's price book.
+  const ideaDoc = useMemo(() => (world?.idea ? loadIdea(world.idea.ideaId) : null), [world?.idea]);
+  const quote = useMemo(
+    () => (world?.idea && ideaDoc && snap?.accuracyLabel === 'makeable'
+      ? quoteFor(headOf(ideaDoc).state, world) : null),
+    [world, ideaDoc, snap?.accuracyLabel]);
+
   // the HUD reads the live (derived) avatar — never canonical state;
   // portal proximity navigates (with a cooldown so you arrive, not loop)
   const portalCooldown = useRef(0);
@@ -420,6 +435,13 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       return;
     }
     const before = worldRef.current;
+    // the purchase flow — "order it" opens the Make sheet only for a
+    // Makeable build; every other label answers honestly why not
+    if (/^(?:order|buy|purchase)\b|\bhave (?:it|this) made\b/i.test(text.trim()) && before?.idea) {
+      if (quote) { setRealize(true); sayResult('the Make sheet — price and ship-by from the price book', false, 3500); }
+      else toast(`Only Makeable builds can be ordered — this is ${snap?.accuracyLabel ?? 'not orderable'}`, { tone: 'warn' });
+      return;
+    }
     // photo mode — converged (R1 traced) or straight (R0 raster)
     // capture of the live view. Works on generated worlds AND object
     // scenes — the SpatialView owns the same capture contract now.
@@ -570,6 +592,31 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     toast('Exported the world and its history');
   };
 
+  // Realize exports — every artifact generated from state, stamped
+  // with the source revision + hash (contract 2)
+  const exportMake = async () => {
+    if (!world?.idea || !ideaDoc) { toast('Exports need a build with geometry', { tone: 'warn' }); return; }
+    try {
+      const files = await exportBundle(headOf(ideaDoc).state, world);
+      for (const f of files) download(`data:${f.mime},${encodeURIComponent(f.text)}`, f.name);
+      noteExport(world.idea.ideaId, world.idea.revision, world.idea.stateHash, files.map((f) => f.kind));
+      toast(`Exported ${files.length} artifacts — r${world.idea.revision} · ${world.idea.stateHash}`);
+    } catch (e) { toast(`Export failed — ${(e as Error).message}`, { tone: 'warn' }); }
+  };
+  const exportModel = async (kind: 'gltf' | 'drawing') => {
+    if (!world || !objects.length) { toast('Nothing with geometry to export', { tone: 'warn' }); return; }
+    try {
+      if (kind === 'gltf') {
+        const text = await gltfFromWorld(world, { revision: world.idea?.revision, stateHash: world.idea?.stateHash });
+        download(`data:model/gltf+json,${encodeURIComponent(text)}`, `${title || 'imagine'}.gltf`);
+      } else {
+        const text = await drawingSvg(null, world);
+        download(`data:image/svg+xml,${encodeURIComponent(text)}`, `${title || 'imagine'}-drawing.svg`);
+      }
+      toast(kind === 'gltf' ? 'glTF exported — real geometry from state' : 'Dimensioned drawing exported');
+    } catch (e) { toast(`Export failed — ${(e as Error).message}`, { tone: 'warn' }); }
+  };
+
   const selObj = selected && 'form' in selected ? selected : null;
   const movable = selObj ? canMove(world!, selObj.id) : false;
 
@@ -655,6 +702,14 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
             <div className="sharepop-exports">
               <Btn variant="secondary" onClick={capturePng}><I.ICamera /> Save PNG</Btn>
               <Btn variant="secondary" onClick={exportJson}><I.IDownload /> Export JSON</Btn>
+              {/* Realize exports — all five artifacts for a build;
+                  glTF + drawing for any world with geometry */}
+              {world?.idea && ideaDoc
+                ? <Btn variant="secondary" onClick={() => void exportMake()} tip="Spec sheet · parts list · drawing · glTF · state — stamped to this revision"><I.IDownload /> Make exports ×5</Btn>
+                : objects.length > 0 && <>
+                    <Btn variant="secondary" onClick={() => void exportModel('gltf')}>glTF</Btn>
+                    <Btn variant="secondary" onClick={() => void exportModel('drawing')}>Drawing</Btn>
+                  </>}
             </div>
           </div>}
           {together && snap && <div className="glass sharepop togetherpop" role="dialog" aria-label="Together">
@@ -931,13 +986,21 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
               assumed: {snap.assumed.join(' · ')}
             </div>
           )}
-          {/* the system proposes next ops — each chip is a real utterance */}
-          {!!snap?.nextOps?.length && (
+          {/* the system proposes next ops — each chip is a real utterance.
+              The Purchase bar rides the same row: a Makeable design
+              always shows its price and its date on the affordance. */}
+          {((snap?.nextOps?.length ?? 0) > 0 || quote) && (
             <div className="nextops" role="group" aria-label="Next steps">
-              {snap.accuracyLabel && (
+              {snap?.accuracyLabel && (
                 <span className={`chip acc-${snap.accuracyLabel}`} title="how the dimensions were produced">{snap.accuracyLabel}</span>
               )}
-              {snap.nextOps.map((op) => (
+              {quote && (
+                <button className="chip actionable make-cta" title="the quote comes from the maker's price book — approval freezes this revision"
+                  onClick={() => setRealize(true)}>
+                  Make it — {money(quote.totalCents)} · ships {fmtDate(quote.shipBy)}
+                </button>
+              )}
+              {snap?.nextOps?.map((op) => (
                 <button key={op} className="chip actionable" onClick={() => { runCommand(op); }}>{op}</button>
               ))}
             </div>
@@ -956,6 +1019,14 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
 
         {/* playback dock — the physics runtime chrome */}
         {world && snap && <Dock engine={engine} snap={snap} world={world} />}
+
+        {/* the Realize sheet — quote → approval/freeze → deposit →
+            proof check → balance → payout → provenance card */}
+        {world?.idea && ideaDoc && (
+          <RealizePanel world={world} doc={ideaDoc} open={realize}
+            orderable={snap?.accuracyLabel === 'makeable'}
+            onClose={() => setRealize(false)} />
+        )}
 
         {/* spec & sources — grounded creation shows its provenance
             before it builds */}

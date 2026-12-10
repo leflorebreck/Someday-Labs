@@ -55,21 +55,24 @@ for (const p of bench.prompts) {
   const w = say(emptyWorld(p.id * 977), p.text);
   worlds.set(p.id, w);
   const spec = w.space as SpaceSpec | undefined;
+  // world-asks now generate a real WorldSpec via the S6 lane —
+  // an honest outcome, not a miss
+  const worldSpec = w.generation?.spec;
   const scene = buildScene(w);
   const legacy = !!scene.room && !scene.room.openings && scene.room.width === 6 && scene.room.height === 3.2;
-  const problems = spec ? spaceProblems(spec) : ['no space spec'];
+  const problems = spec ? spaceProblems(spec) : worldSpec ? [] : ['no space spec'];
   if (canonicalJSON(buildScene(w)) !== canonicalJSON(scene)) problems.push('non-deterministic scene');
   const s = spec && (spec.buildState === 'built' || spec.buildState === 'approximation') ? sig(spec) : undefined;
   if (s) { if (signatures.has(s)) problems.push(`duplicate signature with prompt ${signatures.get(s)}`); signatures.set(s, p.id); }
   const rescues = +(spec?.buildNotes.find((n) => /moved off their anchor/.test(n))?.match(/^(\d+)/)?.[1] ?? 0);
-  rows.push({ id: p.id, buildState: spec?.buildState ?? 'none', problems, legacy, drops: spec ? dropCount(spec) : 0, rescues });
+  rows.push({ id: p.id, buildState: spec?.buildState ?? (worldSpec ? 'world' : 'none'), problems, legacy, drops: spec ? dropCount(spec) : 0, rescues });
 }
 const first15 = rows.slice(0, 15);
 ok('prompts 1–15 all produce a space spec', first15.every((r) => r.buildState === 'built' || r.buildState === 'approximation'));
 ok('zero legacy-room results', rows.every((r) => !r.legacy));
 ok('all 15 signatures distinct', first15.every((r) => !r.problems.some((p) => p.startsWith('duplicate signature'))));
 ok('plausibility asserts pass (doors/walkways/overlap)', first15.every((r) => r.problems.length === 0));
-ok('16–30 all have a spec (built/approximation/needs_input)', rows.slice(15).every((r) => ['built', 'approximation', 'needs_input'].includes(r.buildState ?? '')));
+ok('16–30 all have a spec (built/approximation/needs_input/world)', rows.slice(15).every((r) => ['built', 'approximation', 'needs_input', 'world'].includes(r.buildState ?? '')));
 
 // ═══ 2 · vibe-match — axes move in the right direction ════════
 console.log('\n═══ SPACES S3 — vibe match (DNA axes) ═══');
@@ -221,6 +224,9 @@ ok('furnishingConceptFor bridges entity names ("the fireplace")',
 console.log('\n═══ SPACES S3 — plausibility, every room type ═══');
 const roomRows: { type: string; furn: number; drops: number; rescues: number; problems: string[] }[] = [];
 for (const type of Object.keys(ROOM_DEFS)) {
+  // circulation/program-only types (S4 corridor) carry no zones of
+  // their own — they only exist inside a building, not standalone
+  if (!ROOM_DEFS[type].zones.length) continue;
   const spec = validateSpace({
     scope: 'room', label: `a ${type}`, kind: 'place', roomType: type,
     roomLabel: type, vibe: [], wants: [],

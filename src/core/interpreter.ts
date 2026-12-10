@@ -14,7 +14,9 @@ import { rocketScope } from '../construct/rocketAssembly';
 import { domainFor } from '../construct/domains';
 import { resolveObject } from './references';
 import { isMetric } from './formLayout';
-import { spaceDraftFromText, spaceEditsFromText, surfacesFromText, SURFACE_WORD_RE } from './spaceSpec';
+import { spaceDraftFromText, spaceEditsFromText, surfacesFromText, SURFACE_WORD_RE, type SpaceDraft } from './spaceSpec';
+import { garmentDraftFromText, garmentEditsFromText, GARMENT_TAIL } from './garmentSpec';
+import { worldSpecFromText } from './worldmodel';
 
 const PERSPECTIVES: Record<string, Perspective> = {
   observer: 'observer', owner: 'owner', founder: 'owner',
@@ -350,6 +352,24 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     }
   }
   const shellNoun = /\b(rooms?|space|interior|footprint|walls?|floors?|ceilings?|doors?|windows?|openings?)\b/;
+  // ── garment edits — Phase 8 typed ops on a live garment.
+  // Emitted before the component/material/color rules so "make it
+  // deep red" lands spec.color instead of a descriptor, "switch to
+  // silk" swaps the FabricSpec instead of a use-material tag, and
+  // "tighter at the waist" moves a measure instead of spawning a
+  // 'waist' entity. `garmentEditKinds` lets the rules below stand
+  // down once a garment op claimed the clause.
+  const garmentEditKinds = new Set<import('./garmentSpec').GarmentEdit['kind']>();
+  if (w?.garment) {
+    for (const edit of garmentEditsFromText(t, w.garment)) {
+      intents.push({ type: 'garment-edit', edit });
+      garmentEditKinds.add(edit.kind);
+    }
+    // "how does it drape" / "how would it fit" — the illustrative
+    // read runs as a normal sim record, honest about what it is
+    if (!garmentEditKinds.size && /\b(?:how|what|does|would|will|could)\b/.test(t) && /\b(drape|drapes|hang|hangs|flow|flows|fit|fits|move|moves|fall|falls)\b/.test(t))
+      intents.push({ type: 'sim-run' });
+  }
 
   // design-language op — "make it more minimal / brutalist / retro…"
   // restyle with language:true appends to style + designDNA, recorded
@@ -582,19 +602,20 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
       ?? match(t, /^(?:make (?:it|this|them|the space|the room|the place))\s+(\w[\w -]{0,20})$/)
       ?? match(t, /^(\w+er)$/);
     const strip = (x: string) => x.replace(/^more\s+/, '').replace(/^(the|a|an|of|that)\s+/, '').replace(/\s+(please|though|vibe|feel|feeling)$/, '').trim();
-    if (too) {
+    // a garment op claimed this clause — taste words stand down
+    if (too && !garmentEditKinds.size) {
       const x = strip(too[1]);
       const d = TOO[x] ?? { adds: ['restrained'] };
       intents.push({ type: 'refine', ...d });
       return `eased — ${x}`;
     }
-    if (less) {
+    if (less && !garmentEditKinds.size) {
       const x = strip(less[1]);
       const d = TASTE[x] ? { adds: TASTE[x].adds ? [] : undefined, removes: [x] } : { removes: [x] };
       intents.push({ type: 'refine', ...d });
       return `less ${x}`;
     }
-    if (more) {
+    if (more && !garmentEditKinds.size) {
       const x = strip(more[1]);
       const d = TASTE[x];
       if (d) { intents.push({ type: 'refine', ...d }); return `more ${x}`; }
@@ -611,7 +632,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
 
   // product components — "give it a silver cap", "add a gold lid", "a minimal label"
   const comp = match(t, /\b(?:give (?:it|him|her|them|the \w+)|add|with|use|has|have|needs?)\s+(?:a\s+|an\s+|the\s+)?([a-z]+\s+)?(cap|lid|label|handle|strap|lens|screen|button|base|top|box|packaging|wrapper|tag|logo|sleeve|nozzle|spout|cord|stand|cushion|pillow|armrest|footrest|headrest|tray|display)\b/);
-  if (comp) {
+  if (comp && !garmentEditKinds.size) {
     const desc = comp[1]?.trim().split(/\s+/).filter(Boolean) ?? [];
     const color = desc.find((d) => COLORS.has(d));
     const mats: string[] = t.match(MATERIALS) ?? [];
@@ -623,7 +644,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   // "give it red liquid" / "give the product a wooden handle" —
   // color+component (with or without the article)
   const give = match(t, /\bgive\s+(?:it|the\s+\w+|him|her|them)\s+(?:a\s+|an\s+)?(\w+\s+)?(\w+)\b/);
-  if (give && !COLORS.has(give[2]) && !(spaceEditKinds.size && /\b(doors?|windows?|openings?)\b/.test(give[2]))) {
+  if (give && !garmentEditKinds.size && !COLORS.has(give[2]) && !(spaceEditKinds.size && /\b(doors?|windows?|openings?)\b/.test(give[2]))) {
     const color = give[1] && COLORS.has(give[1].trim()) ? give[1].trim() : undefined;
     intents.push({ type: 'add-component', name: give[2], material: undefined, descriptors: color ? [color] : [] });
     return `${give[2]} ${color ? `(${color}) ` : ''}added`;
@@ -652,7 +673,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   const tmatName = (useOn?.[2] ?? inMat?.[1] ?? bareIn?.[1] ?? makeMat?.[1])?.trim();
   const tmatRaw = (useOn?.[1] ?? inMat?.[2] ?? bareIn?.[2] ?? makeMat?.[2])?.trim();
   const tmatSpec = tmatRaw && matSpec(tmatRaw);
-  if (tmatName && tmatSpec && !(spaceEditKinds.size && shellNoun.test(tmatName))) {
+  if (tmatName && tmatSpec && !garmentEditKinds.size && !(spaceEditKinds.size && shellNoun.test(tmatName))) {
     const colors = tmatRaw.split(/\s+/).filter((x) => COLORS.has(x));
     intents.push({ type: 'use-material', material: tmatSpec, scope: 'all', match: tmatName });
     if (colors[0]) intents.push({ type: 'set-color', match: tmatName, color: colors[0] });
@@ -660,7 +681,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   }
 
   const targeted = match(t, /^make\s+(the\s+\w+|that\s+\w+|him|her|them)\s+(\w+)(?:\s+and\s+(\w+))?$/);
-  if (targeted && !(spaceEditKinds.size && shellNoun.test(targeted[1])) && !/\b(lighting|lights?|mood|weather|time|palette|atmosphere)\b/.test(targeted[1]) && !/^(a|an|the)$/.test(targeted[2])) {
+  if (targeted && !garmentEditKinds.size && !(spaceEditKinds.size && shellNoun.test(targeted[1])) && !/\b(lighting|lights?|mood|weather|time|palette|atmosphere)\b/.test(targeted[1]) && !/^(a|an|the)$/.test(targeted[2])) {
     for (const value of targeted.slice(2).filter(Boolean))
       intents.push(COLORS.has(value) ? { type: 'set-color', match: targeted[1], color: value } : { type: 'modify-entity', match: targeted[1], attribute: value });
     return `${targeted[1]} → ${targeted.slice(2).filter(Boolean).join(' + ')}`;
@@ -668,7 +689,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
 
   // colors — "make the cap silver", "a white bottle", "red liquid"
   const colTarget = match(t, /\b(?:make|give|paint|color|colour|turn|dye)\s+(?:the\s+|it\s+|him\s+|her\s+|them\s+)?(\w+)?\s*(white|black|red|blue|green|silver|gold|golden|pink|purple|orange|yellow|brown|grey|gray|cream|ivory|navy|teal|maroon|beige|charcoal|amber|copper|bronze|crimson|scarlet|violet)\b/);
-  if (colTarget && !(spaceEditKinds.size && shellNoun.test(colTarget[1] ?? '')) && !/lighting|light|mood|feel|vibe/.test(colTarget[1] ?? '')) {
+  if (colTarget && !garmentEditKinds.size && !(spaceEditKinds.size && shellNoun.test(colTarget[1] ?? '')) && !/lighting|light|mood|feel|vibe/.test(colTarget[1] ?? '')) {
     intents.push({ type: 'set-color', match: colTarget[1] ?? 'it', color: colTarget[2] });
     return `${colTarget[1] ?? 'it'} → ${colTarget[2]}`;
   }
@@ -1119,7 +1140,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   // a shell-edit clause ("make the room 8 by 6 meters") already
   // consumed the measurement — it is not a model assumption
   const simHit = parseAssumption(t);
-  if (simHit && !spaceEditKinds.size) {
+  if (simHit && !spaceEditKinds.size && !garmentEditKinds.size) {
     // selection scopes the edit: a clicked stage/engine component
     // targets that stage's keys — unless the utterance already named
     // a stage ("first-stage thrust" carries its own scope)
@@ -1194,6 +1215,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   // of story beats, the generic subject path and the object harvest:
   // furnishing nouns are program, not entities.
   let spaceClaimed = false;
+  let garmentClaimed = false;   // the clause landed as a garment ask
 
   // ── business models — an authored ledger, not a room (Phase 7).
   // "a café business model" keeps 'café' out of the space pipeline:
@@ -1207,16 +1229,77 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     spaceClaimed = true;
   }
 
+  // ── world asks — terrain/biomes/settlements, not rooms (S6/Phase 9
+  // lane). "a desert world", "an undersea habitat", "a mountain
+  // village" go to the world engine; room-scale asks fall through to
+  // the space draft below. The claim also keeps them off the generic
+  // subject path — a world IS the subject. One furnishing noun
+  // collides with geography: 'island' ("a chef's kitchen with an
+  // island" — the island is a counter, not a landmass). When island
+  // is the ONLY anchor and the clause parses as a room, the room
+  // wins; every other anchor keeps the world lane's priority.
+  const earlySpaceDraft = !spaceEditKinds.size && !spaceClaimed
+    ? spaceDraftFromText(t, { hasSubject: ctx.hasSubject }) : null;
+  const wSpec0 = !spaceEditKinds.size && !spaceClaimed
+    ? worldSpecFromText(t, { hasSubject: ctx.hasSubject }) : null;
+  const islandOnly = !!wSpec0 && /\bislands?\b/.test(t)
+    && !worldSpecFromText(t.replace(/\bislands?\b/g, 'isle'), { hasSubject: ctx.hasSubject });
+  const wSpec = islandOnly && earlySpaceDraft ? null : wSpec0;
+  if (wSpec) {
+    intents.push({ type: 'imagine', subject: wSpec.setting, kind: 'place' });
+    intents.push({ type: 'world-generate', spec: wSpec, seed: ctx.world?.seed ?? 777021 });
+    caption ??= wSpec.setting;
+    spaceClaimed = true;
+  }
+
+  // ── garments — Phase 8: an apparel ask lands a GarmentSpec on
+  // canonical state, rendered as real geometry on the subject node.
+  // After the business claim, before the space draft — "a wool
+  // peacoat" is a garment, never a room. A clause the garment-edit
+  // rules already claimed stays an edit, not a re-imagining.
+  if (!spaceEditKinds.size && !garmentEditKinds.size && !spaceClaimed) {
+    const gd = garmentDraftFromText(t, { hasSubject: ctx.hasSubject });
+    if (gd) {
+      intents.push({ type: 'imagine', subject: gd.subject, kind: 'object' });
+      intents.push({ type: 'garment', spec: gd.spec });
+      caption ??= gd.subject;
+      spaceClaimed = true;
+      garmentClaimed = true;
+    }
+  }
+
   // a clause the shell-edit rules claimed ("make the room bigger")
   // is an edit on THIS room — not a fresh space ask to re-imagine
   if (!spaceEditKinds.size && !spaceClaimed) {
-    const draft = spaceDraftFromText(t, { hasSubject: ctx.hasSubject });
+    const draft = earlySpaceDraft ?? spaceDraftFromText(t, { hasSubject: ctx.hasSubject });
     if (draft) {
       const prevIdx = intents.findIndex((i) => i.type === 'imagine' && (i as { space?: unknown }).space);
+      const prevDraft = prevIdx >= 0 ? (intents[prevIdx] as { space?: SpaceDraft }).space : undefined;
       const vibeOnly = !draft.roomLabel;
-      if (prevIdx < 0 || !vibeOnly) {
+      // a comma-sliced program fragment continues the SAME building —
+      // "a ski lodge with a lobby, a bar and ten rooms" parses as two
+      // clauses; the fragment carries rooms/counts but no building
+      // noun of its own, so it folds into the standing program rather
+      // than re-imagining it away. A real second ask brings its own
+      // building word ("a two-bedroom apartment") and still replaces.
+      const correctionHere = /\b(actually|but instead|instead|wait\b|no,|rather|change that|scratch that)\b/.test(raw ?? '');
+      const fragment = prevIdx >= 0 && prevDraft && (prevDraft.scope === 'building' || !!prevDraft.building)
+        && !draft.building && !correctionHere
+        && (!!draft.roomLabel || !!draft.counts || !!draft.extraRooms?.length || !!draft.secondary?.length);
+      // re-parse the two clauses joined — "a ski lodge with a lobby"
+      // alone reads as a cabin room; the whole ask reads as the lodge
+      const joined = fragment && prevDraft
+        ? spaceDraftFromText(`${(intents[prevIdx] as { clause?: string }).clause ?? prevDraft.label}, ${t}`, { hasSubject: ctx.hasSubject })
+        : null;
+      if (fragment && joined && (joined.scope === 'building' || joined.building)) {
+        const priorClause = (intents[prevIdx] as { clause?: string }).clause ?? prevDraft!.label;
+        intents.splice(prevIdx, 1);
+        intents.push({ type: 'imagine', subject: joined.label, kind: joined.kind, space: joined, clause: `${priorClause}, ${t}` });
+        caption ??= joined.label;
+        spaceClaimed = true;
+      } else if (prevIdx < 0 || !vibeOnly) {
         if (prevIdx >= 0) intents.splice(prevIdx, 1); // a later clause re-imagines the space
-        intents.push({ type: 'imagine', subject: draft.label, kind: draft.kind, space: draft });
+        intents.push({ type: 'imagine', subject: draft.label, kind: draft.kind, space: draft, clause: t });
         if (draft.question) intents.push({ type: 'clarify', question: draft.question });
         if (draft.era) intents.push({ type: 'set-era', era: draft.era });
         caption ??= draft.label;
@@ -1334,10 +1417,10 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   // world-scale descriptor
   for (const [re, scale] of SCALE_WORDS)
     if (!spaceEditKinds.size && re.test(t)) { intents.push({ type: 'set-scale', scale }); break; }
-  if (t.match(MATERIALS) && !t.match(OBJECT_WORDS) && t.split(/\s+/).length <= 4 && !/^use\b/.test(t))
+  if (t.match(MATERIALS) && !t.match(OBJECT_WORDS) && t.split(/\s+/).length <= 4 && !/^use\b/.test(t) && !garmentClaimed && !garmentEditKinds.size)
     intents.push({ type: 'describe', descriptors: [t] });
   const styles = t.match(STYLE_RE);
-  if (styles) intents.push({ type: 'describe', descriptors: [...new Set(styles)] });
+  if (styles && !garmentClaimed && !garmentEditKinds.size) intents.push({ type: 'describe', descriptors: [...new Set(styles)] });
 
   // explicit artistic style — "make it a watercolor", "in the style of
   // a comic", "pixel art style". Restyle wins over the realism default.
@@ -1380,11 +1463,11 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     // builder's named-wins rule drops the duplicate placement
     // shell nouns a space edit already claimed stay out of the object
     // list — "add a window" makes an opening, not a floating entity
-    extractObjects(t, intents, spaceEditKinds.size ? /\b(doors?|windows?|openings?)$/ : undefined);
+    extractObjects(t, intents, spaceEditKinds.size ? /\b(doors?|windows?|openings?)$/ : (garmentEditKinds.size || garmentClaimed) ? GARMENT_TAIL : undefined);
   }
   // a comparative riff on a named thing is a mutation — "longer bar"
   const compNoun = match(t, /^(\w+er)\s+(?:the\s+|a\s+)?(\w+?)s?$/);
-  if (compNoun && objWords?.includes(compNoun[2]) && !(spaceEditKinds.size && /\b(doors?|windows?|openings?)\b/.test(compNoun[2]))) intents.push({ type: 'modify-entity', match: compNoun[2], attribute: compNoun[1] });
+  if (compNoun && objWords?.includes(compNoun[2]) && !garmentEditKinds.size && !(spaceEditKinds.size && /\b(doors?|windows?|openings?)\b/.test(compNoun[2]))) intents.push({ type: 'modify-entity', match: compNoun[2], attribute: compNoun[1] });
 
   // bare product fragment with no subject → that IS the idea ("white bottle")
   if (!ctx.hasSubject && intents.length === 0 && objWords && t.split(/\s+/).length <= 4) {
@@ -1443,7 +1526,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   // world facets (lighting, mood, palette…) have dedicated rules —
   // they're not entities and must not spawn objects
   const FACET = /^(?:the\s+|that\s+)?(?:lighting|light|lights|mood|atmosphere|palette|colors?|time|weather|camera|temperature|ambiance|ambience)$/i;
-  if (modE && !(spaceEditKinds.size && shellNoun.test(modE[1])) && !FACET.test(modE[1]) && !/^(a|an|the)$/i.test(modE[2]) && !TIMES.some(([re]) => re.test(modE[2])) && !/^\d/.test(modE[2])) {
+  if (modE && !garmentEditKinds.size && !(spaceEditKinds.size && shellNoun.test(modE[1])) && !FACET.test(modE[1]) && !/^(a|an|the)$/i.test(modE[2]) && !TIMES.some(([re]) => re.test(modE[2])) && !/^\d/.test(modE[2])) {
     intents.push({ type: 'modify-entity', match: modE[1], attribute: modE[2].trim() });
     if (modE[3]) {
       if (COLORS.has(modE[3])) intents.push({ type: 'set-color', match: modE[1], color: modE[3] });
@@ -1593,8 +1676,9 @@ export function interpret(text: string, ctx: Ctx): Interpretation {
   // gets an object to build from. A construct domain (rocket, chair,
   // tower…) builds the real assembly downstream — no filler entity.
   const claimed = domainFor(t0);
+  const garmentInBatch = unique.some((i) => i.type === 'garment');
   for (const i of unique) {
-    if (i.type !== 'imagine' || i.kind !== 'object' || claimed) continue;
+    if (i.type !== 'imagine' || i.kind !== 'object' || claimed || garmentInBatch) continue;
     const head = i.subject.replace(/^(?:a|an|the|my|our|some)\s+/i, '').trim().split(/\s+/).pop()?.replace(/[^a-z0-9-]/gi, '').toLowerCase();
     if (!head) continue;
     const covered = unique.some((o) => o.type === 'add-object' && (i.subject.toLowerCase().includes(o.object.name) || o.object.name.includes(head)));

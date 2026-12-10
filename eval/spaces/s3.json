@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-09T21:19:15.086Z",
+  "generated": "2026-12-10T00:31:47.686Z",
   "checks": [
     {
       "label": "prompts 1–15 all produce a space spec",
@@ -18,7 +18,7 @@
       "pass": true
     },
     {
-      "label": "16–30 all have a spec (built/approximation/needs_input)",
+      "label": "16–30 all have a spec (built/approximation/needs_input/world)",
       "pass": true
     },
     {
@@ -314,6 +314,14 @@
       "pass": true
     },
     {
+      "label": "patio: plausible (10 items, 0 drops)",
+      "pass": true
+    },
+    {
+      "label": "loft: plausible (6 items, 0 drops)",
+      "pass": true
+    },
+    {
       "label": "every room type packs ≥60% of its zone asks",
       "pass": true
     },
@@ -572,6 +580,20 @@
       "furn": 6,
       "drops": 0,
       "rescues": 0,
+      "problems": []
+    },
+    {
+      "type": "patio",
+      "furn": 10,
+      "drops": 0,
+      "rescues": 2,
+      "problems": []
+    },
+    {
+      "type": "loft",
+      "furn": 6,
+      "drops": 0,
+      "rescues": 4,
       "problems": []
     }
   ],

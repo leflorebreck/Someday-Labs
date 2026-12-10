@@ -34,6 +34,108 @@ const WALLS: { side: 'north' | 'south' | 'east' | 'west'; len: (r: RoomSpec) => 
 export const roomWalkable = (room: SceneSpec['room'] | undefined): room is RoomSpec =>
   !!room?.openings?.length;
 
+// ══ S4 — buildings: partitions, slabs, stairs, patios ══════════
+
+/** partition walls as collider segments — same door-gap convention
+    as the shell: leaf openings are walkable, everything else blocks.
+    A partition's `y0`/`y1` give its storey span so the capsule at one
+    level never collides with another level's walls. */
+export function partitionSegs(room: RoomSpec): ColliderSeg[] {
+  const segs: ColliderSeg[] = [];
+  for (const p of room.partitions ?? []) {
+    const y0 = p.y0 ?? 0, h = (p.y1 ?? room.height) - y0;
+    if (h < 0.5) continue;
+    const ops = [...p.openings].sort((a, b) => a.center - b.center);
+    const seg = (u0: number, u1: number) => {
+      if (u1 - u0 < 0.05) return;
+      if (p.axis === 'x') segs.push({ x0: p.at, z0: u0, x1: p.at, z1: u1, y: y0, h });
+      else segs.push({ x0: u0, z0: p.at, x1: u1, z1: p.at, y: y0, h });
+    };
+    let u = p.from;
+    for (const o of ops) {
+      seg(u, o.center - o.width / 2);
+      u = Math.max(u, o.center + o.width / 2);
+    }
+    seg(u, p.to);
+  }
+  return segs;
+}
+
+/** slab edges that need a rail — sampled, because one edge can be
+    part-continuation (a sibling slab carries on), part-hole (the
+    stairwell), part-partition (a wall stands there). A point on the
+    edge is OPEN when a walker standing on it would drop: nothing
+    floors the far side at this height, no partition stands on the
+    line, and the point isn't the stair's landing gap — the spot
+    where stepping off the top is the intended exit, not a fall. */
+export function openSlabEdges(room: RoomSpec): { axis: 'x' | 'z'; at: number; f: number; t: number; y: number }[] {
+  const W = room.width, D = room.depth;
+  const parts = room.partitions ?? [];
+  const floors = room.floors ?? [];
+  const stairs = room.stairs ?? [];
+  const out: { axis: 'x' | 'z'; at: number; f: number; t: number; y: number }[] = [];
+  const flooredAt = (x: number, z: number, y: number) =>
+    floors.some((o) => Math.abs(o.y - y) < 0.05 && x >= o.x0 - 0.01 && x <= o.x1 + 0.01 && z >= o.z0 - 0.01 && z <= o.z1 + 0.01);
+  // the landing gap: points just past the stair's top end — the
+  // walker exits the run here, so the edge must stay open
+  const landingAt = (x: number, z: number) => stairs.some((s) =>
+    x >= s.x0 - 0.05 && x <= s.x1 + 0.05 && z >= s.z0 - 0.05 && z <= s.z1 + 0.05
+    && ((s.top[0] - x) * s.dir[0] + (s.top[1] - z) * s.dir[1]) < 0.45);
+  for (const f of floors) {
+    const edges: { axis: 'x' | 'z'; at: number; lo: number; hi: number }[] = [
+      { axis: 'z', at: f.z0, lo: f.x0, hi: f.x1 },
+      { axis: 'z', at: f.z1, lo: f.x0, hi: f.x1 },
+      { axis: 'x', at: f.x0, lo: f.z0, hi: f.z1 },
+      { axis: 'x', at: f.x1, lo: f.z0, hi: f.z1 },
+    ];
+    for (const e of edges) {
+      // shell-boundary edges never drop — the wall is the guard
+      if (e.axis === 'z' ? Math.abs(e.at) > D / 2 - 0.2 : Math.abs(e.at) > W / 2 - 0.2) continue;
+      const n = Math.max(1, Math.round((e.hi - e.lo) / 0.25));
+      let start: number | null = null;
+      const flush = (end: number) => { if (start !== null && end - start > 0.15) out.push({ axis: e.axis, at: e.at, f: start, t: end, y: f.y }); start = null; };
+      for (let i = 0; i <= n; i++) {
+        const u = e.lo + (i / n) * (e.hi - e.lo);
+        // probe just past the edge — is there floor at this height?
+        const nx = e.axis === 'x' ? e.at + (e.at === f.x0 ? -0.06 : 0.06) : u;
+        const nz = e.axis === 'z' ? e.at + (e.at === f.z0 ? -0.06 : 0.06) : u;
+        const walled = parts.some((p) => p.axis === e.axis && Math.abs(p.at - e.at) < 0.2
+          && u >= p.from - 0.05 && u <= p.to + 0.05 && (p.y0 ?? 0) <= f.y + 0.05 && (p.y1 ?? 9) >= f.y + 0.5);
+        const open = i < n && !flooredAt(nx, nz, f.y) && !landingAt(nx, nz) && !walled;
+        if (open && start === null) start = u;
+        if (!open) flush(u);
+      }
+    }
+  }
+  return out;
+}
+
+/** railings at open slab edges — the drawn rail and the collider are
+    derived from the same edges so the walker stops where the rail is */
+export function slabEdgeSegs(room: RoomSpec): ColliderSeg[] {
+  return openSlabEdges(room).map((e) => e.axis === 'z'
+    ? { x0: e.f, z0: e.at, x1: e.t, z1: e.at, y: e.y, h: 1.0 }
+    : { x0: e.at, z0: e.f, x1: e.at, z1: e.t, y: e.y, h: 1.0 });
+}
+
+/** the ground a walker stands on at (x, z) given their current
+    height: the highest floor at or below a step-up limit — ground
+    level, a slab, or the stair's ramp. Walking off an unrailed slab
+    edge drops the walker to the ground honestly. */
+export function floorAt(room: RoomSpec, x: number, z: number, py: number): number {
+  let best = 0;
+  for (const s of room.stairs ?? []) {
+    if (x < s.x0 - 0.05 || x > s.x1 + 0.05 || z < s.z0 - 0.05 || z > s.z1 + 0.05) continue;
+    const span = (s.dir[0] !== 0 ? s.x1 - s.x0 : s.z1 - s.z0) - 0.4;   // footprint minus end margins
+    const dist = (s.top[0] - x) * s.dir[0] + (s.top[1] - z) * s.dir[1];
+    const y = s.slabY * Math.min(1, Math.max(0, 1 - dist / Math.max(0.4, span)));
+    if (y <= py + 0.55 && y > best) best = y;
+  }
+  for (const f of room.floors ?? [])
+    if (x >= f.x0 - 0.02 && x <= f.x1 + 0.02 && z >= f.z0 - 0.02 && z <= f.z1 + 0.02 && f.y <= py + 0.55 && f.y > best) best = f.y;
+  return best;
+}
+
 /** the shell as collider segments. Doors are walkable gaps (the
     leaf stands ajar — the opening itself is the way through);
     windows stay solid — glazed or not, you don't walk through one.

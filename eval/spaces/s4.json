@@ -1,0 +1,317 @@
+{
+  "generated": "2026-12-10T00:35:10.499Z",
+  "checks": [
+    {
+      "label": "#16 \"A two-bedroom apartment with an open kitchen…\" → built, 5 rooms, 7 partitions",
+      "pass": true
+    },
+    {
+      "label": "#17 \"A boutique hotel lobby with a bar and a libr…\" → built, 3 rooms, 3 partitions",
+      "pass": true
+    },
+    {
+      "label": "#18 \"A café with a back patio.…\" → built, 2 rooms, 0 partitions",
+      "pass": true
+    },
+    {
+      "label": "#19 \"A mountain cabin with a loft.…\" → built, 3 rooms, 1 partitions",
+      "pass": true
+    },
+    {
+      "label": "#20 \"A gallery with three connected rooms.…\" → built, 3 rooms, 2 partitions",
+      "pass": true
+    },
+    {
+      "label": "#21 \"A small restaurant with an open kitchen.…\" → built, 2 rooms, 1 partitions",
+      "pass": true
+    },
+    {
+      "label": "#22 \"A glass house on a cliff, facing east.…\" → built, 2 rooms, 1 partitions",
+      "pass": true
+    },
+    {
+      "label": "#23 \"A ski lodge with a lobby, a bar and ten room…\" → built, 13 rooms, 19 partitions",
+      "pass": true
+    },
+    {
+      "label": "apartment: two bedrooms + kitchen + living + bath (≥4 rooms)",
+      "pass": true
+    },
+    {
+      "label": "apartment: the open kitchen gets a wide pass, not a leaf door",
+      "pass": true
+    },
+    {
+      "label": "hotel lobby: lobby + bar + library (≥3 rooms)",
+      "pass": true
+    },
+    {
+      "label": "café: the back patio is an outdoor room outside the shell",
+      "pass": true
+    },
+    {
+      "label": "café: a door out to the patio on the shared (north) edge",
+      "pass": true
+    },
+    {
+      "label": "cabin: the loft is a real level — slab + stair + upper room",
+      "pass": true
+    },
+    {
+      "label": "cabin: alpine massing — pitched roof",
+      "pass": true
+    },
+    {
+      "label": "gallery: three rooms chained by partition doors",
+      "pass": true
+    },
+    {
+      "label": "restaurant: open kitchen — a wide pass into the dining room",
+      "pass": true
+    },
+    {
+      "label": "glass house: stated facing — the east wall is glazed",
+      "pass": true
+    },
+    {
+      "label": "ski lodge: lobby + bar + ten rooms (got 13)",
+      "pass": true
+    },
+    {
+      "label": "ski lodge: two levels — upstairs rooms over a corridor",
+      "pass": true
+    },
+    {
+      "label": "#16 every interior room reachable through doors/stairs",
+      "pass": true
+    },
+    {
+      "label": "#17 every interior room reachable through doors/stairs",
+      "pass": true
+    },
+    {
+      "label": "#18 every interior room reachable through doors/stairs",
+      "pass": true
+    },
+    {
+      "label": "#19 every interior room reachable through doors/stairs",
+      "pass": true
+    },
+    {
+      "label": "#20 every interior room reachable through doors/stairs",
+      "pass": true
+    },
+    {
+      "label": "#21 every interior room reachable through doors/stairs",
+      "pass": true
+    },
+    {
+      "label": "#22 every interior room reachable through doors/stairs",
+      "pass": true
+    },
+    {
+      "label": "#23 every interior room reachable through doors/stairs",
+      "pass": true
+    },
+    {
+      "label": "cabin room is walkable",
+      "pass": true
+    },
+    {
+      "label": "floorAt: the stair footprint ramps to the slab",
+      "pass": true
+    },
+    {
+      "label": "floorAt: standing on the loft slab holds its height",
+      "pass": true
+    },
+    {
+      "label": "floorAt: under the loft stays ground",
+      "pass": true
+    },
+    {
+      "label": "loft edge rails exist (openSlabEdges)",
+      "pass": true
+    },
+    {
+      "label": "slab-edge rails collide",
+      "pass": true
+    },
+    {
+      "label": "lodge partitions become wall colliders",
+      "pass": true
+    },
+    {
+      "label": "apartment: shell walls + partition colliders both present",
+      "pass": true
+    },
+    {
+      "label": "prompts 1–15 all still single-room specs",
+      "pass": true
+    },
+    {
+      "label": "prompts 1–15 all built, signature-distinct and problem-free",
+      "pass": true
+    }
+  ],
+  "failures": 0,
+  "buildings": [
+    {
+      "id": 16,
+      "buildState": "built",
+      "rooms": 5,
+      "partitions": 7,
+      "problems": [],
+      "levels": 1,
+      "stairs": 0,
+      "roof": "flat"
+    },
+    {
+      "id": 17,
+      "buildState": "built",
+      "rooms": 3,
+      "partitions": 3,
+      "problems": [],
+      "levels": 1,
+      "stairs": 0,
+      "roof": "flat"
+    },
+    {
+      "id": 18,
+      "buildState": "built",
+      "rooms": 2,
+      "partitions": 0,
+      "problems": [],
+      "levels": 1,
+      "stairs": 0,
+      "roof": "pitched"
+    },
+    {
+      "id": 19,
+      "buildState": "built",
+      "rooms": 3,
+      "partitions": 1,
+      "problems": [],
+      "levels": 2,
+      "stairs": 1,
+      "roof": "pitched"
+    },
+    {
+      "id": 20,
+      "buildState": "built",
+      "rooms": 3,
+      "partitions": 2,
+      "problems": [],
+      "levels": 1,
+      "stairs": 0,
+      "roof": "flat"
+    },
+    {
+      "id": 21,
+      "buildState": "built",
+      "rooms": 2,
+      "partitions": 1,
+      "problems": [],
+      "levels": 1,
+      "stairs": 0,
+      "roof": "pitched"
+    },
+    {
+      "id": 22,
+      "buildState": "built",
+      "rooms": 2,
+      "partitions": 1,
+      "problems": [],
+      "levels": 1,
+      "stairs": 0,
+      "roof": "flat"
+    },
+    {
+      "id": 23,
+      "buildState": "built",
+      "rooms": 13,
+      "partitions": 19,
+      "problems": [],
+      "levels": 2,
+      "stairs": 1,
+      "roof": "pitched"
+    }
+  ],
+  "regression": [
+    {
+      "id": 1,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 2,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 3,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 4,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 5,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 6,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 7,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 8,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 9,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 10,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 11,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 12,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 13,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 14,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 15,
+      "problems": [],
+      "rooms": 1
+    }
+  ]
+}

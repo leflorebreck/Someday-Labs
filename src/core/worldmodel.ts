@@ -242,3 +242,115 @@ export function defaultSpec(setting: string): WorldSpec {
     landmarks: [], settlements: [], laws: 'earth',
   };
 }
+
+// ── spoken world asks → WorldSpec ──
+// "a desert world", "an undersea habitat", "a mountain village" map
+// every field from stated words onto the same honest defaults the
+// presets use — nothing is claimed as sourced. Returns null when the
+// utterance isn't a world ask (room-scale asks stay with the space
+// pipeline; "the world" as a referent is never a creation).
+
+const WORLD_ASK_VERB = /^(?:imagine|imagining|picture|show me|let'?s (?:do|make|build|imagine|design|go to|visit)|build|design|create|make|open|i want|i'?d like|i'?m (?:thinking of|imagining|picturing|dreaming of)|dreaming of|thinking (?:of|about)|how about|what about|invent|take me to|a |an )\b/;
+const WORLD_ANCHOR = /\b(?:planets?|islands?|archipelagos?|continents?|realms?|kingdoms?|empires?|wilderness|frontier|wastelands?|tundra|taiga|savannah?s?|jungles?|rainforests?|valleys?|canyons?|villages?|towns?|cities|hamlets?|colonies|outposts?|landscapes?|countryside|terrains?|biomes?|fjords?|highlands?|lowlands?|oceans?|seabed|seafloor)\b/i;
+// bare 'world' only counts when framed as a thing being made —
+// "a desert world", "another world", "a world of ice" — never
+// "of/in/the world" which names the existing one.
+const CREATES_WORLD = /\b(?:a|an|some|any|another|new|whole(?:ly)? new|different|other|second|third|empty|open|little|small|big|vast)\s+[\w' -]{0,30}?\bworlds?\b|\bworlds?\s+(?:of|where|with|like)\b/i;
+const REFERENT_WORLD = /\b(?:of|in|on|at|to|from|around|across|through|over|inside|within|the|this|that|my|our|your|their|his|her|its|whose)\s+worlds?\b/i;
+const UNDERWATER = /\bunder(?:sea|water)\b|\b(?:sea|ocean)[- ]?floor\b|\bsubmerged\b/i;
+
+export function worldSpecFromText(text: string, opts: { hasSubject: boolean }): WorldSpec | null {
+  const t = text.toLowerCase().replace(/[.?!]+$/, '').trim();
+  if (!t) return null;
+  if (opts.hasSubject && !WORLD_ASK_VERB.test(t)) return null;
+  const underwater = UNDERWATER.test(t);
+  // "a loft with a view of the world" — 'world' as referent is not
+  // a world ask; the loft is a room and stays with the space lane.
+  const worldAnchor = CREATES_WORLD.test(t) && !REFERENT_WORLD.test(t);
+  const otherAnchor = WORLD_ANCHOR.test(t);
+  if (!underwater && !worldAnchor && !otherAnchor) return null;
+
+  const spec = defaultSpec(
+    text.trim().replace(WORLD_ASK_VERB, '').trim().replace(/^(?:a|an|the|some)\s+/i, '').replace(/[.?!]+$/, '').trim()
+      || 'an imagined world');
+
+  // terrain — stated words only, more specific kinds first
+  if (/\b(?:mesa|buttes?|red rock|badlands?|canyonlands?)\b/.test(t)) spec.terrain = 'mesa';
+  else if (/\b(?:canyons?|gorges?|ravines?)\b/.test(t)) spec.terrain = 'canyon';
+  else if (/\b(?:alpine|glacier|glacial|snowy|snow-?capped|arctic)\b/.test(t)) spec.terrain = 'alpine';
+  else if (/\b(?:floating|sky islands?|cloud islands?|skylands?)\b/.test(t)) spec.terrain = 'floating-islands';
+  else if (/\b(?:islands?|archipelago|atolls?|isles?|key)\b/.test(t)) spec.terrain = 'islands';
+  else if (/\b(?:mountains?|mountainous|peaks?|highlands?|alps|himalaya)\b/.test(t)) spec.terrain = 'mountains';
+  else if (/\b(?:hills?|rolling|foothills?|downs)\b/.test(t)) spec.terrain = 'hills';
+  else if (/\b(?:plains?|flatlands?|steppes?|prairies?|savannah?s?|meadows?|grasslands?|moors?)\b/.test(t)) spec.terrain = 'plains';
+  else if (underwater) spec.terrain = 'plains';              // abyssal floor
+
+  // biomes — the base set's ids
+  const biomes = new Set<string>();
+  if (/\b(?:desert|sahara|dunes?|arid|wasteland|badlands?|dust)\b/.test(t)) biomes.add('desert');
+  if (/\b(?:tropical|jungle|rainforest|caribbean|lagoon|pacific)\b/.test(t)) biomes.add('tropical');
+  if (/\b(?:alpine|arctic|glacier|snowy|polar)\b/.test(t)) biomes.add('alpine');
+  if (/\b(?:tundra|taiga|frozen|siberia|subarctic|ice|icy)\b/.test(t)) biomes.add('tundra');
+  if (/\b(?:swamp|marsh|wetlands?|bayou|bog|mangrove|delta)\b/.test(t)) biomes.add('wetland');
+  if (/\b(?:forest|meadow|temperate|woodland|plains|valley|countryside|village|pastoral|verdant|green|farm)\b/.test(t)) biomes.add('temperate');
+  if (biomes.size) spec.biomes = [...biomes];
+
+  // water — ocean for sea/coast/islands/underwater; stated rivers+lakes
+  if (underwater || /\b(?:ocean|marine|coast(?:al)?|shore|beach|lagoon|bay|gulf|islands?|archipelago|atolls?|isles?|seas)\b/.test(t)) spec.water.ocean = true;
+  if (underwater) spec.water.seaLevel = 60;                  // a submerged world — Be mode swims
+  if (/\brivers?\b/.test(t)) spec.water.rivers = 3;
+  if (/\blakes?\b/.test(t)) spec.water.lakes = Math.max(spec.water.lakes, 1);
+
+  // settlements — stated words → count/size; style keeps the word
+  const style =
+    /\bcoastal|harbor|port|fishing\b/.test(t) ? 'coastal'
+    : /\badobe|desert|mesa|pueblo\b/.test(t) ? 'adobe'
+    : /\btreehouse|canopy|forest\b/.test(t) ? 'treehouse'
+    : underwater ? 'undersea'
+    : 'village';
+  if (/\b(?:metropolis|megacit(?:y|ies))\b/.test(t)) spec.settlements.push({ count: 40, size: 'city', style: 'urban' });
+  else if (/\bcit(?:y|ies)\b/.test(t)) spec.settlements.push({ count: 24, size: 'city', style: 'urban' });
+  if (/\btowns?\b/.test(t)) spec.settlements.push({ count: 12, size: 'town', style: 'town' });
+  if (/\bvillages?\b/.test(t)) spec.settlements.push({ count: 8, size: 'village', style });
+  if (/\bhamlets?\b/.test(t)) spec.settlements.push({ count: 4, size: 'hamlet', style });
+  if (!underwater && /\b(?:colony|outpost|settlement|base)\b/.test(t)) spec.settlements.push({ count: 1, size: 'hamlet', style });
+  // undersea claims no settlement — sites refuse underwater honestly
+  // rather than planting a dry building on the seafloor.
+
+  // scale — stated bigness
+  if (/\b(?:continent|vast|epic|huge|massive|grand|sprawling)\b/.test(t)) spec.scale = 'regional';
+  else if (/\b(?:tiny|little|small|pocket|miniature)\b/.test(t)) spec.scale = 'vignette';
+
+  // climate — latitude follows the stated biome; season words land
+  if (biomes.has('tundra')) spec.climate.latitude = 68;
+  else if (/\b(?:arctic|polar)\b/.test(t)) spec.climate.latitude = 62;
+  else if (biomes.has('tropical')) spec.climate.latitude = 12;
+  else if (biomes.has('desert')) spec.climate.latitude = 28;
+  const season = t.match(/\b(spring|summer|autumn|fall|winter)\b/);
+  if (season) spec.climate.season = (season[1] === 'fall' ? 'autumn' : season[1]) as Season;
+
+  // daypart — stated hours; underwater reads dim either way
+  const HOURS: [RegExp, string][] = [
+    [/\b(?:dawn|sunrise|first light)\b/, '05:45'], [/\bmorning\b/, '09:00'],
+    [/\b(?:noon|midday)\b/, '12:00'], [/\bafternoon\b/, '15:30'],
+    [/\b(?:golden hour|sunset|dusk|magic hour)\b/, '18:45'], [/\bevening\b/, '19:45'],
+    [/\b(?:night|midnight|moonlit|starlit)\b/, '23:30'],
+  ];
+  for (const [re, hh] of HOURS) if (re.test(t)) { spec.time = `2025-06-21T${hh}:00`; break; }
+
+  // weather — stated conditions, WEATHER_STATES vocabulary
+  const w = t.match(/\b(rain(?:y|ing)?|storm(?:y|s)?|snow(?:y|ing)?|fog(?:gy)?|mist(?:y)?|overcast|clouds?|cloudy|dusty?|clear|sunny)\b/);
+  if (w) spec.weather = /^cloud|overcast/.test(w[1]) ? 'clouds' : /^mist/.test(w[1]) ? 'fog'
+    : /^sunny|clear/.test(w[1]) ? 'clear' : w[1].replace(/(?:y|ing|s)$/, '');
+
+  // landmarks — stated anchors
+  if (/\bvolcanoes?\b/.test(t)) spec.landmarks.push({ kind: 'volcano' });
+  if (/\bwaterfalls?\b/.test(t)) spec.landmarks.push({ kind: 'waterfall' });
+  if (/\blighthouses?\b/.test(t)) spec.landmarks.push({ kind: 'lighthouse' });
+  if (/\b(?:natural|stone|rock) arches?\b/.test(t)) spec.landmarks.push({ kind: 'natural-arch' });
+
+  // mood — stated tone kept verbatim
+  const mood = t.match(/\b(calm|serene|peaceful|vast|dreamlike|dreamy|ominous|quiet|lonely|lush|harsh|epic|cozy|mysterious|alien|ancient)\b/);
+  if (mood) spec.mood = mood[1];
+  return spec;
+}

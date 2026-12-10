@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-09T20:37:38.111Z",
+  "generated": "2026-12-10T00:31:46.236Z",
   "rows": [
     {
       "id": 1,
@@ -285,13 +285,26 @@
       "id": 16,
       "category": "multi-room",
       "text": "A two-bedroom apartment with an open kitchen.",
-      "buildState": "needs_input",
+      "buildState": "built",
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4800,\"contrast\":0.15,\"density\":0.",
       "problems": [],
       "notes": [
-        "multi-room solving is S4 — this ask names \"two-bedroom\"; the single-room builder holds"
+        "the kitchen reads open-plan — a wide pass opening, not a leaf door",
+        "a bathroom is implied by the program — the ask named none",
+        "the living room spans the full 16 m width so every room meets it",
+        "living room: 3 furnishing items moved off their anchor to a clear spot",
+        "bedroom 1: 4 furnishing items moved off their anchor to a clear spot",
+        "bedroom 2: 4 furnishing items moved off their anchor to a clear spot",
+        "kitchen: 3 furnishing items moved off their anchor to a clear spot",
+        "bathroom: 3 furnishing items moved off their anchor to a clear spot",
+        "2 furnishing items nudged to clear a doorway or the stairwell"
       ],
-      "nodes": 1,
+      "nodes": 56,
+      "room": {
+        "w": 16,
+        "d": 7.4,
+        "h": 3
+      },
       "legacy": false
     },
     {
@@ -302,12 +315,19 @@
       "signature": "{\"dna\":{\"ceilingCharacter\":\"coffered\",\"colorTempK\":2900,\"contrast\":0.45,\"density",
       "problems": [],
       "notes": [
-        "3 furnishing items moved off their anchor to a clear spot"
+        "the hotel lobby spans the full 9.9 m width so every room meets it",
+        "hotel lobby: 1 furnishing item moved off their anchor to a clear spot",
+        "hotel lobby: dropped 1 furnishing item for clearance — chandelier — no clear spot (c)",
+        "library: 2 furnishing items moved off their anchor to a clear spot",
+        "library: dropped 3 furnishing items for clearance — sofa — no clear spot (facing:fireplace); coffee-table — no sofa in front; side-table — no sofa to flank",
+        "bar: 11 furnishing items moved off their anchor to a clear spot",
+        "bar: dropped 1 furnishing item for clearance — chair — no clear spot (around:table)",
+        "12 furnishing items nudged to clear a doorway or the stairwell"
       ],
-      "nodes": 19,
+      "nodes": 49,
       "room": {
-        "w": 7.8,
-        "d": 4.9,
+        "w": 9.9,
+        "d": 8.8,
         "h": 3.8
       },
       "legacy": false
@@ -316,14 +336,15 @@
       "id": 18,
       "category": "multi-room",
       "text": "A café with a back patio.",
-      "buildState": "approximation",
+      "buildState": "built",
       "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":2400,\"contrast\":0.4,\"density\":0",
       "problems": [],
       "notes": [
-        "7 furnishing items moved off their anchor to a clear spot",
-        "patio — a second space; only the room was built"
+        "back patio — an outdoor space attached to the cafe",
+        "cafe: 6 furnishing items moved off their anchor to a clear spot",
+        "back patio: 3 furnishing items moved off their anchor to a clear spot"
       ],
-      "nodes": 23,
+      "nodes": 33,
       "room": {
         "w": 6.9,
         "d": 4.9,
@@ -335,19 +356,25 @@
       "id": 19,
       "category": "multi-room",
       "text": "A mountain cabin with a loft.",
-      "buildState": "approximation",
+      "buildState": "built",
       "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":2600,\"contrast\":0.45,\"density\":",
       "problems": [],
       "notes": [
-        "4 furnishing items moved off their anchor to a clear spot",
-        "dropped 1 furnishing item for clearance — bench — no clear spot (front:fireplace)",
-        "loft — a second space; only the room was built"
+        "loft — a mezzanine over the main room, reached by a real stair",
+        "a bathroom is implied by the program — the ask named none",
+        "the main volume rises to 4.7 m so the loft keeps 2 m of headroom",
+        "mountain cabin: 2 furnishing items moved off their anchor to a clear spot",
+        "mountain cabin: dropped 3 furnishing items for clearance — sofa — no clear spot (facing:fireplace); lounge-chair — no clear spot (facing:fireplace); bench — no clear spot (front:fireplace)",
+        "mountain cabin: 5 furnishing items stood in the stairwell — dropped",
+        "loft: 4 furnishing items moved off their anchor to a clear spot",
+        "bathroom: 3 furnishing items moved off their anchor to a clear spot",
+        "1 furnishing item nudged to clear a doorway or the stairwell"
       ],
-      "nodes": 9,
+      "nodes": 19,
       "room": {
-        "w": 4.6,
-        "d": 3.9,
-        "h": 2.6
+        "w": 4.5,
+        "d": 7,
+        "h": 4.7
       },
       "legacy": false
     },
@@ -355,13 +382,20 @@
       "id": 20,
       "category": "multi-room",
       "text": "A gallery with three connected rooms.",
-      "buildState": "needs_input",
+      "buildState": "built",
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":5000,\"contrast\":0.3,\"density\":0.1",
       "problems": [],
       "notes": [
-        "multi-room solving is S4 — this ask names \"connected rooms\"; the single-room builder holds"
+        "gallery: 2 furnishing items moved off their anchor to a clear spot",
+        "gallery 2: 3 furnishing items moved off their anchor to a clear spot",
+        "gallery 3: 2 furnishing items moved off their anchor to a clear spot"
       ],
-      "nodes": 0,
+      "nodes": 27,
+      "room": {
+        "w": 20.7,
+        "d": 4.6,
+        "h": 3.5
+      },
       "legacy": false
     },
     {
@@ -372,12 +406,14 @@
       "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":2400,\"contrast\":0.4,\"density\":0",
       "problems": [],
       "notes": [
-        "9 furnishing items moved off their anchor to a clear spot"
+        "the kitchen reads open-plan — a wide pass opening, not a leaf door",
+        "restaurant: 7 furnishing items moved off their anchor to a clear spot",
+        "kitchen: 3 furnishing items moved off their anchor to a clear spot"
       ],
-      "nodes": 24,
+      "nodes": 32,
       "room": {
-        "w": 7,
-        "d": 4.9,
+        "w": 6.9,
+        "d": 8.2,
         "h": 2.8
       },
       "legacy": false
@@ -386,78 +422,106 @@
       "id": 22,
       "category": "multi-room",
       "text": "A glass house on a cliff, facing east.",
-      "buildState": "needs_input",
+      "buildState": "built",
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":5096,\"contrast\":0.224074074074074",
       "problems": [],
       "notes": [
-        "multi-room solving is S4 — this ask names \"house\"; the single-room builder holds"
+        "materials named in the ask: clear-glass",
+        "a bathroom is implied by the program — the ask named none",
+        "living room: 7 furnishing items moved off their anchor to a clear spot",
+        "living room: dropped 2 furnishing items for clearance — sofa — no clear spot (facing:c); lounge-chair — no clear spot (facing:c)",
+        "bathroom: 3 furnishing items moved off their anchor to a clear spot",
+        "3 furnishing items nudged to clear a doorway or the stairwell",
+        "sited on a cliff — the massing reads it in the exterior; the terrain itself is S6"
       ],
-      "nodes": 0,
+      "nodes": 22,
+      "room": {
+        "w": 4.7,
+        "d": 6.8,
+        "h": 3
+      },
       "legacy": false
     },
     {
       "id": 23,
       "category": "multi-room",
       "text": "A ski lodge with a lobby, a bar and ten rooms.",
-      "buildState": "needs_input",
-      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":2200,\"contrast\":0.8,\"density\":0.6",
+      "buildState": "built",
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":2678,\"contrast\":0.45,\"density\":",
       "problems": [],
       "notes": [
-        "multi-room solving is S4 — this ask names \"ten rooms\"; the single-room builder holds"
+        "the 10 rooms sit off a real corridor upstairs — not door-through-door",
+        "the lobby spans the full 21 m width so every room meets it",
+        "the upper corridor spans the full 21 m width so every room meets it",
+        "lobby: 1 furnishing item stood in the stairwell — dropped",
+        "guest room 1: 5 furnishing items moved off their anchor to a clear spot",
+        "guest room 1: dropped 1 furnishing item for clearance — bench — no clear spot (front:bed)",
+        "guest room 2: 5 furnishing items moved off their anchor to a clear spot",
+        "guest room 3: 4 furnishing items moved off their anchor to a clear spot",
+        "guest room 3: dropped 1 furnishing item for clearance — bench — no clear spot (front:bed)",
+        "guest room 4: 3 furnishing items moved off their anchor to a clear spot",
+        "guest room 4: dropped 1 furnishing item for clearance — nightstand — no clear spot (flank:bed)",
+        "guest room 5: 5 furnishing items moved off their anchor to a clear spot",
+        "guest room 5: dropped 1 furnishing item for clearance — bench — no clear spot (front:bed)",
+        "guest room 6: 5 furnishing items moved off their anchor to a clear spot",
+        "guest room 6: dropped 2 furnishing items for clearance — curtain — no window to dress; bench — no clear spot (front:bed)",
+        "guest room 7: 4 furnishing items moved off their anchor to a clear spot",
+        "guest room 7: dropped 1 furnishing item for clearance — bench — no clear spot (front:bed)",
+        "guest room 8: 4 furnishing items moved off their anchor to a clear spot",
+        "guest room 8: dropped 1 furnishing item for clearance — bench — no clear spot (front:bed)",
+        "guest room 9: 6 furnishing items moved off their anchor to a clear spot",
+        "guest room 9: dropped 1 furnishing item for clearance — bench — no clear spot (front:bed)",
+        "guest room 10: 4 furnishing items moved off their anchor to a clear spot",
+        "guest room 10: dropped 1 furnishing item for clearance — bench — no clear spot (front:bed)",
+        "bar: 5 furnishing items moved off their anchor to a clear spot",
+        "11 furnishing items nudged to clear a doorway or the stairwell"
       ],
-      "nodes": 0,
+      "nodes": 160,
+      "room": {
+        "w": 21,
+        "d": 9.5,
+        "h": 6.2
+      },
       "legacy": false
     },
     {
       "id": 24,
       "category": "worlds",
       "text": "A mountain village at night in the snow.",
-      "buildState": "needs_input",
-      "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":3170,\"contrast\":0.3722222222222",
+      "buildState": "world",
       "problems": [],
-      "notes": [
-        "world generation is S6 — a village is beyond the single-room builder"
-      ],
-      "nodes": 0,
+      "notes": [],
+      "nodes": 4,
       "legacy": false
     },
     {
       "id": 25,
       "category": "worlds",
       "text": "A desert oasis town.",
-      "buildState": "needs_input",
-      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4059,\"contrast\":0.298148148148148",
+      "buildState": "world",
       "problems": [],
-      "notes": [
-        "world generation is S6 — a oasis is beyond the single-room builder"
-      ],
-      "nodes": 0,
+      "notes": [],
+      "nodes": 4,
       "legacy": false
     },
     {
       "id": 26,
       "category": "worlds",
       "text": "A floating archipelago at sunrise.",
-      "buildState": "needs_input",
-      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4800,\"contrast\":0.15,\"density\":0.",
+      "buildState": "world",
       "problems": [],
-      "notes": [
-        "world generation is S6 — a archipelago is beyond the single-room builder"
-      ],
-      "nodes": 0,
+      "notes": [],
+      "nodes": 4,
       "legacy": false
     },
     {
       "id": 27,
       "category": "worlds",
       "text": "A coastal town on cliffs.",
-      "buildState": "needs_input",
-      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":5096,\"contrast\":0.187037037037037",
+      "buildState": "world",
       "problems": [],
-      "notes": [
-        "world generation is S6 — a coastal town is beyond the single-room builder"
-      ],
-      "nodes": 0,
+      "notes": [],
+      "nodes": 4,
       "legacy": false
     },
     {
@@ -490,13 +554,10 @@
       "id": 30,
       "category": "worlds",
       "text": "Telluride's box canyon with a new hotel on the ridge.",
-      "buildState": "needs_input",
-      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4800,\"contrast\":0.15,\"density\":0.",
+      "buildState": "world",
       "problems": [],
-      "notes": [
-        "world generation is S6 — a canyon is beyond the single-room builder"
-      ],
-      "nodes": 2,
+      "notes": [],
+      "nodes": 6,
       "legacy": false
     }
   ]

@@ -34,9 +34,12 @@ const signatures = new Map<string, number>();
 for (const p of bench.prompts) {
   const w = say(emptyWorld(p.id * 977), p.text);
   const spec = w.space as SpaceSpec | undefined;
+  // world-asks (village/oasis/archipelago) now generate a real
+  // WorldSpec via the S6 lane — an honest outcome, not a miss
+  const worldSpec = w.generation?.spec;
   const scene = buildScene(w);
   const legacy = !!scene.room && !scene.room.openings && scene.room.width === 6 && scene.room.height === 3.2;
-  const problems = spec ? spaceProblems(spec) : ['no space spec — utterance never reached the space path'];
+  const problems = spec ? spaceProblems(spec) : worldSpec ? [] : ['no space spec — utterance never reached the space path'];
   // determinism: build twice, identical output byte-for-byte
   const det = canonicalJSON(buildScene(w)) === canonicalJSON(scene);
   if (!det) problems.push('non-deterministic scene');
@@ -49,7 +52,7 @@ for (const p of bench.prompts) {
   }
   rows.push({
     id: p.id, category: p.category, text: p.text,
-    buildState: spec?.buildState ?? 'none',
+    buildState: spec?.buildState ?? (worldSpec ? 'world' : 'none'),
     signature: sig?.slice(0, 80), problems, notes: spec?.buildNotes ?? [],
     nodes: scene.nodes.length,
     room: scene.room ? { w: scene.room.width, d: scene.room.depth, h: scene.room.height } : undefined,
@@ -72,7 +75,7 @@ ok('plausibility asserts pass (doors/walkways/overlap)', first15.every((r) => r.
 console.log('\n═══ SPACES S1 — 16–30 honest, never crashed ═══');
 for (const r of rows.slice(15))
   console.log(`  #${r.id} ${r.buildState} ${r.room ? `${r.room.w}×${r.room.d}` : 'no shell'} — ${r.notes[0] ?? ''}${r.problems.length ? ' ⚠ ' + r.problems.join('; ') : ''}`);
-ok('16–30 all have a spec (built/approximation/needs_input)', rows.slice(15).every((r) => ['built', 'approximation', 'needs_input'].includes(r.buildState ?? '')));
+ok('16–30 all have a spec (built/approximation/needs_input/world)', rows.slice(15).every((r) => ['built', 'approximation', 'needs_input', 'world'].includes(r.buildState ?? '')));
 
 mkdirSync(new URL('../eval/spaces', import.meta.url), { recursive: true });
 writeFileSync(new URL('../eval/spaces/s1.json', import.meta.url), JSON.stringify({ generated: new Date().toISOString(), rows }, null, 2));

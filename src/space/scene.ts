@@ -16,6 +16,7 @@ import { marbleSurface, marbleLift, MARBLE_SNAP } from '../construct/marbleAssem
 import { formTransforms, formBounds, scaleOf, heightOf, widthOf } from '../core/formLayout';
 import { migrateWorld } from '../core/migrate';
 import { buildSpaceScene } from './spaces';
+import { garmentParts, garmentMaterial } from './garment';
 
 // ── the spec the renderer instantiates ───────────────────────
 export interface MaterialSpec {
@@ -101,6 +102,26 @@ export interface SceneSpec {
       center: number; width: number; height: number; sill: number;
       glazed?: boolean;
     }[];
+    /** S4 — interior partition walls. `axis` is the wall's fixed
+        coordinate ('x' → the wall runs along z at x=`at`); `from`/`to`
+        span it; `y0`/`y1` give its vertical span (a wall under a loft
+        tops out at the slab). openings' `center` measures along it. */
+    partitions?: {
+      axis: 'x' | 'z'; at: number; from: number; to: number; level: number;
+      y0?: number; y1?: number;
+      openings: { center: number; width: number; height: number }[];
+    }[];
+    /** S4 — upper floor slabs; a stairwell hole is already carved out */
+    floors?: { x0: number; z0: number; x1: number; z1: number; y: number }[];
+    /** S4 — stair runs the walk sampler turns into ground: `top` is
+        the landing on the slab, `dir` the climb direction */
+    stairs?: { x0: number; z0: number; x1: number; z1: number; top: [number, number]; slabY: number; dir: [number, number] }[];
+    /** S4 — the solved plan: each room's rect + level + outdoor flag */
+    rooms?: { id: string; type: string; rect: { x0: number; z0: number; x1: number; z1: number }; level: number; outdoor?: boolean }[];
+    /** S4 — exterior massing: pitched roofs read alpine/residential */
+    roof?: 'flat' | 'pitched';
+    /** S4 — outdoor attachments (patios) floored but unwalled */
+    outdoorRects?: { x0: number; z0: number; x1: number; z1: number }[];
   };
   /** honest build log from a generated space (approximation notes) */
   buildNotes?: string[];
@@ -950,7 +971,11 @@ export function buildScene(w: WorldState): SceneSpec {
     const clearish = /glass|crystal|clear|transparent|frosted/.test(subjWords.join(' '));
     const solid = (subjMat.metalness ?? 0) > 0.5 || (colorOf(subjWords) !== null && !clearish);
     const subjH0 = heightOf(subjWords) * (scaleOf(subjWords) || 1);
-    const subjParts = isBottle
+    // a garment spec IS the subject — its geometry reads the spec's
+    // own measures (fit, drape, fabric), never a catalog box
+    const subjParts = w.garment
+      ? garmentParts(w.garment, garmentMaterial(w.garment, subjMat, w.garment.color ? colorOf([w.garment.color.name]) ?? undefined : undefined))
+      : isBottle
       ? [...bottleParts(subjMat, solid), ...inferredBottleParts(w.objects, subjH0)]
       : shapePartsFor({ id: 's', kind: 'x', name: w.subject ?? 'object', descriptors: [] }, subjMat, w);
     nodes.push({

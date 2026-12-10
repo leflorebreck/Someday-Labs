@@ -641,17 +641,53 @@ function spaceCamera(w: WorldState, spec: SpaceSpec): SceneSpec['camera'] {
   // 'aerial' is the only exterior read — the dollhouse view with the
   // ceiling open; 'wide'/'establishing' still read the interior (the
   // whole room from the doorway) since a room has no outside story yet
-  if (shot === 'aerial')
-    return { position: [W * 0.55, H * 1.9, D * 1.05 * back], target: [0, H * 0.3, 0], fov: 44 };
+  if (shot === 'aerial') {
+    // frame the plan, including outdoor attachments past the shell
+    const out = spec.program.rooms.filter((r) => r.outdoor && r.rect).map((r) => r.rect!);
+    const zFar = Math.min(-D / 2, ...out.map((r) => r.z0)), zNear = Math.max(D / 2, ...out.map((r) => r.z1));
+    const xFar = Math.max(W / 2, ...out.map((r) => Math.max(Math.abs(r.x0), Math.abs(r.x1))));
+    const span = Math.max(xFar * 2, zNear - zFar);
+    const cz = (zFar + zNear) / 2;
+    return { position: [xFar * 0.9, Math.max(H, 3) * 1.9 + span * 0.28, zNear + span * 0.75 * back], target: [0, H * 0.3, cz * 0.4], fov: 44 };
+  }
   if (shot === 'close' || shot === 'detail')
     return { position: [0.4, 1.5, D * 0.12], target: [0, 1.1, -D * 0.2], fov: 40 };
-  // interior default — standing just inside the door, looking at the
-  // room's focal run; an explicit 'back' mirrors it
-  const dx = door ? door.centerM - W / 2 : 0;
+  // interior default — standing just inside the entry door, aiming at
+  // the heart of the room the door opens into; 'back' slides the
+  // stance to the door's other jamb. Aiming at the room (not the
+  // envelope center) keeps a lodge's shot from staring through the
+  // lobby's far partition into a guest-room wall.
+  const dw = door?.wall ?? 'south';
   const sx = shot === 'back' ? -1 : 1;
+  const inw: [number, number] = dw === 'north' ? [0, 1] : dw === 'south' ? [0, -1] : dw === 'east' ? [-1, 0] : [1, 0];
+  const doorPt: [number, number] = dw === 'north' || dw === 'south'
+    ? [door ? door.centerM - W / 2 : 0, dw === 'north' ? -D / 2 : D / 2]
+    : [dw === 'east' ? W / 2 : -W / 2, door ? door.centerM - D / 2 : 0];
+  const entry = door ? spec.program.rooms.find((r) => {
+    const c = r.rect; if (!c || r.outdoor) return false;
+    const onEdge = dw === 'north' ? Math.abs(c.z0 - -D / 2) < 0.05 : dw === 'south' ? Math.abs(c.z1 - D / 2) < 0.05
+      : dw === 'east' ? Math.abs(c.x1 - W / 2) < 0.05 : Math.abs(c.x0 - -W / 2) < 0.05;
+    const lo = dw === 'north' || dw === 'south' ? c.x0 : c.z0, hi = dw === 'north' || dw === 'south' ? c.x1 : c.z1;
+    const dc = dw === 'north' || dw === 'south' ? doorPt[0] : doorPt[1];
+    return onEdge && dc >= lo - 0.05 && dc <= hi + 0.05;
+  }) : undefined;
+  let aim: [number, number] = [0, 0];
+  if (entry?.rect) {
+    const c = entry.rect;
+    const cx = (c.x0 + c.x1) / 2, cz = (c.z0 + c.z1) / 2;
+    const zWall = dw === 'north' || dw === 'south';
+    const deep = zWall ? c.z1 - c.z0 : c.x1 - c.x0;         // span into the building
+    const along = zWall ? c.x1 - c.x0 : c.z1 - c.z0;        // span along the entry wall
+    if (deep < 3.6 && along > deep * 1.3) {
+      // a shallow entry room reads down its length — a lobby you
+      // can't see into from the door reads along its frontage
+      const dir = (zWall ? cx - doorPt[0] : cz - doorPt[1]) >= 0 ? 1 : -1;
+      aim = zWall ? [cx + dir * along * 0.25, cz] : [cx, cz + dir * along * 0.25];
+    } else aim = [cx, cz];
+  }
   return {
-    position: [dx * 0.8 + 0.4 * sx, 1.58, (shot === 'back' ? -1 : 1) * (D / 2 - 0.45)],
-    target: [0, H * 0.42, (shot === 'back' ? 1 : -1) * D * 0.3],
+    position: [doorPt[0] + inw[0] * 0.55 - sx * inw[1] * 0.35, 1.58, doorPt[1] + inw[1] * 0.55 + sx * inw[0] * 0.35],
+    target: [aim[0], Math.min(H * 0.42, 1.8), aim[1]],
     fov: 52,
   };
 }
@@ -740,11 +776,15 @@ export function buildSpaceScene(w: WorldState, allWords: string[]): BuiltSpace |
       id: p.id, name: p.concept.replace(/-/g, ' '),
       parts: furnishingParts(p.concept, mats, p.params?.span),
       position: p.transform.position, rotationY: p.transform.yaw,
-      scale: 1, heightScale: 1, widthScale: 1, inferred: true,
+      // a stair's `rise` stretches its risers to meet the real slab —
+      // the mesh is authored for a 2.6 m climb and scales from there
+      scale: 1, heightScale: (p.params?.rise as number) ?? 1, widthScale: 1, inferred: true,
     });
   }
 
   const { lights, ambient } = spaceLights(spec, w, allWords);
+  const levelHeights = spec.shell.levelHeightsM ?? {};
+  const shellH = spec.shell.heightM;
   const room: NonNullable<SceneSpec['room']> = {
     width: spec.shell.widthM, depth: spec.shell.depthM, height: spec.shell.heightM,
     wallMaterial: wall, floorMaterial: floor, ceilingMaterial: ceiling,
@@ -754,6 +794,19 @@ export function buildSpaceScene(w: WorldState, allWords: string[]): BuiltSpace |
     openings: spec.shell.openings.map((o: SpaceOpening) => ({
       kind: o.kind, wall: o.wall, center: o.centerM, width: o.widthM, height: o.heightM, sill: o.sillM, glazed: o.glazed,
     })),
+    partitions: spec.shell.partitions?.map((p) => ({
+      axis: p.axis, at: p.at, from: p.from, to: p.to, level: p.level,
+      // a level-0 wall tops at the upper slab when there is one —
+      // under a loft the bathroom's ceiling IS the mezzanine
+      y0: levelHeights[p.level] ?? 0,
+      y1: p.level === 0 ? (levelHeights[1] ?? shellH) : shellH,
+      openings: p.openings.map((o) => ({ center: o.center, width: o.width, height: o.height })),
+    })),
+    floors: spec.shell.floors?.map((f) => ({ x0: f.x0, z0: f.z0, x1: f.x1, z1: f.z1, y: f.y })),
+    stairs: spec.shell.stairs?.map((s) => ({ x0: s.x0, z0: s.z0, x1: s.x1, z1: s.z1, top: s.top, slabY: s.slabY, dir: s.dir })),
+    rooms: spec.program.rooms.filter((r) => r.rect).map((r) => ({ id: r.id, type: r.type, rect: r.rect!, level: r.level ?? 0, outdoor: r.outdoor })),
+    roof: spec.shell.roof,
+    outdoorRects: spec.program.rooms.filter((r) => r.outdoor && r.rect).map((r) => r.rect!),
   };
   void rng;
   return {

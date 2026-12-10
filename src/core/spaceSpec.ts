@@ -37,8 +37,23 @@ export interface SpaceDraft {
   facing?: 'north' | 'south' | 'east' | 'west';
   vibe: string[];                   // style/mood words
   wants: string[];                  // furnishing asks (fireplace, island, tub…)
-  secondary?: string[];             // spaces we can't build yet (patio, loft)
+  secondary?: string[];             // attachments (patio, loft, deck…)
   extraRooms?: string[];            // named secondary rooms in the ask
+  /** "open kitchen" — the qualifier is stripped from extraRooms at
+      parse; the draft keeps the flag so the plan knows the kitchen
+      wants a wide pass, not a leaf door (S4) */
+  openKitchen?: boolean;
+  /** counted rooms — "two-bedroom" → {bedroom:2}, "ten rooms" →
+      {room:10}, "three connected rooms" → {primary:3} (S4) */
+  counts?: { primary?: number; bedroom?: number; room?: number };
+  /** the building noun that made this a building ask (S4 program) */
+  building?: string;
+  /** named placement — "on a cliff", "on a ridge" (S4 exterior) */
+  site?: string;
+  /** S4 internal — per-room sub-solves inject their plan openings as
+      edits; suppresses the generated door/window pass (never set on
+      a persisted draft) */
+  noAutoOpenings?: boolean;
   timeOfDay?: Environment['timeOfDay'];
   era?: string;                     // "2100", "1950s", "victorian"
   /** material ids named in the prompt ("oak", "marble", "brutalist"→concrete)
@@ -84,6 +99,15 @@ export interface SpaceRoom {
   label: string;
   targetAreaM2: number;
   ceilingHeightM: number;
+  /** S4 — which level the room sits on (0 = ground); absent on a
+      single-room spec */
+  level?: number;
+  /** S4 — the room's solved rect inside the shell frame (centered
+      origin: x,z span the shell's width/depth, y0 = level floor) */
+  rect?: { x0: number; z0: number; x1: number; z1: number };
+  /** S4 — an attached outdoor space (patio/deck/courtyard): floored,
+      unfurnished walls — it reads outside the shell */
+  outdoor?: boolean;
 }
 
 export type WallSide = 'north' | 'south' | 'east' | 'west';
@@ -100,6 +124,24 @@ export interface SpaceOpening {
   glazed?: boolean;
 }
 
+/** S4 — an interior wall between two rooms (or a room and interior
+    circulation void). Runs along one axis at a fixed coordinate;
+    its openings are doors only — windows never sit on interior
+    walls (§10.5). `center` measures along the axis from `from`,
+    the same convention shell openings use. */
+export interface SpacePartition {
+  id: string;
+  axis: 'x' | 'z';                  // runs along x or z
+  at: number;                       // the fixed coordinate of the wall line
+  from: number;                     // span start along the axis
+  to: number;                       // span end along the axis
+  level: number;                    // floor the wall stands on
+  /** the two rooms (or the room and the void 'open') this wall
+      separates — walkable doors live on these lines */
+  between: [string, string];
+  openings: { id: string; center: number; width: number; height: number }[];
+}
+
 export interface SpaceShell {
   widthM: number;
   depthM: number;
@@ -108,6 +150,25 @@ export interface SpaceShell {
   orientationDeg: number;           // azimuth of the door wall
   ceilingCharacter: 'flat' | 'beamed' | 'vaulted' | 'coffered';
   openings: SpaceOpening[];
+  /** S4 — interior walls of a multi-room plan */
+  partitions?: SpacePartition[];
+  /** S4 — number of floors (1 = single-storey); level 1 floor sits
+      at `levelsHeightM` — the ground storey ceiling */
+  levels?: number;
+  /** S4 — height of each level's floor above the ground storey:
+      levelHeightsM[1] = the upper floor slab's y */
+  levelHeightsM?: Record<number, number>;
+  /** S4 — upper floor slabs (a mezzanine covers part of the plan; a
+      full storey covers it all) */
+  floors?: { x0: number; z0: number; x1: number; z1: number; y: number; id: string }[];
+  /** S4 — exterior massing read: pitched roofs for alpine/mountain
+      programs, flat otherwise */
+  roof?: 'flat' | 'pitched';
+  /** S4 — real stair runs: the rect is the stairwell footprint, `top`
+      the landing point (on the slab), `dir` the climb direction,
+      `slabY` the floor it reaches. The walk sampler turns runs into
+      ground; the hole is carved out of `floors` already. */
+  stairs?: { room: string; x0: number; z0: number; x1: number; z1: number; top: [number, number]; slabY: number; dir: [number, number] }[];
 }
 
 export interface SpacePlacement {
@@ -115,6 +176,9 @@ export interface SpacePlacement {
   concept: string;                  // furnishing concept id (FURNISH / catalog)
   transform: { position: Vec3; yaw: number };
   zone: string;                     // which zone placed it ('bar','work'…)
+  /** S4 — the room this placement belongs to (placements carry
+      building-frame coordinates; roomId is provenance) */
+  roomId?: string;
   params?: Record<string, number>;  // solved sizes ('counter-run' span, …)
   /** S3 placement↔entity unification — a canonical object claimed
       this placement ("a reading room with a fireplace"); the entity
@@ -152,6 +216,8 @@ export interface SpaceSpec {
   /** stated shell surfaces kept exact — resolved over the DNA picks
       in the space layer (spaces.md §12: stated always wins) */
   surfaces?: { floor?: string; wall?: string; ceiling?: string };
+  /** named placement from the ask — "cliff", "ridge" (S4 exterior) */
+  site?: string;
   /** the draft this spec was validated from — directions re-validate
       from it with a lens + a new seed (S2 four-directions) */
   draft?: SpaceDraft;
@@ -475,7 +541,34 @@ export const ROOM_DEFS: Record<string, RoomDef> = {
     Z('sofa', 1, 'w'), Z('coffee-table', 1, 'c'), Z('floor-lamp', 1, 'corner'),
     Z('potted-plant', 1, 'corner'), Z('bookshelf', 1, 'n'), Z('rug', 1, 'c'),
   ]},
+  // — S4 program-only types: they exist to be placed by the floor-plan
+  //   solver, never the room a person asks for directly —
+  patio: { area: 14, ceiling: 0, aspect: 1.4, windows: 'none', vibe: 'coastal', mats: { floor: 'terracotta' }, zones: [
+    Z('bistro-table', 2, 'c'), Z('chair', 4, 'around:bistro-table'), Z('planter', 3, 'corner'),
+    Z('bench', 1, 's'), Z('floor-lamp', 1, 'corner'),
+  ]},
+  corridor: { area: 12, ceiling: 2.6, aspect: 4.0, windows: 'none', zones: [] },
+  loft: { area: 10, ceiling: 0, aspect: 1.6, windows: 'none', vibe: 'alpine-lodge', mats: { floor: 'reclaimed-wood' }, zones: [
+    Z('bed', 1, 'n'), Z('nightstand', 1, 'flank:bed'), Z('rug', 1, 'c'), Z('cushion', 1, 'corner'),
+    Z('floor-lamp', 1, 'corner'), Z('railing', 1, 's'),
+  ]},
 };
+
+/** a room WORD ("library", "bedroom") → its RoomDef key — the floor-plan
+    program reads named extra rooms through this; unknown words keep
+    the room-type default ('room'). */
+export const ROOM_WORD_TYPE: [RegExp, string][] = [
+  [/bedroom|guest room|bed chamber/, 'bedroom'],
+  [/kitchen/, 'kitchen'],
+  [/bathroom|bath\b/, 'bathroom'],
+  [/library|reading room|study/, 'reading'],
+  [/bar\b|pub|tavern/, 'bar'],
+  [/living room|lounge|sitting room|parlou?r|salon|den/, 'lounge'],
+  [/dining room/, 'dine'],
+  [/office|study|den/, 'office'],
+  [/lobby|hall|foyer/, 'lobby'],
+  [/gallery|showroom/, 'display'],
+];
 
 /** noun → room type. Ordered: the first match wins, so specific
     multiword phrases precede their tails ('hotel lobby' → lobby). */
@@ -512,7 +605,7 @@ const LODGE_WORD = /\b(?:ski |hunting |fishing )?lodge\b/;
     multi-room program */
 const ZONEABLE = /\b(bar|library|open kitchen|kitchen|reading nook|breakfast nook|fireplace)\b/;
 const MULTI_SIGNAL = /\b(two|three|four|five|six|seven|eight|nine|ten|\d+)[ -]?(?:bedroom|room)s?\b|\b(?:several|multiple|connected|adjoining|linked)\s+rooms?\b|\bupstairs\b|\bsecond floor\b|\bmultiple (?:floors|levels)\b/;
-const SECONDARY_SPACE = /\b(patio|terrace|loft|garden|deck|rooftop|roof terrace|basement|cellar|garage|courtyard|pool|porch|balcony|outbuilding|annex(?:e)?)\b/g;
+const SECONDARY_SPACE = /\b(?:(back|rear|front|side|roof|rooftop)\s+)?(patio|terrace|loft|garden|deck|rooftop|roof terrace|basement|cellar|garage|courtyard|pool|porch|balcony|outbuilding|annex(?:e)?)\b/g;
 
 /** vibe/style words that shape the DNA — beyond STYLE_RE's design
     languages, these are mood and materiality */
@@ -613,6 +706,28 @@ function openingCorridor(o: SpaceOpening, W: number, D: number): { x: number; z:
   if (o.wall === 'north') return { x: o.centerM - W / 2, z: -D / 2 + len / 2, hx: 0.48, hz: len / 2 };
   if (o.wall === 'east') return { x: W / 2 - len / 2, z: o.centerM - D / 2, hx: len / 2, hz: 0.48 };
   return { x: -W / 2 + len / 2, z: o.centerM - D / 2, hx: len / 2, hz: 0.48 };
+}
+
+/** the walkway a partition door owes into EACH room it joins — the
+    same convention as openingCorridor: 0.96 m across the leaf, up to
+    2.6 m into the room it opens onto. Both the plan solve and the
+    plausibility asserts read the same boxes. */
+function partitionCorridors(pt: SpacePartition, o: SpacePartition['openings'][number], rects: ReadonlyMap<string, { x0: number; z0: number; x1: number; z1: number }>): { x: number; z: number; hx: number; hz: number }[] {
+  const out: { x: number; z: number; hx: number; hz: number }[] = [];
+  for (const k of pt.between) {
+    const r = rects.get(k);
+    if (!r) continue;
+    if (pt.axis === 'x') {          // wall runs along z at x=pt.at
+      const intoEast = r.x0 > pt.at - 0.01;
+      const len = Math.min(2.6, (r.z1 - r.z0) * 0.55);
+      out.push({ x: pt.at + (intoEast ? len / 2 : -len / 2), z: o.center, hx: len / 2, hz: 0.48 });
+    } else {                        // wall runs along x at z=pt.at
+      const intoSouth = r.z0 > pt.at - 0.01;
+      const len = Math.min(2.6, (r.x1 - r.x0) * 0.55);
+      out.push({ x: o.center, z: pt.at + (intoSouth ? len / 2 : -len / 2), hx: 0.48, hz: len / 2 });
+    }
+  }
+  return out;
 }
 
 /** one recorded shell edit applied to generated openings — returns
@@ -734,6 +849,9 @@ export function spaceDraftFromText(text: string, opts: { hasSubject: boolean }):
   // own text (café stays café)
   const raw = text.toLowerCase().replace(/[’]/g, "'").replace(/\s+/g, ' ').trim();
   const t = raw.replace(/[éèêë]/g, 'e').replace(/[àâä]/g, 'a').replace(/[ôö]/g, 'o').replace(/[ûü]/g, 'u');
+  // a business-model ask is a ledger, not a room — "café business
+  // model" must never reach the room lexicon (Phase 7)
+  if (/\bbusiness\s+(?:model|plan|case)\b|\bunit[\s-]economics\b|\b(?:financial|revenue|pricing)\s+model\b|\bpricing\s+(?:structure|tiers?)\b/.test(t)) return null;
   // questions and commands are not space asks — "what does the
   // kitchen cost" is a query about an existing subject, not a build
   if (/^(?:what|how|why|where|when|which|who|is|are|was|were|do|does|did|can|could|would|should|will|run|undo|redo|save|compare|turn|move|zoom|add|put|take|give|remove|delete|list|explain|tell|stop|help|keep|play|pause|rotate|spin|attach|detach|measure|weigh|repeat|go |start)\b/.test(t)) return null;
@@ -768,7 +886,7 @@ export function spaceDraftFromText(text: string, opts: { hasSubject: boolean }):
   const lodgeHit = clean.match(LODGE_WORD)?.[0];
 
   const wantWords = [...new Set(WANT_CONCEPT.filter(([re]) => re.test(t)).map(([, c]) => c))];
-  const secondary = [...new Set([...t.matchAll(SECONDARY_SPACE)].map((m) => m[1]))];
+  const secondary = [...new Set([...t.matchAll(SECONDARY_SPACE)].map((m) => `${m[1] ? m[1] + ' ' : ''}${m[2]}`))];
   const multi = clean.match(MULTI_SIGNAL)?.[0];
 
   // extra named rooms: other room-lex hits beyond the first — kept
@@ -799,13 +917,14 @@ export function spaceDraftFromText(text: string, opts: { hasSubject: boolean }):
     scope = 'world';
     needsInput = `world generation is S6 — a ${worldHit} is beyond the single-room builder`;
     question = `I can't build a ${worldHit} yet — want me to build a room inside it instead?`;
-  } else if (multiRoom || (buildingHit && !roomNounOnly) || (lodgeHit && extraRooms.length > 1)) {
+  } else if (
+    multiRoom || (buildingHit && !roomNounOnly) || (lodgeHit && extraRooms.length > 1)
+    || secondary.length > 0                       // S4 — patio/loft/deck attachments are a program
+    || (buildingHit && extraRooms.length > 1)     // S4 — 'a hotel lobby with a bar and a library'
+    || (/\bopen[- ]?kitchen\b/.test(t) && extraRooms.some((r) => /kitchen/.test(r)))  // S4 — an open kitchen is a real room + a wide pass
+  ) {
+    // S4 — a program graph + the floor-plan solver build it for real
     scope = 'building';
-    const what = multi ?? buildingHit ?? `${extraRooms.length + 1} spaces`;
-    needsInput = `multi-room solving is S4 — ${typeof what === 'string' ? `this ask names "${what}"` : 'this ask names several rooms'}; the single-room builder holds`;
-    question = lodgeHit
-      ? 'A multi-room lodge is S4 territory — want me to build the great hall on its own?'
-      : 'That ask names more than one room — S4 territory. Which single room should I build?';
   } else if (lodgeHit) {
     scope = 'room';
     roomType = 'cabin';
@@ -836,6 +955,18 @@ export function spaceDraftFromText(text: string, opts: { hasSubject: boolean }):
   const sizeM = t.match(/\b(\d+(?:\.\d+)?)\s*(?:m|meter|metre)s?\s*(?:by|x|×)\s*(\d+(?:\.\d+)?)\s*(?:m|meter|metre)s?\b/);
   const ceilM = t.match(/\b(\d+(?:\.\d+)?)\s*(?:m|meter|metre)s?\s*(?:ceilings?|tall|high)\b/);
   const facing = t.match(/\bfacing\s+(north|south|east|west)\b/)?.[1] as SpaceDraft['facing'];
+  // S4 — counted rooms: "two-bedroom" counts bedrooms, "ten rooms"
+  // counts generic rooms, "three connected rooms" repeats the primary
+  const NUMWORD: Record<string, number> = { two: 2, three: 3, four: 4, five: 5, six: 6, seven: 7, eight: 8, nine: 9, ten: 10, eleven: 11, twelve: 12 };
+  const countOf = (w: string | undefined): number | undefined => w ? (NUMWORD[w] ?? (/^\d+$/.test(w) ? parseInt(w, 10) : undefined)) : undefined;
+  const counts: SpaceDraft['counts'] = {};
+  const bedCt = t.match(/\b(two|three|four|five|six|seven|eight|nine|ten|\d+)[ -]?bedroom/);
+  if (bedCt) counts.bedroom = countOf(bedCt[1]);
+  const roomCt = t.match(/\b(two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|\d+)\s+((?:connected|adjoining|linked)\s+)?rooms?\b/);
+  // "ten rooms" counts generic rooms; "three connected rooms" repeats
+  // the primary type chained (a gallery of three rooms, not 3 kinds)
+  if (roomCt) counts[roomCt[2] ? 'primary' : 'room'] = countOf(roomCt[1]);
+  const site = t.match(/\bon a\s+(cliff|ridge|hill(?:side)?|beach|lakefront|riverfront|bluff|ledge|mountaintop|summit)\b/)?.[1];
 
   // vibe + time + era — the like-framed noun contributes as a vibe;
   // 'a little X' lands at 0.35 weight so it seasons, not dominates (S2)
@@ -902,6 +1033,10 @@ export function spaceDraftFromText(text: string, opts: { hasSubject: boolean }):
     wants: wantWords,
     secondary: secondary.length ? secondary : undefined,
     extraRooms: extraRooms.length ? extraRooms : undefined,
+    openKitchen: /\bopen[- ]?kitchen\b/.test(t) || undefined,
+    counts: Object.keys(counts).length ? counts : undefined,
+    building: buildingHit ?? lodgeHit,
+    site,
     timeOfDay,
     era,
     needsInput,
@@ -1264,6 +1399,10 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
     return { ...base, buildState: 'needs_input', buildNotes: [draft.needsInput, ...(draft.secondary ?? []).map((s) => `${s} — a second space; outdoor/level work lands later`)] };
   }
 
+  // S4 — a building ask takes the program solve: program → rows →
+  // partition walls → per-room furnishing through the same machinery
+  if (draft.scope === 'building') return solveBuilding(draft, seed);
+
   const def = ROOM_DEFS[draft.roomType ?? 'room'] ?? ROOM_DEFS.room;
   // a vibe-only ask ("moody, warm, expensive") names no room — the
   // build is honest about guessing a lounge-scale space
@@ -1283,11 +1422,14 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
   if (H < 2.1) { notes.push(`ceiling ${H} m is below the 2.1 m minimum — repaired`); H = 2.1; }
   if (H > 6) { notes.push(`ceiling ${H} m is above the single-room 6 m cap — repaired`); H = 6; }
 
-  // ── openings — door on the south wall, windows by DNA ──
+  // ── openings — door on the south wall, windows by DNA. A room
+  //    inside a building brings its own plan's openings as edits —
+  //    no auto door or windows (S4). ──
   const openings: SpaceOpening[] = [];
   const doorX = Math.round((0.25 + rng() * 0.5) * W * 20) / 20;
-  openings.push({ id: id('op'), kind: 'door', wall: 'south', centerM: doorX, widthM: 0.92, heightM: 2.1, sillM: 0, glazed: false });
-  const winCount = dna.windows === 'none' ? 0 : dna.windows === 'expansive' ? 3 + Math.floor(rng() * 2) : 1 + Math.floor(rng() * 2);
+  if (!draft.noAutoOpenings)
+    openings.push({ id: id('op'), kind: 'door', wall: 'south', centerM: doorX, widthM: 0.92, heightM: 2.1, sillM: 0, glazed: false });
+  const winCount = draft.noAutoOpenings ? 0 : dna.windows === 'none' ? 0 : dna.windows === 'expansive' ? 3 + Math.floor(rng() * 2) : 1 + Math.floor(rng() * 2);
   const winWalls: WallSide[] = [...(['north', 'east', 'west'] as const)].sort(() => rng() - 0.5);
   if (draft.facing && draft.facing !== 'south') {
     // 'facing east' aims the glazing at the view
@@ -1326,16 +1468,18 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
   const dropped: string[] = [];
   let rescued = 0;
   // the corridor reads the ACTUAL door — a moved door re-solves
-  // circulation instead of leaving an invisible block where it was
-  const doorOp = openings.find((o) => o.kind === 'door');
-  const corridor: Box = doorOp ? openingCorridor(doorOp, W, D)
-    : { x: doorX - W / 2, z: D / 2 - Math.min(2.6, D * 0.55) / 2, hx: 0.48, hz: Math.min(2.6, D * 0.55) / 2 };
+  // circulation instead of leaving an invisible block where it was.
+  // EVERY door reserves its walkway — a room entered through a
+  // partition door (a building's room) keeps it clear just the same.
+  const corridor: Box[] = openings.filter((o) => o.kind === 'door').map((o) => openingCorridor(o, W, D));
+  if (!corridor.length)
+    corridor.push({ x: doorX - W / 2, z: D / 2 - Math.min(2.6, D * 0.55) / 2, hx: 0.48, hz: Math.min(2.6, D * 0.55) / 2 });
   const findPlaced = (concept: string) => placed.find((p) => p.concept === concept);
   const findAllPlaced = (concept: string) => placed.filter((p) => p.concept === concept);
 
   const fits = (b: Box, surface = false) =>
     Math.abs(b.x) + b.hx <= W / 2 - 0.04 && Math.abs(b.z) + b.hz <= D / 2 - 0.04
-    && (surface || (!overlap(b, corridor, 0.04)
+    && (surface || (corridor.every((c) => !overlap(b, c, 0.04))
       && boxes.every((o) => !overlap(b, o, 0.06))));
 
   const commit = (concept: string, x: number, z: number, yaw: number, zone: string, opts?: { y?: number; surface?: boolean }) => {
@@ -1656,7 +1800,7 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
     // cleared — trim back toward the size that already fit
     while (span > fc.size[0]) {
       const b = boxOf(p.transform.position[0], p.transform.position[2], span, fc.size[2], p.transform.yaw);
-      const clear = !overlap(b, corridor, 0.04) && boxes.every((o) => o.tag === 'counter-run' || !overlap(b, o, 0.06));
+      const clear = corridor.every((c) => !overlap(b, c, 0.04)) && boxes.every((o) => o.tag === 'counter-run' || !overlap(b, o, 0.06));
       if (clear) break;
       span = Math.round((span - 0.2) * 10) / 10;
     }
@@ -1678,6 +1822,704 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
   };
 }
 
+// ══ S4 — PROGRAM GRAPH + FLOOR-PLAN SOLVER ═════════════════
+// A multi-room ask compiles to a typed program: rooms with roles,
+// required adjacencies, level assignments and outdoor attachments
+// (spaces.md §4.3). The solver packs the program into rows per
+// level — the hub room spans its row; spokes lay in flanking rows
+// so every spoke shares a full edge with its hub. Chained programs
+// ("three connected rooms") lay one row in sequence. Deterministic:
+// same program + same seed → same plan, byte for byte.
+export interface ProgramRoom {
+  key: string;                      // stable program id ('main','bedroom-1'…)
+  type: string;                     // RoomDef key
+  label: string;
+  level: number;                    // 0 ground, 1 upper
+  outdoor?: boolean;                // patio/deck/courtyard — outside the shell
+  adjacent?: string;                // key of the room it must share a door with
+  openPlan?: boolean;               // wide pass opening instead of a leaf door
+  stair?: boolean;                  // this room carries the stair to the next level
+}
+
+const HOME_WORD = /apartment|flat|condo|duplex|townhouse|house|home|villa|mansion|estate|cabin|chalet|bungalow/;
+const OUTDOOR_SECONDARY = /patio|terrace|deck|courtyard|porch|balcony|garden|veranda/;
+const UPPER_SECONDARY = /loft|mezzanine|rooftop|roof (?:deck|terrace)|attic/;
+const STATED_DARK = /basement|cellar|pool|garage|outbuilding|annex(?:e)?/;
+
+/** the ask → a typed program, or null when it isn't a building ask.
+    Returned notes say what the program assumed — implied rooms are
+    declared, never smuggled. */
+export function programFromDraft(draft: SpaceDraft): { rooms: ProgramRoom[]; notes: string[] } | null {
+  if (draft.scope !== 'building') return null;
+  const notes: string[] = [];
+  const rooms: ProgramRoom[] = [];
+  const building = draft.building ?? '';
+  const home = HOME_WORD.test(building) || /^cabin$/.test(draft.roomType ?? '');
+  const primaryType = draft.roomType ?? 'room';
+  const hub = (): string => rooms[0]?.key ?? 'primary';
+
+  // ── the hub — the room everything attaches to. A home's hub is
+  //    the living space even when the ask names bedrooms first;
+  //    a stated lobby/serve/gallery is its own hub.
+  if (home && !/lounge|lobby|serve|display|retail|bar|dine|cabin|chalet/.test(primaryType)) {
+    rooms.push({ key: 'main', type: 'lounge', label: 'living room', level: 0 });
+  }
+
+  // ── the primary room + its chain ("three connected rooms"). A
+  //    generic "room" primary is skipped when a living hub already
+  //    stands in — "a glass house" is living+service, not two lounges.
+  const genericPrimary = primaryType === 'room' && rooms.length > 0;
+  const nPrimary = draft.counts?.primary ?? (genericPrimary || (primaryType === 'bedroom' && draft.counts?.bedroom) ? 0 : 1);
+  for (let i = 0; i < nPrimary; i++) {
+    const prev = i === 0 ? '' : i === 1 ? 'primary' : `primary-${i}`;
+    rooms.push({
+      key: i === 0 ? 'primary' : `primary-${i + 1}`,
+      type: primaryType === 'room' && home ? 'lounge' : primaryType,
+      label: i === 0 ? (draft.roomLabel ?? draft.label) : `${draft.roomLabel ?? primaryType} ${i + 1}`,
+      level: 0, adjacent: prev || undefined,
+    });
+  }
+
+  // ── counted rooms ──
+  const nBed = Math.max(draft.counts?.bedroom ?? 0, primaryType === 'bedroom' ? 1 : 0);
+  if (nBed > 1 || (nBed === 1 && primaryType !== 'bedroom'))
+    for (let i = 0; i < nBed; i++)
+      rooms.push({ key: `bedroom-${i + 1}`, type: 'bedroom', label: `bedroom ${nBed > 1 ? i + 1 : ''}`.trim(), level: 0, adjacent: hub() });
+  const nRoom = draft.counts?.room ?? 0;
+  if (nRoom > 0) {
+    // a wing of generic rooms is a guest wing — through a corridor,
+    // not door-through-door (≥4 rooms); under that they hang off hub
+    const useCorridor = nRoom >= 4;
+    const onUpper = /lodge|hotel|inn\b/.test(building) && useCorridor;
+    const level = onUpper ? 1 : 0;
+    if (useCorridor) {
+      rooms.push({ key: 'corridor', type: 'corridor', label: onUpper ? 'upper corridor' : 'corridor', level, adjacent: onUpper ? undefined : hub() });
+      if (onUpper && !rooms.some((r) => r.stair)) rooms[0].stair = true;
+      notes.push(`the ${nRoom} rooms sit off a real corridor${onUpper ? ' upstairs' : ''} — not door-through-door`);
+    }
+    for (let i = 0; i < nRoom; i++)
+      rooms.push({ key: `room-${i + 1}`, type: 'bedroom', label: `guest room ${i + 1}`, level, adjacent: useCorridor ? 'corridor' : hub() });
+  }
+
+  // ── extra named rooms — a bar off the lobby, a library, a kitchen.
+  //    An "open kitchen" asks for a pass opening, not a leaf door.
+  const openKitchen = !!draft.openKitchen || /\bopen[- ]?kitchen\b/.test(draft.label + ' ' + (draft.extraRooms ?? []).join(' ')) || draft.wants.includes('island') && /open/.test(draft.label);
+  for (const ex of draft.extraRooms ?? []) {
+    const type = ROOM_WORD_TYPE.find(([re]) => re.test(ex))?.[1] ?? 'room';
+    const open = openKitchen && /kitchen/.test(ex);
+    rooms.push({
+      key: type, type, label: ex, level: 0, adjacent: hub(),
+      openPlan: open || (/kitchen/.test(ex) && /\bopen\b/.test(draft.label)),
+    });
+    if (open) notes.push('the kitchen reads open-plan — a wide pass opening, not a leaf door');
+  }
+
+  // ── attachments — patios outside, lofts above ──
+  for (const s of draft.secondary ?? []) {
+    if (OUTDOOR_SECONDARY.test(s)) {
+      rooms.push({ key: s, type: 'patio', label: s, level: 0, outdoor: true, adjacent: hub() });
+      notes.push(`${s} — an outdoor space attached to the ${rooms[0]?.label ?? 'room'}`);
+    } else if (/rooftop|roof (?:deck|terrace)/.test(s)) {
+      rooms.push({ key: 'roofdeck', type: 'patio', label: s, level: 1, outdoor: true, adjacent: hub() });
+      if (!rooms.some((r) => r.stair)) rooms[0].stair = true;
+      notes.push(`${s} — an open deck on the upper level`);
+    } else if (UPPER_SECONDARY.test(s)) {
+      rooms.push({ key: 'loft', type: 'loft', label: s, level: 1, adjacent: hub() });
+      rooms[0].stair = true;
+      notes.push(`${s} — a mezzanine over the main room, reached by a real stair`);
+    } else if (STATED_DARK.test(s)) {
+      notes.push(`${s} — an attachment the solver can't do yet; the rest was built`);
+    }
+  }
+  if (home && !rooms.some((r) => r.type === 'bathroom')) {
+    rooms.push({ key: 'bathroom', type: 'bathroom', label: 'bathroom', level: 0, adjacent: hub() });
+    notes.push('a bathroom is implied by the program — the ask named none');
+  }
+  return rooms.length >= 2 ? { rooms, notes } : null;
+}
+
+// ── the plan solve ───────────────────────────────────────────
+type Rect = { x0: number; z0: number; x1: number; z1: number };
+const rectW = (r: Rect) => r.x1 - r.x0;
+const rectD = (r: Rect) => r.z1 - r.z0;
+const round1 = (v: number) => Math.round(v * 10) / 10;
+
+/** a room type's footprint from its RoomDef (area × aspect) */
+function roomFootprint(type: string): [number, number] {
+  const def = ROOM_DEFS[type] ?? ROOM_DEFS.room;
+  const a = Math.max(6, def.area);
+  const w = Math.sqrt(a * Math.min(2.2, Math.max(0.6, def.aspect)));
+  return [round1(w), round1(a / w)];
+}
+
+/** one level's row structure — shared by the span estimate and the
+    layout so they always agree. A chain is one row where each room
+    touches the previous ("three connected rooms"); a hub+spokes
+    level puts spokes in flanking row(s). */
+function rowSplit(rooms: ProgramRoom[]): { hub: ProgramRoom; chain: ProgramRoom[] | null; north: ProgramRoom[]; south: ProgramRoom[] } {
+  const hub = rooms[0], spokes = rooms.slice(1);
+  if (spokes.length > 0 && spokes.every((s) => s.key.startsWith('primary') && s.adjacent?.startsWith('primary')))
+    return { hub, chain: [hub, ...spokes], north: [], south: [] };
+  const twoRows = spokes.length >= 5;
+  const northFirst = !twoRows && spokes.length > 1 && !!hub.stair;
+  return {
+    hub, chain: null,
+    north: twoRows ? spokes.filter((_, i) => i % 2 === 1) : spokes.slice(0, northFirst ? 1 : 0),
+    south: twoRows ? spokes.filter((_, i) => i % 2 === 0) : spokes.slice(northFirst ? 1 : 0),
+  };
+}
+
+/** lay one level inside a W×D target: hub row + spoke row(s).
+    The hub stretches to cover the widest spoke row so every spoke
+    shares a full edge with it (declared honestly, the hub grows).
+    The last room of each row and the last row's depth fill the
+    target exactly — no interior voids: every edge is either a
+    shared wall or the shell itself. */
+function layRooms(rooms: ProgramRoom[], W: number, D: number): { rects: Map<string, Rect>; note?: string } {
+  const rects = new Map<string, Rect>();
+  if (rooms.length === 1) {
+    rects.set(rooms[0].key, { x0: -W / 2, z0: -D / 2, x1: W / 2, z1: D / 2 });
+    return { rects };
+  }
+  const { hub, chain, north, south } = rowSplit(rooms);
+  // chain mode — one row, each room adjacent to the previous
+  if (chain) {
+    let x = -W / 2;
+    chain.forEach((r, i) => {
+      const [rw] = roomFootprint(r.type);
+      const w = i === chain.length - 1 ? W / 2 - x : rw;
+      rects.set(r.key, { x0: x, z0: -D / 2, x1: x + w, z1: D / 2 });
+      x += w;
+    });
+    return { rects };
+  }
+  const [hw, hd0] = roomFootprint(hub.type);
+  const southSizes = south.map((r) => roomFootprint(r.type));
+  const northSizes = north.map((r) => roomFootprint(r.type));
+  const rowW = (sizes: [number, number][]) => sizes.reduce((s, [w]) => s + w, 0);
+  const hubW = Math.max(hw, rowW(southSizes), rowW(northSizes), W);
+  const northD = Math.max(...northSizes.map(([, d]) => d), 0);
+  const southD = Math.max(...southSizes.map(([, d]) => d), 0);
+  // the hub row absorbs whatever depth the spoke rows leave — the
+  // great hall is the slack room (declared, rooms grow)
+  const hd = Math.max(hd0, D - northD - southD);
+  const z0 = -D / 2;
+  rects.set(hub.key, { x0: -W / 2, z0: z0 + northD, x1: W / 2, z1: z0 + northD + hd });
+  const layRow = (rs: ProgramRoom[], sizes: [number, number][], rowZ0: number, rowZ1: number) => {
+    let x = -W / 2;
+    rs.forEach((r, i) => {
+      const w = i === rs.length - 1 ? W / 2 - x : sizes[i][0];
+      rects.set(r.key, { x0: x, z0: rowZ0, x1: x + w, z1: rowZ1 });
+      x += w;
+    });
+  };
+  layRow(north, northSizes, z0, z0 + northD);
+  layRow(south, southSizes, z0 + northD + hd, z0 + D);
+  const grew = hubW > hw + 0.05;
+  return { rects, note: grew ? `the ${hub.label} spans the full ${round1(hubW)} m width so every room meets it` : undefined };
+}
+
+/** shared boundary segment between two rects, or null */
+function sharedEdge(a: Rect, b: Rect): { axis: 'x' | 'z'; at: number; from: number; to: number } | null {
+  const eps = 0.001;
+  const zOverlap = Math.min(a.z1, b.z1) - Math.max(a.z0, b.z0);
+  const xOverlap = Math.min(a.x1, b.x1) - Math.max(a.x0, b.x0);
+  if (Math.abs(a.x1 - b.x0) < eps && zOverlap > 0.01) return { axis: 'x', at: a.x1, from: Math.max(a.z0, b.z0), to: Math.min(a.z1, b.z1) };
+  if (Math.abs(b.x1 - a.x0) < eps && zOverlap > 0.01) return { axis: 'x', at: b.x1, from: Math.max(a.z0, b.z0), to: Math.min(a.z1, b.z1) };
+  if (Math.abs(a.z1 - b.z0) < eps && xOverlap > 0.01) return { axis: 'z', at: a.z1, from: Math.max(a.x0, b.x0), to: Math.min(a.x1, b.x1) };
+  if (Math.abs(b.z1 - a.z0) < eps && xOverlap > 0.01) return { axis: 'z', at: b.z1, from: Math.max(a.x0, b.x0), to: Math.min(a.x1, b.x1) };
+  return null;
+}
+
+/** the whole building solve: program → rooms → rows → rects →
+    partitions + doors → per-room furnishing through the same
+    single-room machinery, translated into the building frame. */
+function solveBuilding(draft: SpaceDraft, seed: number): SpaceSpec {
+  const notes: string[] = [];
+  const { dna, unmatched } = dnaFromDraft(draft);
+  if (unmatched.length) notes.push(`vibe word(s) with no library anchor — blended on the defaults: ${unmatched.join(', ')}`);
+  if (dna.provenance?.promptMaterials?.length) notes.push(`materials named in the ask: ${dna.provenance.promptMaterials.join(', ')}`);
+  if (draft.direction) notes.push(`direction "${draft.direction}" — a re-reading of the same ask`);
+  if (draft.inspiredBy) notes.push(`inspired by ${draft.inspiredBy} — the design language is translated, never copied`);
+  if (draft.surfaces) notes.push(`stated surfaces kept exact: ${Object.entries(draft.surfaces).map(([r, w]) => `${w} ${r}`).join(', ')}`);
+  for (const role of ['floor', 'wall', 'ceiling'] as const) {
+    const word = draft.surfaces?.[role];
+    if (!word) continue;
+    const st = statedSurface(word);
+    if (st) dna.palette = dna.palette.map((p) => p.role === role ? { ...p, hex: st.color } : p);
+    else notes.push(`surface "${word}" (${role}) — no material or color match; the vibe pick stands`);
+  }
+  const rng = prng(seed ^ hashString(draft.label));
+  let ids = 0;
+  const id = (p: string) => `${p}-${++ids}`;
+
+  const prog = programFromDraft(draft);
+  if (!prog)
+    return { version: 1, seed, intent: draft.label, scope: 'building', draft, program: { rooms: [] }, furnishing: [], dna, surfaces: draft.surfaces, site: draft.site, buildState: 'needs_input', buildNotes: ['the ask names a building but no buildable program — no room types resolved', ...notes] };
+  notes.push(...prog.notes);
+
+  const interiors = prog.rooms.filter((r) => !r.outdoor);
+  const outdoors = prog.rooms.filter((r) => r.outdoor);
+
+  // ── level assignments: every level fills one shared envelope.
+  //    Natural spans first (rooms sized by their RoomDef), then a
+  //    second pass stretches each level to the envelope — hubs and
+  //    last rooms absorb the slack, honestly declared. ──
+  const levelIds = [...new Set(interiors.map((r) => r.level))].sort((a, b) => a - b);
+  // lofts are mezzanines laid over their carrier, not row members —
+  // they never enter layRooms; their rect is derived from the carrier
+  const perLevel = new Map<number, ProgramRoom[]>();
+  const natural = new Map<number, { w: number; d: number }>();
+  const hubRank = (r: ProgramRoom) => (r.key === 'main' || r.key === 'primary' ? 0 : r.type === 'corridor' ? 0 : 1);
+  for (const l of levelIds) {
+    const lr = interiors.filter((r) => r.level === l && r.type !== 'loft').sort((a, b) => hubRank(a) - hubRank(b));
+    if (!lr.length) continue;
+    perLevel.set(l, lr);
+    const ws = lr.map((r) => roomFootprint(r.type));
+    if (lr.length === 1) natural.set(l, { w: ws[0][0], d: ws[0][1] });
+    else {
+      const sp = rowSplit(lr);
+      const sumW = (rs: ProgramRoom[]) => rs.reduce((s, r) => s + roomFootprint(r.type)[0], 0);
+      const maxD = (rs: ProgramRoom[]) => Math.max(...rs.map((r) => roomFootprint(r.type)[1]), 0);
+      natural.set(l, sp.chain
+        ? { w: sp.chain.reduce((s, r) => s + roomFootprint(r.type)[0], 0), d: maxD(sp.chain) }
+        : { w: Math.max(ws[0][0], sumW(sp.north), sumW(sp.south)), d: maxD(sp.north) + ws[0][1] + maxD(sp.south) });
+    }
+  }
+  const W = round1(Math.max(...[...natural.values()].map((s) => s.w)));
+  const D = round1(Math.max(...[...natural.values()].map((s) => s.d)));
+  const rects = new Map<string, Rect>();
+  for (const l of perLevel.keys()) {
+    const laid = layRooms(perLevel.get(l)!, W, D);
+    if (laid.note) notes.push(laid.note);
+    for (const [k, r] of laid.rects) rects.set(k, r);
+  }
+  // a loft room claims the north part of its carrier's footprint —
+  // the slab itself is carved under "floors" below
+  for (const loft of interiors.filter((r) => r.type === 'loft')) {
+    const carrier = interiors.find((r) => r.stair) ?? interiors[0];
+    const cr = rects.get(carrier.key);
+    if (cr) rects.set(loft.key, { x0: cr.x0, z0: cr.z0, x1: cr.x1, z1: cr.z0 + Math.min(rectD(cr) * 0.55, 2.6) });
+  }
+
+  // level heights: ground storey takes the tallest ground room; an
+  // upper level stacks its own ceiling on top; a lone loft is a
+  // mezzanine inside a taller main volume, not a full storey
+  const ceilingOf = (r: ProgramRoom) => {
+    const def = ROOM_DEFS[r.type] ?? ROOM_DEFS.room;
+    return round1(draft.ceilingM ?? Math.min(6, Math.max(2.4, def.ceiling + (dna.formality - 0.4) * 0.4)));
+  };
+  const groundCeilings = (perLevel.get(0) ?? []).map((r) => ceilingOf(r));
+  const H0 = round1(Math.max(...groundCeilings, 2.4));
+  const fullStorey = levelIds.includes(1) && interiors.filter((r) => r.level === 1).some((r) => r.type !== 'loft');
+  const loftOnly = levelIds.includes(1) && !fullStorey;
+  const H1 = fullStorey ? round1(Math.max(...(perLevel.get(1) ?? []).map((r) => ceilingOf(r)), 2.4)) : 0;
+  // a mezzanine grows the main volume: the loft slab sits at 0.58·H so
+  // both halves keep real headroom
+  const H = loftOnly ? round1(Math.max(H0 * 1.8, 4.4)) : round1(H0 + H1);
+  const loftY = loftOnly ? round1(H * 0.58) : H0;
+  const levelHeights: Record<number, number> = { 0: 0 };
+  if (fullStorey) levelHeights[1] = H0;
+  if (loftOnly) levelHeights[1] = loftY;
+  // the vertical span a room on this level occupies — a loft's is the
+  // space above its slab inside the tall volume, not a full storey
+  const spanH = (lev: number) => lev ? (fullStorey ? H1 : round1(H - loftY)) : (loftOnly ? H : H0);
+  if (loftOnly) notes.push(`the main volume rises to ${H} m so the loft keeps ${round1(H - loftY)} m of headroom`);
+
+  // ── partitions: every shared edge between same-level rooms is a
+  //    real interior wall; a required adjacency cuts a door ──
+  const partitions: SpacePartition[] = [];
+  const doorsByPair = new Map<string, { openPlan?: boolean }>();
+  for (const r of prog.rooms) {
+    if (!r.adjacent || r.outdoor) continue;
+    const a = prog.rooms.find((x) => x.key === r.adjacent);
+    if (!a) { notes.push(`${r.label} — its named neighbor "${r.adjacent}" doesn't exist in the program`); continue; }
+    doorsByPair.set([a.key, r.key].sort().join('|'), { openPlan: r.openPlan });
+  }
+  for (const l of levelIds) {
+    const lr = perLevel.get(l) ?? [];
+    for (let i = 0; i < lr.length; i++) for (let j = i + 1; j < lr.length; j++) {
+      const a = lr[i], b = lr[j];
+      const ra = rects.get(a.key)!, rb = rects.get(b.key)!;
+      const edge = sharedEdge(ra, rb);
+      if (!edge) continue;
+      const pair = doorsByPair.get([a.key, b.key].sort().join('|'));
+      const openings: SpacePartition['openings'] = [];
+      if (pair) {
+        const span = edge.to - edge.from;
+        const w = pair.openPlan ? Math.min(2.6, span - 0.8) : 0.92;
+        // a leaf door sits toward the edge's end — like a real hotel
+        // room's entry — leaving the wall clear for the bed/sofa;
+        // a wide pass opening keeps the middle
+        const center = pair.openPlan
+          ? edge.from + span / 2 + (rng() - 0.5) * Math.max(0, span - w - 1.2) * 0.5
+          : edge.from + Math.min(span * 0.3, 1.3) + rng() * 0.25;
+        openings.push({ id: id('d'), center: +center.toFixed(2), width: +Math.max(0.86, w).toFixed(2), height: 2.1 });
+      }
+      partitions.push({ id: id('pt'), ...edge, level: l, between: [a.key, b.key], openings });
+    }
+  }
+  // required adjacencies that never met — honest report. A loft
+  // meets its carrier through the stair, never through a wall door.
+  for (const r of prog.rooms) {
+    if (!r.adjacent || r.outdoor || r.type === 'loft') continue;
+    const a = prog.rooms.find((x) => x.key === r.adjacent)!;
+    const ra = rects.get(a.key), rb = rects.get(r.key);
+    if (!ra || !rb || !sharedEdge(ra, rb))
+      notes.push(`${r.label} could not reach its ${a.label} — they didn't solve flush; it's reported, not faked`);
+  }
+
+  // ── level-1 floors + stairs ──
+  // A stair is a furnishing-like placement climbing a real ramp; the
+  // upper slab is carved around its footprint so the top step meets
+  // walkable floor. stairRuns feed the spec; the walk sampler turns
+  // them into ground.
+  const floors: NonNullable<SpaceShell['floors']> = [];
+  const stairRuns: NonNullable<SpaceShell['stairs']> = [];
+  const stairLen = FURNISH.stair.size[2], stairW = FURNISH.stair.size[0];
+  if (fullStorey) {
+    // the stair: inside the stair-carrying room, climbing north so its
+    // top lands inside the level-1 corridor. The carrier keeps its
+    // whole run: pick the top's z inside the corridor's z-band ∩ a
+    // level-0 room that can hold the run south of it.
+    const corridor = interiors.find((r) => r.type === 'corridor' && r.level === 1);
+    const corr = corridor ? rects.get(corridor.key)! : undefined;
+    if (corridor && corr) {
+      const runLen = stairLen + 0.3;
+      let placedStair = false;
+      for (const carrier of perLevel.get(0) ?? []) {
+        const cr = rects.get(carrier.key)!;
+        // two climbs tried, north-then-south — the stair's top must sit
+        // inside the corridor's z-band while its whole run stays inside
+        // the carrier room (a furnishing never crosses a wall)
+        let topLo = Math.max(corr.z0 + 0.4, cr.z0 + 0.4);
+        let topHi = Math.min(corr.z1 - 0.4, cr.z1 - 0.4 - runLen);
+        let dir: [number, number] = [0, -1];
+        let topZ = 0;
+        if (topHi >= topLo) topZ = (topLo + topHi) / 2;
+        else {
+          topLo = Math.max(corr.z0 + 0.4, cr.z0 + 0.4 + runLen);
+          topHi = Math.min(corr.z1 - 0.4, cr.z1 - 0.4);
+          if (topHi < topLo) continue;
+          topZ = (topLo + topHi) / 2;
+          dir = [0, 1];
+        }
+        const sx = Math.max(corr.x0 + 0.7, cr.x0 + 0.6);
+        stairRuns.push(dir[1] === -1
+          ? { room: carrier.key, x0: sx - stairW / 2 - 0.15, z0: topZ - 0.2, x1: sx + stairW / 2 + 0.15, z1: topZ + runLen, top: [sx, topZ], slabY: H0, dir }
+          : { room: carrier.key, x0: sx - stairW / 2 - 0.15, z0: topZ - runLen, x1: sx + stairW / 2 + 0.15, z1: topZ + 0.2, top: [sx, topZ], slabY: H0, dir });
+        placedStair = true;
+        break;
+      }
+      if (!placedStair) notes.push('the stair found no run inside one room that lands in the upper corridor — the upper floor is reachable only in plan, not on foot');
+      // the slab covers the envelope minus the stair hole
+      const hole = stairRuns[0];
+      const ex = { x0: -W / 2, z0: -D / 2, x1: W / 2, z1: D / 2 };
+      if (hole) {
+        const cuts: Rect[] = [
+          { x0: ex.x0, z0: ex.z0, x1: hole.x0, z1: ex.z1 },
+          { x0: hole.x1, z0: ex.z0, x1: ex.x1, z1: ex.z1 },
+          { x0: hole.x0, z0: ex.z0, x1: hole.x1, z1: hole.z0 },
+          { x0: hole.x0, z0: hole.z1, x1: hole.x1, z1: ex.z1 },
+        ];
+        cuts.forEach((c, i) => { if (rectW(c) > 0.01 && rectD(c) > 0.01) floors.push({ ...c, y: H0, id: id(`slab${i}`) }); });
+      } else floors.push({ ...ex, y: H0, id: id('slab') });
+    }
+  } else if (loftOnly) {
+    // the loft is a mezzanine: a slab over the north part of the main
+    // volume; the stair runs west along the north wall under it and
+    // emerges through a hole at its top.
+    const carrier = interiors.find((r) => r.stair) ?? (perLevel.get(0) ?? [])[0];
+    const cr = rects.get(carrier.key)!;
+    const loftRoom = interiors.find((r) => r.type === 'loft');
+    const slab: Rect = loftRoom && rects.get(loftRoom.key) ? rects.get(loftRoom.key)! : { x0: cr.x0, z0: cr.z0, x1: cr.x1, z1: cr.z0 + Math.min(rectD(cr) * 0.55, 2.6) };
+    const stairZ = cr.z0 + 0.15 + stairW / 2;                 // strip along the north wall
+    const footX = cr.x1 - 0.4, topX = footX - stairLen - 0.4; // climbs west
+    stairRuns.push({
+      room: carrier.key, x0: topX - 0.2, z0: stairZ - stairW / 2 - 0.15, x1: footX + 0.2, z1: stairZ + stairW / 2 + 0.15,
+      top: [topX, stairZ], slabY: loftY, dir: [-1, 0],
+    });
+    const hole = stairRuns[0];
+    const cuts: Rect[] = [
+      { x0: slab.x0, z0: slab.z0, x1: hole.x0, z1: slab.z1 },
+      { x0: hole.x0, z0: hole.z1, x1: hole.x1, z1: slab.z1 },
+      { x0: hole.x0, z0: slab.z0, x1: hole.x1, z1: hole.z0 },
+      { x0: hole.x1, z0: slab.z0, x1: slab.x1, z1: slab.z1 },
+    ];
+    cuts.forEach((c, i) => { if (rectW(c) > 0.01 && rectD(c) > 0.01) floors.push({ ...c, y: loftY, id: id(`slab${i}`) }); });
+  }
+
+  // ── the shell — exterior walls; openings only where a room's edge
+  //    is on the envelope boundary ──
+  const openings: SpaceOpening[] = [];
+  const edgeOf = (r: Rect): ('north' | 'south' | 'east' | 'west')[] => {
+    const out: ('north' | 'south' | 'east' | 'west')[] = [];
+    const eps = 0.05;
+    if (Math.abs(r.z0 - -D / 2) < eps) out.push('north');
+    if (Math.abs(r.z1 - D / 2) < eps) out.push('south');
+    if (Math.abs(r.x1 - W / 2) < eps) out.push('east');
+    if (Math.abs(r.x0 - -W / 2) < eps) out.push('west');
+    return out;
+  };
+  const spanOf = (r: Rect, side: 'north' | 'south' | 'east' | 'west'): [number, number] =>
+    side === 'north' || side === 'south' ? [r.x0 + W / 2, r.x1 + W / 2] : [r.z0 + D / 2, r.z1 + D / 2];
+  // the entry: a door on the hub's exterior edge — south preferred,
+  // but never a wall whose walkway lands on the stair run
+  const hub = prog.rooms.find((r) => r.key === 'main' || r.key === 'primary') ?? interiors[0];
+  const hubRect = rects.get(hub.key)!;
+  const hubEdges = edgeOf(hubRect);
+  const stairIn = stairRuns.filter((s) => s.room === hub.key);
+  const stairBox = (s: NonNullable<SpaceShell['stairs']>[number]) => ({ x: (s.x0 + s.x1) / 2, z: (s.z0 + s.z1) / 2, hx: (s.x1 - s.x0) / 2, hz: (s.z1 - s.z0) / 2 });
+  {
+    const candidates = [...hubEdges].sort((a, b) => (a === 'south' ? -1 : 0) - (b === 'south' ? -1 : 0));
+    let lastDoor: SpaceOpening | undefined;
+    for (const side of candidates.concat(candidates[0] ? [] : ['south' as const])) {
+      const [s0, s1] = spanOf(hubRect, side);
+      const center = (s0 + s1) / 2 + (rng() - 0.5) * Math.max(0, s1 - s0 - 3) * 0.4;
+      const door: SpaceOpening = { id: id('op'), kind: 'door', wall: side, centerM: +Math.min(Math.max(center, s0 + 0.76), s1 - 0.76).toFixed(2), widthM: 0.92, heightM: 2.1, sillM: 0, glazed: false };
+      if (stairIn.some((s) => overlap(openingCorridor(door, W, D), stairBox(s)))) { lastDoor ??= door; continue; }
+      openings.push(door);
+      break;
+    }
+    // every edge walked into the stair — the entry still gets cut,
+    // and the note says the doorway shares the stairwell's stretch
+    if (!openings.some((o) => o.kind === 'door') && lastDoor) {
+      openings.push(lastDoor);
+      notes.push('the entry walkway crosses the stair run — the plan is honest about it, watch the overlap');
+    }
+  }
+  // windows on exterior edges — the same vocabulary the single-room
+  // solve uses, distributed per room so every room reads lit
+  const expansive = dna.windows === 'expansive';
+  const perRoomWins = dna.windows === 'none' ? 0 : expansive ? 2 : 1;
+  const facing = draft.facing;
+  for (const room of interiors) {
+    const rc = rects.get(room.key)!;
+    const lev = room.level;
+    const y0 = levelHeights[lev] ?? 0;
+    const ext = edgeOf(rc);
+    const ordered = facing ? [...ext].sort((a, b) => (a === facing ? -1 : 0) - (b === facing ? -1 : 0)) : ext;
+    let count = perRoomWins;
+    // the stated facing takes the whole glazing budget — "facing east"
+    // means the east wall is the glazed one (expansive → per edge, plus
+    // a second bay when the span allows)
+    for (const side of ordered) {
+      if (count <= 0 && !(facing && side === facing)) break;
+      const [s0, s1] = spanOf(rc, side);
+      const span = s1 - s0;
+      const n = (facing && side === facing) ? Math.max(1, Math.min(3, Math.floor(span / 2.4))) : 1;
+      for (let i = 0; i < n && (count > 0 || (facing && side === facing)); i++) {
+        const winW = facing && side === facing ? Math.min(2.0, span / n - 0.4) : expansive ? 1.6 : 1.2;
+        const u = n === 1 ? 0.5 : (i + 1) / (n + 1);
+        const center = +Math.min(Math.max(s0 + span * u + (rng() - 0.5) * 0.4, s0 + winW / 2 + 0.4), s1 - winW / 2 - 0.4).toFixed(2);
+        if (center - winW / 2 < s0 + 0.2 || center + winW / 2 > s1 - 0.2) continue;
+        if (openings.some((o) => o.wall === side && Math.abs(o.centerM - center) < (o.widthM + winW) / 2 + 0.2)) continue;
+        openings.push({
+          id: id('op'), kind: 'window', wall: side, centerM: center,
+          widthM: +winW.toFixed(2), heightM: expansive ? Math.min(1.8, spanH(lev) - 0.4) : 1.2,
+          sillM: round1(y0 + (expansive ? 0.15 : 0.9)), glazed: true,
+        });
+        count--;
+      }
+    }
+  }
+  // outdoor attachments — a rect outside the envelope; the shared
+  // exterior edge carries the door out (back patio opens off the back)
+  const outdoorRects = new Map<string, Rect>();
+  for (const r of outdoors) {
+    const a = prog.rooms.find((x) => x.key === r.adjacent);
+    const ar = a ? rects.get(a.key) : undefined;
+    if (!ar) { notes.push(`${r.label} — no room to attach to; dropped`); continue; }
+    const [aw, ad] = roomFootprint('patio');
+    // direction words ride with the space's own name — "back patio"
+    // goes behind the shell (north), a street terrace in front (south)
+    const back = /back|rear|garden|courtyard/.test(r.label) ? 'north' : 'south';
+    const side = r.level === 1 ? 'south' : back === 'north' ? (edgeOf(ar).includes('north') ? 'north' : edgeOf(ar)[0] ?? 'north') : (edgeOf(ar).includes('south') ? 'south' : edgeOf(ar)[0] ?? 'south');
+    const w = Math.min(aw, rectW(ar)), d = ad;
+    const cx = (ar.x0 + ar.x1) / 2;
+    const rc: Rect = side === 'north' ? { x0: cx - w / 2, z0: ar.z0 - d, x1: cx + w / 2, z1: ar.z0 }
+      : side === 'east' ? { x0: ar.x1, z0: (ar.z0 + ar.z1) / 2 - w / 2, x1: ar.x1 + d, z1: (ar.z0 + ar.z1) / 2 + w / 2 }
+      : side === 'west' ? { x0: ar.x0 - d, z0: (ar.z0 + ar.z1) / 2 - w / 2, x1: ar.x0, z1: (ar.z0 + ar.z1) / 2 + w / 2 }
+      : { x0: cx - w / 2, z0: ar.z1, x1: cx + w / 2, z1: ar.z1 + d };
+    outdoorRects.set(r.key, rc);
+    // the door out lives on the shell wall between the two — nudged
+    // off any opening already standing on that stretch
+    const [s0, s1] = side === 'north' || side === 'south' ? [Math.max(ar.x0, rc.x0) + W / 2, Math.min(ar.x1, rc.x1) + W / 2] : [Math.max(ar.z0, rc.z0) + D / 2, Math.min(ar.z1, rc.z1) + D / 2];
+    let center = (s0 + s1) / 2;
+    if (openings.some((o) => o.wall === side && Math.abs(o.centerM - center) < (o.widthM + 0.92) / 2 + 0.3))
+      center = openings.some((o) => o.wall === side && Math.abs(o.centerM - (s0 + 0.8)) < (o.widthM + 0.92) / 2 + 0.3) ? s1 - 0.8 : s0 + 0.8;
+    if (s1 - s0 > 1.0) openings.push({ id: id('op'), kind: 'door', wall: side, centerM: +Math.min(Math.max(center, s0 + 0.5), s1 - 0.5).toFixed(2), widthM: 0.92, heightM: 2.1, sillM: 0, glazed: false });
+  }
+
+  // ── connectivity: flood from the hub through doored partitions and
+  //    the stair — a room left out gets a door cut where a shared wall
+  //    allows; a room that can't be reached at all is reported ──
+  {
+    const reached = new Set<string>([hub.key]);
+    const stairUp = stairRuns.length ? interiors.find((r) => r.level === 1 && (r.type === 'corridor' || r.type === 'loft'))?.key : undefined;
+    const labelOf = (k: string) => prog.rooms.find((x) => x.key === k)?.label ?? k;
+    for (let pass = 0; pass < 40; pass++) {
+      let moved = false;
+      for (const p of partitions)
+        if (p.openings.length && reached.has(p.between[0]) !== reached.has(p.between[1])) { reached.add(p.between[0]); reached.add(p.between[1]); moved = true; }
+      if (stairUp && reached.has(stairRuns[0].room) !== reached.has(stairUp)) { reached.add(stairRuns[0].room); reached.add(stairUp); moved = true; }
+      if (moved) continue;
+      const link = partitions.find((p) => !p.openings.length && reached.has(p.between[0]) !== reached.has(p.between[1]));
+      if (!link || link.to - link.from < 1.2) break;
+      link.openings.push({ id: id('d'), center: +(link.from + (link.to - link.from) / 2).toFixed(2), width: 0.92, height: 2.1 });
+      const inside = link.between.find((k) => !reached.has(k))!, other = link.between.find((k) => reached.has(k))!;
+      notes.push(`${labelOf(inside)} couldn't reach its named neighbor — it opens onto the ${labelOf(other)} instead`);
+    }
+    for (const r of interiors) if (!reached.has(r.key)) notes.push(`${r.label} is sealed off — no door or stair reaches it; reported, not faked`);
+  }
+
+  // ── furnish every room through the single-room machinery — the
+  //    plan's doors/windows enter as recorded edits so corridors
+  //    stay clear by construction (S3 solver, S4 frame) ──
+  const allPlaced: SpacePlacement[] = [];
+  const specRooms: SpaceRoom[] = [];
+  for (const room of prog.rooms) {
+    const rc = rects.get(room.key) ?? outdoorRects.get(room.key);
+    if (!rc) continue;
+    const w = rectW(rc), d = rectD(rc);
+    const lev = room.level;
+    const y0 = levelHeights[lev] ?? 0;
+    // this room's own openings: shared-wall doors + exterior windows
+    const edits: SpaceEdit[] = [];
+    for (const p of partitions) {
+      if (!p.between.includes(room.key) || p.level !== lev) continue;
+      const side = p.axis === 'x' ? (Math.abs(p.at - rc.x0) < 0.05 ? 'west' : 'east') : (Math.abs(p.at - rc.z0) < 0.05 ? 'north' : 'south');
+      for (const o of p.openings) {
+        const span = p.axis === 'x' ? rectD(rc) : rectW(rc);
+        const centerM = o.center - (p.axis === 'x' ? rc.z0 : rc.x0);
+        edits.push({ kind: 'add-opening', opening: 'door', wall: side, centerM: Math.min(Math.max(centerM, 0.8), span - 0.8), widthM: o.width, heightM: o.height });
+      }
+    }
+    // exterior openings for this room (shell walls it owns)
+    for (const o of openings) {
+      const side = o.wall;
+      const [s0, s1] = spanOf(rc, side);
+      const onEdge = (side === 'north' && Math.abs(rc.z0 - -D / 2) < 0.05) || (side === 'south' && Math.abs(rc.z1 - D / 2) < 0.05)
+        || (side === 'east' && Math.abs(rc.x1 - W / 2) < 0.05) || (side === 'west' && Math.abs(rc.x0 - -W / 2) < 0.05);
+      if (!onEdge || o.centerM < s0 - 0.01 || o.centerM > s1 + 0.01) continue;
+      if (o.sillM >= y0 + spanH(lev) - 0.2) continue;               // opening belongs to another level
+      if (o.sillM + 0.05 < y0) continue;
+      const span = side === 'north' || side === 'south' ? rectW(rc) : rectD(rc);
+      edits.push({ kind: 'add-opening', opening: o.kind, wall: side, centerM: Math.min(Math.max(o.centerM - s0, 0.4), span - 0.4), widthM: o.widthM, heightM: Math.min(o.heightM, spanH(lev) - (o.sillM - y0) - 0.1), sillM: o.sillM - y0 });
+    }
+    const sub = validateSpace({
+      scope: 'room', label: room.label, kind: draft.kind,
+      roomType: room.type,
+      roomLabel: room.label,
+      vibe: draft.vibe, vibeWeight: draft.vibeWeight, materials: draft.materials,
+      sizeM: [round1(w), round1(d)], ceilingM: room.outdoor ? undefined : spanH(lev),
+      wants: [], noAutoOpenings: true, edits, bias: draft.bias,
+    }, seed ^ hashString(room.key + draft.label));
+    const cx = (rc.x0 + rc.x1) / 2, cz = (rc.z0 + rc.z1) / 2;
+    const stairHere = stairRuns.filter((s) => s.room === room.key);
+    let stairDropped = 0;
+    for (const p of sub.furnishing) {
+      if (room.type === 'corridor') break;
+      // the stairwell is built space — the sub-solver couldn't see
+      // it, so anything it put there is honestly dropped, not merged
+      const fc = FURNISH[p.concept];
+      if (fc && !fc.surface && !fc.hanging && !fc.onWall && stairHere.some((s) =>
+        p.transform.position[0] + cx > s.x0 - fc.size[0] / 2 - 0.1 && p.transform.position[0] + cx < s.x1 + fc.size[0] / 2 + 0.1
+        && p.transform.position[2] + cz > s.z0 - fc.size[2] / 2 - 0.1 && p.transform.position[2] + cz < s.z1 + fc.size[2] / 2 + 0.1)) { stairDropped++; continue; }
+      allPlaced.push({
+        ...p,
+        roomId: room.key,
+        transform: { position: [round1(p.transform.position[0] + cx), round1(p.transform.position[1] + y0), round1(p.transform.position[2] + cz)], yaw: p.transform.yaw },
+      });
+    }
+    if (room.type !== 'corridor') notes.push(...sub.buildNotes.filter((n) => /dropped|moved off/.test(n)).map((n) => `${room.label}: ${n}`));
+    if (stairDropped) notes.push(`${room.label}: ${stairDropped} furnishing item${stairDropped > 1 ? 's' : ''} stood in the stairwell — dropped`);
+    specRooms.push({
+      id: room.key, type: room.type, label: room.label,
+      targetAreaM2: round1(w * d), ceilingHeightM: room.outdoor ? 0 : spanH(lev),
+      level: lev, rect: { x0: round1(rc.x0), z0: round1(rc.z0), x1: round1(rc.x1), z1: round1(rc.z1) }, outdoor: room.outdoor || undefined,
+    });
+  }
+  // the stair is a furnishing-like object with a real footprint —
+  // registered in the program, rendered by the stair concept (risers
+  // scaled to the slab's rise), walked by the floor sampler. The
+  // slab's exposed edges get their own drawn railings + colliders
+  // (walk.ts openSlabEdges) — no placed railing furniture needed.
+  for (const s of stairRuns) {
+    const cx = (s.x0 + s.x1) / 2, cz = (s.z0 + s.z1) / 2;
+    const yaw = Math.atan2(-s.dir[0], -s.dir[1]);
+    allPlaced.push({ id: id('f'), concept: 'stair', transform: { position: [round1(cx), 0, round1(cz)], yaw }, params: { rise: s.slabY / 2.6 }, zone: 'stair', roomId: s.room });
+  }
+
+  // ── plan police — every floor-solid must sit inside its own room's
+  //    rect, out of every door walkway at its level, out of the
+  //    stairwell, and off its neighbors. A violator is nudged to a
+  //    clear spot inside its room; what can't be nudged is dropped
+  //    and declared. The check in spaceProblems reads the same boxes.
+  {
+    const roomRects = new Map(specRooms.map((r) => [r.id, r.rect!]));
+    const walkways: { box: { x: number; z: number; hx: number; hz: number }; y0: number }[] = [];
+    for (const d of openings.filter((o) => o.kind === 'door')) walkways.push({ box: openingCorridor(d, W, D), y0: d.sillM });
+    for (const pt of partitions) {
+      const y0 = levelHeights[pt.level] ?? 0;
+      for (const o of pt.openings) for (const box of partitionCorridors(pt, o, roomRects)) walkways.push({ box, y0 });
+    }
+    const isFloor = (p: SpacePlacement) => { const f = FURNISH[p.concept]; return !!f && !f.surface && !f.hanging && !f.onWall; };
+    const boxFor = (p: SpacePlacement, x: number, z: number) => { const f = FURNISH[p.concept]; return boxOf(x, z, (p.params?.span as number) ?? f.size[0], f.size[2], p.transform.yaw); };
+    const taken: { b: Box; y: number }[] = [];
+    const clears = (p: SpacePlacement, x: number, z: number): boolean => {
+      const b = boxFor(p, x, z), rr = roomRects.get(p.roomId!), y = p.transform.position[1];
+      if (rr && !(b.x - b.hx >= rr.x0 - 0.01 && b.x + b.hx <= rr.x1 + 0.01 && b.z - b.hz >= rr.z0 - 0.01 && b.z + b.hz <= rr.z1 + 0.01)) return false;
+      if (!walkways.every((w) => Math.abs(y - w.y0) > 1.2 || !overlap(w.box, b))) return false;
+      if (stairRuns.some((s) => s.room === p.roomId && overlap(stairBox(s), b, -0.05))) return false;
+      return taken.every((t) => Math.abs(t.y - y) > 1.0 || !overlap(t.b, b, 0.01));
+    };
+    let moved = 0, droppedCount = 0;
+    const kept: SpacePlacement[] = [];
+    for (const p of allPlaced) {
+      if (!isFloor(p) || p.zone === 'stair' || !roomRects.has(p.roomId ?? '')) { kept.push(p); continue; }
+      const [px, py, pz] = p.transform.position;
+      if (clears(p, px, pz)) { taken.push({ b: boxFor(p, px, pz), y: py }); kept.push(p); continue; }
+      // nudge search — a small deterministic fan inside the room rect
+      let rescuedAt: [number, number] | undefined;
+      const rr = roomRects.get(p.roomId!)!, fc = FURNISH[p.concept];
+      outer: for (const rad of [0.3, 0.6, 1.0, 1.5, 2.0])
+        for (const a of [0, 45, 90, 135, 180, 225, 270, 315]) {
+          const nx = Math.min(Math.max(px + Math.cos((a * Math.PI) / 180) * rad, rr.x0 + fc.size[0] / 2 + 0.05), rr.x1 - fc.size[0] / 2 - 0.05);
+          const nz = Math.min(Math.max(pz + Math.sin((a * Math.PI) / 180) * rad, rr.z0 + fc.size[2] / 2 + 0.05), rr.z1 - fc.size[2] / 2 - 0.05);
+          if (clears(p, nx, nz)) { rescuedAt = [nx, nz]; break outer; }
+        }
+      if (rescuedAt) {
+        p.transform.position = [round1(rescuedAt[0]), py, round1(rescuedAt[1])];
+        taken.push({ b: boxFor(p, rescuedAt[0], rescuedAt[1]), y: py });
+        kept.push(p); moved++;
+      } else droppedCount++;
+    }
+    if (moved) notes.push(`${moved} furnishing item${moved > 1 ? 's' : ''} nudged to clear a doorway or the stairwell`);
+    if (droppedCount) notes.push(`${droppedCount} furnishing item${droppedCount > 1 ? 's' : ''} could not stand honestly — dropped rather than left blocking`);
+    allPlaced.length = 0;
+    allPlaced.push(...kept);
+  }
+
+  const levels = levelHeights[1] !== undefined ? 2 : 1;
+  const shell: SpaceShell = {
+    widthM: W, depthM: D, heightM: H, wallThicknessM: 0.15,
+    orientationDeg: { north: 0, east: 90, south: 180, west: 270 }[draft.facing ?? 'south'],
+    ceilingCharacter: dna.ceilingCharacter, openings,
+    partitions: partitions.length ? partitions : undefined,
+    levels, levelHeightsM: levelHeights, floors: floors.length ? floors : undefined,
+    stairs: stairRuns.length ? stairRuns : undefined,
+    roof: /alpine-lodge|cozy|rustic-farmhouse|enchanted|monastic|kyoto/.test(dna.vibeBlend.map((b) => b.vibe).join(' ')) || /cabin|lodge|chalet/.test(draft.building ?? '') ? 'pitched' : 'flat',
+  };
+  if (draft.site) notes.push(`sited ${/^a|an|the/.test(draft.site) ? draft.site : `on a ${draft.site}`} — the massing reads it in the exterior; the terrain itself is S6`);
+  return {
+    version: 1, seed, intent: draft.label, scope: 'building', draft,
+    program: { rooms: specRooms }, shell, furnishing: allPlaced, dna,
+    surfaces: draft.surfaces, site: draft.site,
+    buildState: 'built', buildNotes: notes,
+  };
+}
+
 // ══ verification — the plausibility asserts (§10.5) ══════════
 export function spaceProblems(spec: SpaceSpec): string[] {
   const problems: string[] = [];
@@ -1695,23 +2537,65 @@ export function spaceProblems(spec: SpaceSpec): string[] {
       problems.push(`openings ${a.id} and ${b.id} overlap on the ${a.wall} wall`);
   }
   // the door corridor must stay clear ≥0.9m wide into the room —
-  // the same box the solver reserved, so the check and the build agree
+  // the same box the solver reserved, so the check and the build
+  // agree. Items on another level can't block a walkway; partition
+  // doors carry the same obligation as shell doors.
   for (const d of doors) {
     const corr = openingCorridor(d, W, D);
     for (const p of spec.furnishing) {
       const fc = FURNISH[p.concept];
-      if (!fc || fc.surface || fc.hanging || fc.onWall) continue;
+      if (!fc || fc.surface || fc.hanging || fc.onWall || p.zone === 'stair') continue;
+      if (p.transform.position[1] - d.sillM > 1.2) continue;         // different storey
       const b = boxOf(p.transform.position[0], p.transform.position[2], (p.params?.span as number) ?? fc.size[0], fc.size[2], p.transform.yaw);
       if (overlap(corr, b)) problems.push(`walkway from ${d.id} blocked by ${p.concept} <0.9m`);
     }
   }
+  const heights = spec.shell.levelHeightsM ?? {};
+  const rectMap = new Map(spec.program.rooms.filter((r) => r.rect).map((r) => [r.id, r.rect!]));
+  for (const pt of spec.shell.partitions ?? []) {
+    const y0 = heights[pt.level] ?? 0;
+    for (const o of pt.openings) {
+      if (o.width < 0.8) problems.push(`partition door ${o.id} clear width ${o.width}m < 0.8m`);
+      for (const corr of partitionCorridors(pt, o, rectMap))
+        for (const p of spec.furnishing) {
+          const fc = FURNISH[p.concept];
+          if (!fc || fc.surface || fc.hanging || fc.onWall || p.zone === 'stair') continue;
+          if (Math.abs(p.transform.position[1] - y0) > 1.2) continue;
+          const b = boxOf(p.transform.position[0], p.transform.position[2], (p.params?.span as number) ?? fc.size[0], fc.size[2], p.transform.yaw);
+          if (overlap(corr, b)) problems.push(`walkway from ${o.id} blocked by ${p.concept} <0.9m`);
+        }
+    }
+  }
+  // reachability — every interior room must connect to the entry
+  // through doors or a real stair
+  const planRooms = spec.program.rooms.filter((r) => !r.outdoor);
+  if (planRooms.length > 1) {
+    const reached = new Set<string>([planRooms.find((r) => r.id === 'main' || r.id === 'primary')?.id ?? planRooms[0].id]);
+    for (let pass = 0; pass < 40; pass++) {
+      let grew = false;
+      for (const p of spec.shell.partitions ?? [])
+        if (p.openings.length && reached.has(p.between[0]) !== reached.has(p.between[1])) { reached.add(p.between[0]); reached.add(p.between[1]); grew = true; }
+      for (const s of spec.shell.stairs ?? []) {
+        const up = planRooms.find((r) => r.level === 1 && r.rect && s.top[0] >= r.rect.x0 - 0.05 && s.top[0] <= r.rect.x1 + 0.05 && s.top[1] >= r.rect.z0 - 0.05 && s.top[1] <= r.rect.z1 + 0.05);
+        if (up && reached.has(s.room) !== reached.has(up.id)) { reached.add(s.room); reached.add(up.id); grew = true; }
+      }
+      if (!grew) break;
+    }
+    for (const r of planRooms) if (!reached.has(r.id)) problems.push(`${r.label} unreachable — no door or stair connects it`);
+  }
   // furnishing pairwise overlap + containment — elevated items
-  // (y>0.3) ride on surfaces; floor solids are checked in plan
+  // (y>0.3) ride on surfaces; floor solids are checked in plan. In a
+  // building the footprint is the union of room rects — a patio's
+  // chairs live outside the shell honestly.
+  const roomRects = spec.program.rooms.map((r) => r.rect).filter((r): r is NonNullable<typeof r> => !!r);
+  const insidePlan = (b: Box) => roomRects.length
+    ? roomRects.some((r) => b.x - b.hx >= r.x0 - 0.01 && b.x + b.hx <= r.x1 + 0.01 && b.z - b.hz >= r.z0 - 0.01 && b.z + b.hz <= r.z1 + 0.01)
+    : Math.abs(b.x) + b.hx <= W / 2 + 0.01 && Math.abs(b.z) + b.hz <= D / 2 + 0.01;
   const solids = spec.furnishing.filter((p) => { const f = FURNISH[p.concept]; return f && !f.surface && !f.hanging && !f.onWall && p.transform.position[1] < 0.3; });
   for (let i = 0; i < solids.length; i++) {
     const a = solids[i], fa = FURNISH[a.concept];
     const ba = boxOf(a.transform.position[0], a.transform.position[2], (a.params?.span as number) ?? fa.size[0], fa.size[2], a.transform.yaw);
-    if (Math.abs(ba.x) + ba.hx > W / 2 + 0.01 || Math.abs(ba.z) + ba.hz > D / 2 + 0.01)
+    if (!insidePlan(ba))
       problems.push(`${a.concept} escapes the footprint`);
     for (let j = i + 1; j < solids.length; j++) {
       const c = solids[j], fcj = FURNISH[c.concept];

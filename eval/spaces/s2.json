@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-09T20:37:38.964Z",
+  "generated": "2026-12-10T00:31:46.980Z",
   "checks": [
     {
       "label": "prompts 1–15 all produce a space spec",
@@ -18,7 +18,7 @@
       "pass": true
     },
     {
-      "label": "16–30 all have a spec (built/approximation/needs_input)",
+      "label": "16–30 all have a spec (built/approximation/needs_input/world)",
       "pass": true
     },
     {

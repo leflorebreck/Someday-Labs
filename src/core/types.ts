@@ -469,7 +469,7 @@ export interface OptGoal {
 export type Intent =
   | { type: 'set-grounding'; grounding: import('./grounding').Grounding }
   | { type: 'build-grounded' }
-  | { type: 'imagine'; subject: string; kind: SubjectKind; mode?: Mode; space?: import('./spaceSpec').SpaceDraft }
+  | { type: 'imagine'; subject: string; kind: SubjectKind; mode?: Mode; space?: import('./spaceSpec').SpaceDraft; clause?: string }
   | { type: 'describe'; descriptors: string[] }
   | { type: 'refine'; adds?: string[]; removes?: string[]; lighting?: string; scale?: 'smaller' | 'larger' | 'intimate' | 'grand' }  // taste: "warmer" / "less gold" / "too busy"
   | { type: 'set-location'; location: string }

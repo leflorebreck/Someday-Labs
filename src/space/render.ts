@@ -18,7 +18,7 @@ import { POSE_LIFT } from '../motion/rocketPose';
 import { canMove } from '../core/manipulate';
 import { isRocketAssembly } from './strategy';
 import { buildScene, type SceneSpec, type Part, type MaterialSpec, type Ground } from './scene';
-import { roomWalkable, roomWalls, doorSpawn, centerSpawn, clampInside, aabbSegs, WALK_EYE } from './walk';
+import { roomWalkable, roomWalls, partitionSegs, slabEdgeSegs, openSlabEdges, floorAt, doorSpawn, centerSpawn, clampInside, aabbSegs, WALK_EYE } from './walk';
 import { bodyFrom, stepAvatar, type AvatarBody, type ColliderSeg } from '../core/avatar';
 
 type THREE = typeof import('three') & {
@@ -501,6 +501,86 @@ function buildGeneratedRoom(T: THREE, r: RoomSpec, scene: InstanceType<THREE['Sc
   add(W, 0.1, 0.02, 0, 0.05, -D / 2 + 0.011, baseMat, false);
   add(0.02, 0.1, D, -W / 2 + 0.011, 0.05, 0, baseMat, false);
   add(0.02, 0.1, D, W / 2 - 0.011, 0.05, 0, baseMat, false);
+
+  // ══ S4 — building interior: partitions, upper slabs, rails ═════
+  // partition walls — the shell's own door-gap segmentation on a
+  // thinner interior wall spanning only its storey's [y0, y1]
+  const pth = 0.09;
+  for (const p of r.partitions ?? []) {
+    const y0 = p.y0 ?? 0, y1 = p.y1 ?? H;
+    if (y1 - y0 < 0.3) continue;
+    const alongZ = p.axis === 'x';                 // wall line x=at → runs along z
+    const seg = (u0: number, u1: number, vy0: number, vy1: number, m = wallMat) => {
+      if (u1 - u0 < 0.01 || vy1 - vy0 < 0.01) return;
+      const cu = (u0 + u1) / 2, cy = (vy0 + vy1) / 2;
+      add(alongZ ? pth : u1 - u0, vy1 - vy0, alongZ ? u1 - u0 : pth, alongZ ? p.at : cu, cy, alongZ ? cu : p.at, m);
+    };
+    let u = p.from;
+    for (const o of [...p.openings].sort((a, b) => a.center - b.center)) {
+      const o0 = o.center - o.width / 2, o1 = o.center + o.width / 2;
+      seg(u, o0, y0, y1);
+      seg(o0, o1, y0 + o.height, y1);
+      // the leaf stands ajar — same honest read as the shell's doors
+      const leaf = new T.Mesh(new T.BoxGeometry(alongZ ? 0.04 : o.width - 0.06, o.height - 0.04, alongZ ? o.width - 0.06 : 0.04),
+        mat({ color: '#6b563d', roughness: 0.6, texture: 'wood' }));
+      leaf.geometry.translate(alongZ ? 0 : (o.width - 0.06) / 2, 0, alongZ ? (o.width - 0.06) / 2 : 0);
+      leaf.position.set(alongZ ? p.at : o0 + 0.02, y0 + o.height / 2 - 0.02, alongZ ? o0 + 0.02 : p.at);
+      leaf.rotation.y = 0.55; leaf.castShadow = true; scene.add(leaf);
+      u = Math.max(u, o1);
+    }
+    seg(u, p.to, y0, y1);
+  }
+  // upper slabs — a mezzanine shelf or a full storey deck
+  for (const f of r.floors ?? []) {
+    const slab = add(f.x1 - f.x0, 0.18, f.z1 - f.z0, (f.x0 + f.x1) / 2, f.y - 0.09, (f.z0 + f.z1) / 2, mat(r.floorMaterial, 2));
+    slab.castShadow = true;
+  }
+  // railings on exposed slab edges — the same edges walk.ts collides
+  for (const e of openSlabEdges(r)) {
+    const len = e.t - e.f, alongX = e.axis === 'z';   // edge fixed at z → runs along x
+    add(alongX ? len : 0.05, 0.06, alongX ? 0.05 : len,
+      alongX ? (e.f + e.t) / 2 : e.at, e.y + 0.98, alongX ? e.at : (e.f + e.t) / 2, trimMat, false);
+    const n = Math.max(1, Math.round(len / 0.9));
+    for (let i = 0; i <= n; i++) {
+      const u = e.f + (i / n) * len;
+      add(0.04, 0.95, 0.04, alongX ? u : e.at, e.y + 0.48, alongX ? e.at : u, trimMat, false);
+    }
+  }
+  // outdoor attachments — the patio's floor, floored but unwalled
+  for (const o of r.outdoorRects ?? []) {
+    const pad = add(o.x1 - o.x0, 0.09, o.z1 - o.z0, (o.x0 + o.x1) / 2, -0.02, (o.z0 + o.z1) / 2,
+      mat({ color: '#8d8478', roughness: 0.9, texture: 'grain' }));
+    pad.castShadow = false;
+  }
+  // exterior massing — a pitched roof reads alpine/residential; the
+  // interior flat ceiling stays, the ridge shows from outside. The
+  // aerial dollhouse (openCeiling) lifts the roof with the ceiling —
+  // that shot's whole job is exposing the plan.
+  if (r.roof === 'pitched' && !r.openCeiling) {
+    const ridgeX = W >= D;                            // ridge runs the long axis
+    const rise = Math.min(2.6, (ridgeX ? D : W) * 0.38);
+    const half = (ridgeX ? D : W) / 2 + th;           // half-span out over the eaves
+    const slope = Math.hypot(half, rise);
+    const ang = Math.atan2(rise, half);
+    const roofMat = mat({ color: '#4a4038', roughness: 0.85, texture: 'wood' });
+    for (const s of [-1, 1]) {
+      const pan = new T.Mesh(new T.BoxGeometry(ridgeX ? W + 2 * th : slope, 0.12, ridgeX ? slope : D + 2 * th), roofMat);
+      if (ridgeX) { pan.position.set(0, H + rise / 2, s * half / 2); pan.rotation.x = s * ang; }
+      else { pan.position.set(s * half / 2, H + rise / 2, 0); pan.rotation.z = -s * ang; }
+      pan.castShadow = pan.receiveShadow = true; scene.add(pan);
+    }
+    // gable ends — triangles closing the ridge's two ends
+    const span = (ridgeX ? D : W) + 2 * th;
+    const tri = new T.Shape();
+    tri.moveTo(-span / 2, 0); tri.lineTo(span / 2, 0); tri.lineTo(0, rise); tri.closePath();
+    const gGeo = new T.ExtrudeGeometry(tri, { depth: th, bevelEnabled: false });
+    for (const s of [-1, 1]) {
+      const g = new T.Mesh(gGeo, wallMat);
+      if (ridgeX) { g.rotation.y = Math.PI / 2; g.position.set(s * W / 2 - th / 2, H, 0); }
+      else g.position.set(0, H, s * D / 2 - th / 2);
+      g.castShadow = true; scene.add(g);
+    }
+  }
 }
 
 // grounding/context — the environment around the subject
@@ -1657,6 +1737,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       const r = spec.room;
       if (!r) return segs;
       for (const g of groups.values()) {
+        if (g.name === 'stair') continue;   // a ramp underfoot, not a box in the way
         const b = new T.Box3().setFromObject(g);
         if (b.isEmpty()) continue;
         const cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2;
@@ -1666,7 +1747,9 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       }
       return segs;
     };
-    const walkColliders = (): ColliderSeg[] => (spec.room ? [...roomWalls(spec.room), ...walkObstacles()] : []);
+    const walkColliders = (): ColliderSeg[] => (spec.room
+      ? [...roomWalls(spec.room), ...partitionSegs(spec.room), ...slabEdgeSegs(spec.room), ...walkObstacles()]
+      : []);
     const endWalk = () => {
       const wk = walk;
       if (!wk) return;
@@ -1852,7 +1935,8 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         walk.body = stepAvatar(walk.body, {
           forward, strafe: axis(['a', 'arrowleft'], ['d', 'arrowright']),
           up: k.has(' ') ? 1 : 0, sprint: k.has('shift'), yaw: walk.look.yaw,
-        }, dt, () => 0, { gravity: 9.81 }, -Infinity, walk.walls);
+        }, dt, (gx, gz) => spec.room ? floorAt(spec.room, gx, gz, walk!.body.position[1]) : 0,
+          { gravity: 9.81 }, -Infinity, walk.walls);
         cam.position.set(walk.body.position[0], walk.body.position[1] + WALK_EYE, walk.body.position[2]);
         const cp = Math.cos(walk.look.pitch);
         cam.lookAt(cam.position.x - Math.sin(walk.look.yaw) * cp,

@@ -17,6 +17,8 @@ import { isMetric } from './formLayout';
 import { spaceDraftFromText, spaceEditsFromText, surfacesFromText, SURFACE_WORD_RE, type SpaceDraft } from './spaceSpec';
 import { garmentDraftFromText, garmentEditsFromText, GARMENT_TAIL } from './garmentSpec';
 import { worldSpecFromText } from './worldmodel';
+import { playFromText, actionOnlyFromText, describeBehavior } from './play';
+import { worldVariantFromText } from './variant';
 
 const PERSPECTIVES: Record<string, Perspective> = {
   observer: 'observer', owner: 'owner', founder: 'owner',
@@ -326,6 +328,15 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   if (/\b(?:delete|drop|discard|remove)\s+(?:this|the|that)\s+(?:direction|branch|version|alternate)\b/.test(t)) {
     intents.push({ type: 'delete-branch' });
     return 'direction removed';
+  }
+  // ── Phase 9 — alternative versions of a GENERATED world fork a
+  // canonical branch with only the stated field changed ("a version
+  // where it's winter", "another version with no village"). Runs
+  // ahead of the generic alternates rule — a world-variant is one. ──
+  if (w?.generation?.spec
+    && /\b(?:another|other|different|new|second|alternate|alternative|parallel)\s+(?:version|variant|take|reading|iteration|world)s?\b|\bversion\s+(?:where|with|of|in)\b|\b(?:a|an)\s+version\b/.test(t)) {
+    const v = worldVariantFromText(t, w.generation.spec);
+    if (v) { intents.push({ type: 'world-variant', intents: v.intents, label: v.label }); return v.label; }
   }
   if (/\b(another version|other version|different version|try again|reimagine|something else|another possible|directions?|options|alternatives|other (?:building|one|design|concept|idea)|variation|architectures?|approaches?|configurations?)\b|\bbranch (?:from here|off|this)\b/.test(t)) {
     // a plural request with no number wants the full spread — four
@@ -1311,6 +1322,87 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
         spaceClaimed = true;
       }
     }
+  }
+
+  // ── Phase 9 — play behavior ─────────────────────────────
+  // Sentence-authored rules ("when you touch the door it opens")
+  // land as typed Behavior records on world.play. A clause already
+  // claimed as a creation ask stays creation — rules stand down.
+  if (!spaceClaimed && !garmentClaimed) {
+    const play = playFromText(t);
+    if (play) {
+      intents.push(play.scene
+        ? { type: 'play-add', behavior: play.behavior, variables: play.variables, scene: play.scene }
+        : { type: 'play-add', behavior: play.behavior, variables: play.variables });
+      // a noun the sentence itself declares ("a coin that…") lands
+      // as a real entity so the trigger has something to bind to
+      if (play.declares && play.declares.name !== 'timer') {
+        const exists = w?.objects.some((o) => o.name.toLowerCase() === play.declares!.name.toLowerCase())
+          || play.declares.name.toLowerCase() === w?.subject?.toLowerCase();
+        if (!exists) intents.push({ type: 'add-object', object: { kind: 'object', name: play.declares.name, descriptors: play.declares.descriptors } });
+      }
+      return play.scene ? `a scene called ${play.scene}` : describeBehavior(play.behavior as import('./play').Behavior);
+    }
+    // a trailing action-only clause ("it opens") merges into the
+    // pending rule its trigger clause just authored
+    const pending = [...intents].reverse().find((i): i is Extract<Intent, { type: 'play-add' }> => i.type === 'play-add' && i.behavior.actions.length === 0);
+    const act = pending && actionOnlyFromText(t, pending.behavior.trigger.target);
+    if (act && pending) {
+      pending.behavior.actions.push(act.action);
+      (pending.variables ??= []).push(...act.variables);
+      return describeBehavior(pending.behavior as import('./play').Behavior);
+    }
+    // rule housekeeping — remove / inspect / declare a variable
+    const ruleRm = match(t, /\b(?:remove|delete|forget|drop|clear|get rid of)\s+(?:the\s+|that\s+|this\s+)?(?:rule|behavior|behaviour|trigger)s?\s*(?:about|for|on|that|where|of|with)?\s*(.*)/);
+    if (ruleRm) {
+      intents.push({ type: 'play-remove', match: ruleRm[1].trim() || undefined });
+      return 'rule removed';
+    }
+    if (/\b(?:what|which|list|show|tell)(?:\s+me)?\s+(?:are\s+)?(?:all\s+)?(?:the\s+)?(?:rules?|behaviors?|behaviours?|play\s+rules?|game\s+rules?|triggers?)\b/.test(t)
+      || /^(?:list|show|read)\s+(?:me\s+)?(?:the\s+)?rules?\b/.test(t)) {
+      intents.push({ type: 'play-list' });
+      return 'the rules';
+    }
+    const varM = w?.play ? match(t, /\b(?:the\s+)?(\w[\w -]{0,24}?)\s+(?:starts? at|begins? at|is set to)\s+(-?\d+(?:\.\d+)?|\w+)\s*$/) : null;
+    if (varM) {
+      const n = varM[2];
+      const value = /^\d/.test(n) ? parseFloat(n) : /^(true|on|yes)$/.test(n) ? true : /^(false|off|no)$/.test(n) ? false : n;
+      intents.push({ type: 'play-var', variable: { name: varM[1].trim(), kind: typeof value === 'boolean' ? 'flag' : 'number', initial: value, source: 'stated' } });
+      return `${varM[1].trim()} starts at ${n}`;
+    }
+  }
+
+  // ── Phase 9 — cross-domain enrichment (Scenario 5) ──────
+  // A stated hospitality program gets its implied rooms (a hotel
+  // is lobby + restaurant + guest rooms, not one empty shell),
+  // stated furniture materializes as placement-bound entities,
+  // and a stated identity lands in the design language.
+  const spaceIntent = intents.find((i): i is Extract<Intent, { type: 'imagine' }> => i.type === 'imagine' && !!(i as { space?: unknown }).space);
+  const sd = spaceIntent?.space;
+  if (sd?.scope === 'building' && /\b(?:hotel|inn|resort|motel|lodge)\b/.test(`${sd.building ?? ''} ${sd.label}`)) {
+    const named = `${sd.roomLabel ?? ''} ${(sd.extraRooms ?? []).join(' ')}`;
+    if (!/\b(?:lobby|foyer|reception)\b/.test(named)) sd.extraRooms = [...(sd.extraRooms ?? []), 'lobby'];
+    if (!sd.counts?.room && !sd.counts?.bedroom) sd.counts = { ...sd.counts, room: 4 };
+  }
+  if (/\b(?:custom|bespoke|handmade|built-?in)\s+furnitur\w*\b|\bcustom\s+(?:tables?|chairs?|sofas?|beds?|desks?|shelv(?:es|ing)|banquettes?|stools?)\b/.test(t)
+    && (sd || w?.space?.shell)) {
+    const canon: Record<string, string> = { table: 'table', tables: 'table', chair: 'chair', chairs: 'chair', sofa: 'sofa', sofas: 'sofa', bed: 'bed', beds: 'bed', desk: 'desk', desks: 'desk', shelves: 'shelf', shelving: 'shelf', banquettes: 'banquette', banquette: 'banquette', stools: 'stool', stool: 'stool' };
+    const pieces = t.match(/custom\s+(tables?|chairs?|sofas?|beds?|desks?|shelv(?:es|ing)|banquettes?|stools?)/g)
+      ?.map((p) => canon[p.replace(/^custom\s+/, '')])
+      .filter((x): x is string => !!x)
+      ?? ['table', 'chair', 'sofa'];
+    for (const name of [...new Set(pieces)]) {
+      if (!w?.objects.some((o) => o.name === name && o.descriptors.includes('custom'))) {
+        intents.push({ type: 'add-object', object: { kind: 'object', name, descriptors: ['custom'] } });
+      }
+    }
+    caption ??= 'custom furniture';
+  }
+  if ((sd || w?.space?.shell)
+    && /\b(?:distinctive|signature|iconic|memorable|recognizable)\s+(?:architectural\s+)?(?:identity|style|character|look|design|facade|façade|silhouette|architecture)\b|\barchitectural identity\b/.test(t)) {
+    intents.push({ type: 'restyle', style: 'distinctive', language: true });
+    intents.push({ type: 'describe', descriptors: ['distinctive'] });
+    caption ??= 'a distinctive identity';
   }
 
   // ── future / scenario ───────────────────────────────────

@@ -30,7 +30,7 @@ export function operationOf(i: Intent): OperationKind {
     case 'sculpt-terrain': case 'scatter-brush': case 'regen-region':
     case 'water-edit': case 'name-region': case 'set-spawn':
     case 'business-model': case 'biz-tier-add': case 'biz-cost-add':
-    case 'garment':
+    case 'garment': case 'play-add':
       return 'create';
     // modify — attributes of existing matter
     case 'modify-entity': case 'set-atmosphere': case 'set-avatar':
@@ -42,16 +42,17 @@ export function operationOf(i: Intent): OperationKind {
     case 'restyle': case 'narrate': case 'describe': case 'decide': case 'clarify':
     case 'refine': case 'spec-update': case 'run-action': case 'dimension-metric':
     case 'position-metric': case 'remove-delta': case 'space-edit':
-    case 'garment-edit':
+    case 'garment-edit': case 'play-var':
       return 'modify';
     // inspect — looking, never changing
-    case 'focus': case 'zoom': case 'develop-query':
+    case 'focus': case 'zoom': case 'develop-query': case 'play-list':
       return 'inspect';
     case 'explain': return 'explain';
     case 'compare': return 'compare';
     case 'duplicate-entity': return 'duplicate';
     // delete
     case 'remove-object': case 'delete-branch': case 'clear': case 'biz-tier-remove':
+    case 'play-remove':
       return 'delete';
     // move — position / attachment, size untouched
     case 'move-entity': case 'move-object': case 'rotate-entity': case 'set-motion':
@@ -69,6 +70,7 @@ export function operationOf(i: Intent): OperationKind {
     // branch — timeline forks and navigation
     case 'alternate': case 'choose': case 'combine': case 'scenario':
     case 'rename-branch': case 'undo': case 'redo': case 'rewind': case 'world-restore':
+    case 'world-variant':
       return 'branch';
     // simulate — every sim op + rehearsal
     case 'sim-run': case 'sim-solve': case 'sim-analyze': case 'sim-optimize':

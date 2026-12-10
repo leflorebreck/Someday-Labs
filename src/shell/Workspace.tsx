@@ -24,6 +24,8 @@ import { WorldBar } from './WorldBar';
 import { presetById } from '../world/presets';
 import { defaultSpec } from '../core/worldmodel';
 import { interpretWorldCommand } from '../core/commands';
+import { ENTER_WORLD_RE, LEAVE_WORLD_RE, ENTER_ROOM_RE, ENTER_ROOM_BLOCK_RE } from './enterPhrases';
+import { spaceDraftFromText } from '../core/spaceSpec';
 import { settlementSites } from '../world/settlements';
 import { naturalHeight } from '../world/terrain';
 import { challengeVerdict } from '../core/challenge';
@@ -503,8 +505,8 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     // while it's the visible content; a built room owns the canvas
     if (before?.generation && !before?.space?.shell) {
       // Be/Build are view transitions, not state — handled here, honestly
-      if (/^(enter|walk into|step into|go inside|be in|let me in)\b/i.test(text.trim())) { enterWorld(); sayResult('inside the world', false, 3000); return; }
-      if (/^(leave|exit|back to build|fly out|step out)\b/i.test(text.trim())) { leaveWorld(); sayResult('back to build', false, 3000); return; }
+      if (ENTER_WORLD_RE.test(text.trim())) { enterWorld(); sayResult('inside the world', false, 3000); return; }
+      if (LEAVE_WORLD_RE.test(text.trim())) { leaveWorld(); sayResult('back to build', false, 3000); return; }
       // M10 — "launch it" runs the recorded solver on the placed
       // assembly and plays the run back in-world (the pose lifts the
       // group by real meters); same path Dock's Launch uses
@@ -537,7 +539,17 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       const at = beRef.current
         ? (worldView()?.lookTarget() ?? (() => { const a = worldView()?.avatar(); return a ? [a.position[0], a.position[2]] as [number, number] : null; })())
         : lastHit.current;
-      const wc = interpretWorldCommand(text, before, at ?? undefined);
+      // Phase 9 — two asks route around the world-command lane:
+      //  · a version ask ("a version where it's winter") is a BRANCH
+      //    — the interpreter's world-variant intent forks history
+      //  · a design ask ("design a mountain hotel …") re-imagines the
+      //    subject — the space lane, not a terrain/water op
+      const t0 = text.trim();
+      const versionAsk = /\b(?:another|other|different|new|second|alternate|alternative|parallel)\s+(?:version|variant|take|reading|iteration|world)s?\b|\bversion\s+(?:where|with|of|in)\b|\b(?:a|an)\s+version\b/i.test(t0);
+      const draft = versionAsk ? null : spaceDraftFromText(t0, { hasSubject: true });
+      const designAsk = !!draft && (draft.scope === 'building' || !!draft.building)
+        && !/\b(?:here|there|near|next to|beside|on the|at the)\b/i.test(t0);
+      const wc = (versionAsk || designAsk) ? null : interpretWorldCommand(text, before, at ?? undefined);
       if (wc) {
         if (wc.needsPoint || !wc.ops.length) { toast(wc.caption, { tone: 'warn' }); return; }
         const r = bus.apply(wc.ops, wc.caption);
@@ -552,8 +564,8 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         if (/^(?:leave|exit|step out|back outside|back to orbit|come out)\b/i.test(text.trim())) {
           leaveRoom(); sayResult('back to the orbit view', false, 3000); return;
         }
-      } else if (/\b(?:walk\s+through|walk\s+(?:around\s+)?inside|walkthrough|step\s+inside|step\s+into|go\s+inside|be\s+inside|enter\s+(?:the\s+)?room)\b/i.test(text.trim())
-        && !/\b(?:door|window|opening|wall|edit|moved?|add|resize|widen|narrow|rehearse)\b/i.test(text)) {
+      } else if (ENTER_ROOM_RE.test(text.trim())
+        && !ENTER_ROOM_BLOCK_RE.test(text)) {
         enterRoom();
         sayResult('inside — WASD walks · drag to look · Esc steps out', false, 4200);
         return;

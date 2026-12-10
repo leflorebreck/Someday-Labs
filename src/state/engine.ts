@@ -36,6 +36,8 @@ import { nextOpsFor, assumedForWorld } from '../core/nextops';
 import { applyWithReport, operationOf, operationOfBatch, type OperationKind, type RecordedOperation } from '../core/operations';
 import { reinterpretDNA } from '../core/dna';
 import { redirectSpace, SPACE_DIRECTION_NAMES, spaceDraftFromText } from '../core/spaceSpec';
+import { applyWorldVariant } from '../core/variant';
+import { describeBehavior } from '../core/play';
 import * as Ideas from './ideas';
 import { buildScene } from '../space/scene';
 import * as H from '../core/history';
@@ -168,7 +170,7 @@ export interface TraceEntry { t: number; kind: string; detail: string }
 type Listener = (s: Snapshot) => void;
 
 const WORLD = (w: WorldState) => JSON.stringify(w);
-const CONTROL = new Set(['rewind', 'alternate', 'save', 'load', 'clear', 'undo', 'redo', 'explain', 'clarify', 'choose', 'combine', 'compare', 'develop-query', 'run-action', 'decide', 'rename-branch', 'delete-branch', 'reinterpret']);
+const CONTROL = new Set(['rewind', 'alternate', 'save', 'load', 'clear', 'undo', 'redo', 'explain', 'clarify', 'choose', 'combine', 'compare', 'develop-query', 'run-action', 'decide', 'rename-branch', 'delete-branch', 'reinterpret', 'play-list', 'world-variant']);
 
 const FAILURE_TEXT: Record<string, string> = {
   provider_unauthorized: 'The image service denied the request — no authorized model is connected.',
@@ -1518,6 +1520,34 @@ export class ImagineEngine {
         this.flashHint(names.length > 1 ? `${names.join(' · ')}` : 'another version');
         break;
       }
+      case 'world-variant': {
+        // a version of the generated world — a canonical branch where
+        // only the stated field moved (Phase 9). Forks like
+        // 'alternate' but applies the variant's own intents instead of
+        // a direction lens; the original branch is untouched.
+        this.flushCommit(utterance);
+        let base = H.head(this.history);
+        if (!base && this.working.subject) {
+          if (this.commitTimer) { clearTimeout(this.commitTimer); this.commitTimer = null; }
+          base = H.commit(this.history, this.working, utterance || 'concept', this.pendingLabel ?? undefined);
+        }
+        if (!base || !this.working.generation?.spec) { this.flashHint('a version of what? imagine a world first'); break; }
+        const branchId = H.fork(this.history);
+        const variant = applyWorldVariant(this.working, i.intents, i.label);
+        const node = H.commit(this.history, variant, utterance, i.label,
+          { branch: branchId, forkFromId: base.id, operation: { kind: 'world-variant', revision: variant.stateVersion ?? 0, source: 'sentence' } });
+        this.undoStack.push(this.working);
+        if (this.undoStack.length > 50) this.undoStack.shift();
+        this.redoStack = [];
+        this.working = variant;
+        this.pendingOperation = undefined;
+        this.caption = i.label;
+        this.render(variant, node.id);
+        H.persist(this.history);
+        this.flashHint(i.label, 5000);
+        this.notify();
+        break;
+      }
       case 'choose': {
         const pool = this.alternates ?? [...H.branches(this.history).values()].map((b) => b[b.length - 1]);
         const target = pool[i.index];
@@ -1589,6 +1619,13 @@ export class ImagineEngine {
       case 'clarify':
         this.flashHint(i.question, 4000);
         break;
+      case 'play-list': {
+        const rules = this.working.play?.behaviors ?? [];
+        this.flashHint(rules.length
+          ? rules.map((b) => describeBehavior(b)).join(' · ')
+          : 'no rules yet — say "when you touch the door it opens"', 8000);
+        break;
+      }
       case 'develop-query': {
         const dev = this.working.development ?? analyzeDevelopment(this.working, i.focus);
         const act = (id?: string) => dev.actions.find((a) => a.id === id);

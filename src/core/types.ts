@@ -451,6 +451,12 @@ export interface ImaginationState {
   /** a garment spec — fabric, fit, silhouette, all with provenance
       (Phase 8). Canonical and hashed; absent on non-garment ideas. */
   garment?: import('./garmentSpec').GarmentSpec;
+  /** typed play behavior — triggers/conditions/actions + declared
+      variables, authored in sentences (Phase 9, someday.md §8).
+      Canonical + hashed + branch-preserved: the rules are part of
+      the design. PLAYING mutates only a separate vars object —
+      never this state. */
+  play?: import('./play').PlaySpec;
 }
 
 /** @deprecated canonical name is ImaginationState */
@@ -548,6 +554,13 @@ export type Intent =
   | { type: 'biz-cost-add'; name: string; amount?: number }                    // "add a delivery cost of $800" — a new fixed line
   | { type: 'explain'; about?: string }                   // "what is this" / "explain the assumptions"
   | { type: 'clarify'; question: string }                 // interpreter needs a choice
+  // ── play behavior (Phase 9) — sentence-authored rules land on
+  //    world.play; PLAY mutates variables only, never the design ──
+  | { type: 'play-add'; behavior: Omit<import('./play').Behavior, 'id'>; variables?: import('./play').PlayVariable[]; scene?: string }  // "when you touch the door it opens"
+  | { type: 'play-remove'; id?: string; match?: string }  // "forget the door rule" / "remove the rule about the coin"
+  | { type: 'play-var'; variable: import('./play').PlayVariable }  // "the score starts at 3" — declares a variable's initial
+  | { type: 'play-list' }                                 // "what are the rules" — inspect, never mutates
+  | { type: 'world-variant'; intents: Intent[]; label: string }    // "a version where it's winter" — fork a branch with only the stated field changed
   // ── world-engine ops (§3.4) — validated operations writing the
   //    world's generation/delta/law sections. Geometry derives from
   //    these; they are the delta log. ──

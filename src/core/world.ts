@@ -4,6 +4,7 @@
 // ─────────────────────────────────────────────────────────────
 
 import type { WorldState, WorldObject, Intent, Character, Entity, Simulation } from './types';
+import { PLAY_LIMITS } from './play';
 import { analyzeDevelopment } from '../develop/analyze';
 import { parseAssumption, runScenario, solveFor, optimizeFor, activeModelId, autoRerunParams, applyParamOverride, persistedParamSpecs, effectiveParams } from '../sim/run';
 import { nextTierFor, resolveTierIndex } from '../sim/business';
@@ -432,6 +433,55 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         b.costs.push({ id, name: i.name, amount: i.amount ?? 500, kind: 'fixed', source: i.amount !== undefined ? 'stated' : 'assumed' });
         rerunRocket.push(`new cost — ${i.name}${i.amount !== undefined ? ` $${i.amount}` : ''}`);
         w.narrative.events.push(`cost line added — ${i.name}${i.amount !== undefined ? ` at $${i.amount}` : ''}`);
+        break;
+      }
+      // ── play behavior (Phase 9) — sentence-authored rules land on
+      //    w.play: canonical, hashed, branch-preserved. Variables are
+      //    the design's declared inputs; playing mutates a separate
+      //    vars object and never reaches this state.
+      case 'play-add': {
+        const play = (w.play ??= { seq: 0, variables: [], behaviors: [], scenes: [] });
+        let rejected = false;
+        if (i.scene) {
+          if (play.scenes.length >= PLAY_LIMITS.scenes) { w.narrative.events.push('twelve scenes is the limit'); rejected = true; }
+          else if (!play.scenes.some((s) => s.name === i.scene)) play.scenes.push({ id: `scene-${play.scenes.length + 1}`, name: i.scene });
+        }
+        for (const v of i.variables ?? []) {
+          const ex = play.variables.find((x) => x.name === v.name);
+          if (ex) { if (v.source === 'stated' || ex.source !== 'stated') Object.assign(ex, v); }
+          else if (play.variables.length < PLAY_LIMITS.variables) play.variables.push(v);
+        }
+        if (i.behavior.actions.length || i.behavior.trigger.kind !== 'start' || !i.scene) {
+          if (play.behaviors.length >= PLAY_LIMITS.behaviors) { w.narrative.events.push('thirty-two rules is the limit'); rejected = true; }
+          else {
+            const b = { ...i.behavior, id: `b${++play.seq}` };
+            play.behaviors.push(b);
+            w.narrative.events.push(`rule — ${b.text}`);
+          }
+        }
+        if (rejected) break;
+        break;
+      }
+      case 'play-remove': {
+        const play = w.play;
+        if (!play?.behaviors.length) { w.narrative.events.push('no rules to remove'); break; }
+        const idx = i.id !== undefined ? play.behaviors.findIndex((b) => b.id === i.id)
+          : play.behaviors.findIndex((b) => {
+              const m = (i.match ?? '').toLowerCase();
+              return m && (b.text.toLowerCase().includes(m) || b.trigger.target?.toLowerCase().includes(m) || b.actions.some((a) => a.target?.toLowerCase().includes(m)));
+            });
+        if (idx < 0) { w.narrative.events.push(`no rule matches “${i.match ?? i.id}”`); break; }
+        const [gone] = play.behaviors.splice(idx, 1);
+        w.narrative.events.push(`rule removed — ${gone.text}`);
+        break;
+      }
+      case 'play-var': {
+        const play = (w.play ??= { seq: 0, variables: [], behaviors: [], scenes: [] });
+        const ex = play.variables.find((x) => x.name === i.variable.name);
+        if (ex) Object.assign(ex, i.variable);
+        else if (play.variables.length < PLAY_LIMITS.variables) play.variables.push(i.variable);
+        else { w.narrative.events.push('sixteen variables is the limit'); break; }
+        w.narrative.events.push(`variable — ${i.variable.name} starts at ${JSON.stringify(i.variable.initial)}`);
         break;
       }
       case 'describe':
@@ -1321,6 +1371,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
       case 'rewind': case 'alternate': case 'save': case 'load': case 'clear':
       case 'undo': case 'redo': case 'explain': case 'clarify':
       case 'choose': case 'combine': case 'compare': case 'develop-query':
+      case 'play-list': case 'world-variant':
         break;
     }
     if (canonicalJSON(w) !== before) w.stateVersion = (w.stateVersion ?? 0) + 1;

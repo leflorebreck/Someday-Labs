@@ -251,7 +251,7 @@ export function defaultSpec(setting: string): WorldSpec {
 // pipeline; "the world" as a referent is never a creation).
 
 const WORLD_ASK_VERB = /^(?:imagine|imagining|picture|show me|let'?s (?:do|make|build|imagine|design|go to|visit)|build|design|create|make|open|i want|i'?d like|i'?m (?:thinking of|imagining|picturing|dreaming of)|dreaming of|thinking (?:of|about)|how about|what about|invent|take me to|a |an )\b/;
-const WORLD_ANCHOR = /\b(?:planets?|islands?|archipelagos?|continents?|realms?|kingdoms?|empires?|wilderness|frontier|wastelands?|tundra|taiga|savannah?s?|jungles?|rainforests?|valleys?|canyons?|villages?|towns?|cities|hamlets?|colonies|outposts?|landscapes?|countryside|terrains?|biomes?|fjords?|highlands?|lowlands?|oceans?|seabed|seafloor)\b/i;
+const WORLD_ANCHOR = /\b(?:planets?|islands?|archipelagos?|continents?|realms?|kingdoms?|empires?|wilderness|frontier|wastelands?|tundra|taiga|savannah?s?|jungles?|rainforests?|forests?|woods|woodlands?|valleys?|canyons?|villages?|towns?|cit(?:y|ies)|hamlets?|colon(?:y|ies)|outposts?|landscapes?|countryside|terrains?|biomes?|fjords?|highlands?|lowlands?|oceans?|seabed|seafloor|oasis|oases)\b/i;
 // bare 'world' only counts when framed as a thing being made —
 // "a desert world", "another world", "a world of ice" — never
 // "of/in/the world" which names the existing one.
@@ -269,6 +269,9 @@ export function worldSpecFromText(text: string, opts: { hasSubject: boolean }): 
   const worldAnchor = CREATES_WORLD.test(t) && !REFERENT_WORLD.test(t);
   const otherAnchor = WORLD_ANCHOR.test(t);
   if (!underwater && !worldAnchor && !otherAnchor) return null;
+  // "a city in 2100" — an explicit year makes the anchor a
+  // time-scenario subject; set-era owns it, not the terrain lane.
+  if (/\b(?:in|into|around|circa|by|year)\s+(?:the\s+year\s+)?\d{3,4}\b|\b\d{3,4}\s*(?:ad|ce|bce?)\b/i.test(t)) return null;
 
   const spec = defaultSpec(
     text.trim().replace(WORLD_ASK_VERB, '').trim().replace(/^(?:a|an|the|some)\s+/i, '').replace(/[.?!]+$/, '').trim()
@@ -293,6 +296,7 @@ export function worldSpecFromText(text: string, opts: { hasSubject: boolean }): 
   if (/\b(?:tundra|taiga|frozen|siberia|subarctic|ice|icy)\b/.test(t)) biomes.add('tundra');
   if (/\b(?:swamp|marsh|wetlands?|bayou|bog|mangrove|delta)\b/.test(t)) biomes.add('wetland');
   if (/\b(?:forest|meadow|temperate|woodland|plains|valley|countryside|village|pastoral|verdant|green|farm)\b/.test(t)) biomes.add('temperate');
+  if (/\b(?:oasis|oases)\b/.test(t)) biomes.add('desert');
   if (biomes.size) spec.biomes = [...biomes];
 
   // water — ocean for sea/coast/islands/underwater; stated rivers+lakes
@@ -300,6 +304,7 @@ export function worldSpecFromText(text: string, opts: { hasSubject: boolean }): 
   if (underwater) spec.water.seaLevel = 60;                  // a submerged world — Be mode swims
   if (/\brivers?\b/.test(t)) spec.water.rivers = 3;
   if (/\blakes?\b/.test(t)) spec.water.lakes = Math.max(spec.water.lakes, 1);
+  if (/\b(?:oasis|oases)\b/.test(t)) spec.water.lakes = Math.max(spec.water.lakes, 1); // the spring
 
   // settlements — stated words → count/size; style keeps the word
   const style =
@@ -314,6 +319,11 @@ export function worldSpecFromText(text: string, opts: { hasSubject: boolean }): 
   if (/\bvillages?\b/.test(t)) spec.settlements.push({ count: 8, size: 'village', style });
   if (/\bhamlets?\b/.test(t)) spec.settlements.push({ count: 4, size: 'hamlet', style });
   if (!underwater && /\b(?:colony|outpost|settlement|base)\b/.test(t)) spec.settlements.push({ count: 1, size: 'hamlet', style });
+  // a lone stated structure lands as a one-building settlement — "a
+  // forest with a hidden tea house" puts the tea house IN the world;
+  // landmark-handled structures (lighthouse) stay landmarks.
+  const lone = t.match(/\b(?:with|in|on|by|near|beside|atop|overlooking)\s+(?:a|an|the|one)\s+(?:hidden |old |ancient |abandoned |little |small |new |stone |wooden |remote |secret |ruined )?((?:tea\s?house|treehouse|cabin|hut|lodge|temple|tower|mill|windmill|shack|cottage|monastery|observatory|castle|fort|shrine|chapel|barn|farmhouse|villa|mansion|hotel|inn|tavern|station|bunker|hangar|silo|pagoda|dojo|bathhouse|greenhouse|gatehouse|watchtower|hermitage|refuge|bothy|chalet|pavilion|gazebo|ruin)s?)\b/);
+  if (lone && !spec.settlements.length && !underwater) spec.settlements.push({ count: 1, size: 'hamlet', style: lone[1].replace(/s$/, '') });
   // undersea claims no settlement — sites refuse underwater honestly
   // rather than planting a dry building on the seafloor.
 

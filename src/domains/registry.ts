@@ -228,7 +228,7 @@ const SPECS: Record<DomainId, DomainSpec> = {
     materials: ['cotton', 'linen', 'silk', 'wool', 'leather', 'denim', 'lace'],
     constraints: ['sizing standard', 'washability', 'season'],
     representations: ['3d', 'parametric', 'image'],
-    simulations: ['generic'],
+    simulations: ['garment', 'generic'],
     evaluation: ['fit', 'comfort', 'aesthetic coherence'],
   },
   business_operations: {

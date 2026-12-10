@@ -13,6 +13,7 @@
 import type { WorldState, SimConstraint, SimOutcome, SimSensitivity, SimVariable, Simulation } from '../core/types';
 import { genericModelFor } from './generic';
 import { businessModel, COST_WORDS } from './business';
+import { garmentModel } from './garment';
 import { simulateLap, VEHICLE_WARNINGS } from './vehicle';
 import { simulateDrop } from './banana';
 import { simulateRocket, ROCKET_DEFAULTS } from './rocket';
@@ -70,6 +71,11 @@ export interface FeasModel {
       tiers and cost lines are variables; the count isn't fixed at
       authoring time, so the model grows the list from the world */
   extendVars?: (w: WorldState) => VarDef[];
+  /** extra world state the model consumes beyond params and part
+      transforms — the garment model reads the whole spec
+      (silhouette, weave, color, details), so a spec change that
+      touches no param still stales the run honestly */
+  depExtra?: (w: WorldState) => unknown;
   requirements: (w: WorldState) => ReqDef[];
   evaluate: (p: Params, missing?: Set<string>, w?: WorldState) => EvalResult;
   nextTest: (dominant: string | undefined, unmet: string[]) => string;
@@ -801,7 +807,7 @@ const mechanismModel: FeasModel = {
   nextTest: () => 'State the working load — motion is solved; whether the slider can push what it must is the next model.',
 };
 
-const MODELS: FeasModel[] = [businessModel, rocketModel, chairTipModel, marbleModel, towerModel, launcherModel, vehicleModel, bananaModel, mechanismModel, droneModel, vesselModel, hotelModel, restaurantModel, beverageModel];
+const MODELS: FeasModel[] = [businessModel, garmentModel, rocketModel, chairTipModel, marbleModel, towerModel, launcherModel, vehicleModel, bananaModel, mechanismModel, droneModel, vesselModel, hotelModel, restaurantModel, beverageModel];
 
 // capabilities — what kind of analysis each registered model
 // provides; providers register by capability (Master Directive §6)
@@ -820,6 +826,7 @@ export const SIM_CAPABILITIES: Record<string, string[]> = {
   restaurant: ['unit-economics'],
   beverage: ['unit-economics', 'volume-margin'],
   business: ['unit-economics', 'tiered-pricing', 'cost-structure'],
+  garment: ['drape-read', 'fit-estimate'],
 };
 
 // per-model limitations used when the model's evaluate() did not
@@ -833,6 +840,7 @@ const MODEL_LIMITS: Record<string, string[]> = {
   restaurant: ['unit economics only — demand, rent and staffing are coarse swings, not a forecast'],
   business: ['a ledger, not a forecast — demand, mix and seasonality are single numbers; staffing, waste, taxes and competition are outside the model'],
   beverage: ['volume and cost arithmetic only — formulation, shelf life and channel reality are outside'],
+  garment: ['illustrative drape only — weight, weave and cut are single numbers; hand, finish, lining and body shape are outside the read'],
 };
 
 // the canonical entities each model's geometry depends on — a run's
@@ -873,7 +881,8 @@ function partTransforms(w: WorldState, modelId: string): unknown[] {
 /** dependency signature over the exact inputs a run consumed:
     the resolved params + its model's entity transforms */
 function depSigOf(p: Params, w: WorldState, modelId: string): string {
-  return configHashOf({ p, e: partTransforms(w, modelId) });
+  const m = modelId === stagedRocketModel.id ? stagedRocketModel : MODELS.find((x) => x.id === modelId);
+  return configHashOf({ p, e: partTransforms(w, modelId), x: m?.depExtra?.(w) });
 }
 
 // the hierarchy: specialized model → generic relationship model →
@@ -897,11 +906,11 @@ export function isMotionModel(w: WorldState): boolean {
 }
 
 /** stated params are canonical overrides that rerun immediately —
-    every motion model plus the business ledger. A ledger edit with
-    no rerun would sit unmeasured, which is the thing the design
-    says never happens. */
+    every motion model plus the business ledger and the garment
+    spec. An edit with no rerun would sit unmeasured, which is the
+    thing the design says never happens. */
 export function autoRerunParams(w: WorldState): boolean {
-  return isMotionModel(w) || activeModelId(w) === 'business';
+  return isMotionModel(w) || activeModelId(w) === 'business' || activeModelId(w) === 'garment';
 }
 
 // ── persistent stated parameters — the experiment model ──────

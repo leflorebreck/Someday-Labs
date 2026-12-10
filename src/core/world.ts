@@ -24,6 +24,7 @@ import { canonicalJSON } from './hash';
 import { hashString } from './prng';
 import { migrateWorld } from './migrate';
 import { validateSpace, furnishingConceptFor, applySpaceEdit } from './spaceSpec';
+import { applyGarmentEdit, drapeOf } from './garmentSpec';
 import { resolveObject } from './references';
 import { isMetric, formTransforms, spatialProblems } from './formLayout';
 import { groundingProblem, groundedObjects, verifyGrounding } from './grounding';
@@ -220,6 +221,7 @@ const FACET: Record<string, string> = {
   'set-perspective': 'camera', rehearse: 'experience',
   'space-edit': 'space',
   'business-model': 'business', 'biz-tier-add': 'business', 'biz-tier-remove': 'business', 'biz-cost-add': 'business',
+  'garment': 'objects', 'garment-edit': 'objects',
 };
 
 // experiment records — bounded history; each new run carries its
@@ -307,7 +309,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
           // RC-6 — a generated world survives a subject swap: the
           // world-engine sections are the setting, not the subject
           const worldSections = { generation: w.generation, deltas: w.deltas, laws: w.laws, time: w.time, weather: w.weather, spawn: w.spawn, avatar: w.avatar, reality: w.reality, placements: w.placements, challenge: w.challenge };
-          Object.assign(w, emptyWorld(seed), { subjectId: undefined, entitySequence, participants, development: undefined, product: undefined, facet: undefined, direction: undefined, perspective: undefined, experience: undefined, grounding: undefined, space: undefined }, worldSections);
+          Object.assign(w, emptyWorld(seed), { subjectId: undefined, entitySequence, participants, development: undefined, product: undefined, facet: undefined, direction: undefined, perspective: undefined, experience: undefined, grounding: undefined, space: undefined, garment: undefined }, worldSections);
         }
         if (!w.subjectId || w.subject !== i.subject) w.subjectId = entityId(w, 'subject');
         w.subject = i.subject;
@@ -338,6 +340,29 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         if (!res.spec) { w.narrative.events.push(`spec edit rejected — ${res.error}`); break; }
         w.space = res.spec;
         w.narrative.events.push(res.note ?? 'room edited');
+        break;
+      }
+      case 'garment': {
+        // the garment lands whole (Phase 8): fabric + fit + silhouette
+        // with provenance. It renders as real geometry on the subject
+        // node — a structural object channel, like the rocket kit.
+        w.garment = i.spec;
+        w.subjectKind = 'object';
+        w.representation = 'object';
+        if (w.mode === 'open') w.mode = 'idea';
+        recordSim(w, runScenario(w, persistedParamSpecs(w), 'drape study — baseline'));
+        w.narrative.events.push(`garment — ${i.spec.fabric.name} ${i.spec.kind}${i.spec.color ? `, ${i.spec.color.name}` : ''} · ${drapeOf(i.spec).label}`);
+        break;
+      }
+      case 'garment-edit': {
+        // a typed edit on a live garment — lands on the spec or
+        // rejects with a reason; never half-applies
+        if (!w.garment) { w.narrative.events.push('garment edit — no garment on this world yet'); break; }
+        const res = applyGarmentEdit(w.garment, i.edit);
+        if (!res.spec) { w.narrative.events.push(`garment edit rejected — ${res.error}`); break; }
+        w.garment = res.spec;
+        rerunRocket.push(res.note ?? 'garment edit');
+        w.narrative.events.push(res.note ?? 'garment edited');
         break;
       }
       case 'business-model': {
@@ -1305,7 +1330,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
   // behind (e.g. a spec that preceded the subject it describes)
   // and rerun once so the consequence is immediately visible.
   const modelId = activeModelId(w);
-  if (modelId === 'rocket' || modelId === 'chair' || modelId === 'marble' || modelId === 'tower' || modelId === 'launcher' || modelId === 'vehicle' || modelId === 'banana' || modelId === 'mechanism' || modelId === 'business') {
+  if (modelId === 'rocket' || modelId === 'chair' || modelId === 'marble' || modelId === 'tower' || modelId === 'launcher' || modelId === 'vehicle' || modelId === 'banana' || modelId === 'mechanism' || modelId === 'business' || modelId === 'garment') {
     const specs = (w.simDraft ?? []).map((d) => parseAssumption(d.text ?? '')).filter((x): x is NonNullable<typeof x> => !!x);
     for (const s of specs) {
       const r = applyParamOverride(w, s);

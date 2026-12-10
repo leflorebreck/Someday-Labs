@@ -448,6 +448,9 @@ export interface ImaginationState {
       with provenance. Canonical and hashed: the financial design is
       part of the idea, preserved on branches and rewind. */
   business?: BusinessModel;
+  /** a garment spec — fabric, fit, silhouette, all with provenance
+      (Phase 8). Canonical and hashed; absent on non-garment ideas. */
+  garment?: import('./garmentSpec').GarmentSpec;
 }
 
 /** @deprecated canonical name is ImaginationState */
@@ -525,6 +528,8 @@ export type Intent =
   | { type: 'rename-branch'; name: string }               // "call this direction X"
   | { type: 'delete-branch' }                             // "drop this direction"
   | { type: 'space-edit'; edit: import('./spaceSpec').SpaceEdit }  // typed room ops (Phase 5): resize, openings, shell surfaces, ceiling
+  | { type: 'garment'; spec: import('./garmentSpec').GarmentSpec }   // a garment lands whole (Phase 8) — fabric/fit/silhouette with provenance
+  | { type: 'garment-edit'; edit: import('./garmentSpec').GarmentEdit }  // typed garment ops: length, sleeves, fit regions, fabric, color, silhouette
   | { type: 'materialize'; focus?: string }               // "make it real" / "start with the bottle"
   | { type: 'develop-query'; query: 'plan' | 'next' | 'blocked' | 'missing' | 'fastest' | 'cheapest'; focus?: string }
   | { type: 'run-action'; match: string }                 // "build the website" / "find a manufacturer"

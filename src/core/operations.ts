@@ -30,6 +30,7 @@ export function operationOf(i: Intent): OperationKind {
     case 'sculpt-terrain': case 'scatter-brush': case 'regen-region':
     case 'water-edit': case 'name-region': case 'set-spawn':
     case 'business-model': case 'biz-tier-add': case 'biz-cost-add':
+    case 'garment':
       return 'create';
     // modify — attributes of existing matter
     case 'modify-entity': case 'set-atmosphere': case 'set-avatar':
@@ -41,6 +42,7 @@ export function operationOf(i: Intent): OperationKind {
     case 'restyle': case 'narrate': case 'describe': case 'decide': case 'clarify':
     case 'refine': case 'spec-update': case 'run-action': case 'dimension-metric':
     case 'position-metric': case 'remove-delta': case 'space-edit':
+    case 'garment-edit':
       return 'modify';
     // inspect — looking, never changing
     case 'focus': case 'zoom': case 'develop-query':

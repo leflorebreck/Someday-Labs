@@ -1233,18 +1233,23 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   // lane). "a desert world", "an undersea habitat", "a mountain
   // village" go to the world engine; room-scale asks fall through to
   // the space draft below. The claim also keeps them off the generic
-  // subject path — a world IS the subject. One furnishing noun
-  // collides with geography: 'island' ("a chef's kitchen with an
-  // island" — the island is a counter, not a landmass). When island
-  // is the ONLY anchor and the clause parses as a room, the room
-  // wins; every other anchor keeps the world lane's priority.
+  // subject path — a world IS the subject. Furnishing nouns that
+  // collide with geography carve below ('island', 'city', 'town').
   const earlySpaceDraft = !spaceEditKinds.size && !spaceClaimed
     ? spaceDraftFromText(t, { hasSubject: ctx.hasSubject }) : null;
   const wSpec0 = !spaceEditKinds.size && !spaceClaimed
     ? worldSpecFromText(t, { hasSubject: ctx.hasSubject }) : null;
-  const islandOnly = !!wSpec0 && /\bislands?\b/.test(t)
-    && !worldSpecFromText(t.replace(/\bislands?\b/g, 'isle'), { hasSubject: ctx.hasSubject });
-  const wSpec = islandOnly && earlySpaceDraft ? null : wSpec0;
+  // soft anchors are geography words that also name furnishings or
+  // buildings — 'island' (a chef's kitchen island is a counter),
+  // 'city'/'town' (a city loft, a town house). When one is the ONLY
+  // anchor AND the clause parses as a real space (roomLabel or
+  // building), the room wins; every other anchor keeps the world
+  // lane's priority — "a future city", "a coastal town" are worlds.
+  const softOnly = !!wSpec0 && /\b(?:islands?|cit(?:y|ies)|towns?)\b/.test(t)
+    && !worldSpecFromText(
+      t.replace(/\bislands?\b/g, 'isle').replace(/\bcit(?:y|ies)\b/g, 'citystate').replace(/\btowns?\b/g, 'township'),
+      { hasSubject: ctx.hasSubject });
+  const wSpec = softOnly && earlySpaceDraft && (earlySpaceDraft.roomLabel || earlySpaceDraft.building) ? null : wSpec0;
   if (wSpec) {
     intents.push({ type: 'imagine', subject: wSpec.setting, kind: 'place' });
     intents.push({ type: 'world-generate', spec: wSpec, seed: ctx.world?.seed ?? 777021 });
@@ -1395,7 +1400,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   for (const [re, weather] of WEATHERS)
     if (re.test(t)) { intents.push({ type: 'set-weather', weather }); caption ??= weather; break; }
   const loc = extractLocation(t);
-  if (loc && /\b(in|at|near|coast|outside|downtown|to|from)\b/.test(t) && !left && !went) {
+  if (loc && !garmentEditKinds.size && /\b(in|at|near|coast|outside|downtown|to|from)\b/.test(t) && !left && !went) {
     // avoid capturing times/objects as locations — and a single-word
     // material or color ("the legs in walnut") is a finish, not a place
     const low = loc.toLowerCase();

@@ -50,6 +50,15 @@ const METRIC_LABELS: Record<string, { label: string; unit?: string; digits?: num
   breakEvenUnits: { label: 'break-even units', unit: '/mo', digits: 0 },
   unitsMonth: { label: 'units / month', digits: 0 },
   tiers: { label: 'pricing tiers', digits: 0 },
+  // garment drape study — the illustrative read's measured outputs
+  drapeIndex: { label: 'drape index', unit: '0–1', digits: 2 },
+  massG: { label: 'cloth mass', unit: 'g', digits: 0 },
+  easeWaist: { label: 'ease at waist', unit: 'cm', digits: 0 },
+  hemCm: { label: 'hem sweep', unit: 'cm', digits: 0 },
+  lengthCm: { label: 'overall length', unit: 'cm', digits: 0 },
+  sleeveCm: { label: 'sleeve length', unit: 'cm', digits: 0 },
+  gsm: { label: 'fabric weight', unit: 'gsm', digits: 0 },
+  stretchPct: { label: 'fabric stretch', unit: '%', digits: 0 },
 };
 
 const humanize = (key: string) => key.replace(/([a-z])([A-Z])/g, '$1 $2').replace(/[_-]+/g, ' ').toLowerCase();

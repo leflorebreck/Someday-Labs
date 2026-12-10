@@ -226,7 +226,15 @@ export function doorSpawn(room: RoomSpec): WalkSpawn | null {
   const stand = th + WALK_RADIUS + 0.35;   // past the wall line and the ajar leaf's swing edge
   const x = ox + wl.dir[0] * door.center + inward[0] * stand;
   const z = oz + wl.dir[1] * door.center + inward[1] * stand;
-  return { position: [x, 0, z], heading: Math.atan2(-inward[0], -inward[1]) };
+  // face the heart of the room the door opens into — a door on a
+  // corridor or a shallow lobby reads down the plan, not into the
+  // near wall straight ahead
+  const rr = room.rooms?.find((r) => r.level === 0 && !r.outdoor
+    && x >= r.rect.x0 - 0.45 && x <= r.rect.x1 + 0.45
+    && z >= r.rect.z0 - 0.45 && z <= r.rect.z1 + 0.45);
+  const tx = rr ? (rr.rect.x0 + rr.rect.x1) / 2 - x : inward[0];
+  const tz = rr ? (rr.rect.z0 + rr.rect.z1) / 2 - z : inward[1];
+  return { position: [x, 0, z], heading: Math.atan2(-tx, -tz) };
 }
 
 /** a room with no door still opens — the entrance stands at the

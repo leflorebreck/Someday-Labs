@@ -846,7 +846,9 @@ function applyLights(T: THREE, spec: SceneSpec, scene: InstanceType<THREE['Scene
       h.name = name; scene.add(h);
     } else if (l.kind === 'point') {
       const p = new T.PointLight(new T.Color(l.color), l.intensity * 6, 14, 1.6);
-      if (l.position) p.position.set(...l.position); p.castShadow = false; p.name = name; scene.add(p);
+      if (l.position) p.position.set(...l.position); p.castShadow = false; p.name = name;
+      if (l.fixture) p.userData.fixture = true;
+      scene.add(p);
     } else {
       const d = new T.DirectionalLight(new T.Color(l.color), l.intensity);
       if (l.position) d.position.set(...l.position);
@@ -933,7 +935,7 @@ export async function nodeGroup(T: THREE, n: SceneSpec['nodes'][number], spec: S
   }
   if (/pendant|lamp|sconce|chandelier/.test(n.name)) {
     const pl = new T.PointLight(new T.Color('#ffbe78'), 5, 5.5, 1.8);
-    pl.position.set(0, 0.05, 0); group.add(pl);
+    pl.position.set(0, 0.05, 0); pl.userData.fixture = true; group.add(pl);
   }
   group.position.set(...n.position);
   group.rotation.y = n.rotationY;
@@ -1180,6 +1182,23 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     let groups = await buildNodes(T, spec, scene);
     buildGround(T, spec.ground, spec, scene);
     applyLights(T, spec, scene);
+    // fixture pool — a furnished building can carry dozens of point
+    // lights (sconces + pendants per room), and every forward light
+    // costs every fragment. Keep the nearest few to the live camera
+    // lit each frame so a walkthrough stays fluid; the glow visuals
+    // are emissive and survive the rest going dark.
+    const MAX_FIXTURE = 8;
+    const _tmpV = new T.Vector3();
+    let fixtureLights: InstanceType<THREE['Light']>[] = [];
+    const collectFixtures = (root: InstanceType<THREE['Scene']>) => {
+      fixtureLights = [];
+      root.traverse((o) => {
+        const l = o as InstanceType<THREE['Light']>;
+        if (l.isLight && l.userData.fixture) fixtureLights.push(l);
+      });
+      for (const l of fixtureLights) l.visible = true;
+    };
+    collectFixtures(scene);
 
     // ── derived pose — trajectory playback lifts, separates, and
     // lights engines without rebuilding the scene. Reads the shared
@@ -1996,6 +2015,14 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
           cam.position.y + Math.sin(walk.look.pitch),
           cam.position.z - Math.cos(walk.look.yaw) * cp);
       } else controls.update();
+      if (fixtureLights.length > MAX_FIXTURE) {
+        const scored = fixtureLights.map((l) => {
+          const p = l.getWorldPosition(_tmpV);
+          const dx = p.x - cam.position.x, dy = p.y - cam.position.y, dz = p.z - cam.position.z;
+          return { l, d2: dx * dx + dy * dy + dz * dz };
+        }).sort((a, b) => a.d2 - b.d2);
+        for (let i = 0; i < scored.length; i++) scored[i].l.visible = i < MAX_FIXTURE;
+      }
       if (!tracingPhoto) composer.render();
       aoFrames++; aoClock += now - prevT; prevT = now;
       if (aoFrames >= 120) {
@@ -2085,6 +2112,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         }
         buildGround(T, nextSpec.ground, nextSpec, s2);
         applyLights(T, nextSpec, s2);
+        collectFixtures(s2);
         s2.traverse((o) => {
           const li = o as InstanceType<THREE['Light']>;
           if (!li.isLight || !li.name || !li.name.startsWith('lt:')) return;

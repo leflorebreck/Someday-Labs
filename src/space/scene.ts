@@ -82,6 +82,7 @@ export interface LightSpec {
   color: string;
   intensity: number;
   position?: [number, number, number];   // ambient/hemisphere don't need one
+  fixture?: boolean;                     // per-fixture pool light — distance-budgeted by the view
 }
 
 export type Ground = 'studio' | 'wood' | 'marble' | 'shelf' | 'counter' | 'street' | 'room' | 'pad' | 'void' | 'desert' | 'ocean' | 'meadow' | 'lab';

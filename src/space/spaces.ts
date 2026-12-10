@@ -623,6 +623,7 @@ function spaceLights(spec: SpaceSpec, w: WorldState, words: string[]): { lights:
       color: f.color ?? kelvinHex(Math.min(k, f.k ?? 3000)),
       intensity: f.i * fixtureGain * (0.8 + dna.contrast * 0.4),
       position: [x, y + f.dy, z],
+      fixture: true,
     });
   }
 

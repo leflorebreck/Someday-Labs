@@ -213,7 +213,8 @@ const COLORS = new Set([
 export { COLORS };
 
 // which world facet each intent touches — for "don't change the furniture"
-const FACET: Record<string, string> = {
+// (exported: collab locks claim facets by this same map)
+export const FACET: Record<string, string> = {
   'add-object': 'objects', 'remove-object': 'objects', 'move-object': 'objects', 'move-entity': 'objects', 'resize-entity': 'objects', 'rotate-entity': 'objects', 'duplicate-entity': 'objects', 'place-on': 'objects', 'modify-entity': 'objects', 'set-motion': 'objects', 'set-color': 'objects', 'add-component': 'objects', 'use-material': 'objects', focus: 'camera',
   'set-lighting': 'lighting', 'set-time': 'time', 'set-weather': 'weather',
   'add-people': 'people', 'add-character': 'people', 'set-location': 'location',
@@ -235,8 +236,14 @@ function recordSim(w: WorldState, sim: Simulation) {
   w.simulations = [...(w.simulations ?? []).slice(-47), sim];
 }
 
-export function applyIntents(world: WorldState, intents: Intent[], protectedFacets: string[] = []): WorldState {
+export function applyIntents(world: WorldState, intents: Intent[], protectedFacets: string[] = [], idNs?: string): WorldState {
   const w = cloneWorld(world);
+  // collab: a stamped shared op mints its created entities under its
+  // own namespace — `object_p3f2~7_1` — so the same intents folded in
+  // any order on any peer produce identical ids (deterministic, never
+  // positional). No namespace → the per-world counter, as before.
+  let nsSeq = 0;
+  const mint = (kind: string) => idNs ? `${kind}_${idNs}_${++nsSeq}` : entityId(w, kind);
   w.corrections ??= [];           // worlds persisted before this field existed
   w.environment.atmosphere ??= [];
   w.participants ??= [{ id: 'you', name: 'You', role: 'owner' }];
@@ -281,7 +288,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
             sizeScale: old.get(o.id)!.sizeScale, label: old.get(o.id)!.label,
           } : {}) }))];
         w.subject ??= g.entity.label;
-        w.subjectId ??= entityId(w, 'subject');
+        w.subjectId ??= mint('subject');
         w.subjectKind = g.entity.kind === 'block' ? 'place' : 'object';
         w.representation = g.entity.kind === 'block' ? 'scene' : 'object';
         g.ownedIds = made.map((o) => o.id);
@@ -312,7 +319,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
           const worldSections = { generation: w.generation, deltas: w.deltas, laws: w.laws, time: w.time, weather: w.weather, spawn: w.spawn, avatar: w.avatar, reality: w.reality, placements: w.placements, challenge: w.challenge };
           Object.assign(w, emptyWorld(seed), { subjectId: undefined, entitySequence, participants, development: undefined, product: undefined, facet: undefined, direction: undefined, perspective: undefined, experience: undefined, grounding: undefined, space: undefined, garment: undefined }, worldSections);
         }
-        if (!w.subjectId || w.subject !== i.subject) w.subjectId = entityId(w, 'subject');
+        if (!w.subjectId || w.subject !== i.subject) w.subjectId = mint('subject');
         w.subject = i.subject;
         w.subjectKind = i.kind;
         // choose the representation that fits the thought
@@ -542,7 +549,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         if (i.object.id && w.objects.some((o) => o.id === i.object.id)) break;
         let bound: WorldObject | undefined;
         if (!w.objects.some((o) => o.name === i.object.name)) {
-          bound = { ...i.object, id: i.object.id ?? entityId(w, 'object'), v: 1, parent: i.object.parent === 'subject' ? w.subjectId : w.objects.find((o) => o.name === i.object.parent)?.id ?? i.object.parent };
+          bound = { ...i.object, id: i.object.id ?? mint('object'), v: 1, parent: i.object.parent === 'subject' ? w.subjectId : w.objects.find((o) => o.name === i.object.parent)?.id ?? i.object.parent };
           w.objects.push(bound);
         } else {
           const o = w.objects.find((o) => o.name === i.object.name)!;
@@ -614,7 +621,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         bump(o); break;
       }
       case 'add-character': {
-        const c: Character = { ...i.character, id: entityId(w, 'character') };
+        const c: Character = { ...i.character, id: mint('character') };
         if (!w.characters.some((x) => x.name === c.name)) w.characters.push(c);
         w.people.present = true;
         if (w.mode === 'open') w.mode = 'story';
@@ -686,7 +693,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
       case 'move-object': {
         const o = w.objects.find((o) => o.name.includes(i.match) || i.match.includes(o.name));
         if (o) { o.location = i.to; bump(o); }
-        else w.objects.push({ id: entityId(w, 'object'), kind: 'object', name: i.match, descriptors: [], location: i.to, v: 1 });
+        else w.objects.push({ id: mint('object'), kind: 'object', name: i.match, descriptors: [], location: i.to, v: 1 });
         break;
       }
       case 'move-entity': {
@@ -774,7 +781,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
           break;
         }
         const copy: WorldObject = {
-          ...o, id: entityId(w, 'object'), v: 1,
+          ...o, id: mint('object'), v: 1,
           descriptors: [...o.descriptors],
           form: o.form ? { ...o.form } : undefined,
         };
@@ -928,7 +935,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
           // becomes an entity instead of leaking into the subject
           const m = i.match.replace(/^(the|that|this|a|an)\s+/i, '').trim();
           if (m && !/^(it|this|that|them|him|her)$/i.test(m))
-            w.objects.push({ id: entityId(w, 'object'), kind: 'object', name: m, descriptors: [i.attribute], v: 1 });
+            w.objects.push({ id: mint('object'), kind: 'object', name: m, descriptors: [i.attribute], v: 1 });
           else attribute(w.descriptors, i.attribute);
           break;
         }
@@ -966,7 +973,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
       case 'add-component': {
         if (!w.objects.some((o) => o.name === i.name)) {
           w.objects.push({
-            id: entityId(w, 'component'), kind: 'component', name: i.name,
+            id: mint('component'), kind: 'component', name: i.name,
             descriptors: [...i.descriptors], material: i.material, parent: w.subjectId, v: 1,
           });
         } else {
@@ -1043,7 +1050,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
           // a component of the subject; the subject stays clean
           const m = i.match.replace(/^(the|a|an)\s+/i, '').trim();
           w.objects.push({
-            id: entityId(w, 'object'), kind: 'component', name: m,
+            id: mint('object'), kind: 'component', name: m,
             descriptors: [i.color], parent: w.subjectId, v: 1,
           });
         } else {
@@ -1235,7 +1242,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         // facets become subjects so the visual can materialize them
         if (i.facet) w.facet = i.facet;
         if (i.facet && !w.subject) {
-          w.subject = `my ${i.facet}`; w.subjectKind = 'concept'; w.subjectId = entityId(w, 'subject');
+          w.subject = `my ${i.facet}`; w.subjectKind = 'concept'; w.subjectId = mint('subject');
         }
         break;
       }

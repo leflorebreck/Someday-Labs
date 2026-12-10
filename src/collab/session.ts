@@ -13,14 +13,31 @@
 // only shown while it actually beats.
 // ─────────────────────────────────────────────────────────────
 
+import type { SharedOp } from './replication';
+
 export interface PeerIdentity { id: string; name: string; color?: string; emblem?: string }
+
+/** what a sync carries beyond the version graph: the shared op log
+    (so a rejoiner catches up from the tail instead of desyncing),
+    the hash it folded to (verification, not trust), and the locks
+    currently held. */
+export interface SyncPayload {
+  history: unknown;
+  headId: string | null;
+  counter: number;
+  ops?: SharedOp[];
+  worldHash?: string;
+  locks?: string[];
+}
 
 export type CollabMessage =
   | { type: 'hello'; peer: PeerIdentity }
   | { type: 'presence'; peer: PeerIdentity; viewing?: string; pos?: [number, number, number]; heading?: number; mode?: string }
   | { type: 'utterance'; peer: PeerIdentity; seq: number; text: string; parentId: string | null }
   | { type: 'ops'; peer: PeerIdentity; ops: unknown[]; label: string }
-  | { type: 'sync'; peer: PeerIdentity; history: unknown; headId: string | null; counter: number }
+  | { type: 'op'; peer: PeerIdentity; op: SharedOp }
+  | { type: 'lock'; peer: PeerIdentity; targets: string[]; on: boolean }
+  | { type: 'sync'; peer: PeerIdentity; payload: SyncPayload }
   | { type: 'sync-request'; peer: PeerIdentity }
   | { type: 'leave'; peer: PeerIdentity };
 
@@ -82,16 +99,25 @@ export function collabSupported(): boolean {
 const ID_KEY = 'imagine.identity';
 const SPACE_KEY = 'imagine.space';
 
-// Who you are persists (a name). Which presence you are does not —
-// each session gets its own id so two windows of the same person
-// don't echo-filter each other's words.
+// Who you are persists (a name). Which presence you are persists
+// PER TAB — the id survives a reload (op-log continuity: a rejoined
+// peer keeps stamping under its own (client, seq) so its edits keep
+// their sorted positions) but two windows of the same person get
+// different ids so they don't echo-filter each other's words.
+const PEER_KEY = 'imagine.peer.id';
 export function identity(): PeerIdentity {
   let name = 'You', color: string | undefined, emblem: string | undefined;
   try {
     const raw = localStorage.getItem(ID_KEY);
     if (raw) { const o = JSON.parse(raw); name = o.name ?? 'You'; color = o.color; emblem = o.emblem; }
   } catch { /* fresh identity */ }
-  return { id: `p_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e5).toString(36)}`, name, color, emblem };
+  let id: string | null = null;
+  try { id = sessionStorage.getItem(PEER_KEY); } catch { /* no session storage — node */ }
+  if (!id) {
+    id = `p_${Date.now().toString(36)}_${Math.floor(Math.random() * 1e5).toString(36)}`;
+    try { sessionStorage.setItem(PEER_KEY, id); } catch { /* fine */ }
+  }
+  return { id, name, color, emblem };
 }
 
 export function rename(name: string): PeerIdentity {
@@ -158,9 +184,11 @@ export function spaceUrl(id: string): string {
 export interface SessionHandlers {
   onUtterance(text: string, who: PeerIdentity): void;
   onOps(ops: unknown[], label: string, who: PeerIdentity): void;
+  onOp(op: SharedOp, who: PeerIdentity): void;
+  onLock(targets: string[], on: boolean, who: PeerIdentity): void;
   onPresence(peers: PresenceInfo[]): void;
   onSyncRequest(target: PeerIdentity): void;
-  onSync(history: unknown, headId: string | null, counter: number, from: PeerIdentity): void;
+  onSync(payload: SyncPayload, from: PeerIdentity): void;
   onJoin(peer: PeerIdentity): void;
   onLeave(peer: PeerIdentity): void;
 }
@@ -219,9 +247,22 @@ export class CollabSession {
     this.transport.post({ type: 'ops', peer: this.me, ops, label });
   }
 
-  sendSync(history: unknown, headId: string | null, counter: number, to?: PeerIdentity) {
+  /** the stamped, resolved edit — deterministic identity, ordered
+      fold on every peer. The op record IS the mutation; nothing
+      here is a snapshot. */
+  sendOp(op: SharedOp) {
+    this.transport.post({ type: 'op', peer: this.me, op });
+  }
+
+  /** claim/release a selection or facet — advisory mutual
+      exclusion, enforced at the source before an edit lands. */
+  sendLock(targets: string[], on: boolean) {
+    this.transport.post({ type: 'lock', peer: this.me, targets, on });
+  }
+
+  sendSync(payload: SyncPayload, to?: PeerIdentity) {
     void to; // broadcast — the requester picks it up; others ignore via adoption rule
-    this.transport.post({ type: 'sync', peer: this.me, history, headId, counter });
+    this.transport.post({ type: 'sync', peer: this.me, payload });
   }
 
   requestSync() { this.transport.post({ type: 'sync-request', peer: this.me }); }
@@ -252,12 +293,20 @@ export class CollabSession {
         this.peers.set(m.peer.id, { peer: m.peer, lastSeen: Date.now() });
         this.handlers.onOps(m.ops, m.label, m.peer);
         break;
+      case 'op':
+        this.peers.set(m.peer.id, { peer: m.peer, lastSeen: Date.now() });
+        this.handlers.onOp(m.op, m.peer);
+        break;
+      case 'lock':
+        this.peers.set(m.peer.id, { peer: m.peer, lastSeen: Date.now() });
+        this.handlers.onLock(m.targets, m.on, m.peer);
+        break;
       case 'sync-request':
         if (m.peer.id !== this.me.id) this.handlers.onSyncRequest(m.peer);
         break;
       case 'sync':
         this.peers.set(m.peer.id, { peer: m.peer, lastSeen: Date.now() });
-        this.handlers.onSync(m.history, m.headId, m.counter, m.peer);
+        this.handlers.onSync(m.payload, m.peer);
         break;
       case 'leave':
         this.peers.delete(m.peer.id);

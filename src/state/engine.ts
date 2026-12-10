@@ -59,7 +59,10 @@ import * as Projects from '../state/projects';
 import { analyzeDevelopment } from '../develop/analyze';
 import { registry } from '../develop/registry';
 import { CollabSession, ensureSpace, spaceUrl, spaceId, rename as renamePeer, collabSupported } from '../collab/session';
-import type { PeerIdentity, PresenceInfo } from '../collab/session';
+import type { PeerIdentity, PresenceInfo, SyncPayload } from '../collab/session';
+import { OpLog, opKey, stampNs, touchedTargets, persistOpLog, loadOpLog, clearOpLog } from '../collab/replication';
+import type { SharedOp, OpStamp } from '../collab/replication';
+import { stateHash } from '../core/hash';
 
 export interface VersionView { id: string; label: string; index: number; saved: boolean; active: boolean; branch: string }
 export interface BranchView { id: string; count: number; active: boolean; headId: string; label: string }
@@ -115,6 +118,10 @@ export interface Snapshot {
   collabSupported: boolean;
   me: { id: string; name: string };
   presence: PresenceInfo[];          // who else is here right now
+  /** live edit locks — a claimed selection or facet. `mine` marks
+      the locks this client holds; others belong to a peer whose
+      edits on that target are rejected honestly. */
+  locks: { target: string; owner: string; mine: boolean }[];
   talk: TalkLine[];                  // the conversation, attached to the idea
   simulation: Simulation | null;     // latest scenario run
   simRuns: Simulation[];             // run history for the open panel
@@ -283,6 +290,12 @@ export class ImagineEngine {
   private session: CollabSession | null = null;
   private presence: PresenceInfo[] = [];
   private talk: TalkLine[] = [];
+  // ── Phase 10 — the shared op log. Every canonical edit, local or
+  // remote, is a stamped SharedOp folded in (seq, clientId) order.
+  // Each entry carries its own rollback anchor (world before it). ──
+  private collabLog = new OpLog();
+  private myLocks = new Set<string>();
+  private peerLocks = new Map<string, PeerIdentity>();
   private simOpen = false;
   private simViewId: string | null = null;   // which run the open panel shows — viewing never mutates the run
   private simCompare: { aId: string; bId: string } | null = null;   // compare pair — view state, never a mutation
@@ -415,6 +428,10 @@ export class ImagineEngine {
       collabSupported: collabSupported(),
       me: this.session?.me ?? { id: 'you', name: 'You' },
       presence: this.presence,
+      locks: [
+        ...[...this.myLocks].map((t) => ({ target: t, owner: this.session?.me.name ?? 'You', mine: true })),
+        ...[...this.peerLocks.entries()].map(([t, p]) => ({ target: t, owner: p.name, mine: false })),
+      ],
       talk: this.talk.slice(-6),
       simulation: this.simOpen
         ? this.working.simulations?.find((s) => s.id === this.simViewId) ?? this.working.simulations?.at(-1) ?? null
@@ -507,18 +524,9 @@ export class ImagineEngine {
       new commit on top. The same canonical path a spoken sim-restore
       takes: one commit, undoable, history never rewritten. */
   restoreRun(index: number) {
-    const next = applyIntents(this.working, [{ type: 'sim-restore', index }]);
-    if (next.stateVersion === this.working.stateVersion) return;
-    this.undoStack.push(this.working);
-    if (this.undoStack.length > 50) this.undoStack.shift();
-    this.redoStack = [];
-    this.working = this.withDNA(next, 'kept that version');
-    this.caption = 'kept that version';
-    this.pendingLabel = 'kept that version';
-    this.trace('restore', `run ${index < 0 ? 'latest' : index + 1}`);
-    this.scheduleCommit('gesture:restored run');
-    this.render(this.working);
-    this.notify();
+    // the same funnel every canonical edit takes — while a space is
+    // live this stamps and shares the restore like any other gesture
+    this.gesture([{ type: 'sim-restore', index }], 'kept that version');
   }
 
   playSim(runId?: string): boolean {
@@ -588,10 +596,22 @@ export class ImagineEngine {
 
   /** a released drag — the gesture's intents land through the same
       reducer, undo stack, commit coalescing and render path a
-      spoken change takes. One drag → one commit. */
-  gesture(intents: Intent[], label: string) {
+      spoken change takes. One drag → one commit. When a space is
+      live the change is also a stamped SharedOp — minted under its
+      own id namespace, replicated verbatim, folded everywhere. */
+  gesture(intents: Intent[], label: string, opts: { share?: boolean; utterance?: string } = {}) {
+    const share = (opts.share ?? true) && !!this.session;
+    if (share) {
+      const hit = this.lockConflict(intents);
+      if (hit) {
+        this.lastRejected = intents.map((i) => ({ type: i.type, kind: operationOf(i), reason: `${hit.name} is editing that` }));
+        this.flashHint(`${hit.name} is editing that`, 3200);
+        return;
+      }
+    }
+    const stamp = share ? this.nextStamp() : null;
     const prev = this.working;
-    const next = applyIntents(prev, intents);
+    const next = applyIntents(prev, intents, [], stamp ? stampNs(stamp) : undefined);
     // stateVersion only tracks canonical JSON — sim ops record runs
     // and narrative events, which are real changes the version omits
     if (WORLD(next) === WORLD(prev)) return;
@@ -607,6 +627,10 @@ export class ImagineEngine {
     this.caption = label;
     this.pendingLabel = label;
     this.trace('gesture', label);
+    if (stamp) this.publishOp({
+      stamp, author: { id: this.session!.me.id, name: this.session!.me.name },
+      label, utterance: opts.utterance, intents, seeded: false,
+    }, prev);
     this.scheduleCommit(`gesture:${label}`);
     this.render(this.working);
     this.notify();
@@ -653,7 +677,7 @@ export class ImagineEngine {
   // ── observability ───────────────────────────────────────
   /** Verified operations use the same gesture/history/render path as the hand.
    * Each dependency commits only after pure validation and state verification. */
-  executePlan(plan: ExecutionPlan, replicate = true): ExecutionResult {
+  executePlan(plan: ExecutionPlan, replicate = true, utterance?: string): ExecutionResult {
     const before = this.working;
     const preview = evaluateExecution(before, plan);
     if (preview.result.changed) {
@@ -667,8 +691,9 @@ export class ImagineEngine {
         intents.push(...its);
         sim = applyIntents(sim, its);
       }
-      if (intents.length) this.gesture(intents, plan.label);
-      if (replicate) this.broadcastOps(preview.ops, plan.label);
+      // the gesture lands + shares the RESOLVED intents as one
+      // stamped op — peers fold them verbatim, no re-lowering
+      if (intents.length) this.gesture(intents, plan.label, { share: replicate, utterance });
     }
     const actual = diffWorlds(before, this.working);
     const result = { ...preview.result, changed: actual.length > 0, diff: actual,
@@ -871,6 +896,7 @@ export class ImagineEngine {
   private landIdea(doc: IdeaDoc, utterance: string, readback: string, alternate?: string) {
     const head = headOf(doc);
     this.flushCommit();
+    const prevWorld = this.working;
     this.undoStack.push(this.working);
     if (this.undoStack.length > 50) this.undoStack.shift();
     this.redoStack = [];
@@ -893,6 +919,14 @@ export class ImagineEngine {
     this.pendingLabel = readback;
     Ideas.saveIdea(doc);
     this.opRecord(operationOfEdit(head.edit), 'sentence', head.revision);
+    // the idea lane replicates as a doc pointer — peers adopt this
+    // exact revision of the SHARED doc (same device = same store),
+    // not a re-parse of the utterance
+    if (this.session) this.publishOp({
+      stamp: this.nextStamp(), author: { id: this.session.me.id, name: this.session.me.name },
+      label: readback, utterance, intents: [], seeded: head.revision === 1,
+      ideaRef: { ideaId: doc.ideaId, branchId: doc.current, revision: head.revision },
+    }, prevWorld);
     this.scheduleCommit(utterance);
     const v0 = performance.now();
     try { buildScene(world); } catch { /* headless — timing is best-effort */ }
@@ -1119,9 +1153,12 @@ export class ImagineEngine {
   }
 
   /** record an operation: lands in opLog always and on the next
-      history commit (pendingOperation consumed by commitNow). */
-  private opRecord(kind: OperationKind, source: RecordedOperation['source'], revision?: number) {
-    const op: RecordedOperation = { kind, revision: revision ?? this.working.stateVersion ?? 0, source };
+      history commit (pendingOperation consumed by commitNow).
+      `author` names the participant when the edit isn't the local
+      user's — attribution rides the commit node, surviving undo
+      and branching. */
+  private opRecord(kind: OperationKind, source: RecordedOperation['source'], revision?: number, author?: string) {
+    const op: RecordedOperation = { kind, revision: revision ?? this.working.stateVersion ?? 0, source, ...(author ? { author } : {}) };
     this.opLog.push(op);
     if (this.opLog.length > 200) this.opLog.shift();
     this.pendingOperation = op;
@@ -1226,11 +1263,13 @@ export class ImagineEngine {
       }
       const plan = planSpatialCommand(t, this.working);
       if (plan) {
-        const result = this.executePlan(plan, !from);
+        const result = this.executePlan(plan, !from, t);
         this.flashHint(result.caption, 6000);
         return;
       }
-      if (!from) this.session?.say(t, this.history.headId);
+      // utterance text no longer travels — the stamped op record
+      // carries the resolved intents, so peers fold the same edits
+      // instead of re-interpreting against a possibly-different world
       this.interpreting = true;
       this.notify();
       this.trace('utterance', t);
@@ -1242,13 +1281,36 @@ export class ImagineEngine {
       this.recent.push(t);
       if (this.recent.length > 8) this.recent.shift();
 
-      const worldOps = intents.filter((i) => !CONTROL.has(i.type));
+      // remote utterances (legacy peers) are conversation + control —
+      // canonical edits arrive as stamped op records, never as a
+      // second interpretation against a possibly-different world
+      const worldOps = from ? [] : intents.filter((i) => !CONTROL.has(i.type));
       const control = intents.filter((i) => CONTROL.has(i.type));
+      // a peer's lock rejects the edit honestly before it lands
+      if (!from && this.session && worldOps.length) {
+        const hit = this.lockConflict(worldOps);
+        if (hit) {
+          this.lastRejected = worldOps.map((i) => ({ type: i.type, kind: operationOf(i), reason: `${hit.name} is editing that` }));
+          this.flashHint(`${hit.name} is editing that`, 3200);
+          return;
+        }
+      }
       for (const i of control) this.runControl(i, t);
       if (!worldOps.length) {
         if (!control.length) {
-          this.flashHint('Tell me a little more about what you want to see or change.');
-          if (this.frameKey !== this.visualKey(this.working)) void this.render(this.working);
+          // pure conversation still travels as talk text
+          if (!from) this.session?.say(t, this.history.headId);
+          if (!from) {
+            this.flashHint('Tell me a little more about what you want to see or change.');
+            if (this.frameKey !== this.visualKey(this.working)) void this.render(this.working);
+          }
+        } else if (!from && this.session) {
+          // a control-only edit (decide, choose, …) is still a shared
+          // op — it folds verbatim instead of being re-interpreted
+          this.publishOp({
+            stamp: this.nextStamp(), author: { id: this.session.me.id, name: this.session.me.name },
+            label: firstWords(t), utterance: t, intents: [], controls: control,
+          }, this.working);
         }
         this.notify(); return;
       }
@@ -1262,7 +1324,10 @@ export class ImagineEngine {
         ? `future·${this.history.counter}` : undefined;
 
       const prev = this.working;
-      const report = applyWithReport(this.working, worldOps, scope ?? [], (a, b) => WORLD(a) === WORLD(b));
+      // a live space stamps the edit before it lands — the stamp's
+      // namespace mints this op's entity ids identically on every peer
+      const stamp = !from && this.session ? this.nextStamp() : null;
+      const report = applyWithReport(this.working, worldOps, scope ?? [], (a, b) => WORLD(a) === WORLD(b), stamp ? stampNs(stamp) : undefined);
       const next = report.world;
       this.lastRejected = report.rejected.map((r) => ({ type: r.intent.type, kind: operationOf(r.intent), reason: r.reason }));
       if (this.lastRejected.length) this.trace('rejected', this.lastRejected.map((r) => `${r.type}: ${r.reason}`).join(' | '));
@@ -1310,6 +1375,13 @@ export class ImagineEngine {
         if (correction) this.working.corrections.push(t);
         this.caption = caption ?? null;
         this.pendingLabel = caption ?? firstWords(t);
+        if (stamp) this.publishOp({
+          stamp, author: { id: this.session!.me.id, name: this.session!.me.name },
+          label: caption ?? firstWords(t), utterance: t, intents: worldOps,
+          scope: scope ?? undefined,
+          controls: control.length ? control : undefined,
+          correction: !!correction, seeded: !prev.designDNA,
+        }, prev);
         if (branch && base) {
           H.commit(this.history, this.working, t, this.pendingLabel, { branch, forkFromId: base.id });
           this.pendingLabel = null;
@@ -1357,8 +1429,22 @@ export class ImagineEngine {
     this.commitTimer = setTimeout(() => { this.commitTimer = null; this.commitNow(utterance); }, 900); // coalesce rapid utterances into one version
   }
 
+  // controls that rebuild the working world from this device's own
+  // timeline/storage can't be expressed as a shared op — while a
+  // space is live they would silently fork the fold, so they refuse
+  // honestly instead of diverging. Remote ops carrying one are
+  // refused on every peer identically: the refusal IS the consensus.
+  private static LOCAL_ONLY = new Set([
+    'undo', 'redo', 'rewind', 'clear', 'load',
+    'reinterpret', 'world-variant', 'choose', 'combine', 'delete-branch',
+  ]);
+
   private runControl(i: Intent, utterance: string) {
     this.trace('control', i.type);
+    if (this.session && ImagineEngine.LOCAL_ONLY.has(i.type)) {
+      this.flashHint(`${i.type} isn't shared yet — the live space keeps every edit`, 3600);
+      return;
+    }
     // the op is recorded even when the control lands nothing — the
     // ledger is about what was asked, not only what committed
     this.opRecord(operationOf(i), 'sentence');
@@ -2149,6 +2235,7 @@ export class ImagineEngine {
   redo() { this.runControl({ type: 'redo' }, ''); }
 
   restoreVersion(id: string) {
+    if (this.session) { this.flashHint("time travel isn't shared yet — leave the space to explore versions", 4000); return; }
     const n = this.history.nodes.get(id);
     if (!n) return;
     this.flushCommit();
@@ -2196,6 +2283,7 @@ export class ImagineEngine {
   }
 
   resumeProject(id: string) {
+    if (this.session) { this.flashHint('loading a project would drop the shared space — leave it first', 4200); return; }
     const p = Projects.listProjects().find((x) => x.id === id);
     if (!p) { this.flashHint('project not found'); return; }
     this.flushCommit();
@@ -2229,9 +2317,12 @@ export class ImagineEngine {
   retryImage() { this.lastPrompt = ''; void this.render(this.working); }
 
   // ── collaboration ────────────────────────────────────────
-  // One session = one shared space. Utterances are events; every
-  // peer applies them deterministically, so a mutation someone
-  // makes becomes everyone's version history.
+  // One session = one shared space. Canonical edits travel as
+  // stamped SharedOps — (client, seq) — and EVERY peer folds the
+  // same op set in the same (seq, clientId) order over the same
+  // base through applyIntents: same input, same order, same fold →
+  // one state hash. Late arrivals rebase the tail. A reload catches
+  // up from the persisted log + the sync tail.
   private pushTalk(who: string, text: string, local: boolean) {
     this.talk.push({ who, text, at: Date.now(), local });
     if (this.talk.length > 60) this.talk.shift();
@@ -2244,16 +2335,21 @@ export class ImagineEngine {
     if (this.session) return spaceUrl(this.session.space);
     const id = ensureSpace();
     this.shareWith(id);
-    // an existing idea seeds the space for whoever joins
+    // an existing idea seeds the space for whoever joins — the sync
+    // carries the op log too, so they land inside the same fold
     this.flushCommit();
-    if (this.history.nodes.size) this.session!.sendSync(H.serialize(this.history), this.history.headId, this.history.counter);
+    if (this.history.nodes.size || this.collabLog.size) this.session!.sendSync(this.syncPayload());
     return spaceUrl(id);
   }
 
   leaveSpace() {
+    const space = this.session?.space;
     this.session?.close();
     this.session = null;
     this.presence = [];
+    this.myLocks.clear();
+    this.peerLocks.clear();
+    if (space) clearOpLog(space);
     this.lastHeadSent = null;
     try { localStorage.removeItem('imagine.space'); } catch { /* fine */ }
     const u = new URL(location.href); u.search = '';
@@ -2263,9 +2359,247 @@ export class ImagineEngine {
 
   spaceUrl(): string | null { return this.session ? spaceUrl(this.session.space) : null; }
 
-  /** replicate canonical ops to the space — called by the command bus
-      after a real change, so peers apply the same op, not a re-parse. */
-  broadcastOps(ops: Op[], label: string) { this.session?.sendOps(ops, label); }
+  /** ops from the command bus land through the one funnel — apply +
+      stamp + share, exactly like a gesture. */
+  broadcastOps(ops: Op[], label: string) {
+    this.gesture(ops.flatMap((o) => opIntents(o, this.working)), label);
+  }
+
+  // ── the stamped op pipeline ───────────────────────────────
+
+  /** my next stamp — (this session's client id, one past my highest
+      seq in the shared log). Logical only: no clock. */
+  private nextStamp(): OpStamp {
+    return { client: this.session!.me.id, seq: this.collabLog.nextSeq(this.session!.me.id) };
+  }
+
+  /** A local edit already applied → record it in the log at its
+      sorted position, broadcast it, and rebase if a later-stamped
+      remote op had already landed ahead of it. */
+  private publishOp(op: SharedOp, prev: WorldState) {
+    const idx = this.collabLog.insert(op);
+    if (idx < 0) return;
+    const entries = this.collabLog.entries;
+    if (idx === entries.length - 1) {
+      entries[idx].before = prev;
+    } else {
+      // a later-stamped remote op already landed — my edit sorts
+      // BEFORE it in the shared order: refold from the displaced
+      // entry's anchor so my optimistic apply is replaced by the
+      // canonical one.
+      const anchor = entries[idx + 1]?.before;
+      if (anchor) { entries[idx].before = anchor; this.rebaseFrom(idx); }
+      else { entries[idx].before = prev; entries[idx].late = true; this.trace('collab', `op ${opKey(op.stamp)} landed inside sealed history`); }
+    }
+    this.ensureAuthor(this.working, op.author);
+    this.session?.sendOp(op);
+    this.persistOps();
+  }
+
+  /** every op adds its author to the canonical participant roster —
+      the same fold step on every peer keeps authorship identical */
+  private ensureAuthor(w: WorldState, author: { id: string; name: string }) {
+    if (!w.participants.some((p) => p.id === author.id))
+      w.participants = [...w.participants, { id: author.id, name: author.name, role: 'collaborator' }];
+  }
+
+  /** ONE fold step — the canonical shared apply. Deterministic:
+      same world + same record → same result on every peer, whether
+      it's the tail apply or a rebase replay. */
+  private foldStep(w: WorldState, op: SharedOp): WorldState {
+    let next: WorldState;
+    if (op.ideaRef) {
+      next = this.ideaFoldStep(w, op);
+    } else {
+      next = applyIntents(w, op.intents, op.scope ?? [], stampNs(op.stamp));
+      next = this.withDNA(next, op.utterance ?? op.label, op.seeded ? this.seedFor(op.utterance ?? op.label) : undefined);
+      if (op.utterance) {
+        next = this.applyReferences(next, op.utterance);
+        const simOnly = op.intents.every((i) => i.type.startsWith('sim'));
+        if (!simOnly && /\d|\bunder\b|\bover\b|\babove\b|\bbelow\b|at least|less than|more than|carry|weigh|\bcost\b|breaks? even/i.test(op.utterance))
+          next.requirements = [...(next.requirements ?? []), op.utterance].slice(-8);
+        if (op.correction) next.corrections.push(op.utterance);
+      }
+    }
+    this.ensureAuthor(next, op.author);
+    return next;
+  }
+
+  /** idea-doc lane: adopt the exact revision the author landed —
+      the doc is the shared canonical store on this device. */
+  private ideaFoldStep(w: WorldState, op: SharedOp): WorldState {
+    const ref = op.ideaRef!;
+    const doc = Ideas.loadIdea(ref.ideaId);
+    const rec = doc?.revisions.find((r) => r.branchId === ref.branchId && r.revision === ref.revision);
+    if (!doc || !rec) {
+      this.trace('collab', `idea ${ref.ideaId}@${ref.revision} not on this device — edit skipped`);
+      return w;
+    }
+    const world = ideaToWorld(rec.state, w);
+    world.idea = { ideaId: doc.ideaId, branchId: rec.branchId, revision: rec.revision, stateHash: rec.stateHash };
+    let next = this.withDNA(world, op.label, rec.revision === 1 ? this.seedFor(op.utterance ?? op.label) : undefined);
+    const refs = op.utterance ? this.resolveReferences(op.utterance) : [];
+    if (refs.length) next = { ...next, references: mergeReferences(next.references, refs) };
+    if (rec.state.style?.length && next.designDNA) {
+      const dna = next.designDNA;
+      next = { ...next, designDNA: { ...dna, designLanguage: [...new Set([...dna.designLanguage, ...rec.state.style])] } };
+    }
+    return next;
+  }
+
+  /** rebase: an op landed mid-log — refold everything after it from
+      the displaced entry's anchor. Every entry's `before` is updated
+      to the world the fold actually produced. */
+  private rebaseFrom(idx: number) {
+    const entries = this.collabLog.entries;
+    const anchor = entries[idx].before;
+    if (!anchor) return; // sealed (folded) region — guarded by callers
+    let w = anchor;
+    for (let j = idx; j < entries.length; j++) {
+      entries[j].before = w;
+      w = this.foldStep(w, entries[j].op);
+    }
+    this.working = w;
+  }
+
+  /** a remote op arrives: dedupe, place in the total order, apply —
+      tail apply when it's newest, rebase when it lands mid-log. */
+  private acceptOp(op: SharedOp) {
+    const idx = this.collabLog.insert(op);
+    if (idx < 0) return false;                    // replay — deduped
+    const entries = this.collabLog.entries;
+    const prev = this.working;
+    if (idx === entries.length - 1) {
+      entries[idx].before = prev;
+      this.working = this.foldStep(prev, op);
+    } else {
+      const anchor = entries[idx + 1]?.before;    // the displaced entry's world
+      if (anchor) {
+        entries[idx].before = anchor;
+        this.rebaseFrom(idx);
+      } else {
+        // landed inside the sealed sync prefix — no anchor exists to
+        // refold from. Apply at the end honestly and flag it: the op
+        // is NOT lost, but its fold position was approximated.
+        entries[idx].late = true;
+        entries[idx].before = prev;
+        this.working = this.foldStep(prev, op);
+        this.trace('collab', `late op ${opKey(op.stamp)} applied out of order`);
+      }
+    }
+    this.persistOps();
+    return true;
+  }
+
+  /** what lands around a remote op's world change — the same
+      bookkeeping a local edit gets. */
+  private afterSharedEdit(op: SharedOp, prev: WorldState) {
+    const next = this.working;
+    this.undoStack.push(prev);
+    if (this.undoStack.length > 50) this.undoStack.shift();
+    this.redoStack = [];
+    if (this.selectedId && this.selectedId !== next.subjectId
+      && !next.objects.some((o) => o.id === this.selectedId)
+      && !next.characters.some((c) => c.id === this.selectedId)) this.selectedId = null;
+    const simGrew = (next.simulations?.length ?? 0) > (prev.simulations?.length ?? 0);
+    if (simGrew) { this.simOpen = true; this.simViewId = next.simulations!.at(-1)!.id; }
+    this.caption = `${op.author.name}: ${op.label}`;
+    this.pendingLabel = `${op.author.name}: ${op.label}`;
+    const kind = operationOfBatch(op.intents);
+    if (kind) this.opRecord(kind, 'system', next.stateVersion, op.author.name);
+    this.scheduleCommit(op.utterance ?? op.label);
+    this.render(this.working);
+    this.notify();
+  }
+
+  private receiveOp(op: SharedOp, who: PeerIdentity) {
+    if (this.collabLog.has(op.stamp)) return;   // dedupe BEFORE side effects
+    this.flushCommit();
+    const prev = this.working;
+    // the peer's control intents (decide, choose, alternate) run
+    // through the same control path — view/timeline effects only
+    for (const c of op.controls ?? [])
+      if (c.type === 'decide' || c.type === 'choose' || c.type === 'alternate') this.runControl(c, op.utterance ?? op.label);
+    if (op.utterance || op.intents.length || op.ideaRef)
+      this.pushTalk(op.author.name || who.name, op.utterance ?? op.label, false);
+    if (this.acceptOp(op)) this.afterSharedEdit(op, prev);
+  }
+
+  // ── locks — advisory mutual exclusion on a selection/facet ──
+
+  /** the first peer-owned lock an intent batch touches, or null */
+  private lockConflict(intents: Intent[]): PeerIdentity | null {
+    if (!this.peerLocks.size) return null;
+    for (const t of touchedTargets(intents)) {
+      const owner = this.peerLocks.get(t);
+      if (owner) return owner;
+    }
+    return null;
+  }
+
+  /** claim targets (entity ids, entity names, or facet words like
+      'lighting'/'objects'/'camera') for this client — broadcast. */
+  lockTargets(targets: string[]): boolean {
+    if (!this.session || !targets.length) return false;
+    for (const t of targets) { this.myLocks.add(t); this.peerLocks.delete(t); }
+    this.session.sendLock(targets, true);
+    this.notify();
+    return true;
+  }
+
+  unlockTargets(targets: string[]) {
+    if (!this.session || !targets.length) return;
+    for (const t of targets) this.myLocks.delete(t);
+    this.session.sendLock(targets, false);
+    this.notify();
+  }
+
+  /** lock the current selection — the spatial click target */
+  lockSelection(): boolean {
+    const id = this.selectedId;
+    if (!id) return false;
+    return this.lockTargets([id]);
+  }
+
+  unlockSelection(): boolean {
+    const id = this.selectedId;
+    if (!id || !this.myLocks.has(id)) return false;
+    this.unlockTargets([id]);
+    return true;
+  }
+
+  isLockedByPeer(target: string): PeerIdentity | null { return this.peerLocks.get(target) ?? null; }
+
+  /** the shared log's own accounting — how many ops it holds, how
+      many arrived sealed by a sync, how many landed out-of-order
+      (the honest divergence-risk counter). */
+  collabStats() {
+    return {
+      ops: this.collabLog.size,
+      folded: this.collabLog.folded,
+      late: this.collabLog.entries.filter((e) => e.late).length,
+    };
+  }
+
+  /** ask peers to re-send their sync — the tail catch-up path when
+      a delivery gap is suspected. */
+  requestSync() { this.session?.requestSync(); }
+
+  private persistOps() {
+    if (this.session) persistOpLog(this.session.space, this.collabLog, this.working);
+  }
+
+  /** the sync payload — history graph + the shared op log + the hash
+      it folded to (for tail verification) + the locks I hold. */
+  private syncPayload(): SyncPayload {
+    this.flushCommit();
+    return {
+      history: H.serialize(this.history), headId: this.history.headId, counter: this.history.counter,
+      ops: this.collabLog.entries.map((e) => e.op),
+      worldHash: stateHash(this.working),
+      locks: [...this.myLocks],
+    };
+  }
 
   /** ephemeral avatar pose → presence. Local physics play (drops,
       flight playback) is deliberately NOT replicated — canonical ops
@@ -2298,6 +2632,18 @@ export class ImagineEngine {
     if (!collabSupported() || this.session) return;
     this.session = new CollabSession(space, this.sessionHandlers());
     this.lastHeadSent = null;
+    // resume the persisted log for this space — a reload catches up
+    // from the tail instead of desyncing
+    const saved = loadOpLog(space);
+    if (saved?.ops.length) {
+      this.collabLog.seed(saved.ops);
+      if (WORLD(saved.world) !== WORLD(this.working)) {
+        // the committed history lags the log's last fold — resume
+        // from the canonical state the log produced
+        this.working = cloneWorld(saved.world);
+        this.render(this.working);
+      }
+    }
     this.notify();
   }
 
@@ -2308,40 +2654,98 @@ export class ImagineEngine {
         this.onUtterance(text, false, who);
       },
       onOps: (ops, label, who) => {
-        // the peer's canonical op, lowered against OUR world — same
-        // op, same deterministic result; no re-interpretation drift
+        // legacy peers — canonical ops lowered against OUR world,
+        // applied locally (not re-shared: they aren't stamped)
         this.flushCommit();
         this.pushTalk(who.name, label, false);
-        this.gesture((ops as Op[]).flatMap((o) => opIntents(o, this.working)), `${who.name}: ${label}`);
+        this.gesture((ops as Op[]).flatMap((o) => opIntents(o, this.working)), `${who.name}: ${label}`, { share: false });
+      },
+      onOp: (op, who) => this.receiveOp(op, who),
+      onLock: (targets, on, who) => {
+        for (const t of targets) {
+          if (on) { if (!this.myLocks.has(t)) this.peerLocks.set(t, who); }
+          else if (this.peerLocks.get(t)?.id === who.id) this.peerLocks.delete(t);
+        }
+        this.notify();
       },
       onPresence: (peers) => { this.presence = peers; this.notify(); },
-      onSyncRequest: () => { this.flushCommit(); this.session?.sendSync(H.serialize(this.history), this.history.headId, this.history.counter); },
-      onSync: (data, headId, counter, from) => this.adoptSync(data, headId, counter, from),
+      onSyncRequest: () => this.session?.sendSync(this.syncPayload()),
+      onSync: (payload, from) => this.adoptSync(payload, from),
       onJoin: (peer) => { this.presence = this.session?.peersHere ?? []; this.flashHint(`${peer.name} is here`, 2600); },
-      onLeave: (peer) => { this.presence = this.session?.peersHere ?? []; this.flashHint(`${peer.name} left`, 2600); },
+      onLeave: (peer) => {
+        this.presence = this.session?.peersHere ?? [];
+        for (const [t, owner] of [...this.peerLocks]) if (owner.id === peer.id) this.peerLocks.delete(t);
+        this.flashHint(`${peer.name} left`, 2600);
+      },
     };
   }
 
-  private adoptSync(data: unknown, headId: string | null, counter: number, from: PeerIdentity) {
-    const richer = counter > this.history.counter || (headId && !this.history.nodes.has(headId) && counter >= this.history.counter);
-    if (!this.history.nodes.size || richer) {
-      this.flushCommit();
-      ++this.inputSeq;
-      this.cancelRenders();
-      this.history = H.deserialize(data as { nodes: VersionNode[]; headId: string | null; counter: number });
-      this.working = cloneWorld(H.head(this.history)?.world ?? emptyWorld());
-      this.frame = H.head(this.history)?.frame ?? null;
-      this.frameKind = this.frame ? H.head(this.history)?.frameKind ?? 'sketch' : null;
-      this.frameKey = this.frame ? this.visualKey(this.working) : '';
-      this.lastPrompt = '';
-      this.lastSubjectId = undefined;
-      this.alternates = null;
-      this.undoStack = [];
-      this.redoStack = [];
-      this.render(this.working);
-      H.persist(this.history);
-      this.flashHint(`inside ${from.name}'s idea`, 3000);
+  /** Sync adoption. Three honest cases:
+      1. my log is a prefix of theirs — same lineage, I'm behind:
+         replay the TAIL through the reducer (real catch-up, not a
+         snapshot), then verify against their folded hash.
+      2. their log is a prefix of mine — I'm ahead: send my sync
+         back so they catch up the same way.
+      3. divergent logs or no shared lineage — the richer history
+         snapshot wins wholesale and seeds the log as folded. */
+  private adoptSync(payload: SyncPayload, from: PeerIdentity) {
+    const inc = payload.ops ?? [];
+    const mine = this.collabLog.entries.map((e) => e.op);
+    if (this.collabLog.size && OpLog.isPrefix(mine, inc)) {
+      if (inc.length > mine.length) {
+        this.flushCommit();
+        for (const op of inc.slice(mine.length)) this.receiveOp(op, from);
+        if (payload.worldHash && stateHash(this.working) !== payload.worldHash) {
+          // the tail replay didn't reproduce their world — fall back
+          // to the snapshot honestly rather than staying diverged
+          this.trace('collab', `tail replay hash ${stateHash(this.working)} ≠ theirs ${payload.worldHash} — adopting snapshot`);
+          this.adoptSnapshot(payload, from);
+          return;
+        }
+        this.mergeLocks(payload.locks, from);
+        H.persist(this.history);
+        this.flashHint(`caught up with ${from.name}`, 2600);
+      } else this.mergeLocks(payload.locks, from);
+      return;
     }
+    if (inc.length && mine.length && OpLog.isPrefix(inc, mine)) {
+      this.mergeLocks(payload.locks, from);
+      this.session?.sendSync(this.syncPayload());  // they're behind — hand them the tail
+      return;
+    }
+    const richer = payload.counter > this.history.counter
+      || (payload.headId && !this.history.nodes.has(payload.headId) && payload.counter >= this.history.counter);
+    if (!this.history.nodes.size || richer) this.adoptSnapshot(payload, from);
+    else this.mergeLocks(payload.locks, from);
+  }
+
+  private mergeLocks(theirs: string[] | undefined, from: PeerIdentity) {
+    if (!theirs) return;
+    for (const t of theirs) if (!this.myLocks.has(t)) this.peerLocks.set(t, from);
+  }
+
+  private adoptSnapshot(payload: SyncPayload, from: PeerIdentity) {
+    this.flushCommit();
+    ++this.inputSeq;
+    this.cancelRenders();
+    this.history = H.deserialize(payload.history as { nodes: VersionNode[]; headId: string | null; counter: number });
+    this.working = cloneWorld(H.head(this.history)?.world ?? emptyWorld());
+    this.frame = H.head(this.history)?.frame ?? null;
+    this.frameKind = this.frame ? H.head(this.history)?.frameKind ?? 'sketch' : null;
+    this.frameKey = this.frame ? this.visualKey(this.working) : '';
+    this.lastPrompt = '';
+    this.lastSubjectId = undefined;
+    this.alternates = null;
+    this.undoStack = [];
+    this.redoStack = [];
+    // the adopted snapshot already contains every op they sent —
+    // seed the log folded so ordering/dedupe continues correctly
+    this.collabLog.seed(payload.ops ?? []);
+    this.mergeLocks(payload.locks, from);
+    this.persistOps();
+    this.render(this.working);
+    H.persist(this.history);
+    this.flashHint(`inside ${from.name}'s idea`, 3000);
   }
 
   dismissSimulation() { this.simOpen = false; this.simCompare = null; this.notify(); }

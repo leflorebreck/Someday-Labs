@@ -798,6 +798,24 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
                 <span>{p.peer.name === 'You' ? 'Someone' : p.peer.name}</span><small>{p.viewing ? `looking at ${p.viewing}` : 'here'}</small></div>)}
               {!snap.presence.length && snap.collab && <p className="quiet">Just you, for now — the link brings someone in.</p>}
             </div>
+            {snap.collab && snap.selectedId && (
+              <div className="lockbar">
+                <Btn variant="secondary" onClick={() => {
+                  const mine = snap.locks.some((l) => l.mine && l.target === snap.selectedId);
+                  if (mine) engine.unlockSelection(); else if (!engine.lockSelection()) toast('Nothing selected to claim', { tone: 'warn' });
+                }}>
+                  {snap.locks.some((l) => l.mine && l.target === snap.selectedId) ? 'Release my claim' : 'Claim this for editing'}
+                </Btn>
+              </div>
+            )}
+            {snap.collab && snap.locks.length > 0 && (
+              <div className="lock-list" aria-label="Edit claims">
+                {snap.locks.map((l) => {
+                  const name = snap.world.objects.find((o) => o.id === l.target)?.name ?? l.target;
+                  return <p key={`${l.target}-${l.owner}`} className="quiet"><em>{l.mine ? 'you' : l.owner}</em> editing {name}</p>;
+                })}
+              </div>
+            )}
             {snap.collabSupported
               ? <div className="sharepop-link">
                   {spaceLink

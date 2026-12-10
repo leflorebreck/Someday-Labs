@@ -18,6 +18,9 @@ export interface RecordedOperation {
   kind: OperationKind;
   revision: number;                            // stateVersion at commit
   source: 'sentence' | 'gesture' | 'system';
+  /** who authored the edit — a peer's display name on replicated
+      ops; absent means the local user */
+  author?: string;
 }
 
 /** exhaustive — adding an Intent kind without a mapping fails tsc. */
@@ -108,12 +111,13 @@ export interface ApplyReport {
 export function applyWithReport(
   world: WorldState, intents: Intent[],
   protectedFacets: string[], same: (a: WorldState, b: WorldState) => boolean,
+  idNs?: string,
 ): ApplyReport {
-  const next = applyIntents(world, intents, protectedFacets);
+  const next = applyIntents(world, intents, protectedFacets, idNs);
   const applied: Intent[] = [];
   const rejected: { intent: Intent; reason: string }[] = [];
   for (const i of intents) {
-    const solo = applyIntents(world, [i], protectedFacets);
+    const solo = applyIntents(world, [i], protectedFacets, idNs);
     if (same(solo, world)) rejected.push({ intent: i, reason: `no effect — ${i.type} could not resolve in this world` });
     else applied.push(i);
   }

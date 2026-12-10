@@ -22,8 +22,10 @@ export interface VersionNode {
   createdAt: number;
   /** the operation this commit performed (Master Directive §4.F);
       absent on nodes written before the operations contract —
-      old nodes still load. */
-  operation?: { kind: string; revision: number; source: 'sentence' | 'gesture' | 'system' };
+      old nodes still load. `author` names the participant whose
+      edit it was when it isn't the local user — attribution rides
+      the node, so it survives undo, rewind and branching. */
+  operation?: { kind: string; revision: number; source: 'sentence' | 'gesture' | 'system'; author?: string };
 }
 
 export interface History {

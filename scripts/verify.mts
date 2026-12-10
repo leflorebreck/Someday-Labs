@@ -14,6 +14,7 @@ const steps: [string, string[]][] = [
   ['phase7', ['tsx', 'scripts/phase7-tests.mts']],
   ['phase8', ['tsx', 'scripts/phase8-tests.mts']],
   ['phase9', ['tsx', 'scripts/phase9-tests.mts']],
+  ['phase10', ['tsx', 'scripts/phase10-tests.mts']],
   ['build', ['run', 'build']],
   ['lint', ['run', 'lint']],
   ['copylint', ['tsx', 'scripts/copylint.mts']],

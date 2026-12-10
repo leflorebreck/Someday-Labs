@@ -56,3 +56,21 @@ All five acts of the entry journey run as one continuous camera at `/intro`, dri
 ## 7. Proposal for I3
 
 Per the directive: sound (ambient pad, boot tone, arrival wind — licensed/original), reduced-motion stills + accessibility (axe-core 0), returning-visitor path, dynamic tier downgrade, bundle splitting + per-act streaming, analytics events, page title/meta/share card with the 90-day flag, the truth-table CI test, the A/B framework (built, off), and removal of the old intro code — including the `/` → new-journey swap behind the intro gate. Also worth folding in: Act-5 composition cleanup, Act-1/2 fps headroom, and the palette-token cleanup above.
+
+## 8. Film-still review (delegated founder pass — 2026-12-10)
+
+Reviewed all ten I2 frames (act1–5 × land/port) against §3 Visual Law.
+
+**Verdict: conditional PASS — lookdev direction approved; §4.11 fallback not needed.**
+
+| Law | Result |
+|---|---|
+| Film still at dawn — real light/air/scale | **PASS** — dawn gradient, cloud sea, sun bloom and the lit-window hotel (act4) read cinematic; scale reads big from the platform |
+| Color from sun+sky, blue hour → #F3C98B/#F7E6CF | **PASS** — horizon band is dawn gold resolving to cool grey-blue; no palette violations |
+| Banned visuals (purple/neon/glow/HUD/avatars) | **PASS** — none present in any frame |
+| First Light only for sunrise/commitment | **PASS** — reserved for the horizon band + commit pill |
+| One thing at a time | **PASS** — one copy line per frame, one dominant motion |
+| Physical materials, no untextured primitives | **PARTIAL** — act3 left peak + act4 mesa read faceted at close range; act1 walls/desk are flat; hero objects are procedural PBR (acceptable at their distances) |
+
+Named fixes folded into the I3 proposal: act-5 stray geometry (lift pylon dead-center + a chair fragment — motion-layer objects crossing the CTA frame; a choreography pass, not a bug), act-1 material texture, near-camera crag detail. These are polish items for the realism track, not lookdev failures — the direction (dawn, atmosphere, palette, composition) is right and ships.
+

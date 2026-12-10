@@ -1,0 +1,131 @@
+{
+  "worlds": [
+    {
+      "name": "24-mountain-village-night",
+      "fps": 50,
+      "inflight": 0,
+      "cached": 98,
+      "generated": 98,
+      "totalMs": 931,
+      "lastMs": 6,
+      "tiles": 60,
+      "drawMs": 1.2,
+      "quality": 1,
+      "preset": "balanced",
+      "post": true
+    },
+    {
+      "name": "25-desert-oasis-town",
+      "fps": 51,
+      "inflight": 0,
+      "cached": 102,
+      "generated": 102,
+      "totalMs": 1710,
+      "lastMs": 7,
+      "tiles": 59,
+      "drawMs": 1,
+      "quality": 2,
+      "preset": "high",
+      "post": true
+    },
+    {
+      "name": "26-floating-archipelago",
+      "fps": 49,
+      "inflight": 0,
+      "cached": 90,
+      "generated": 90,
+      "totalMs": 820,
+      "lastMs": 6,
+      "tiles": 55,
+      "drawMs": 0.9,
+      "quality": 2,
+      "preset": "high",
+      "post": true
+    },
+    {
+      "name": "27-coastal-town-cliffs",
+      "fps": 50,
+      "inflight": 0,
+      "cached": 101,
+      "generated": 101,
+      "totalMs": 925,
+      "lastMs": 6,
+      "tiles": 57,
+      "drawMs": 1.2,
+      "quality": 2,
+      "preset": "high",
+      "post": true
+    },
+    {
+      "name": "28-forest-tea-house",
+      "fps": 47,
+      "inflight": 0,
+      "cached": 98,
+      "generated": 98,
+      "totalMs": 1162,
+      "lastMs": 9,
+      "tiles": 60,
+      "drawMs": 1.4,
+      "quality": 2,
+      "preset": "high",
+      "post": true
+    },
+    {
+      "name": "29-future-city-roof-gardens",
+      "fps": 49,
+      "inflight": 0,
+      "cached": 111,
+      "generated": 111,
+      "totalMs": 1467,
+      "lastMs": 6,
+      "tiles": 59,
+      "drawMs": 0.9,
+      "quality": 2,
+      "preset": "high",
+      "post": true
+    },
+    {
+      "name": "30-box-canyon-ridge-hotel",
+      "fps": 52,
+      "inflight": 0,
+      "cached": 99,
+      "generated": 99,
+      "totalMs": 881,
+      "lastMs": 7,
+      "tiles": 61,
+      "drawMs": 1.1,
+      "quality": 2,
+      "preset": "high",
+      "post": true
+    }
+  ],
+  "tiers": [
+    {
+      "world": "24-mountain-village-night",
+      "tier": 2,
+      "preset": "high",
+      "post": true,
+      "fps": 50,
+      "drawMs": 1.2,
+      "tiles": 60
+    },
+    {
+      "world": "24-mountain-village-night",
+      "tier": 1,
+      "preset": "balanced",
+      "post": true,
+      "fps": 53,
+      "drawMs": 1.1,
+      "tiles": 60
+    },
+    {
+      "world": "24-mountain-village-night",
+      "tier": 0,
+      "preset": "minimal",
+      "post": false,
+      "fps": 60,
+      "drawMs": 0.7,
+      "tiles": 60
+    }
+  ]
+}

@@ -5,6 +5,7 @@
 // target; no TAA in I1 (a near-static frame — noted in the report).
 
 import type { THREE } from '../../space/render';
+import { POST_VERT, POST_FINAL_FRAG } from '../../space/post';
 import type { TierBudget } from './tier';
 
 interface ComposerLike {
@@ -33,53 +34,11 @@ export interface PostHandle {
 // writes the canvas directly — exactly the buffer flow of a bare
 // RenderPass→OutputPass chain. OutputShader structure copied from
 // three/examples/jsm/shaders/OutputShader.js (r186).
-const FINAL_VERT = /* glsl */ `
-precision highp float;
-uniform mat4 modelViewMatrix;
-uniform mat4 projectionMatrix;
-attribute vec3 position;
-attribute vec2 uv;
-varying vec2 vUv;
-void main() {
-  vUv = uv;
-  gl_Position = projectionMatrix * modelViewMatrix * vec4( position, 1.0 );
-}
-`;
-
-const FINAL_FRAG = /* glsl */ `
-precision highp float;
-uniform sampler2D tDiffuse;
-uniform float uTime, uAmt, uVig;
-uniform vec2 uRes;
-
-#include <tonemapping_pars_fragment>
-#include <colorspace_pars_fragment>
-
-varying vec2 vUv;
-
-void main() {
-  vec4 c = texture2D( tDiffuse, vUv );
-
-  // tone mapping — AgX (mirrors renderer.toneMapping)
-  #ifdef AGX_TONE_MAPPING
-    c.rgb = AgXToneMapping( c.rgb );
-  #endif
-
-  // sRGB transfer
-  #ifdef SRGB_TRANSFER
-    c = sRGBTransferOETF( c );
-  #endif
-
-  // film grain ≤2% + quiet vignette, on display-referred values.
-  float n = 0.5; // NOISE-BIND-TEST
-  float l = clamp( dot( c.rgb, vec3( 0.2126, 0.7152, 0.0722 ) ), 0.0, 1.0 );
-  c.rgb += ( n - 0.5 ) * uAmt * ( 0.35 + 0.65 * ( 1.0 - l ) );
-  float d = distance( vUv, vec2( 0.5, 0.46 ) );
-  c.rgb *= 1.0 - smoothstep( 0.60, 0.98, d ) * uVig;
-
-  gl_FragColor = c;
-}
-`;
+// S7 — the shader bodies moved to space/post.ts (shared with the
+// world view); POST_FINAL_FRAG's AGX branch is byte-for-byte this
+// lane's old shader.
+const FINAL_VERT = POST_VERT;
+const FINAL_FRAG = POST_FINAL_FRAG;
 
 export async function createPost(T: THREE,
   renderer: InstanceType<THREE['WebGLRenderer']>,

@@ -20,6 +20,10 @@ import { three, nodeGroup } from '../space/render';
 import { buildScene } from '../space/scene';
 import { hashf3 } from '../core/prng';
 import { WorldTracer } from './reality';
+import { bakeTerrainAO, shadePatches, bounceFor } from './lightmap';
+import { presetForTier, qualityCeiling, adaptTier, type WorldQualityPreset } from './quality';
+import { vegMaterialParams, shellMaterialParams, WATER_MATERIAL } from './materials';
+import type { PostHandle } from '../space/post';
 import type { AvatarState } from '../core/worldmodel';
 import { bodyFrom, stepAvatar, toState, EYE_HEIGHT, WALK_SPEED, type AvatarBody, type ColliderSeg } from '../avatar/controller';
 
@@ -67,6 +71,7 @@ const SKY_TOP = new THREE.Color('#1b2f52');
 const SKY_HORIZON = new THREE.Color('#9fb8cf');
 const NIGHT_TOP = new THREE.Color('#04070f');
 const NIGHT_HORIZON = new THREE.Color('#16202e');
+const PRECIP_N = 4000;          // the weather particle field — presets draw a fraction
 
 // ── settlement massing — the spec's style word drives silhouette,
 //    palette and detail. A one-off structure word ('tea house',
@@ -129,7 +134,7 @@ export class WorldView {
   private beams: THREE.Object3D[] = [];
   private smokes: { spr: THREE.Sprite; x: number; y: number; z: number; ph: number }[] = [];
   private fallMats: THREE.ShaderMaterial[] = [];
-  private windowMat: THREE.MeshBasicMaterial | null = null;
+  private windowMat: THREE.MeshStandardMaterial | null = null;
   private placedRoot = new THREE.Group();       // M8: built objects planted in the world
   private placedGroups = new Map<string, THREE.Group>();  // placement rootId → its group
   private placedSeq = 0;
@@ -146,6 +151,17 @@ export class WorldView {
   private rainT = 0;            // H-M7 — smoothed ground wetness
   private snowT = 0;            // H-M7 — smoothed snow accumulation
   private qualityTier = 2;      // 2 = full, 1 = reduced, 0 = minimal
+  private preset: WorldQualityPreset = presetForTier(2);   // S7 — the coherent tier preset
+  private pinnedTier: number | null = null;              // QA/QA-pin: null = adaptive
+  private adaptStreak = { low: 0 };                      // sustained-sag counter (per ~1.5 s window)
+  private adaptClock = 0;
+  private post: PostHandle | null = null;                // S7 — HDR post chain (GTAO+bloom+grain)
+  private postPromise: Promise<void> | null = null;
+  private postFailed = false;
+  private aoClip = new THREE.Box3();                     // GTAO clip box — follows the camera
+  private bounce = new THREE.DirectionalLight();         // S7 — LPV-style ground bounce
+  private vegMats = new Map<string, THREE.MeshStandardMaterial>();
+  private shadeMesh: THREE.Mesh | null = null;           // baked contact AO under shells
   private lastT = performance.now();
   private sun = new THREE.DirectionalLight();
   private hemi = new THREE.HemisphereLight();
@@ -195,6 +211,8 @@ export class WorldView {
     this.look = { yaw: 0, pitch: -0.5 }; // forward -z → toward the world's center
     this.scene.add(this.sun); this.scene.add(this.sun.target);
     this.scene.add(this.hemi);
+    this.scene.add(this.bounce); this.scene.add(this.bounce.target);
+    this.bounce.intensity = 0;              // applyAtmosphere feeds the real sun/albedo
     this.scene.add(this.portals);
     this.buildSky();
     this.buildWater();
@@ -212,7 +230,65 @@ export class WorldView {
     void this.buildPlaced();
     this.applyAtmosphere();
     this.bind();
+    void this.ensurePost();                 // S7 — post chain arrives async; bare render until then
     this.tick();
+  }
+
+  /** S7 — the HDR post chain. Async (three/examples import); any
+      failure leaves the honest bare render. */
+  private ensurePost(): Promise<void> {
+    if (this.postPromise) return this.postPromise;
+    this.postPromise = (async () => {
+      try {
+        const [{ createPostChain }, T] = await Promise.all([import('../space/post'), three()]);
+        if (this.disposed) return;
+        const b = this.preset;
+        this.post = await createPostChain(T, this.renderer as never, this.scene, this.camera, {
+          msaaSamples: b.msaaSamples, gtao: b.gtao, gtaoSamples: b.gtaoSamples,
+          gtaoRadius: b.gtaoRadius, gtaoClip: b.gtaoClip,
+          bloom: b.bloom, bloomStrength: b.bloomStrength, bloomThreshold: b.bloomThreshold,
+          grain: b.grain, vignette: b.vignette,
+        }, this.aoClip, 'aces');
+        if (this.disposed) { this.post.dispose(); this.post = null; return; }
+        this.applyPreset(this.preset.tier);          // sync passes to the live preset
+      } catch { this.postFailed = true; this.post = null; }
+    })();
+    return this.postPromise;
+  }
+
+  /** S7 — apply one coherent tier preset: resolution, post passes,
+      bake strength, particle budget. Honest degrade, not a cap. */
+  private applyPreset(tier: number) {
+    const p = presetForTier(tier);
+    this.preset = p;
+    this.qualityTier = p.tier;
+    const dpr = Math.min(window.devicePixelRatio || 1, p.pixelRatioCap);
+    this.renderer.setPixelRatio(dpr);
+    if (p.post && !this.post && !this.postFailed) void this.ensurePost();
+    if (this.post) {
+      this.post.setGtao(p.gtao);
+      this.post.updateGtao({ radius: p.gtaoRadius, samples: p.gtaoSamples || 16 });
+      this.post.setBloom(p.bloom);
+      this.post.setGrain(p.grain);
+      this.post.setVignette(p.vignette);
+      this.post.composer.setPixelRatio(dpr);
+    }
+    if (this.terrainUniforms) {
+      const u = this.terrainUniforms as Record<string, { value: number }>;
+      u.uAOStrength.value = p.bakedAO ? p.aoStrength : 0;
+    }
+    if (this.precip) this.precip.geometry.setDrawRange(0, Math.floor(PRECIP_N * p.precipScale));
+    if (!p.bounceLight) this.bounce.intensity = 0;   // else applyAtmosphere drives it
+    if (this.shadeMesh) this.shadeMesh.visible = p.bakedAO;
+    this.resize();
+  }
+
+  /** QA seam — pin a tier for measurement ('auto' hands control
+      back to the adaptive budget). Canonical quality preference
+      still caps the ladder. */
+  setQuality(t: 'auto' | number) {
+    this.pinnedTier = t === 'auto' ? null : Math.max(0, Math.min(2, Math.round(t)));
+    if (this.pinnedTier !== null) this.applyPreset(Math.min(this.pinnedTier, qualityCeiling(this.world.reality?.quality)));
   }
 
   // ── world state ────────────────────────────────────────────
@@ -290,7 +366,8 @@ export class WorldView {
       const shot = await this.tracer.capture();      // render + denoise + readback in one task
       if (shot) return { url: shot.url, tier: this.world.reality?.tier ?? 'R1', samples: shot.samples };
     }
-    this.renderer.render(this.scene, this.camera);
+    if (this.post && this.preset.post) this.post.render();
+    else this.renderer.render(this.scene, this.camera);
     return { url: this.canvas.toDataURL('image/png'), tier: 'R0', samples: 1 };
   }
 
@@ -301,7 +378,7 @@ export class WorldView {
       deltas: { terrain: this.world.deltas?.terrain ?? [], water: this.world.deltas?.water ?? [], regions: this.world.deltas?.regions ?? [] } };
   }
 
-  stats() { return { ...this.streamer.stats, tiles: this.meshes.size, fps: this.fps(), drawMs: this.drawMs(), quality: this.qualityTier }; }
+  stats() { return { ...this.streamer.stats, tiles: this.meshes.size, fps: this.fps(), drawMs: this.drawMs(), quality: this.qualityTier, preset: this.preset.name, post: !!(this.post && this.preset.post) }; }
 
   // ── duck-typed SpatialView surface — world mode has no entity
   //    picking yet (M5 brush raycast adds it); no-op honestly ──
@@ -752,30 +829,37 @@ export class WorldView {
       sh.uniforms.uCloudScale = { value: 2 / this.bounds };
       sh.uniforms.uRain = { value: 0 };
       sh.uniforms.uSnowAccum = { value: 0 };
+      // S7 — baked vertex AO strength (the data lands per-tile as
+      // aAO; this only scales it — toggles need no rebuild)
+      sh.uniforms.uAOStrength = { value: this.preset.bakedAO ? this.preset.aoStrength : 0 };
       this.terrainUniforms = sh.uniforms as never;
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vWpos;\nvarying float vH;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWpos = (modelMatrix * vec4(position,1.0)).xyz;\nvH = vWpos.y;');
+        .replace('#include <common>', '#include <common>\nvarying vec3 vWpos;\nvarying float vH;\nattribute float aAO;\nvarying float vAO;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWpos = (modelMatrix * vec4(position,1.0)).xyz;\nvH = vWpos.y;\nvAO = aAO;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-varying vec3 vWpos; varying float vH;
+varying vec3 vWpos; varying float vH; varying float vAO;
 uniform float uSnow; uniform float uSea;
 uniform float uRain; uniform float uSnowAccum;
+uniform float uAOStrength;
 uniform sampler2D uCloudTex; uniform float uCloudCover; uniform vec2 uCloudOff; uniform float uCloudScale;
 float th21(vec2 p){ p=fract(p*vec2(234.34,435.345)); p+=dot(p,p+34.23); return fract(p.x*p.y); }
 float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
-  return mix(mix(th21(i),th21(i+vec2(1,0)),f.x),mix(th21(i+vec2(0,1)),th21(i+vec2(1,1)),f.x),f.y); }`)
+  return mix(mix(th21(i),th21(i+vec2(1,0)),f.x),mix(th21(i+vec2(0,1)),th21(i+vec2(1,1)),f.x),f.y); }
+float tGrain; float tSlope; float tWet;`)
         .replace('#include <color_fragment>', `#include <color_fragment>
 {
   vec3 nrm3 = normalize(vNormal);
   float slope = 1.0 - clamp(nrm3.y, 0.0, 1.0);
   float g = tvn(vWpos.xz * 0.35) * 0.55 + tvn(vWpos.xz * 2.4) * 0.30 + tvn(vWpos.xz * 14.0) * 0.15;
+  tGrain = g; tSlope = slope;
   diffuseColor.rgb *= 0.88 + g * 0.24;
   vec3 rock = vec3(0.44, 0.41, 0.38) * (0.80 + g * 0.35);
   diffuseColor.rgb = mix(diffuseColor.rgb, rock, smoothstep(0.30, 0.62, slope) * 0.9);
   float snow = smoothstep(uSnow, uSnow + 22.0, vH) * (1.0 - smoothstep(0.5, 0.72, slope));
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98) * (0.90 + g * 0.10), snow * 0.95);
   float wet = (1.0 - smoothstep(uSea + 0.35, uSea + 2.0, vH)) * step(uSea, vH);
+  tWet = wet;
   diffuseColor.rgb *= 1.0 - wet * 0.32;
   // H-M5 — the puff layer casts a real shadow: same texture, same
   // world coords, drifting with the wind
@@ -788,7 +872,26 @@ float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98) * (0.90 + g * 0.10), accum * 0.92);
 }`)
         .replace('#include <roughnessmap_fragment>', `#include <roughnessmap_fragment>
-  roughnessFactor *= 1.0 - uRain * 0.5;   // wet ground sheens under the sun/moon`)
+  roughnessFactor *= 1.0 - uRain * 0.5;   // wet ground sheens under the sun/moon
+  // S7 material pass — grain modulates roughness like it modulates
+  // albedo, rock faces run a hair smoother than soil, the wet band
+  // glosses at the shoreline
+  roughnessFactor = clamp(roughnessFactor * (0.88 + tGrain * 0.25) - tSlope * 0.10 - tWet * 0.30, 0.14, 1.0);`)
+        .replace('#include <aomap_fragment>', `#include <aomap_fragment>
+  // S7 — baked vertex AO: multiplies indirect light only (the honest
+  // AO contract — direct sun still strikes a gully floor)
+  reflectedLight.indirectDiffuse *= mix(1.0, vAO, uAOStrength);`)
+        .replace('#include <normal_fragment_begin>', `#include <normal_fragment_begin>
+  // S7 material pass — world-space micro-relief: the surface grain
+  // jitters the normal so light breaks across it. world→view via
+  // the transpose of the view matrix's rotation.
+  {
+    vec3 wN = normalize(transpose(mat3(viewMatrix)) * normal);
+    float rn = tvn(vWpos.xz * 3.1) - 0.5;
+    float rn2 = tvn(vWpos.zx * 3.1 + 4.7) - 0.5;
+    wN.xz += vec2(rn, rn2) * 0.30 * (1.0 - tSlope * 0.4);
+    normal = normalize(mat3(viewMatrix) * wN);
+  }`)
         .replace('#include <fog_fragment>', `#ifdef USE_FOG
   // H-M4 — altitude-aware aerial haze: haze follows the path-average
   // altitude between camera and fragment. High viewpoints keep thin
@@ -811,6 +914,8 @@ float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
     const pos = new Float32Array(S * S * 3);
     const col = new Float32Array(S * S * 3);
     const nrm = new Float32Array(S * S * 3);
+    const ao = new Float32Array(S * S);          // S7 — baked sky-visibility per vertex
+    const bake = bakeTerrainAO(r.height, V, step);
     const c = new THREE.Color();
     const gen = this.world.generation!;
     const strokes = this.world.deltas?.terrain ?? [];
@@ -832,6 +937,8 @@ float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
         const y = h(ii, jj) + (skirt ? -skirtDepth : 0);
         const o = (j * S + i) * 3;
         pos[o] = ii * step; pos[o + 1] = y; pos[o + 2] = jj * step;
+        // skirt verts take the edge AO — the fold stays invisible
+        ao[j * S + i] = bake[Math.min(V - 1, Math.max(0, jj)) * V + Math.min(V - 1, Math.max(0, ii))];
         // analytic normal from the continuous field — skirts get the
         // surface normal so the skirt fold doesn't skew shading
         const dhdx = (hw(ii + 1, jj) - hw(ii - 1, jj)) / (2 * step);
@@ -856,6 +963,7 @@ float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
     g.setAttribute('color', new THREE.BufferAttribute(col, 3));
     g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+    g.setAttribute('aAO', new THREE.BufferAttribute(ao, 1));
     g.setIndex(idx);
     return g;
   }
@@ -867,12 +975,13 @@ float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   // on the perturbed normal, `aDepth` driving shallow→deep tint,
   // animated shore foam and a shoreline alpha blend. Uniforms are
   // fed by applyAtmosphere — day/night/storm all follow real state.
-  private waterUniforms: { uSunDir: { value: THREE.Vector3 }; uSunCol: { value: THREE.Color }; uSkyCol: { value: THREE.Color }; uTime: { value: number } } | null = null;
+  private waterUniforms: { uSunDir: { value: THREE.Vector3 }; uSunCol: { value: THREE.Color }; uSkyCol: { value: THREE.Color }; uTime: { value: number }; uWaveAmp: { value: number } } | null = null;
   private waterMatCache: THREE.MeshStandardMaterial | null = null;
   private waterMat(): THREE.MeshStandardMaterial {
     if (this.waterMatCache) return this.waterMatCache;
     const mat = new THREE.MeshStandardMaterial({
-      color: '#2e5d7d', transparent: true, opacity: 0.82, roughness: 0.18, metalness: 0.05,
+      color: '#2e5d7d', transparent: true, opacity: WATER_MATERIAL.opacity,
+      roughness: WATER_MATERIAL.roughness, metalness: WATER_MATERIAL.metalness,
     });
     mat.onBeforeCompile = (sh) => {
       const u = {
@@ -880,6 +989,7 @@ float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
         uSunCol: { value: new THREE.Color(1, 1, 1) },
         uSkyCol: { value: new THREE.Color('#9fb8cf') },
         uTime: { value: 0 },
+        uWaveAmp: { value: 1 },
       };
       Object.assign(sh.uniforms, u);
       this.waterUniforms = u;
@@ -890,6 +1000,7 @@ float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
         .replace('#include <common>', `#include <common>
 varying vec3 vWpos; varying float vDepth;
 uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uSkyCol; uniform float uTime;
+uniform float uWaveAmp;   // S7 — real wind scales the wave normals
 float wGlint;
 float wh21(vec2 p){ p=fract(p*vec2(234.34,435.345)); p+=dot(p,p+34.23); return fract(p.x*p.y); }
 float wvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
@@ -899,7 +1010,7 @@ float wvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   vec2 wuv = vWpos.xz * 0.045;
   float a1 = wvn(wuv * 1.6 + vec2(uTime * 0.045, uTime * 0.030));
   float a2 = wvn(wuv * 5.2 - vec2(uTime * 0.026, uTime * 0.058));
-  vec3 wN = normalize(vec3((a1 - 0.5) * 0.55 + (a2 - 0.5) * 0.30, 1.0, (a1 - 0.5) * 0.35 - (a2 - 0.5) * 0.30));
+  vec3 wN = normalize(vec3(((a1 - 0.5) * 0.55 + (a2 - 0.5) * 0.30) * uWaveAmp, 1.0, ((a1 - 0.5) * 0.35 - (a2 - 0.5) * 0.30) * uWaveAmp));
   vec3 wv = normalize(cameraPosition - vWpos);
   float fres = pow(1.0 - max(dot(wv, wN), 0.0), 3.0);
   // depth tint — tea-lit shallows out to open-water blue
@@ -1074,7 +1185,7 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
   /** precipitation — points recycled inside a camera-centered box.
       Count + drift encode the weather state honestly. */
   private buildPrecip() {
-    const N = 4000;
+    const N = PRECIP_N;
     const pos = new Float32Array(N * 3);
     const seed = this.world.generation?.seed ?? 1;
     for (let i = 0; i < N; i++) {
@@ -1154,6 +1265,19 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     return g;
   }
 
+  /** S7 material pass — one shared material per species; the params
+      come from the materials table (bark stays bark via vertex
+      colors, leaves get their own response). */
+  private vegMat(kind: VegSpecies): THREE.MeshStandardMaterial {
+    let m = this.vegMats.get(kind);
+    if (!m) {
+      const p = vegMaterialParams(kind);
+      m = new THREE.MeshStandardMaterial({ roughness: p.roughness, metalness: p.metalness, vertexColors: true, side: THREE.DoubleSide });
+      this.vegMats.set(kind, m);
+    }
+    return m;
+  }
+
   private addVegetation(r: TileResult) {
     const gen = this.world.generation!;
     const spots = vegSpots(gen.spec!, gen.seed, this.world.laws ?? EARTH_LAWS,
@@ -1166,11 +1290,10 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
       if ((s.species === 'grass' || s.species === 'shrub') && r.tile.level > 0) continue;
       const l = bySpecies.get(s.species); if (l) l.push(s); else bySpecies.set(s.species, [s]);
     }
-    const mat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, vertexColors: true, side: THREE.DoubleSide });
     const mat4 = new THREE.Matrix4(), col = new THREE.Color();
     for (const [kind, list] of bySpecies) {
       if (!list.length) continue;
-      const m = new THREE.InstancedMesh(this.vegGeometry(kind), mat, list.length);
+      const m = new THREE.InstancedMesh(this.vegGeometry(kind), this.vegMat(kind), list.length);
       for (let i = 0; i < list.length; i++) {
         const s = list[i];
         // seeded lean + squash — wind-shaped silhouettes, deterministic
@@ -1190,6 +1313,19 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
 
   // ── M7 settlements — instanced architecture, enterable shells ──
 
+  /** S7 material pass — shared shell materials from the table;
+      instanced pieces of a kind share one material. */
+  private shellMats = new Map<string, THREE.MeshStandardMaterial>();
+  private shellMat(kind: import('./materials').ShellKind): THREE.MeshStandardMaterial {
+    let m = this.shellMats.get(kind);
+    if (!m) {
+      const p = shellMaterialParams(kind);
+      m = new THREE.MeshStandardMaterial({ roughness: p.roughness, metalness: p.metalness });
+      this.shellMats.set(kind, m);
+    }
+    return m;
+  }
+
   /** rebuild settlements from spec+seed — pure data, deterministic. */
   private buildStructures() {
     for (const c of [...this.structures.children]) {
@@ -1204,7 +1340,7 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     const gen = this.world.generation;
     this.settlementList = [];
     this.windowMat = null;
-    if (!gen?.spec?.settlements.length) return;
+    if (!gen?.spec?.settlements.length) { this.buildShade(); return; }
     const sea = this.world.laws?.seaLevel ?? 0;
     // layout samples the NATURAL field — the pads flatten heightAt,
     // so planning on the padded field would disagree with the pads
@@ -1292,7 +1428,7 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     const box = new THREE.BoxGeometry(1, 1, 1); box.translate(0, 0.5, 0);
     // walls — one instanced box, scaled to each segment
     if (segs.length) {
-      const wMesh = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({ roughness: 0.9, metalness: 0 }), segs.length);
+      const wMesh = new THREE.InstancedMesh(box, this.shellMat('wall'), segs.length);
       segs.forEach(({ s, col: c }, i) => {
         const len = Math.hypot(s.x1 - s.x0, s.z1 - s.z0) || 0.01;
         const yaw = -Math.atan2(s.z1 - s.z0, s.x1 - s.x0);
@@ -1305,7 +1441,7 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     // floors + flat roofs share the box
     const slabs = [...floors, ...flats];
     if (slabs.length) {
-      const fMesh = new THREE.InstancedMesh(box, new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 }), slabs.length);
+      const fMesh = new THREE.InstancedMesh(box, this.shellMat('floor'), slabs.length);
       slabs.forEach((f, i) => {
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -f.yaw);
         m4.compose(v.set(f.x, f.y, f.z), q, sc.set(f.w, f.h, f.d));
@@ -1317,7 +1453,7 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     if (hips.length) {
       const pyra = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4);
       pyra.rotateY(Math.PI / 4); pyra.translate(0, 0.5, 0);
-      const rMesh = new THREE.InstancedMesh(pyra, new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 }), hips.length);
+      const rMesh = new THREE.InstancedMesh(pyra, this.shellMat('roof'), hips.length);
       hips.forEach((f, i) => {
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -f.yaw);
         m4.compose(v.set(f.x, f.y, f.z), q, sc.set(f.w, f.h, f.d));
@@ -1329,7 +1465,7 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     if (tiers.length) {
       const pyra = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4);
       pyra.rotateY(Math.PI / 4); pyra.translate(0, 0.5, 0);
-      const tMesh = new THREE.InstancedMesh(pyra, new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 }), tiers.length);
+      const tMesh = new THREE.InstancedMesh(pyra, this.shellMat('tier'), tiers.length);
       tiers.forEach((f, i) => {
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -f.yaw);
         m4.compose(v.set(f.x, f.y, f.z), q, sc.set(f.w, f.h, f.d));
@@ -1340,7 +1476,7 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     // domes — observatory/civic silhouettes, half-spheres
     if (domes.length) {
       const dome = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
-      const dMesh = new THREE.InstancedMesh(dome, new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.35 }), domes.length);
+      const dMesh = new THREE.InstancedMesh(dome, this.shellMat('dome'), domes.length);
       domes.forEach((f, i) => {
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -f.yaw);
         m4.compose(v.set(f.x, f.y, f.z), q, sc.set(f.w, f.h, f.d));
@@ -1351,7 +1487,7 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     // trunks — treehouse-style buildings ride a stout post
     if (posts.length) {
       const post = new THREE.CylinderGeometry(0.5, 0.62, 1, 6); post.translate(0, 0.5, 0);
-      const pMesh = new THREE.InstancedMesh(post, new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 }), posts.length);
+      const pMesh = new THREE.InstancedMesh(post, this.shellMat('post'), posts.length);
       posts.forEach((f, i) => {
         q.identity();
         m4.compose(v.set(f.x, f.y, f.z), q, sc.set(f.w, f.h, f.d));
@@ -1362,7 +1498,7 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     // rooftop shrubs — the garden roof reads green, not just tinted
     if (roofShrubs.length) {
       const shrub = new THREE.IcosahedronGeometry(0.5, 1); shrub.translate(0, 0.4, 0);
-      const sMesh = new THREE.InstancedMesh(shrub, new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 }), roofShrubs.length);
+      const sMesh = new THREE.InstancedMesh(shrub, this.shellMat('roofshrub'), roofShrubs.length);
       roofShrubs.forEach((f, i) => {
         q.identity();
         m4.compose(v.set(f.x, f.y, f.z), q, sc.set(f.w, f.h, f.d));
@@ -1370,10 +1506,12 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
       });
       this.structures.add(sMesh);
     }
-    // windows — one shared material; applyAtmosphere glows it at night
+    // windows — one shared material; applyAtmosphere glows it at
+    // night. Emissive (not basic) so the HDR bloom pass catches lit
+    // windows like any real light source.
     if (winP.length) {
       const quad = new THREE.PlaneGeometry(0.72, 0.95);
-      this.windowMat = new THREE.MeshBasicMaterial({ color: '#2b3a48', fog: true });
+      this.windowMat = new THREE.MeshStandardMaterial({ color: '#2b3a48', emissive: '#ffd489', emissiveIntensity: 0, roughness: 0.55, metalness: 0.1 });
       const wMesh = new THREE.InstancedMesh(quad, this.windowMat, winP.length);
       winP.forEach((p, i) => {
         q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -p.yaw);
@@ -1387,8 +1525,50 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
       const g = new THREE.BufferGeometry();
       g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(roadVerts), 3));
       g.setIndex(roadIdx); g.computeVertexNormals();
-      this.structures.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#6b6055', roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2 })));
+      this.structures.add(new THREE.Mesh(g, Object.assign(this.shellMat('road'), { color: new THREE.Color('#6b6055'), polygonOffset: true, polygonOffsetFactor: -2 })));
     }
+    this.buildShade();   // S7 — baked contact AO pools under the shells
+  }
+
+  /** S7 — the lightmap for static shells: soft contact-occlusion
+      fans under every building footprint, conformed to the terrain,
+      merged into ONE mesh (one draw call for the whole town). Same
+      honesty contract as the studio's contact discs — real measured
+      darkening where a shell meets ground, not a painted shadow. */
+  private buildShade() {
+    if (this.shadeMesh) { this.scene.remove(this.shadeMesh); this.shadeMesh.geometry.dispose(); (this.shadeMesh.material as THREE.Material).dispose(); this.shadeMesh = null; }
+    const patches = shadePatches(this.settlementList);
+    if (!patches.length) return;
+    const pos: number[] = [], col: number[] = [], idx: number[] = [];
+    const SEG = 14;
+    for (const p of patches) {
+      const base = pos.length / 3;
+      pos.push(p.x, this.groundAt(p.x, p.z) + 0.07, p.z);
+      col.push(0, 0, 0, p.strength);
+      const c = Math.cos(p.yaw), s = Math.sin(p.yaw);
+      for (let k = 0; k <= SEG; k++) {
+        const a = (k / SEG) * Math.PI * 2;
+        const lx = Math.cos(a) * p.rx, lz = Math.sin(a) * p.rz;
+        const x = p.x + lx * c - lz * s, z = p.z + lx * s + lz * c;
+        pos.push(x, this.groundAt(x, z) + 0.07, z);
+        col.push(0, 0, 0, 0);
+        if (k) idx.push(base, base + k, base + k + 1);
+      }
+    }
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute('color', new THREE.BufferAttribute(new Float32Array(col), 4));
+    g.setIndex(idx);
+    // 4-component color attr → USE_COLOR_ALPHA: per-vertex alpha
+    // fades the pool out to nothing at the rim
+    const m = new THREE.MeshBasicMaterial({
+      color: 0x000000, transparent: true, vertexColors: true,
+      depthWrite: false, polygonOffset: true, polygonOffsetFactor: -2,
+    });
+    this.shadeMesh = new THREE.Mesh(g, m);
+    this.shadeMesh.userData.noTrace = true;
+    this.shadeMesh.visible = this.preset.bakedAO;
+    this.scene.add(this.shadeMesh);
   }
 
   // ── S6 landmarks — authored silhouettes for the spec's stated
@@ -1628,8 +1808,13 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
       this.hemi.color.lerp(new THREE.Color('#d8a880'), golden * 0.35);
     }
     // S6 — lit windows read the real light level: warm glow after
-    // dusk, dim glass by day
-    this.windowMat?.color.set(vis < 0.55 ? '#ffd489' : '#2b3a48');
+    // dusk, dim glass by day. S7: real emissive — the bloom pass
+    // catches them like any light source.
+    if (this.windowMat) {
+      const lit = vis < 0.55;
+      this.windowMat.emissiveIntensity = lit ? 2.3 : 0;
+      this.windowMat.color.set(lit ? '#3a3024' : '#2b3a48');
+    }
     // cloud layer coverage follows the weather state — 'clouds' is
     // broken cover, storm/fog are near-solid, clear is wisps
     if (this.cloudLayer) {
@@ -1677,12 +1862,14 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     this.waterPlane.position.y = w.laws?.seaLevel ?? 0;
     const wMat = this.waterPlane.material as THREE.MeshStandardMaterial;
     wMat.color.set(weather?.state === 'storm' ? '#263f52' : '#2e5d7d');
-    wMat.roughness = weather?.state === 'storm' ? 0.45 : 0.18;
+    wMat.roughness = weather?.state === 'storm' ? WATER_MATERIAL.stormRoughness : WATER_MATERIAL.roughness;
     // H-M3 water uniforms follow the real sky + sun, not a fixed look
     if (this.waterUniforms) {
       this.waterUniforms.uSunDir.value.copy(lightDir);   // moon glints at night
       this.waterUniforms.uSunCol.value.copy(this.sun.color);
       this.waterUniforms.uSkyCol.value.copy(fogColor);
+      // S7 — the world's real wind strength drives the wave field
+      this.waterUniforms.uWaveAmp.value = WATER_MATERIAL.waveAmp(this.world.laws?.windBase ?? 4);
     }
     // H-M7 — wet ground + snow accumulation track the real weather,
     // smoothed: rain wets in ~a second and dries on the same clock,
@@ -1696,6 +1883,19 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
       u.uRain.value = this.rainT;
       u.uSnowAccum.value = this.snowT;
     }
+    // S7 — bounce fill: the sun-lit ground throws light back at the
+    // faces the key can't reach (LPV-style ambient boost). Opposite
+    // the sun's azimuth, tinted by the stated ground palette, scaled
+    // by the FINAL sun intensity (cloud cover dims the bounce too),
+    // dead at night — real fill, not a second sun.
+    if (this.preset.bounceLight) {
+      const groundCol = this.world.generation?.spec ? specBiomes(this.world.generation.spec)[0]?.palette?.ground : undefined;
+      const bp = bounceFor(lightDir, this.sun.intensity, this.sun.color, new THREE.Color(groundCol ?? BIOME_FALLBACK));
+      this.bounce.color.setRGB(...bp.color);
+      this.bounce.intensity = bp.intensity;
+      this.bounce.position.set(this.bounds / 2 + bp.dir[0] * 900, bp.dir[1] * 900, this.bounds / 2 + bp.dir[2] * 900);
+      this.bounce.target.position.set(this.bounds / 2, 0, this.bounds / 2);
+    } else this.bounce.intensity = 0;
     this.renderer.toneMappingExposure = (weather?.state === 'storm' ? 0.9 : 1.15) * (0.6 + vis * 0.55);
   }
 
@@ -1900,6 +2100,14 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
         this.tracer.onCameraMove(this.camera, this.scene);
       }
       this.tracer.render();
+    } else if (this.post && this.preset.post) {
+      // S7 — HDR post: GTAO clip-boxed to the camera's near field,
+      // bloom on >threshold radiance, merged grain/vignette final.
+      const c = this.preset.gtaoClip;
+      this.aoClip.min.set(this.camera.position.x - c, this.camera.position.y - c, this.camera.position.z - c);
+      this.aoClip.max.set(this.camera.position.x + c, this.camera.position.y + c, this.camera.position.z + c);
+      this.post.setAoClip(c > 0 ? this.aoClip : null);
+      this.post.render(dt);
     } else {
       this.renderer.render(this.scene, this.camera);
     }
@@ -1908,15 +2116,20 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     this.adaptQuality();
   };
 
-  /** adaptive quality — drop pixel ratio when the REAL frame rate
-      sags below the budget, restore when it recovers. Honest
-      degradation, not a fake cap. */
+  /** adaptive quality — the REAL frame rate, evaluated once per
+      ~1.5 s window: two consecutive low windows step the whole
+      preset down (not a blip), recovery steps back up. The
+      canonical quality preference caps the ladder; a QA pin
+      freezes it. Honest degradation, not a fake cap. */
   private adaptQuality() {
     if (this.frameTimes.length < 60) return;
-    const next = nextQualityTier(this.fps(), this.qualityTier);
+    if (this.pinnedTier !== null) return;
+    if (++this.adaptClock < 60) return;          // ~one window per second of rAF
+    this.adaptClock = 0;
+    const ceiling = qualityCeiling(this.world.reality?.quality);
+    const next = adaptTier(this.fps(), this.qualityTier, this.adaptStreak, ceiling);
     if (next === this.qualityTier) return;
-    this.qualityTier = next;
-    this.renderer.setPixelRatio(next === 1 ? 1.25 : next === 0 ? 1 : Math.min(2, window.devicePixelRatio));
+    this.applyPreset(next);
     this.frameTimes.length = 0;
     this.frameMs.length = 0;
   }
@@ -1926,6 +2139,7 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     const w = el?.clientWidth ?? 800, h = el?.clientHeight ?? 600;
     if (this.canvas.width !== w * this.renderer.getPixelRatio() || this.canvas.height !== h * this.renderer.getPixelRatio()) {
       this.renderer.setSize(w, h, false);
+      this.post?.resize(w, h);
       this.camera.aspect = w / h;
       this.camera.updateProjectionMatrix();
     }
@@ -1950,6 +2164,12 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     for (const t of this.peerTexCache.values()) t.dispose();
     this.peerTexCache.clear();
     this.terrainMatCache?.dispose(); this.terrainMatCache = null;
+    for (const m of this.vegMats.values()) m.dispose();
+    this.vegMats.clear();
+    for (const m of this.shellMats.values()) m.dispose();
+    this.shellMats.clear();
+    if (this.shadeMesh) { this.shadeMesh.geometry.dispose(); (this.shadeMesh.material as THREE.Material).dispose(); }
+    this.post?.dispose(); this.post = null;
     this.tracer?.disengage(this.scene);
     this.phys?.dispose(); this.phys = null;
     this.renderer.dispose();

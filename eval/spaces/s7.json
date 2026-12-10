@@ -1,0 +1,281 @@
+{
+  "generated": "2026-12-10T21:28:59.155Z",
+  "checks": [
+    {
+      "label": "three coherent presets",
+      "pass": true
+    },
+    {
+      "label": "tier 0 \"minimal\" is self-consistent",
+      "pass": true
+    },
+    {
+      "label": "tier 1 \"balanced\" is self-consistent",
+      "pass": true
+    },
+    {
+      "label": "tier 2 \"high\" is self-consistent",
+      "pass": true
+    },
+    {
+      "label": "resolution climbs the ladder",
+      "pass": true
+    },
+    {
+      "label": "minimal runs bare (no composer cost)",
+      "pass": true
+    },
+    {
+      "label": "post engages at balanced+",
+      "pass": true
+    },
+    {
+      "label": "AO samples climb",
+      "pass": true
+    },
+    {
+      "label": "AO clip box is bounded (near-field only)",
+      "pass": true
+    },
+    {
+      "label": "bloom on balanced+",
+      "pass": true
+    },
+    {
+      "label": "MSAA only where it helps",
+      "pass": true
+    },
+    {
+      "label": "bakes stay on at every tier (vertex data is free)",
+      "pass": true
+    },
+    {
+      "label": "precip budget scales",
+      "pass": true
+    },
+    {
+      "label": "walk-bar targets: high 60 / medium 30",
+      "pass": true
+    },
+    {
+      "label": "presetForTier clamps",
+      "pass": true
+    },
+    {
+      "label": "quality preference caps: performance→0 / balanced→1 / auto,high→2",
+      "pass": true
+    },
+    {
+      "label": "one low window is a blip, not a degrade",
+      "pass": true
+    },
+    {
+      "label": "sustained low windows degrade",
+      "pass": true
+    },
+    {
+      "label": "degrade bottoms out at 0",
+      "pass": true
+    },
+    {
+      "label": "recovery steps back up",
+      "pass": true
+    },
+    {
+      "label": "recovery respects the ceiling",
+      "pass": true
+    },
+    {
+      "label": "no frames is not a sag",
+      "pass": true
+    },
+    {
+      "label": "mid-band holds",
+      "pass": true
+    },
+    {
+      "label": "flat terrain is fully sky-visible",
+      "pass": true
+    },
+    {
+      "label": "a pit occludes (0.83) vs its rim (1.00)",
+      "pass": true
+    },
+    {
+      "label": "AO stays in [0.25, 1]",
+      "pass": true
+    },
+    {
+      "label": "the bake is byte-identical",
+      "pass": true
+    },
+    {
+      "label": "real terrain AO varies (0.94–1.00)",
+      "pass": true
+    },
+    {
+      "label": "the bake lands as per-vertex data (V²)",
+      "pass": true
+    },
+    {
+      "label": "one contact patch per building (11/11)",
+      "pass": true
+    },
+    {
+      "label": "patches are footprint-derived",
+      "pass": true
+    },
+    {
+      "label": "the bake is deterministic",
+      "pass": true
+    },
+    {
+      "label": "no shells → no patches",
+      "pass": true
+    },
+    {
+      "label": "bounce opposes the sun azimuth",
+      "pass": true
+    },
+    {
+      "label": "bounce is a low fill (elevation < key)",
+      "pass": true
+    },
+    {
+      "label": "day bounce is positive",
+      "pass": true
+    },
+    {
+      "label": "no key light → no bounce",
+      "pass": true
+    },
+    {
+      "label": "darker ground → weaker bounce",
+      "pass": true
+    },
+    {
+      "label": "the albedo tints the bounce",
+      "pass": true
+    },
+    {
+      "label": "veg conifer: valid PBR (r=0.86, m=0)",
+      "pass": true
+    },
+    {
+      "label": "veg broadleaf: valid PBR (r=0.8, m=0)",
+      "pass": true
+    },
+    {
+      "label": "veg palm: valid PBR (r=0.78, m=0)",
+      "pass": true
+    },
+    {
+      "label": "veg dead: valid PBR (r=0.97, m=0)",
+      "pass": true
+    },
+    {
+      "label": "veg shrub: valid PBR (r=0.9, m=0)",
+      "pass": true
+    },
+    {
+      "label": "veg grass: valid PBR (r=0.94, m=0)",
+      "pass": true
+    },
+    {
+      "label": "shell wall: valid PBR (r=0.84, m=0)",
+      "pass": true
+    },
+    {
+      "label": "shell floor: valid PBR (r=0.95, m=0)",
+      "pass": true
+    },
+    {
+      "label": "shell roof: valid PBR (r=0.78, m=0.04)",
+      "pass": true
+    },
+    {
+      "label": "shell tier: valid PBR (r=0.74, m=0.04)",
+      "pass": true
+    },
+    {
+      "label": "shell dome: valid PBR (r=0.4, m=0.35)",
+      "pass": true
+    },
+    {
+      "label": "shell post: valid PBR (r=0.95, m=0)",
+      "pass": true
+    },
+    {
+      "label": "shell roofshrub: valid PBR (r=0.92, m=0)",
+      "pass": true
+    },
+    {
+      "label": "shell road: valid PBR (r=0.92, m=0)",
+      "pass": true
+    },
+    {
+      "label": "the tables cover every kind",
+      "pass": true
+    },
+    {
+      "label": "domes stay civic metal, roads stay matte",
+      "pass": true
+    },
+    {
+      "label": "water: wind drives the wave field",
+      "pass": true
+    },
+    {
+      "label": "water: storm roughness exceeds calm",
+      "pass": true
+    },
+    {
+      "label": "fixture-light budget holds (8)",
+      "pass": true
+    },
+    {
+      "label": "no preset fakes a lightmap label — bakes are real data",
+      "pass": true
+    },
+    {
+      "label": "canonical data untouched (byte-identical world)",
+      "pass": true
+    }
+  ],
+  "failures": 0,
+  "presets": [
+    {
+      "tier": 0,
+      "name": "minimal",
+      "post": false,
+      "gtao": false,
+      "gtaoSamples": 0,
+      "bloom": false,
+      "msaa": 0,
+      "dpr": 1,
+      "targetFps": 30
+    },
+    {
+      "tier": 1,
+      "name": "balanced",
+      "post": true,
+      "gtao": true,
+      "gtaoSamples": 8,
+      "bloom": true,
+      "msaa": 0,
+      "dpr": 1.5,
+      "targetFps": 30
+    },
+    {
+      "tier": 2,
+      "name": "high",
+      "post": true,
+      "gtao": true,
+      "gtaoSamples": 16,
+      "bloom": true,
+      "msaa": 4,
+      "dpr": 2,
+      "targetFps": 60
+    }
+  ]
+}

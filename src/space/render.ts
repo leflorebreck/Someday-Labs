@@ -1144,6 +1144,11 @@ export interface SpatialView {
   dispose(): void;
 }
 
+/** the fixture-light budget — nearest N fixtures to the live camera
+    stay lit; the rest keep their emissive glow only. Exported so the
+    gates can hold the walkthrough budget honest. */
+export const MAX_FIXTURE_LIGHTS = 8;
+
 export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState): SpatialView {
   // a facade around the async init — callers get a working handle
   // immediately; the latest world always reaches the real view
@@ -1187,7 +1192,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     // costs every fragment. Keep the nearest few to the live camera
     // lit each frame so a walkthrough stays fluid; the glow visuals
     // are emissive and survive the rest going dark.
-    const MAX_FIXTURE = 8;
+    const MAX_FIXTURE = MAX_FIXTURE_LIGHTS;
     const _tmpV = new T.Vector3();
     let fixtureLights: InstanceType<THREE['Light']>[] = [];
     const collectFixtures = (root: InstanceType<THREE['Scene']>) => {
@@ -1534,6 +1539,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     const { RenderPass } = await import('three/examples/jsm/postprocessing/RenderPass.js');
     const { GTAOPass } = await import('three/examples/jsm/postprocessing/GTAOPass.js');
     const { OutputPass } = await import('three/examples/jsm/postprocessing/OutputPass.js');
+    const { UnrealBloomPass } = await import('three/examples/jsm/postprocessing/UnrealBloomPass.js');
     const composer = new EffectComposer(renderer);
     const renderPass = new RenderPass(scene, cam);
     composer.addPass(renderPass);
@@ -1541,6 +1547,11 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     gtao.updateGtaoMaterial({ radius: 0.3, distanceExponent: 1.2, thickness: 1, samples: 16 });
     gtao.blendIntensity = 0.85;                    // creases, not halos
     composer.addPass(gtao);
+    // S7 — bloom on >1.6 radiance only: lit fixtures, emissives and
+    // true glints. Same adaptive contract as GTAO — the walkthrough
+    // fps budget wins over the look.
+    const bloom = new UnrealBloomPass(new T.Vector2(canvas.clientWidth || 800, canvas.clientHeight || 450), 0.22, 0.4, 1.6);
+    composer.addPass(bloom);
     composer.addPass(new OutputPass());
     // quality tier — AO is the first thing to yield when the frame rate
     // sags; it returns when the budget recovers. measured, not guessed.
@@ -2027,8 +2038,8 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       aoFrames++; aoClock += now - prevT; prevT = now;
       if (aoFrames >= 120) {
         const fps = aoFrames / Math.max(1e-3, aoClock / 1000);
-        if (fps < 40 && gtao.enabled) gtao.enabled = false;
-        else if (fps > 52 && !gtao.enabled) gtao.enabled = true;
+        if (fps < 40 && (gtao.enabled || bloom.enabled)) { gtao.enabled = false; bloom.enabled = false; }
+        else if (fps > 52 && (!gtao.enabled || !bloom.enabled)) { gtao.enabled = true; bloom.enabled = true; }
         aoFrames = 0; aoClock = 0;
       }
       raf = requestAnimationFrame(loop);

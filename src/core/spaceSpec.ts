@@ -108,6 +108,14 @@ export interface SpaceRoom {
   /** S4 — an attached outdoor space (patio/deck/courtyard): floored,
       unfurnished walls — it reads outside the shell */
   outdoor?: boolean;
+  /** S5 — a grafted annex ("put a café on that ridge"): a walled
+      interior room outside the envelope, doored through the shell */
+  annex?: boolean;
+  /** S5 — which shell side the annex shares its wall + door with */
+  annexSide?: WallSide;
+  /** S5 — an annex's own wall openings in annex-local coordinates
+      (the outward window); the shared wall stays the shell's */
+  openings?: SpaceOpening[];
 }
 
 export type WallSide = 'north' | 'south' | 'east' | 'west';
@@ -199,6 +207,9 @@ export interface SpaceDNA {
   windows: 'none' | 'some' | 'expansive';
   ceilingCharacter: SpaceShell['ceilingCharacter'];
   materialSet: string[];            // ids into MATERIAL_LIBRARY ('dark-walnut' | 'marble' | 'brass'…)
+  /** S5 — recorded material swaps ("swap the oak for walnut") applied
+      post-resolution so palette + scene + furnishing agree */
+  materialSwaps?: [string, string][];
   palette: { role: 'floor' | 'wall' | 'ceiling' | 'accent'; hex: string }[];
   /** where DNA inputs came from (S2 §5.3 — prompt extraction is recorded) */
   provenance?: { promptMaterials?: string[] };
@@ -400,6 +411,30 @@ export function furnishingConceptFor(name: string): string | undefined {
   const n = name.toLowerCase();
   return PLACEMENT_ALIAS.find(([, re]) => re.test(n))?.[0];
 }
+
+/** S5 — the footprint a placement actually occupies: `params.span`
+    owns stretched runs (counter-run); `params.scale` is a stated
+    resize ("make the bookshelf bigger" or a scale-handle drag).
+    Solve, colliders and asserts all read this — one truth. */
+export function placementFootprint(p: SpacePlacement): [number, number] {
+  const fc = FURNISH[p.concept];
+  const sc = (p.params?.scale as number) ?? 1;
+  return fc ? [((p.params?.span as number) ?? fc.size[0]) * sc, fc.size[2] * sc] : [1, 1];
+}
+
+/** S5 — a named sub-zone's furnishing recipe ("a reading nook by the
+    window"). Each entry is concept + count; the solver anchors the
+    cluster at the named feature and fits each piece honestly. */
+export const ZONE_RECIPES: [RegExp, { c: string; n?: number }[]][] = [
+  [/\b(reading\s+)?nook|reading (corner|spot|chair)|cozy corner|quiet corner\b/, [{ c: 'lounge-chair' }, { c: 'side-table' }, { c: 'floor-lamp' }, { c: 'bookshelf' }]],
+  [/\bbreakfast (nook|corner)|dining nook\b/, [{ c: 'bistro-table' }, { c: 'chair', n: 2 }]],
+  [/\bwork ?space|desk (area|corner)|work corner|study (corner|nook|spot)|office nook\b/, [{ c: 'desk' }, { c: 'chair' }, { c: 'desk-lamp' }]],
+  [/\bcoffee (bar|station|corner)\b/, [{ c: 'espresso' }, { c: 'stool', n: 2 }]],
+  [/\bconversation (pit|area)|seating (area|group|arrangement)\b/, [{ c: 'sofa' }, { c: 'lounge-chair', n: 2 }, { c: 'coffee-table' }]],
+  [/\bdisplay (wall|area)|gallery wall\b/, [{ c: 'shelf', n: 2 }, { c: 'art' }]],
+  [/\bbar\b/, [{ c: 'bar' }, { c: 'stool', n: 3 }, { c: 'back-bar' }]],
+  [/\bfire ?side|hearth (area|side)\b/, [{ c: 'fireplace' }, { c: 'lounge-chair', n: 2 }]],
+];
 
 /** a furnishing want word → concept id */
 const WANT_CONCEPT: [RegExp, string][] = [
@@ -670,7 +705,24 @@ export type SpaceEdit =
   | { kind: 'add-opening'; opening: 'door' | 'window'; wall?: WallSide; centerM?: number; widthM?: number; heightM?: number; sillM?: number; count?: number; lateral?: 'left' | 'center' | 'right' }
   | { kind: 'resize-opening'; opening: 'door' | 'window'; wall?: WallSide; factor?: number; heightFactor?: number; widthM?: number; heightM?: number }
   | { kind: 'move-opening'; opening: 'door' | 'window'; wall?: WallSide; centerM?: number; lateral?: 'left' | 'center' | 'right' }
-  | { kind: 'surface'; role: 'floor' | 'wall' | 'ceiling'; value: string };
+  | { kind: 'surface'; role: 'floor' | 'wall' | 'ceiling'; value: string }
+  // ── S5 furnishing ops — recorded on the draft, replayed after the
+  // zone solve so a move/add survives a later re-validation (contract 1)
+  | { kind: 'move-item'; match: string; to?: 'center' | 'corner' | 'window' | WallSide; at?: [number, number]; from?: [number, number]; yaw?: number; room?: string }
+  | { kind: 'turn-item'; match: string; from?: [number, number]; yaw?: number; delta?: number; room?: string }
+  | { kind: 'scale-item'; match: string; from?: [number, number]; scale?: number; factor?: number; room?: string }
+  | { kind: 'add-zone'; items: { c: string; n?: number }[]; near?: 'window' | 'corner' | 'center' | WallSide | string; room?: string }
+  // ── S5 material ops — canonical swap pairs on the DNA; resolveMaterialSet
+  // applies them post-resolution so palette + scene agree
+  | { kind: 'swap-material'; from: string; to: string }
+  // ── S5 plan ops — building-only: partition/rect surgery replays
+  // inside solveBuilding BEFORE the furnishing sub-solves see it
+  | { kind: 'open-plan'; a: string; b?: string }
+  | { kind: 'move-partition'; a: string; b?: string; delta: number }
+  // ── S5 grafts — additive structure applied post-solve (same code
+  // path at apply-time and on replay → zero drift, deterministic)
+  | { kind: 'add-level' }
+  | { kind: 'build-at'; roomType: string; label: string; at?: string };
 
 const OPENING_MARGIN = 0.3;           // same clearance the generated windows keep
 const wallSpan = (wall: WallSide, W: number, D: number): number => (wall === 'north' || wall === 'south') ? W : D;
@@ -797,6 +849,345 @@ function applyOpeningEdit(openings: SpaceOpening[], W: number, D: number, H: num
     }
     default: return null;
   }
+}
+
+// ══ S5 grafts — additive structure applied post-solve ═════════
+// "Add a second floor" / "put a café on that ridge": the new part
+// grafts onto the solved spec — nothing existing is re-laid, so
+// untargeted elements stay byte-identical (zero drift). The edit is
+// recorded on draft.edits; this same code replays at the tail of
+// every validation, so the graft survives a later resize.
+
+/** nudge placements that collide with `box` — a deterministic fan
+    inside their own room rect; returns how many moved. Used by the
+    grafts where a new stair/door claims floor honestly. */
+function nudgeClear(spec: SpaceSpec, box: Box, avoid: Box[] = []): number {
+  const sh = spec.shell!;
+  const bound = { x0: -sh.widthM / 2, z0: -sh.depthM / 2, x1: sh.widthM / 2, z1: sh.depthM / 2 };
+  const others = spec.furnishing.filter((q) => !FURNISH[q.concept]?.surface && !FURNISH[q.concept]?.hanging && !FURNISH[q.concept]?.onWall && q.concept !== 'stair');
+  const otherBoxes = others.map((q) => {
+    const [l, w] = placementFootprint(q);
+    return { id: q.id, b: boxOf(q.transform.position[0], q.transform.position[2], l, w, q.transform.yaw) };
+  });
+  let moved = 0;
+  for (const p of spec.furnishing) {
+    const fc = FURNISH[p.concept];
+    if (!fc || fc.surface || fc.hanging || fc.onWall || p.concept === 'stair') continue;
+    const [l, wd] = placementFootprint(p);
+    const pb = boxOf(p.transform.position[0], p.transform.position[2], l, wd, p.transform.yaw);
+    if (!overlap(pb, box, 0.05)) continue;
+    const rr = spec.program.rooms.find((r) => r.id === p.roomId)?.rect ?? bound;
+    const inRect = (b: Box) => b.x - b.hx >= rr.x0 + 0.03 && b.x + b.hx <= rr.x1 - 0.03 && b.z - b.hz >= rr.z0 + 0.03 && b.z + b.hz <= rr.z1 - 0.03;
+    let landed = false;
+    for (const [dx, dz] of [[0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6], [1.2, 0], [-1.2, 0], [0, 1.2], [0, -1.2], [0.9, 0.9], [-0.9, 0.9], [0.9, -0.9], [-0.9, -0.9], [1.8, 0], [-1.8, 0]] as [number, number][]) {
+      const nx = +(p.transform.position[0] + dx).toFixed(2), nz = +(p.transform.position[2] + dz).toFixed(2);
+      const nb = boxOf(nx, nz, l, wd, p.transform.yaw);
+      if (!inRect(nb) || overlap(nb, box, 0.05) || avoid.some((a) => overlap(nb, a, 0.02))) continue;
+      if (otherBoxes.some((o) => o.id !== p.id && overlap(nb, o.b, 0.06))) continue;
+      p.transform.position[0] = nx; p.transform.position[2] = nz;
+      const ob = otherBoxes.find((o) => o.id === p.id);
+      if (ob) ob.b = nb;
+      landed = true; moved++;
+      break;
+    }
+    if (!landed) spec.buildNotes.push(`the ${p.concept} stands where the new work lands — reported, not moved`);
+  }
+  return moved;
+}
+
+/** "add a second floor" — a full slab over the envelope minus the
+    stair's hole, a stair run inside the largest ground room, and an
+    open upper level. Grafts, never re-lays. */
+function graftLevel(spec: SpaceSpec): string | null {
+  const sh = spec.shell;
+  if (!sh) return 'no shell to build on';
+  if ((sh.levels ?? 1) > 1 || sh.levelHeightsM?.[1] !== undefined) return 'the plan already has an upper level';
+  const W = sh.widthM, D = sh.depthM, H0 = sh.heightM;
+  const H1 = 2.6;
+  const carrier = [...spec.program.rooms]
+    .filter((r) => (r.level ?? 0) === 0 && !r.outdoor && !r.annex)
+    .sort((a, b) => ((b.rect ? (b.rect.x1 - b.rect.x0) * (b.rect.z1 - b.rect.z0) : 0)
+      - (a.rect ? (a.rect.x1 - a.rect.x0) * (a.rect.z1 - a.rect.z0) : 0)))[0];
+  // a single-room plan never got a room rect — the room IS the whole
+  // footprint (the footprint check measures wall-hugging pieces
+  // against it, so it's stamped to the shell, not the wall face)
+  const carrierRect = carrier?.rect;
+  if (carrier && !carrier.rect) carrier.rect = { x0: -W / 2, z0: -D / 2, x1: W / 2, z1: D / 2 };
+  if (!carrier?.rect) return 'no ground-floor room to carry the stair';
+  const wt = sh.wallThicknessM ?? 0.15;
+  // lanes are measured off the wall face, not the footprint edge
+  const cr = { x0: carrier.rect.x0 + wt, z0: carrier.rect.z0 + wt, x1: carrier.rect.x1 - wt, z1: carrier.rect.z1 - wt };
+  const stairLen = FURNISH.stair.size[2], stairW = FURNISH.stair.size[0];
+  // lanes, in solve-convention order: along the room's north edge then
+  // its south, climbing west then east. A 0.3 m approach at the foot
+  // and 0.2 m past the top step — real landing clearances.
+  const lanes = ([[-1, cr.z0 + 0.15 + stairW / 2], [-1, cr.z1 - 0.15 - stairW / 2], [1, cr.z0 + 0.15 + stairW / 2], [1, cr.z1 - 0.15 - stairW / 2]] as [number, number][])
+    .map(([dir, zc]) => {
+      const foot = dir === -1 ? cr.x1 - 0.3 : cr.x0 + 0.3;
+      const top = dir === -1 ? foot - stairLen - 0.15 : foot + stairLen + 0.15;
+      if (top < cr.x0 + 0.2 || top > cr.x1 - 0.2) return null;
+      return {
+        room: carrier.id,
+        x0: +((dir === -1 ? top - 0.25 : foot - 0.25).toFixed(2)), z0: +(zc - stairW / 2 - 0.15).toFixed(2),
+        x1: +((dir === -1 ? foot + 0.25 : top + 0.25).toFixed(2)), z1: +(zc + stairW / 2 + 0.15).toFixed(2),
+        top: [+top.toFixed(2), +zc.toFixed(2)] as [number, number], slabY: H0, dir: [dir, 0] as [number, number],
+        zc, yaw: dir === -1 ? Math.PI / 2 : -Math.PI / 2,
+      };
+    }).filter((r): r is NonNullable<typeof r> => !!r);
+  if (!lanes.length) return `the ${carrier.label ?? carrier.type} is too narrow to carry a stair`;
+  // the run is new furniture-scale geometry — commit the first lane
+  // whose pieces can be nudged clear; roll back the ones that can't
+  // nudges must not trade the stair for a blocked walkway — every
+  // door's corridor, shell and partition both, is off-limits
+  const rectMap = new Map(spec.program.rooms.filter((r) => r.rect).map((r) => [r.id, r.rect!]));
+  const doorCorridors = [
+    ...(sh.openings ?? []).filter((o) => o.kind === 'door').map((o) => openingCorridor(o, W, D)),
+    ...(sh.partitions ?? []).flatMap((pt) => pt.openings.flatMap((o) => partitionCorridors(pt, o, rectMap))),
+  ];
+  for (const lane of lanes) {
+    const keep = {
+      floors: sh.floors, stairs: sh.stairs, heights: sh.levelHeightsM, levels: sh.levels, heightM: sh.heightM,
+      rooms: spec.program.rooms.length, furn: spec.furnishing.length, notes: spec.buildNotes.length,
+      pos: spec.furnishing.map((p) => [p.transform.position[0], p.transform.position[2], p.transform.yaw] as [number, number, number]),
+    };
+    const hole = { x0: lane.x0, z0: Math.max(-D / 2, lane.z0), x1: lane.x1, z1: Math.min(D / 2, lane.z1) };
+    const cuts = [
+      { x0: -W / 2, z0: -D / 2, x1: W / 2, z1: hole.z0 },
+      { x0: -W / 2, z0: hole.z1, x1: W / 2, z1: D / 2 },
+      { x0: -W / 2, z0: hole.z0, x1: hole.x0, z1: hole.z1 },
+      { x0: hole.x1, z0: hole.z0, x1: W / 2, z1: hole.z1 },
+    ].filter((c) => c.x1 - c.x0 > 0.02 && c.z1 - c.z0 > 0.02);
+    sh.floors = [...(sh.floors ?? []), ...cuts.map((c, i) => ({ ...c, y: H0, id: `slab-upper-${i}` }))];
+    sh.stairs = [...(sh.stairs ?? []), { room: lane.room, x0: lane.x0, z0: lane.z0, x1: lane.x1, z1: lane.z1, top: lane.top, slabY: lane.slabY, dir: lane.dir }];
+    sh.levelHeightsM = { ...(sh.levelHeightsM ?? { 0: 0 }), 1: H0 };
+    sh.levels = 2;
+    sh.heightM = +(H0 + H1).toFixed(2);
+    spec.program.rooms.push({
+      id: 'level-1-upper', type: 'room', label: 'the second floor',
+      targetAreaM2: +(W * D).toFixed(1), ceilingHeightM: H1,
+      level: 1, rect: { x0: -W / 2, z0: -D / 2, x1: W / 2, z1: D / 2 },
+    });
+    spec.furnishing.push({
+      id: `f-stair-${carrier.id}`, concept: 'stair', roomId: carrier.id,
+      transform: { position: [(lane.x0 + lane.x1) / 2, 0, lane.zc], yaw: lane.yaw },
+      zone: 'stair', params: { rise: +(H0 / 2.6).toFixed(3) },
+    });
+    const runBox = { x: (lane.x0 + lane.x1) / 2, z: lane.zc, hx: (lane.x1 - lane.x0) / 2, hz: stairW / 2 + 0.35 };
+    const nudged = nudgeClear(spec, runBox, doorCorridors);
+    // a piece the nudge couldn't clear is a real interpenetration —
+    // undo the whole graft and try the next lane, never a fused stair
+    // the same box spaceProblems measures — not the nudge corridor
+    const stairBox = boxOf((lane.x0 + lane.x1) / 2, lane.zc, stairW, stairLen, lane.yaw);
+    const stuck = spec.furnishing.some((p) => {
+      const fc = FURNISH[p.concept];
+      if (!fc || fc.surface || fc.hanging || fc.onWall || p.concept === 'stair') return false;
+      const [l, wd] = placementFootprint(p);
+      return overlap(boxOf(p.transform.position[0], p.transform.position[2], l, wd, p.transform.yaw), stairBox, 0.05);
+    });
+    if (!stuck) {
+      if (nudged) spec.buildNotes.push(`${nudged} furnishing item${nudged > 1 ? 's' : ''} shifted clear of the stair`);
+      return null;
+    }
+    sh.floors = keep.floors; sh.stairs = keep.stairs; sh.levelHeightsM = keep.heights;
+    sh.levels = keep.levels; sh.heightM = keep.heightM;
+    spec.program.rooms.length = keep.rooms;
+    spec.furnishing.length = keep.furn;
+    spec.buildNotes.length = keep.notes;
+    spec.furnishing.forEach((p, i) => { [p.transform.position[0], p.transform.position[2], p.transform.yaw] = keep.pos[i]; });
+    carrier.rect = carrierRect;
+  }
+  return `the ${carrier.label ?? carrier.type} has no clear wall run for a stair — it stays one level`;
+}
+
+/** "put a café on that ridge" — a walled annex room grafted outside
+    the envelope on the named edge, doored through the shell and
+    furnished by the same room solver. Everything additive. */
+function graftAnnex(spec: SpaceSpec, roomType: string, label: string, at?: string): string | null {
+  const sh = spec.shell;
+  if (!sh) return 'no shell to graft onto';
+  const type = ROOM_DEFS[roomType] ? roomType : 'room';
+  const W = sh.widthM, D = sh.depthM;
+  // which shell side — a named room's nearest exterior edge, else the
+  // site words; an unresolvable referent grafts to the back (north)
+  let side: WallSide =
+    /\b(front|street|entrance|south)\b/.test(at ?? '') ? 'south'
+    : /\b(left|west)\b/.test(at ?? '') ? 'west'
+    : /\b(right|east)\b/.test(at ?? '') ? 'east' : 'north';
+  let along = 0;
+  const named = at ? spec.program.rooms.find((r) => (r.level ?? 0) === 0 && r.rect && !r.annex
+    && (r.type === at || r.label.toLowerCase().includes(at.toLowerCase()) || r.id === at)) : undefined;
+  if (named?.rect) {
+    const d: [WallSide, number][] = [['north', named.rect.z0 + D / 2], ['south', D / 2 - named.rect.z1], ['east', W / 2 - named.rect.x1], ['west', named.rect.x0 + W / 2]];
+    side = d.sort((a, b) => a[1] - b[1])[0][0];
+    along = side === 'north' || side === 'south' ? (named.rect.x0 + named.rect.x1) / 2 : (named.rect.z0 + named.rect.z1) / 2;
+  }
+  // "on that ridge" doesn't name a wall — if the preferred side's
+  // corridor can't clear furnishing the graft tries the other walls
+  // and reports; a named side ("on the east side", "beside the bar")
+  // stays where asked
+  const pinned = !!named || /\b(front|street|entrance|south|left|west|right|east|north|back|rear)\b/.test(at ?? '');
+  const sides: WallSide[] = pinned ? [side] : [side, ...(['north', 'south', 'east', 'west'] as WallSide[]).filter((s) => s !== side)];
+  for (const s of sides) {
+    const err = tryAnnexSide(spec, s, along, type, label);
+    if (!err) return null;
+    if (pinned) return err;
+  }
+  return `no wall gives the ${label} a clear door corridor — it wasn't grafted`;
+}
+
+/** one graft attempt on a wall — commits door + room + furnishing,
+    rolls the whole thing back when the door corridor can't clear */
+function tryAnnexSide(spec: SpaceSpec, side: WallSide, along: number, type: string, label: string): string | null {
+  const sh = spec.shell!;
+  const W = sh.widthM, D = sh.depthM;
+  const span = side === 'north' || side === 'south' ? W : D;
+  const [aw0, ad0] = roomFootprint(type);
+  const aw = Math.min(aw0, span - 1.0);
+  if (aw < 1.6) return `the ${side} wall is too short for a ${label} annex`;
+  const cx = +Math.min(Math.max(along, -span / 2 + aw / 2 + 0.35), span / 2 - aw / 2 - 0.35).toFixed(2);
+  const rect = side === 'north' ? { x0: cx - aw / 2, z0: -D / 2 - ad0, x1: cx + aw / 2, z1: -D / 2 }
+    : side === 'south' ? { x0: cx - aw / 2, z0: D / 2, x1: cx + aw / 2, z1: D / 2 + ad0 }
+    : side === 'east' ? { x0: W / 2, z0: cx - aw / 2, x1: W / 2 + ad0, z1: cx + aw / 2 }
+    : { x0: -W / 2 - ad0, z0: cx - aw / 2, x1: -W / 2, z1: cx + aw / 2 };
+  // a door through the shared shell span — the corridor into the
+  // interior keeps its 0.9 m honesty via the usual asserts
+  const s0 = (side === 'north' || side === 'south' ? rect.x0 + W / 2 : rect.z0 + D / 2);
+  const s1 = (side === 'north' || side === 'south' ? rect.x1 + W / 2 : rect.z1 + D / 2);
+  // prefer the door whose interior corridor clears furnishing — the
+  // 0.9 m walkway into the main room keeps its honesty from day one
+  const corrBlocked = (cm: number) => {
+    const corr = openingCorridor({ id: 'probe', kind: 'door', wall: side, centerM: cm, widthM: 0.92, heightM: 2.1, sillM: 0 }, W, D);
+    return spec.furnishing.some((p) => {
+      const fc = FURNISH[p.concept];
+      if (!fc || fc.surface || fc.hanging || fc.onWall) return false;
+      const [l, wd] = placementFootprint(p);
+      return overlap(boxOf(p.transform.position[0], p.transform.position[2], l, wd, p.transform.yaw), corr);
+    });
+  };
+  const clearCenter = (): number | null => {
+    let fallback: number | null = null;
+    for (const c of [(s0 + s1) / 2, s0 + 0.7, s1 - 0.7, s0 + aw * 0.3, s1 - aw * 0.3]) {
+      const cm = placeCenter(sh.openings, side, c, 0.92, span);
+      if (cm == null) continue;
+      if (!corrBlocked(cm)) return cm;
+      fallback ??= cm;
+    }
+    return fallback;
+  };
+  const centerM = clearCenter();
+  if (centerM == null) return `no gap on the ${side} wall for the ${label}'s door`;
+
+  // snapshot everything the attempt touches — a blocked corridor
+  // rolls the whole graft back before the next side is tried
+  const keep = {
+    openings: sh.openings.length, rooms: spec.program.rooms.length, furn: spec.furnishing.length,
+    notes: spec.buildNotes.length, scope: spec.scope,
+    rects: spec.program.rooms.map((r) => r.rect),
+    pos: spec.furnishing.map((p) => [p.transform.position[0], p.transform.position[2], p.transform.yaw] as [number, number, number]),
+  };
+  const door: SpaceOpening = { id: `op-annex-${spec.program.rooms.length}`, kind: 'door', wall: side, centerM, widthM: 0.92, heightM: 2.1, sillM: 0 };
+  sh.openings.push(door);
+  // the annex is the first rect'd room on a single-room plan — the
+  // footprint check switches to room rects, so the main room gets
+  // its shell-spanning rect stamped first
+  for (const r of spec.program.rooms)
+    if (!r.rect && !r.annex && (r.level ?? 0) === 0)
+      r.rect = { x0: -W / 2, z0: -D / 2, x1: W / 2, z1: D / 2 };
+  const key = `annex-${spec.program.rooms.filter((r) => r.annex).length + 1}`;
+  const annexRoom: SpaceRoom = {
+    id: key, type, label, targetAreaM2: +(aw * ad0).toFixed(1),
+    ceilingHeightM: ROOM_DEFS[type].ceiling, level: 0, rect, annex: true, annexSide: side,
+  };
+  spec.program.rooms.push(annexRoom);
+  // furnish the annex through the same room solver — the door lands
+  // on the wall facing the shell, a window on the wall facing out
+  const facing: WallSide = side === 'north' ? 'south' : side === 'south' ? 'north' : side === 'east' ? 'west' : 'east';
+  const outward: WallSide = side;
+  // the annex's own wall coordinate — the shared span measured from
+  // the annex rect's near edge
+  const localDoor = centerM - s0;
+  const sub = validateSpace({
+    scope: 'room', label: `annex:${key}:${label}`, kind: spec.draft?.kind ?? 'place',
+    roomType: type, roomLabel: label,
+    vibe: spec.draft?.vibe ?? [], vibeWeight: spec.draft?.vibeWeight, materials: spec.draft?.materials,
+    // the solve keeps furnishing boxes inside its footprint — size it
+    // a wall's margin in from the annex envelope so nothing reaches
+    // through the shared wall or out past the outer one
+    sizeM: [+(aw - 0.3).toFixed(2), +(ad0 - 0.3).toFixed(2)], noAutoOpenings: true, bias: spec.draft?.bias,
+    wants: [],
+    edits: [
+      { kind: 'add-opening', opening: 'door', wall: facing, centerM: +localDoor.toFixed(2), widthM: 0.92 },
+      { kind: 'add-opening', opening: 'window', wall: outward, centerM: +((aw / 2).toFixed(2)), widthM: 1.2 },
+    ],
+  }, spec.seed ^ hashString(`annex:${key}:${label}`));
+  annexRoom.openings = sub.shell?.openings;
+  const rx = (rect.x0 + rect.x1) / 2, rz = (rect.z0 + rect.z1) / 2;
+  const annexBoxes: { id: string; b: Box }[] = [];
+  const annexBox = (p: SpacePlacement) => {
+    const [l, wd] = placementFootprint(p);
+    return boxOf(p.transform.position[0], p.transform.position[2], l, wd, p.transform.yaw);
+  };
+  // furnishing keeps the shared wall's thickness off its footprint —
+  // a piece flush to the shared face reaches into the main room:
+  // an annex east of the shell shares its WEST edge (rect.x0), etc.
+  const sh2 = { x0: rect.x0 + (side === 'east' ? 0.2 : 0.03), x1: rect.x1 - (side === 'west' ? 0.2 : 0.03), z0: rect.z0 + (side === 'south' ? 0.2 : 0.03), z1: rect.z1 - (side === 'north' ? 0.2 : 0.03) };
+  const insideAnnex = (b: Box) => b.x - b.hx >= sh2.x0 && b.x + b.hx <= sh2.x1 && b.z - b.hz >= sh2.z0 && b.z + b.hz <= sh2.z1;
+  for (const p of sub.furnishing) {
+    const placed = {
+      ...p, roomId: key,
+      transform: { ...p.transform, position: [+(p.transform.position[0] + rx).toFixed(2), p.transform.position[1], +(p.transform.position[2] + rz).toFixed(2)] as [number, number, number] },
+    };
+    // cluster placements can edge past the envelope — slide the piece
+    // back inside its own walls; if nothing clears it drops honestly
+    const fc = FURNISH[p.concept];
+    if (fc && !fc.surface && !fc.hanging && !insideAnnex(annexBox(placed))) {
+      let fit = false;
+      for (let step = 0.15; step <= 1.5 && !fit; step += 0.15) {
+        for (const [nx, nz] of [[placed.transform.position[0] - step * Math.sign(placed.transform.position[0] - rx || 1), placed.transform.position[2]], [placed.transform.position[0], placed.transform.position[2] - step * Math.sign(placed.transform.position[2] - rz || 1)]] as [number, number][]) {
+          const nb = boxOf(nx, nz, ...placementFootprint(placed), placed.transform.yaw);
+          if (insideAnnex(nb) && !annexBoxes.some((o) => overlap(nb, o.b, 0.06))) {
+            placed.transform.position[0] = +nx.toFixed(2); placed.transform.position[2] = +nz.toFixed(2);
+            fit = true; break;
+          }
+        }
+      }
+      if (!fit) { spec.buildNotes.push(`the ${label}'s ${p.concept.replace(/-/g, ' ')} found no room inside its walls`); continue; }
+    }
+    annexBoxes.push({ id: placed.id, b: annexBox(placed) });
+    spec.furnishing.push(placed);
+  }
+  const nudged = nudgeClear(spec, openingCorridor(door, W, D),
+    (spec.shell!.openings ?? []).filter((o) => o.kind === 'door' && o !== door).map((o) => openingCorridor(o, W, D)));
+  // a piece the nudge couldn't move off the corridor is a real
+  // blockage — undo the attempt and let the caller try the next wall
+  if (corrBlocked(centerM)) {
+    sh.openings.length = keep.openings;
+    spec.program.rooms.length = keep.rooms;
+    spec.program.rooms.forEach((r, i) => { r.rect = keep.rects[i]; });
+    spec.furnishing.length = keep.furn;
+    spec.buildNotes.length = keep.notes;
+    spec.scope = keep.scope;
+    spec.furnishing.forEach((p, i) => { [p.transform.position[0], p.transform.position[2], p.transform.yaw] = keep.pos[i]; });
+    return `the ${side} wall's door corridor stays blocked — furnishing can't clear it`;
+  }
+  if (nudged) spec.buildNotes.push(`${nudged} furnishing item${nudged > 1 ? 's' : ''} shifted clear of the ${label}'s door`);
+  spec.scope = 'building';
+  return null;
+}
+
+/** recorded structure edits replay at the tail of every validation —
+    the SAME graft code path an apply-time edit takes (contract 1) */
+function applyStructureEdits(spec: SpaceSpec, edits: SpaceEdit[] | undefined): SpaceSpec {
+  for (const e of edits ?? []) {
+    if (e.kind === 'add-level') {
+      const err = graftLevel(spec);
+      spec.buildNotes.push(err ? `a second floor — ${err}` : 'a second level landed — slab, stair, and an open upper floor');
+    } else if (e.kind === 'build-at') {
+      const err = graftAnnex(spec, e.roomType, e.label, e.at);
+      spec.buildNotes.push(err ? `put a ${e.label}${e.at ? ` on ${e.at}` : ''} — ${err}` : `the ${e.label} annex stands off the ${spec.program.rooms.find((r) => r.annex)?.annexSide ?? 'back'} side — furnished through the same solver`);
+    }
+  }
+  return spec;
 }
 
 const shade = (hex: string, f: number): string =>
@@ -1133,12 +1524,12 @@ export function spaceMaterial(id: string | undefined): SpaceMaterial | undefined
 /** the resolved shell/furnishing picks — vibe pool + room defaults →
     one material id per role; spaces.ts turns these into MaterialSpecs */
 export interface ResolvedMaterials { floor: string; wall: string; counter: string; soft: string; metal: string; glass: string; ceiling: string }
-export function resolveMaterialSet(materialSet: string[], roomType: string | undefined, warmth: number, formality: number): ResolvedMaterials {
+export function resolveMaterialSet(materialSet: string[], roomType: string | undefined, warmth: number, formality: number, swaps?: [string, string][]): ResolvedMaterials {
   const def = ROOM_DEFS[roomType ?? 'room'] ?? ROOM_DEFS.room;
   const pick = (role: MatRole, roomPick: string | undefined, fallback: string) =>
     // materialSet order is precedence: prompt-named ids lead the pool
     materialSet.find((m) => MATERIAL_LIBRARY[m]?.roles.includes(role)) ?? roomPick ?? fallback;
-  return {
+  const r: ResolvedMaterials = {
     floor: pick('floor', def.mats?.floor, warmth > 0.55 ? 'oak' : 'polished-concrete'),
     wall: pick('wall', def.mats?.wall, 'plaster'),
     counter: pick('counter', def.mats?.counter, formality > 0.6 ? 'marble' : 'walnut'),
@@ -1147,6 +1538,17 @@ export function resolveMaterialSet(materialSet: string[], roomType: string | und
     glass: pick('glass', undefined, 'clear-glass'),
     ceiling: 'plaster',
   };
+  // S5 — "swap the oak for walnut": each recorded pair rewrites the
+  // roles `from` holds, provided `to` can cover them honestly
+  const ROLE_OF: Record<keyof ResolvedMaterials, MatRole> =
+    { floor: 'floor', wall: 'wall', counter: 'counter', soft: 'soft', metal: 'fixture', glass: 'glass', ceiling: 'ceiling' };
+  for (const [from, to] of swaps ?? []) {
+    const toDef = MATERIAL_LIBRARY[to];
+    if (!toDef) continue;
+    for (const k of Object.keys(r) as (keyof ResolvedMaterials)[])
+      if (r[k] === from && toDef.roles.includes(ROLE_OF[k])) r[k] = to;
+  }
+  return r;
 }
 
 // ══ VIBE LIBRARY — S2 §5.1 · 40 anchors, fully specified ═════
@@ -1262,13 +1664,17 @@ function dnaFromDraft(draft: SpaceDraft): { dna: SpaceDNA; unmatched: string[] }
   // then direction-bias adds, then the anchor pools by weight
   const promptMats = (draft.materials ?? []).filter((m) => MATERIAL_LIBRARY[m]);
   const blended = anchors.flatMap((x) => x.a.materials);
-  const materialSet = [...new Set([...promptMats, ...(bias.materials ?? []), ...blended])].slice(0, 6);
+  let materialSet = [...new Set([...promptMats, ...(bias.materials ?? []), ...blended])].slice(0, 6);
   if (!materialSet.length) materialSet.push(warmth > 0.55 ? 'oak' : formality > 0.65 ? 'marble' : 'plaster');
+
+  // S5 — recorded swaps: rewrite the pool AND the resolved roles
+  const swaps = (draft.edits ?? []).filter((e) => e.kind === 'swap-material').map((e) => [(e as { from: string }).from, (e as { to: string }).to] as [string, string]);
+  if (swaps.length) materialSet = materialSet.map((m) => swaps.reduce((v, [f, t]) => (v === f ? t : v), m));
 
   // palette — floor/wall are the resolved shell materials (the swatch
   // the DNA claims is the one the shell actually wears); accent is a
   // real weighted mix of anchor accents
-  const mats = resolveMaterialSet(materialSet, draft.roomType, warmth, formality);
+  const mats = resolveMaterialSet(materialSet, draft.roomType, warmth, formality, swaps);
   const accent = anchors.length ? mixHex(anchors.map((x) => [x.a.accent, x.w])) : warmth > 0.65 ? '#7a4a35' : '#3a5a58';
 
   return {
@@ -1285,6 +1691,7 @@ function dnaFromDraft(draft: SpaceDraft): { dna: SpaceDNA; unmatched: string[] }
       windows: bias.windows ?? vote((a) => a.windows) ?? 'some',
       ceilingCharacter: bias.ceiling ?? vote((a) => a.ceiling) ?? 'flat',
       materialSet,
+      materialSwaps: swaps.length ? swaps : undefined,
       palette: [
         { role: 'floor', hex: MATERIAL_LIBRARY[mats.floor].color },
         { role: 'wall', hex: MATERIAL_LIBRARY[mats.wall].color },
@@ -1401,7 +1808,7 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
 
   // S4 — a building ask takes the program solve: program → rows →
   // partition walls → per-room furnishing through the same machinery
-  if (draft.scope === 'building') return solveBuilding(draft, seed);
+  if (draft.scope === 'building') return applyStructureEdits(solveBuilding(draft, seed), draft.edits);
 
   const def = ROOM_DEFS[draft.roomType ?? 'room'] ?? ROOM_DEFS.room;
   // a vibe-only ask ("moody, warm, expensive") names no room — the
@@ -1482,12 +1889,13 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
     && (surface || (corridor.every((c) => !overlap(b, c, 0.04))
       && boxes.every((o) => !overlap(b, o, 0.06))));
 
-  const commit = (concept: string, x: number, z: number, yaw: number, zone: string, opts?: { y?: number; surface?: boolean }) => {
+  const commit = (concept: string, x: number, z: number, yaw: number, zone: string, opts?: { y?: number; surface?: boolean; params?: Record<string, number> }) => {
     const fc = FURNISH[concept];
     const b = boxOf(x, z, fc.size[0], fc.size[2], yaw);
-    placed.push({ id: id('f'), concept, transform: { position: [x, opts?.y ?? (fc.hanging ? H - 0.75 : 0), z], yaw }, zone });
+    const p: SpacePlacement = { id: id('f'), concept, transform: { position: [x, opts?.y ?? (fc.hanging ? H - 0.75 : 0), z], yaw }, zone, params: opts?.params };
+    placed.push(p);
     // surfaces ride under other items; wall-hung pieces ride above them
-    if (!fc.surface && !fc.onWall) { b.tag = concept; boxes.push(b); }
+    if (!fc.surface && !fc.onWall) { b.tag = p.id; boxes.push(b); }
   };
 
   // rotation alternatives before dropping: a rotatable concept tries
@@ -1790,6 +2198,129 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
     }
   }
   if (rescued) notes.push(`${rescued} furnishing item${rescued > 1 ? 's' : ''} moved off their anchor to a clear spot`);
+
+  // ══ S5 furnishing ops — recorded edits replay after the zone solve ══
+  // move/turn/scale retarget a placement by referent; add-zone anchors
+  // a furnishing cluster at a named feature. Everything runs through
+  // the same fits machinery — an op that can't land reports honestly,
+  // and the box ledger keeps pace so later passes see the truth.
+  const matchPl = (m: string, from?: [number, number]) =>
+    (from ? placed.find((x) => Math.hypot(x.transform.position[0] - from[0], x.transform.position[2] - from[1]) < 0.03) : undefined)
+    ?? placed.find((x) => x.id === m)
+    ?? placed.find((x) => x.concept === m && !x.entityId)
+    ?? placed.find((x) => x.concept === m)
+    ?? placed.find((x) => x.concept === furnishingConceptFor(m));
+  const selfClear = (b: Box, selfId: string, surface = false) =>
+    Math.abs(b.x) + b.hx <= W / 2 - 0.04 && Math.abs(b.z) + b.hz <= D / 2 - 0.04
+    && (surface || (corridor.every((c) => !overlap(b, c, 0.04))
+      && boxes.every((o) => o.tag === selfId || !overlap(b, o, 0.06))));
+  const rebox = (p: SpacePlacement) => {
+    const bi = boxes.findIndex((o) => o.tag === p.id);
+    const [l, wd] = placementFootprint(p);
+    const b = boxOf(p.transform.position[0], p.transform.position[2], l, wd, p.transform.yaw);
+    if (bi >= 0) boxes[bi] = b;
+    return b;
+  };
+  const anchorSpot = (near: string | undefined): [number, number] => {
+    if (near === 'window') {
+      const win = openings.find((o) => o.kind === 'window');
+      if (win) return windowXY(win, 1.0);
+      notes.push('no window to stand the cluster by — it found the clearest corner');
+    }
+    if (near === 'center') return [0, 0];
+    if (near === 'north' || near === 'south' || near === 'east' || near === 'west')
+      return near === 'north' ? [0, -D / 2 + 1.0] : near === 'south' ? [0, D / 2 - 1.0] : near === 'east' ? [W / 2 - 1.0, 0] : [-W / 2 + 1.0, 0];
+    if (near) {
+      const ref = matchPl(near);
+      if (ref) return [ref.transform.position[0] + 0.9, ref.transform.position[2]];
+      if (near !== 'corner') notes.push(`no ${near} to anchor by — the cluster found the clearest corner`);
+    }
+    return corners.find(([cx, cz]) => boxes.every((o) => Math.hypot(o.x - cx, o.z - cz) > 1.2)) ?? corners[0];
+  };
+  // a deterministic fan around a wanted point — no rng draws, so an
+  // edit never perturbs the solve of everything else (zero drift)
+  const FAN: [number, number][] = [[0, 0], [0.9, 0], [-0.9, 0], [0, 0.9], [0, -0.9], [0.9, 0.9], [-0.9, -0.9], [0.9, -0.9], [-0.9, 0.9], [1.7, 0], [-1.7, 0], [0, 1.7], [0, -1.7]];
+  for (const e of draft.edits ?? []) {
+    if (e.kind === 'add-zone') {
+      const base = anchorSpot(e.near);
+      let idx = 0;
+      for (const it of e.items) {
+        const fc = FURNISH[it.c];
+        if (!fc) { notes.push(`the ${it.c} isn't in the furnishing catalog — reported`); continue; }
+        const n = Math.max(1, Math.min(6, it.n ?? 1));
+        for (let k = 0; k < n; k++, idx++) {
+          if (fc.hanging) { commit(it.c, base[0], base[1], 0, it.c); continue; }
+          if (fc.onWall) { commit(it.c, base[0], base[1], faceCenter(base[0], base[1]), it.c, { y: fc.mountY ?? 1.45 }); continue; }
+          let ok = false;
+          for (const [dx, dz] of idx === 0 ? [[0, 0] as [number, number], ...FAN.slice(1)] : FAN) {
+            const x = +(base[0] + dx).toFixed(2), z = +(base[1] + dz).toFixed(2);
+            const yaws = fc.rotatable ? [faceToward([x, z], [0, 0]), faceToward([x, z], base)] : [faceToward([x, z], base)];
+            for (const y of yaws) {
+              if (fits(boxOf(x, z, fc.size[0], fc.size[2], y), fc.surface)) { commit(it.c, x, z, y, it.c); ok = true; break; }
+            }
+            if (ok) break;
+          }
+          if (!ok && !fallbackSpot(it.c, base, [0, 0], it.c)) dropped.push(`${it.c} — no clear spot near the ${e.near ?? 'corner'}`);
+        }
+      }
+    } else if (e.kind === 'move-item') {
+      const p = matchPl(e.match, e.from);
+      if (!p) { notes.push(`move — there's no ${e.match} here`); continue; }
+      const [l, wd] = placementFootprint(p);
+      let target: [number, number] | null = null;
+      if (e.at) target = e.at;
+      else if (e.to === 'center') target = [0, 0];
+      else if (e.to === 'window') {
+        const win = openings.find((o) => o.kind === 'window');
+        target = win ? windowXY(win, wd / 2 + 0.15) : null;
+      } else if (e.to === 'corner') {
+        target = corners.find(([cx, cz]) => selfClear(boxOf(cx, cz, l, wd, p.transform.yaw), p.id)) ?? null;
+      } else if (e.to === 'north' || e.to === 'south' || e.to === 'east' || e.to === 'west') {
+        const s = e.to;
+        target = s === 'north' ? [p.transform.position[0], -D / 2 + wd / 2 + 0.06]
+          : s === 'south' ? [p.transform.position[0], D / 2 - wd / 2 - 0.06]
+          : s === 'east' ? [W / 2 - wd / 2 - 0.06, p.transform.position[2]]
+          : [-W / 2 + wd / 2 + 0.06, p.transform.position[2]];
+      }
+      if (!target) { notes.push(`move the ${e.match} — nowhere named to put it`); continue; }
+      let landed = false;
+      for (const [dx, dz] of [[0, 0] as [number, number], [0.3, 0], [-0.3, 0], [0, 0.3], [0, -0.3], [0.6, 0], [-0.6, 0], [0, 0.6], [0, -0.6], [0.3, 0.3], [-0.3, -0.3], [0.3, -0.3], [-0.3, 0.3]]) {
+        const tx = +(target[0] + dx).toFixed(2), tz = +(target[1] + dz).toFixed(2);
+        const yaws = e.yaw !== undefined ? [e.yaw] : (FURNISH[p.concept]?.rotatable ? [p.transform.yaw] : [p.transform.yaw]);
+        for (const y of yaws) {
+          if (selfClear(boxOf(tx, tz, l, wd, y), p.id, FURNISH[p.concept]?.surface)) {
+            p.transform.position[0] = tx; p.transform.position[2] = tz;
+            if (e.yaw !== undefined) p.transform.yaw = y;
+            rebox(p); landed = true; break;
+          }
+        }
+        if (landed) break;
+      }
+      if (!landed) notes.push(`the ${p.concept} can't stand where asked — it stayed put`);
+    } else if (e.kind === 'turn-item') {
+      const p = matchPl(e.match, e.from);
+      if (!p) { notes.push(`turn — there's no ${e.match} here`); continue; }
+      const ny = e.yaw ?? (p.transform.yaw + (e.delta ?? Math.PI));
+      const [l, wd] = placementFootprint(p);
+      const b = boxOf(p.transform.position[0], p.transform.position[2], l, wd, ny);
+      if (!selfClear(b, p.id, FURNISH[p.concept]?.surface)) { notes.push(`the ${p.concept} can't swing that way — it overlaps`); continue; }
+      p.transform.yaw = ((ny % (Math.PI * 2)) + Math.PI * 2) % (Math.PI * 2);
+      rebox(p);
+    } else if (e.kind === 'scale-item') {
+      const p = matchPl(e.match, e.from);
+      if (!p) { notes.push(`scale — there's no ${e.match} here`); continue; }
+      const cur = (p.params?.scale as number) ?? 1;
+      const sc = +Math.min(3, Math.max(0.4, e.scale ?? cur * (e.factor ?? 1.25))).toFixed(2);
+      if (sc === cur) continue;
+      const prev = p.params;
+      p.params = { ...(p.params ?? {}), scale: sc };
+      if (!selfClear(rebox(p), p.id, FURNISH[p.concept]?.surface)) {
+        p.params = prev; rebox(p);
+        notes.push(`a ${sc}× ${p.concept} doesn't clear its neighbors — it kept its size`);
+      }
+    }
+  }
+
   // counter-run needs a real length — stretch it along the wall it
   // sits on (x runs along n/s walls, z along e/w walls)
   for (const p of placed) if (p.concept === 'counter-run') {
@@ -1800,7 +2331,7 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
     // cleared — trim back toward the size that already fit
     while (span > fc.size[0]) {
       const b = boxOf(p.transform.position[0], p.transform.position[2], span, fc.size[2], p.transform.yaw);
-      const clear = corridor.every((c) => !overlap(b, c, 0.04)) && boxes.every((o) => o.tag === 'counter-run' || !overlap(b, o, 0.06));
+      const clear = corridor.every((c) => !overlap(b, c, 0.04)) && boxes.every((o) => o.tag === p.id || !overlap(b, o, 0.06));
       if (clear) break;
       span = Math.round((span - 0.2) * 10) / 10;
     }
@@ -1813,13 +2344,13 @@ export function validateSpace(draft: SpaceDraft, seed: number): SpaceSpec {
     widthM: W, depthM: D, heightM: H, wallThicknessM: 0.15,
     orientationDeg: orient, ceilingCharacter: dna.ceilingCharacter, openings,
   };
-  return {
+  return applyStructureEdits({
     ...base,
     program: { rooms: [{ ...(base.program.rooms[0] ?? { id: id('room'), type: draft.roomType ?? 'room', label: draft.roomLabel ?? draft.label }), targetAreaM2: Math.round(W * D * 10) / 10, ceilingHeightM: H }] },
     shell, furnishing: placed,
     buildState: approximating || dropped.length || draft.secondary?.length ? 'approximation' : 'built',
     buildNotes: notes,
-  };
+  }, draft.edits);
 }
 
 // ══ S4 — PROGRAM GRAPH + FLOOR-PLAN SOLVER ═════════════════
@@ -2031,6 +2562,19 @@ function sharedEdge(a: Rect, b: Rect): { axis: 'x' | 'z'; at: number; from: numb
   return null;
 }
 
+/** S5 — a spoken room word ("the kitchen", "living room") → a room's
+    program key: ROOM_LEX types first, then key/type/label matches */
+export function roomKeyOf(rooms: readonly (ProgramRoom | SpaceRoom)[], word: string): string | undefined {
+  const w = word.toLowerCase().trim();
+  if (!w) return undefined;
+  const type = ROOM_LEX.find(([re]) => re.test(w))?.[1];
+  const keyOf = (r: ProgramRoom | SpaceRoom) => ('key' in r ? r.key : r.id);
+  const hit = rooms.find((r) => r.type === type && type)
+    ?? rooms.find((r) => keyOf(r) === w || r.type === w)
+    ?? rooms.find((r) => r.label.toLowerCase().includes(w) || w.includes(keyOf(r).replace(/-\d+$/, '')) || w.includes(r.type));
+  return hit ? keyOf(hit) : undefined;
+}
+
 /** the whole building solve: program → rooms → rows → rects →
     partitions + doors → per-room furnishing through the same
     single-room machinery, translated into the building frame. */
@@ -2126,6 +2670,34 @@ function solveBuilding(draft: SpaceDraft, seed: number): SpaceSpec {
   const spanH = (lev: number) => lev ? (fullStorey ? H1 : round1(H - loftY)) : (loftOnly ? H : H0);
   if (loftOnly) notes.push(`the main volume rises to ${H} m so the loft keeps ${round1(H - loftY)} m of headroom`);
 
+  // ── S5 move-partition: "slide the kitchen wall toward the living
+  //    room" — shift a shared edge BEFORE walls + furnishing derive
+  //    from it. The two rooms resize in place; nothing else re-lays.
+  for (const e of draft.edits ?? []) if (e.kind === 'move-partition') {
+    const ka = roomKeyOf(prog.rooms, e.a);
+    const ra = ka ? rects.get(ka) : undefined;
+    if (!ka || !ra) { notes.push(`move-partition — there's no ${e.a} wall to slide`); continue; }
+    const kb = e.b ? roomKeyOf(prog.rooms, e.b)
+      : prog.rooms.find((r) => r.key !== ka && rects.get(r.key) && sharedEdge(ra, rects.get(r.key)!))?.key;
+    const rb = kb ? rects.get(kb) : undefined;
+    const edge = ra && rb ? sharedEdge(ra, rb) : null;
+    if (!edge || !rb || !kb) { notes.push(`the ${e.a} doesn't share a wall${e.b ? ` with the ${e.b}` : ''} — nothing slid`); continue; }
+    // delta > 0 pushes the wall toward room B — A grows, B shrinks
+    const aRoom = prog.rooms.find((r) => r.key === ka)!, bRoom = prog.rooms.find((r) => r.key === kb)!;
+    if (edge.axis === 'x') {
+      const west = Math.abs(ra.x1 - edge.at) < 0.02 ? ra : rb, east = west === ra ? rb : ra;
+      const sgn = east === rb ? 1 : -1;              // wall moves toward B
+      const at = +Math.min(Math.max(edge.at + e.delta * sgn, west.x0 + 1.8), east.x1 - 1.8).toFixed(2);
+      west.x1 = at; east.x0 = at;
+    } else {
+      const north = Math.abs(ra.z1 - edge.at) < 0.02 ? ra : rb, south = north === ra ? rb : ra;
+      const sgn = south === rb ? 1 : -1;
+      const at = +Math.min(Math.max(edge.at + e.delta * sgn, north.z0 + 1.8), south.z1 - 1.8).toFixed(2);
+      north.z1 = at; south.z0 = at;
+    }
+    notes.push(`the ${aRoom.label} wall slid toward the ${bRoom.label}`);
+  }
+
   // ── partitions: every shared edge between same-level rooms is a
   //    real interior wall; a required adjacency cuts a door ──
   const partitions: SpacePartition[] = [];
@@ -2167,6 +2739,24 @@ function solveBuilding(draft: SpaceDraft, seed: number): SpaceSpec {
     const ra = rects.get(a.key), rb = rects.get(r.key);
     if (!ra || !rb || !sharedEdge(ra, rb))
       notes.push(`${r.label} could not reach its ${a.label} — they didn't solve flush; it's reported, not faked`);
+  }
+
+  // ── S5 open-plan: "open the kitchen to the living room" — widen
+  //    the shared wall's door into a pass BEFORE circulation and the
+  //    per-room furnishing solves read it ──
+  for (const e of draft.edits ?? []) if (e.kind === 'open-plan') {
+    const ka = roomKeyOf(prog.rooms, e.a);
+    const kb = e.b ? roomKeyOf(prog.rooms, e.b) : (prog.rooms.find((r) => r.key === 'main' || r.key === 'primary')?.key ?? interiors[0]?.key);
+    const pt = ka && kb ? partitions.find((p) => p.between.includes(ka) && p.between.includes(kb)) : undefined;
+    if (pt) {
+      const span = pt.to - pt.from;
+      const w = Math.min(2.6, span - 0.8);
+      if (w < 0.9) notes.push(`the ${e.a} wall is too short to open — the door stands`);
+      else {
+        pt.openings = [{ id: pt.openings[0]?.id ?? id('d'), center: +((pt.from + pt.to) / 2).toFixed(2), width: +w.toFixed(2), height: 2.1 }];
+        notes.push(`the ${e.a} opened to the ${e.b ?? 'main room'} — a ${w.toFixed(1)} m pass replaces the door`);
+      }
+    } else notes.push(`the ${e.a} doesn't share a wall with the ${e.b ?? 'main room'} here — nothing opened`);
   }
 
   // ── level-1 floors + stairs ──
@@ -2351,6 +2941,14 @@ function solveBuilding(draft: SpaceDraft, seed: number): SpaceSpec {
     if (s1 - s0 > 1.0) openings.push({ id: id('op'), kind: 'door', wall: side, centerM: +Math.min(Math.max(center, s0 + 0.5), s1 - 0.5).toFixed(2), widthM: 0.92, heightM: 2.1, sillM: 0, glazed: false });
   }
 
+  // ── S5 — recorded opening edits replay on the envelope BEFORE
+  //    per-room furnishing reads them: an added window lands on the
+  //    wall it was asked for, corridors keep pace ──
+  for (const e of draft.edits ?? []) {
+    const err = applyOpeningEdit(openings, W, D, H, e, () => id('op'));
+    if (err) notes.push(`edit — ${err}`);
+  }
+
   // ── connectivity: flood from the hub through doored partitions and
   //    the stair — a room left out gets a door cut where a shared wall
   //    allows; a room that can't be reached at all is reported ──
@@ -2378,6 +2976,7 @@ function solveBuilding(draft: SpaceDraft, seed: number): SpaceSpec {
   //    stay clear by construction (S3 solver, S4 frame) ──
   const allPlaced: SpacePlacement[] = [];
   const specRooms: SpaceRoom[] = [];
+  const routedEdits = new Set<SpaceEdit>();
   for (const room of prog.rooms) {
     const rc = rects.get(room.key) ?? outdoorRects.get(room.key);
     if (!rc) continue;
@@ -2406,6 +3005,39 @@ function solveBuilding(draft: SpaceDraft, seed: number): SpaceSpec {
       if (o.sillM + 0.05 < y0) continue;
       const span = side === 'north' || side === 'south' ? rectW(rc) : rectD(rc);
       edits.push({ kind: 'add-opening', opening: o.kind, wall: side, centerM: Math.min(Math.max(o.centerM - s0, 0.4), span - 0.4), widthM: o.widthM, heightM: Math.min(o.heightM, spanH(lev) - (o.sillM - y0) - 0.1), sillM: o.sillM - y0 });
+    }
+    // S5 — recorded furnishing edits route into the room they target:
+    // absolute `at`/`from` picks the rect containing it; `room:` names
+    // the room; a bare match lands in the room whose zones own the
+    // concept (the bar belongs to the bar room); a zone asks the hub.
+    {
+      const rcx = (rc.x0 + rc.x1) / 2, rcz = (rc.z0 + rc.z1) / 2;
+      const contains = (pt?: [number, number]) => !!pt && pt[0] >= rc.x0 - 0.01 && pt[0] <= rc.x1 + 0.01 && pt[1] >= rc.z0 - 0.01 && pt[1] <= rc.z1 + 0.01;
+      for (const e of draft.edits ?? []) {
+        if (e.kind !== 'move-item' && e.kind !== 'turn-item' && e.kind !== 'scale-item' && e.kind !== 'add-zone') continue;
+        const named = e.room ? roomKeyOf(prog.rooms, e.room) : undefined;
+        const isZone = e.kind === 'add-zone';
+        let target = false;
+        if (named) target = room.key === named;
+        else if (isZone) target = room.key === hub?.key;
+        // a drag carries `from` — it only routes to the item's home
+        // room; a drop into another room refuses honestly downstream
+        else if (e.from ? contains(e.from) : (e.kind === 'move-item' && e.at && contains(e.at))) target = true;
+        else {
+          const m = (e as { match?: string }).match ?? '';
+          const concept = m ? (FURNISH[m] ? m : furnishingConceptFor(m)) : undefined;
+          const owner = concept ? prog.rooms.find((r) => ROOM_DEFS[r.type]?.zones.some((z) => z.c === concept))?.key : undefined;
+          target = room.key === (owner ?? hub?.key);
+        }
+        if (!target) continue;
+        routedEdits.add(e);
+        const loc = (pt: [number, number]): [number, number] => [+(pt[0] - rcx).toFixed(2), +(pt[1] - rcz).toFixed(2)];
+        edits.push(e.kind === 'move-item'
+          ? { ...e, at: e.at ? loc(e.at) : undefined, from: e.from ? loc(e.from) : undefined }
+          : e.kind === 'turn-item' || e.kind === 'scale-item'
+            ? { ...e, from: e.from ? loc(e.from) : undefined }
+            : e);
+      }
     }
     const sub = validateSpace({
       scope: 'room', label: room.label, kind: draft.kind,
@@ -2440,6 +3072,10 @@ function solveBuilding(draft: SpaceDraft, seed: number): SpaceSpec {
       level: lev, rect: { x0: round1(rc.x0), z0: round1(rc.z0), x1: round1(rc.x1), z1: round1(rc.z1) }, outdoor: room.outdoor || undefined,
     });
   }
+  // furnishing edits that never found a room to land in — declared
+  for (const e of draft.edits ?? [])
+    if ((e.kind === 'move-item' || e.kind === 'turn-item' || e.kind === 'scale-item' || e.kind === 'add-zone') && !routedEdits.has(e))
+      notes.push(`edit — ${e.kind === 'add-zone' ? 'the cluster' : `the ${e.match}`} found no room to land in`);
   // the stair is a furnishing-like object with a real footprint —
   // registered in the program, rendered by the stair concept (risers
   // scaled to the slab's rise), walked by the floor sampler. The
@@ -2571,6 +3207,9 @@ export function spaceProblems(spec: SpaceSpec): string[] {
   const planRooms = spec.program.rooms.filter((r) => !r.outdoor);
   if (planRooms.length > 1) {
     const reached = new Set<string>([planRooms.find((r) => r.id === 'main' || r.id === 'primary')?.id ?? planRooms[0].id]);
+    // an annex joins the graph through its shell door, not a partition
+    for (const r of planRooms)
+      if (r.annex && spec.shell.openings.some((o) => o.kind === 'door' && o.wall === r.annexSide)) reached.add(r.id);
     for (let pass = 0; pass < 40; pass++) {
       let grew = false;
       for (const p of spec.shell.partitions ?? [])
@@ -2648,6 +3287,63 @@ export function applySpaceEdit(spec: SpaceSpec, edit: SpaceEdit): { spec?: Space
     case 'surface':
       draft.surfaces = { ...draft.surfaces, [edit.role]: edit.value };
       break;
+    // ── S5 furnishing ops — recorded, replayed by the solver ──
+    case 'move-item': case 'turn-item': case 'scale-item': {
+      const target = spec.furnishing.find((p) => p.id === edit.match || p.concept === edit.match || p.concept === furnishingConceptFor(edit.match));
+      if (!target) return { error: `there's no ${edit.match} here to ${edit.kind === 'move-item' ? 'move' : edit.kind === 'turn-item' ? 'turn' : 'resize'}` };
+      // a repeat op on the same referent replaces, never stacks
+      draft.edits = draft.edits!.filter((e) => !(e.kind === edit.kind && 'match' in e && e.match === edit.match));
+      draft.edits!.push(edit);
+      break;
+    }
+    case 'add-zone':
+      draft.edits!.push(edit);
+      break;
+    case 'swap-material': {
+      // rewrite stated surfaces + the prompt-material trail so the
+      // swap is one fact, everywhere; the resolved roles swap at
+      // resolution time through dna.materialSwaps
+      if (spec.dna.materialSet.every((m) => m !== edit.from)
+        && !Object.values(resolveMaterialSet(spec.dna.materialSet, spec.program.rooms[0]?.type, spec.dna.warmth, spec.dna.formality)).includes(edit.from)
+        && !Object.values(spec.surfaces ?? {}).some((w) => statedSurface(w)?.materialId === edit.from))
+        return { error: `there's no ${edit.from.replace(/-/g, ' ')} here to swap` };
+      if (!MATERIAL_LIBRARY[edit.to]) return { error: `${edit.to} isn't a material the library knows` };
+      draft.edits = draft.edits!.filter((e) => e.kind !== 'swap-material' || e.from !== edit.from);
+      draft.edits!.push(edit);
+      draft.materials = draft.materials?.map((m) => (m === edit.from ? edit.to : m));
+      for (const role of ['floor', 'wall', 'ceiling'] as const)
+        if (draft.surfaces?.[role] && statedSurface(draft.surfaces[role]!)?.materialId === edit.from)
+          draft.surfaces = { ...draft.surfaces, [role]: edit.to.replace(/-/g, ' ') };
+      break;
+    }
+    case 'open-plan': case 'move-partition': {
+      const ka = roomKeyOf(spec.program.rooms, edit.a);
+      if (!ka) return { error: `there's no ${edit.a} here to open` };
+      const kb = edit.b ? roomKeyOf(spec.program.rooms, edit.b) : undefined;
+      const pt = (spec.shell.partitions ?? []).find((p) => p.between.includes(ka) && (!kb || p.between.includes(kb)));
+      if (!pt) return { error: `the ${edit.a} doesn't share a wall with the ${edit.b ?? 'main room'} here` };
+      draft.edits = draft.edits!.filter((e) => e.kind !== edit.kind || e.a !== edit.a);
+      draft.edits!.push(edit);
+      break;
+    }
+    case 'add-level': {
+      if ((spec.shell.levels ?? 1) > 1 || spec.shell.levelHeightsM?.[1] !== undefined)
+        return { error: 'the plan already has an upper level' };
+      draft.edits!.push(edit);
+      break;
+    }
+    case 'build-at': {
+      // an annex needs a shell-wall gap for its door — checked now so
+      // the ask rejects before the graft, never after
+      const span = (s: WallSide) => (s === 'north' || s === 'south' ? W : D);
+      const side: WallSide = /\b(front|street|entrance|south)\b/.test(edit.at ?? '') ? 'south'
+        : /\b(left|west)\b/.test(edit.at ?? '') ? 'west'
+        : /\b(right|east)\b/.test(edit.at ?? '') ? 'east' : 'north';
+      if (placeCenter(spec.shell.openings, side, span(side) / 2, 0.92, span(side)) == null)
+        return { error: `no gap on the ${side} wall for the ${edit.label}'s door` };
+      draft.edits!.push(edit);
+      break;
+    }
   }
   const next = validateSpace(draft, spec.seed);
   if (!next.shell) return { error: next.buildNotes[0] ?? 'the edit left no buildable room' };
@@ -2676,6 +3372,46 @@ function describeSpaceEdit(before: SpaceSpec, after: SpaceSpec, edit: SpaceEdit)
     case 'resize-opening': return `${edit.opening}s resized`;
     case 'move-opening': return `moved the ${edit.opening}${edit.wall ? ` to the ${edit.wall} wall` : ''}`;
     case 'surface': return `${edit.role} → ${edit.value}`;
+    case 'move-item': case 'turn-item': case 'scale-item': {
+      // placement ids remint per room on a re-solve — the same match
+      // order applySpaceEdit's matchPl uses: a `from` fingerprint
+      // pins the piece, then concept, then id. After the edit the
+      // correspondent is the same concept in the same room.
+      const matchIn = (spec: SpaceSpec) => {
+        if (edit.from) {
+          const pinned = spec.furnishing.find((p) => Math.abs(p.transform.position[0] - edit.from![0]) < 0.03 && Math.abs(p.transform.position[2] - edit.from![1]) < 0.03);
+          if (pinned) return pinned;
+        }
+        return spec.furnishing.find((p) => p.concept === edit.match || p.concept === furnishingConceptFor(edit.match) || p.id === edit.match);
+      };
+      const pl0 = matchIn(before);
+      const pl1 = pl0 && (after.furnishing.find((p) => p.concept === pl0.concept && p.roomId === pl0.roomId) ?? matchIn(after));
+      const label = pl0?.concept.replace(/-/g, ' ') ?? edit.match;
+      const moved = !!pl1 && (Math.abs(pl1!.transform.position[0] - pl0!.transform.position[0]) > 0.01
+        || Math.abs(pl1!.transform.position[2] - pl0!.transform.position[2]) > 0.01
+        || Math.abs(pl1!.transform.yaw - pl0!.transform.yaw) > 0.01
+        || (pl1!.params?.scale ?? 1) !== (pl0!.params?.scale ?? 1));
+      if (!moved) return `the ${label} couldn't ${edit.kind === 'move-item' ? 'move' : edit.kind === 'turn-item' ? 'turn' : 'resize'} — it stayed put`;
+      return edit.kind === 'move-item' ? `moved the ${label}${edit.to ? ` to the ${edit.to}` : ''}`
+        : edit.kind === 'turn-item' ? `turned the ${label}` : `resized the ${label}`;
+    }
+    case 'add-zone': {
+      const added = after.furnishing.length - before.furnishing.length;
+      return added > 0
+        ? `added ${edit.items.map((i) => (i.n && i.n > 1 ? `${i.n}× ` : '') + i.c.replace(/-/g, ' ')).join(', ')}${edit.near ? ` by the ${edit.near}` : ''}`
+        : `the ${edit.items[0]?.c.replace(/-/g, ' ') ?? 'pieces'} found no clear spot — reported, not placed`;
+    }
+    case 'swap-material': return `${edit.from.replace(/-/g, ' ')} → ${edit.to.replace(/-/g, ' ')}`;
+    case 'open-plan': return `opened the ${edit.a}${edit.b ? ` to the ${edit.b}` : ''}`;
+    case 'move-partition': return `slid the ${edit.a} wall`;
+    case 'add-level': return (after.shell?.levels ?? 1) > (before.shell?.levels ?? 1)
+      ? 'added a second floor'
+      : `the second floor couldn't graft — ${after.buildNotes.find((n) => n.startsWith('a second floor'))?.replace(/^a second floor — /, '') ?? 'no room to carry the stair'}`;
+    case 'build-at': {
+      const annexed = after.program.rooms.filter((r) => r.annex).length - before.program.rooms.filter((r) => r.annex).length;
+      return annexed > 0 ? `built a ${edit.label}${edit.at ? ` on ${edit.at}` : ''}`
+        : `the ${edit.label} couldn't graft — ${after.buildNotes.find((n) => n.startsWith(`put a ${edit.label}`))?.replace(/^.*? — /, '') ?? 'no wall gap for its door'}`;
+    }
   }
 }
 
@@ -2693,9 +3429,15 @@ export function spaceEditsFromText(text: string): SpaceEdit[] {
 
   // ── shell surfaces — "the walls are sage", "paint the walls deep
   // red", "make the floors marble". Same vocabulary the draft speaks.
+  // A "swap the oak floor for walnut" names the TARGET after the
+  // surface noun — statedSurface("oak floor") would wrongly keep oak.
+  const surfSwap = t.match(/\b(?:swap|change|replace|redo|refinish)\s+(?:the\s+)?[\w' -]*?\s+(floors?|walls?|ceilings?)\s+(?:for|with|to)\s+([\w' -]+?)\s*$/);
+  const swappedRole: 'floor' | 'wall' | 'ceiling' | undefined = surfSwap ? (surfSwap[1].startsWith('floor') ? 'floor' : surfSwap[1].startsWith('wall') ? 'wall' : 'ceiling') : undefined;
   const surf = surfacesFromText(t);
-  for (const role of ['floor', 'wall', 'ceiling'] as const)
-    if (surf?.[role]) edits.push({ kind: 'surface', role, value: surf[role]! });
+  for (const role of ['floor', 'wall', 'ceiling'] as const) {
+    if (role === swappedRole) { if (statedSurface(surfSwap![2].trim())) edits.push({ kind: 'surface', role, value: surfSwap![2].trim() }); }
+    else if (surf?.[role]) edits.push({ kind: 'surface', role, value: surf[role]! });
+  }
   const paint = t.match(new RegExp(`\\b(?:paint|make|turn|change|finish|clad|cover|do)\\s+(?:the\\s+|its\\s+)?(floors?|walls?|ceilings?)\\s+(?:to\\s+|into\\s+|in\\s+|with\\s+)?(\\w[\\w -]*?)$`));
   if (paint && statedSurface(paint[2].trim())) {
     const role = paint[1].startsWith('floor') ? 'floor' : paint[1].startsWith('wall') ? 'wall' : 'ceiling';
@@ -2716,9 +3458,9 @@ export function spaceEditsFromText(text: string): SpaceEdit[] {
 
   // ── resize openings — "bigger windows", "make the door wider",
   // "widen the windows". Width vs height follows the word.
-  const rz = t.match(/\b(bigger|larger|wider|narrower|smaller|taller|shorter|broader)\s+(?:the\s+)?(windows?|doors?|openings?)\b/)
-    ?? t.match(/\b(?:make|grow|shrink)\s+(?:the\s+|its\s+)?(windows?|doors?|openings?)\s+(?:a\s+(?:bit|little)\s+)?(bigger|larger|wider|narrower|smaller|taller|shorter|broader)\b/)
-    ?? t.match(/\b(widen|enlarge|narrow)\s+(?:the\s+|its\s+)?(windows?|doors?|openings?)\b/);
+  const rz = t.match(/\b(bigger|larger|wider|narrower|smaller|taller|shorter|broader)\s+(?:the\s+)?(windows?|doors?|doorways?|openings?)\b/)
+    ?? t.match(/\b(?:make|grow|shrink)\s+(?:the\s+|its\s+)?(windows?|doors?|doorways?|openings?)\s+(?:a\s+(?:bit|little)\s+)?(bigger|larger|wider|narrower|smaller|taller|shorter|broader)\b/)
+    ?? t.match(/\b(widen|enlarge|narrow)\s+(?:the\s+|its\s+)?(windows?|doors?|doorways?|openings?)\b/);
   if (rz) {
     const word = rz[2] && /window|door|opening/.test(rz[1]) ? rz[2] : rz[1];
     const noun = /window|door|opening/.test(rz[1]) ? rz[1] : rz[2];
@@ -2766,11 +3508,148 @@ export function spaceEditsFromText(text: string): SpaceEdit[] {
   const ceilM = t.match(/\b(\d+(?:\.\d+)?)\s*(?:m|meter|metre|meters|metres)\s+ceilings?\b|\bceilings?\s+(?:of|at|to)\s+(\d+(?:\.\d+)?)\s*(?:m|meter|metre|meters|metres)\b/);
   const ceil = t.match(/\b(?:raise|lift|heighten|lower|drop|bring down)\s+(?:the\s+)?ceilings?\b/)
     ?? t.match(/\b(higher|lower|taller|shorter|loftier)\s+ceilings?\b/)
+    ?? t.match(/\bceilings?\s+(?:a\s+(?:bit|little)\s+)?(higher|lower|taller|shorter|loftier)\b/)
     ?? t.match(/\bceilings?\s+(?:are|feel|look|seem)s?\s*(?:too\s+)?(low|high|short|oppressive|cramped)\b/);
   if (ceilM) edits.push({ kind: 'ceiling', heightM: parseFloat(ceilM[1] ?? ceilM[2]) });
   else if (ceil) {
     const up = /raise|lift|heighten|higher|taller|loftier|low|cramped|oppressive/.test(ceil[0]);
     edits.push({ kind: 'ceiling', factor: up ? 1.2 : 0.85 });
+  }
+
+  // ══ S5 — furnishing, plan and graft ops on the live space ════
+  const matId = (w: string): string | undefined =>
+    MATERIAL_ALIAS.find(([re]) => re.test(w))?.[1]
+    ?? (MATERIAL_LIBRARY[w.replace(/\s+/g, '-')] ? w.replace(/\s+/g, '-') : undefined);
+  const itemConcept = (w: string): string | undefined =>
+    FURNISH[w] ? w : furnishingConceptFor(w);
+  // pure room nouns can't be dragged/scaled as furniture — "move the
+  // kitchen" is a different, unbuilt op; say so rather than guessing
+  const ROOM_ONLY = /\b(?:kitchen|bedroom|bathroom|restroom|living room|dining room|lounge|lobby|office|corridor|hallway|hall|attic|basement|garage|suite|pantry|closet|studio|loft|storey|floor|wall|ceiling|room|space|interior|footprint|window|door|opening)\b/;
+  const nearFor = (w?: string): Extract<SpaceEdit, { kind: 'add-zone' }>['near'] => {
+    const s = (w ?? '').trim();
+    if (/window/.test(s)) return 'window';
+    if (/corner/.test(s)) return 'corner';
+    if (/center|centre|middle/.test(s)) return 'center';
+    if (/north|back|rear/.test(s)) return 'north';
+    if (/south|front/.test(s)) return 'south';
+    if (/east|right/.test(s)) return 'east';
+    if (/west|left/.test(s)) return 'west';
+    const c = itemConcept(s);
+    return c ?? 'corner';
+  };
+  const destTo = (w: string): Extract<SpaceEdit, { kind: 'move-item' }>['to'] => {
+    const s = w.trim();
+    if (/center|centre|middle/.test(s)) return 'center';
+    if (/corner/.test(s)) return 'corner';
+    if (/window/.test(s)) return 'window';
+    if (/north|back|rear/.test(s)) return 'north';
+    if (/south|front/.test(s)) return 'south';
+    if (/east|right/.test(s)) return 'east';
+    if (/west|left/.test(s)) return 'west';
+    return undefined;
+  };
+
+  // ── swap a material — "swap the oak for walnut" ──
+  const sw = t.match(/\b(?:swap|change|replace|trade|switch)\s+(?:the\s+|its\s+|that\s+)?([a-z][a-z' -]*?)\s+(?:for|with|to|into)\s+(?:the\s+|a\s+|an\s+|some\s+)?([a-z][a-z' -]*?)\s*$/);
+  if (sw) {
+    const from = matId(sw[1]), to = matId(sw[2]);
+    if (from && to && from !== to) edits.push({ kind: 'swap-material', from, to });
+  }
+
+  // ── open a room to another — "open the kitchen to the living
+  //    room", "open up the kitchen", "knock down the wall between" ──
+  const op = t.match(/\b(?:open(?:\s+up)?|connect|merge|combine)\s+(?:the\s+|up\s+the\s+)?([a-z][a-z' -]*?)\s+(?:to|into|onto|towards?|with)\s+(?:the\s+)?([a-z][a-z' -]*?)\s*$/)
+    ?? t.match(/\b(?:knock|tear|break)\s+(?:down|through|out)\s+(?:the\s+)?wall\s+between\s+(?:the\s+)?([a-z][a-z' -]*?)\s+and\s+(?:the\s+)?([a-z][a-z' -]*?)\s*$/)
+    ?? t.match(/\bopen(?:\s+up)?\s+(?:the\s+)?([a-z][a-z' -]+?)\s*$/);
+  if (op) edits.push({ kind: 'open-plan', a: op[1].trim(), b: op[2]?.trim() });
+  // a bare "knock down the wall" aims at the main room — when it has
+  // no neighbor partition the apply reports honestly instead of a wall
+  else if (/\b(?:knock|tear|break|take|rip)\s+(?:down|through|out)\s+(?:the\s+|that\s+|this\s+)?(?:wall|partition|divider)\s*$/.test(t))
+    edits.push({ kind: 'open-plan', a: 'room' });
+
+  // ── slide a partition — "slide the kitchen wall toward the living
+  //    room", "move the bathroom wall 0.8m" ──
+  // a connector inside the noun means it was the furnishing move
+  // below — "move the art to the other wall" is move-item, not a wall
+  const slideM = t.match(/\b(?:move|slide|shift|push|nudge)\s+(?:the\s+)?([a-z][a-z' -]+?)\s+wall\b/);
+  const slide = slideM && !/\b(?:to|into|onto|towards?|by|near)\b/.test(slideM[1]) ? slideM : null;
+  if (slide) {
+    const toward = t.match(/\btowards?\s+(?:the\s+)?([a-z][a-z' -]+?)(?:\s|$)/);
+    const dist = t.match(/\b(\d+(?:\.\d+)?)\s*(?:m|meter|metre|meters|metres)\b/);
+    edits.push({ kind: 'move-partition', a: slide[1].trim(), b: toward?.[1]?.trim(), delta: dist ? parseFloat(dist[1]) : 0.6 });
+  }
+
+  // ── a whole new level — "add a second floor", "build a loft
+  //    upstairs" — the graft lands a slab + stair, additive only ──
+  if (/\b(?:add|build|put on|give|make)\s+(?:the\s+|a\s+|an\s+|it\s+|this\s+|one\s+|another\s+)?(?:second|2nd|third|3rd|new|extra|upper|whole|full)?\s*(?:storey|story|level|mezzanine)\b|\b(?:second|2nd|another|extra|new|upper)\s+floor\b|\badd\s+(?:a\s+)?floor\b(?!\s+(?:lamp|mat|rug|plan|space|cushion|sweep))|\badd\s+(?:a\s+)?loft\b/.test(t))
+    edits.push({ kind: 'add-level' });
+
+  // ── build X in place Y — "put a café on that ridge". A room-typed
+  //    noun grafts an annex; a furnishing noun is a zone ask handled
+  //    by the add-zone fallthrough below. ──
+  const put = t.match(/\b(?:put|place|build|set|plant|drop|stick|plop)\s+(?:a\s+|an\s+|the\s+|one\s+|another\s+|a second\s+)?([a-z][a-z' -]*?)\s+(?:on|in|at|by|near|onto|upon|next to|beside|behind|over by)\s+(?:the\s+|that\s+|this\s+|my\s+)?([a-z][a-z' -]*?)\s*$/);
+  if (put && !edits.some((e) => e.kind === 'build-at')) {
+    const what = put[1].trim(), where = put[2].trim();
+    const rt = ROOM_LEX.find(([re]) => re.test(what))?.[1];
+    if (rt && !itemConcept(what)) edits.push({ kind: 'build-at', roomType: rt, label: what, at: where });
+  }
+  // adjacent without a named side — "build a café next door",
+  // "add a studio on the side" — the door gap check picks the wall
+  const annex = t.match(/\b(?:add|build|put|place|attach|graft)\s+(?:a\s+|an\s+|the\s+|on\s+)?([a-z][a-z' -]*?)\s+(?:next door|adjacent|alongside|out back|on the side|beside it)\s*$/);
+  if (annex && !edits.some((e) => e.kind === 'build-at')) {
+    const what = annex[1].trim();
+    const rt = ROOM_LEX.find(([re]) => re.test(what))?.[1];
+    if (rt && !itemConcept(what)) edits.push({ kind: 'build-at', roomType: rt, label: what, at: 'side' });
+  }
+
+  // ── move a furnishing by referent — "move the bar to the center",
+  //    "shift the fireplace to the corner", "the sofa to the window" ──
+  const mi = t.match(/\b(?:move|slide|shift|relocate|drag|push|pull|put)\s+(?:the\s+|a\s+|that\s+|my\s+)?([a-z][a-z' -]*?)\s+(?:to|into|onto|over to|by|near|next to|beside|against|in front of|towards?)\s+(?:the\s+|a\s+)?([a-z][a-z' -]*?)\s*$/)
+    ?? t.match(/\b(?:move|slide|shift|relocate|drag|push|pull|put)\s+(?:the\s+|a\s+|that\s+|my\s+)?([a-z][a-z' -]*?)\s+(?:to\s+(?:the\s+)?)?(left|right|center|centre|middle|north|south|east|west)\s*$/);
+  if (mi && !slide) {
+    const noun = mi[1].trim(), dest = mi[2].trim();
+    const concept = !ROOM_ONLY.test(noun) ? itemConcept(noun) : undefined;
+    if (concept) {
+      const room = ROOM_LEX.find(([re]) => re.test(dest)) && !destTo(dest) ? dest : undefined;
+      edits.push({ kind: 'move-item', match: concept, to: room ? 'center' : destTo(dest), room });
+    }
+  }
+
+  // ── turn a furnishing — "turn the sofa around", "rotate the bed
+  //    45 degrees" ──
+  const turn = t.match(/\b(?:turn|rotate|spin|swivel|flip)\s+(?:the\s+|a\s+|that\s+)?([a-z][a-z' -]*?)\s*(?:(around|over)|(?:by\s+|to\s+)?(\d+(?:\.\d+)?)\s*(?:degrees?|deg)?)?\s*$/);
+  if (turn) {
+    const noun = turn[1].trim();
+    const concept = !ROOM_ONLY.test(noun) ? itemConcept(noun) : undefined;
+    if (concept) {
+      const delta = turn[3] ? (parseFloat(turn[3]) * Math.PI) / 180 : turn[2] ? Math.PI : Math.PI;
+      edits.push({ kind: 'turn-item', match: concept, delta });
+    }
+  }
+
+  // ── scale a furnishing — "make the bookshelf bigger", "shrink the
+  //    desk". Room/shell nouns stand down to their own ops above. ──
+  const sc = t.match(/\b(?:make|grow|shrink|scale)\s+(?:the\s+|a\s+|that\s+)?([a-z][a-z' -]*?)\s+(bigger|larger|smaller|taller|shorter)\b/)
+    ?? t.match(/\b(bigger|larger|smaller|taller|shorter)\s+([a-z][a-z' -]*?)\b/);
+  if (sc) {
+    const noun = (sc[2] && /bigger|larger|smaller|taller|shorter/.test(sc[2]) ? sc[1] : sc[2]).trim();
+    const word = (sc[2] && /bigger|larger|smaller|taller|shorter/.test(sc[2]) ? sc[2] : sc[1]).trim();
+    const concept = !ROOM_ONLY.test(noun) ? itemConcept(noun) : undefined;
+    if (concept) edits.push({ kind: 'scale-item', match: concept, factor: /bigger|larger|taller/.test(word) ? 1.25 : 0.8 });
+  }
+
+  // ── add a furnishing or a named sub-zone — "add a reading nook by
+  //    the window", "put a piano in the corner", "a bar by the door" ──
+  const add = t.match(/\b(?:add|put in|put|place|install|build|create|fit|squeeze|give)\s+(?:a\s+|an\s+|the\s+|some\s+|one\s+|it\s+|this\s+|the room\s+)?([a-z][a-z' -]*?)\s*(?:(?:by|near|beside|next to|against|in front of|under|at|in|on|to)\s+(?:the\s+|a\s+|that\s+|this\s+)?([a-z][a-z' -]+?))?\s*$/);
+  if (add && !edits.some((e) => e.kind === 'add-zone' || e.kind === 'build-at')) {
+    const what = add[1].trim();
+    if (!/^(?:door|window|opening|wall|floor|ceiling|storey|story|level|mezzanine|loft)s?\b/.test(what)) {
+      const zone = ZONE_RECIPES.find(([re]) => re.test(what))?.[1];
+      const c = itemConcept(what);
+      const room = add[2] && ROOM_LEX.find(([re]) => re.test(add[2])) && !nearFor(add[2]) ? add[2].trim() : undefined;
+      if (zone) edits.push({ kind: 'add-zone', items: zone.map((i) => ({ ...i })), near: nearFor(add[2]), room });
+      else if (c) edits.push({ kind: 'add-zone', items: [{ c }], near: nearFor(add[2]), room });
+    }
   }
 
   return edits;

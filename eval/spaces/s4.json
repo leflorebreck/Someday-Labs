@@ -1,12 +1,12 @@
 {
-  "generated": "2026-12-10T00:35:10.499Z",
+  "generated": "2026-12-10T17:18:50.009Z",
   "checks": [
     {
       "label": "#16 \"A two-bedroom apartment with an open kitchen…\" → built, 5 rooms, 7 partitions",
       "pass": true
     },
     {
-      "label": "#17 \"A boutique hotel lobby with a bar and a libr…\" → built, 3 rooms, 3 partitions",
+      "label": "#17 \"A boutique hotel lobby with a bar and a libr…\" → built, 8 rooms, 9 partitions",
       "pass": true
     },
     {
@@ -169,11 +169,11 @@
     {
       "id": 17,
       "buildState": "built",
-      "rooms": 3,
-      "partitions": 3,
+      "rooms": 8,
+      "partitions": 9,
       "problems": [],
-      "levels": 1,
-      "stairs": 0,
+      "levels": 2,
+      "stairs": 1,
       "roof": "flat"
     },
     {

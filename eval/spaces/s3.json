@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-10T00:31:47.686Z",
+  "generated": "2026-12-10T17:18:48.335Z",
   "checks": [
     {
       "label": "prompts 1–15 all produce a space spec",
@@ -358,7 +358,7 @@
       "pass": true
     },
     {
-      "label": "\"move the fireplace left\" shifts the bound node",
+      "label": "\"move the fireplace south\" shifts the bound node",
       "pass": true
     },
     {

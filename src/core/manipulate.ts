@@ -44,7 +44,14 @@ const objectOf = (w: WorldState, id?: string, match?: string): WorldObject | nul
 /** can the pointer pick this thing up and put it down? */
 export function canMove(w: WorldState, id?: string, match?: string): boolean {
   const o = objectOf(w, id, match);
-  if (!o) return false;
+  if (!o) {
+    // space furnishings are spec placements, not objects — a drag on
+    // one commits a `space-edit` (move-item/turn-item/scale-item) so
+    // the hand writes the same spec field an utterance does. The
+    // stair refuses: it owns the upper level's reachability.
+    const p = id ? w.space?.furnishing.find((x) => x.id === id) : undefined;
+    return !!p && p.zone !== 'stair';
+  }
   if (o.id.startsWith('idea-')) {
     // idea parts are param-derived — a move is honest only where a param
     // owns the position (stamped `moveParam` at compile: a wheel sliding

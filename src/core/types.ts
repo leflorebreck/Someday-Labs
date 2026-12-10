@@ -121,6 +121,7 @@ export type ShotType = 'wide' | 'establishing' | 'medium' | 'close' | 'detail' |
 export interface Camera {
   shot: ShotType;
   zoom: number; // 0 = far, 1 = close
+  room?: string; // "take me to the kitchen" — a space's named room anchors the interior shot
 }
 
 // Whose eyes the representation is seen through. Semantic — the
@@ -496,7 +497,7 @@ export type Intent =
   | { type: 'add-people'; activity?: string; density?: WorldState['people']['density'] }
   | { type: 'set-lighting'; lighting: string }
   | { type: 'set-scale'; scale: 'smaller' | 'larger' | 'intimate' | 'grand' }
-  | { type: 'set-shot'; shot: ShotType; zoom?: number }
+  | { type: 'set-shot'; shot: ShotType; zoom?: number; room?: string }
   | { type: 'zoom'; direction: 'in' | 'out' }
   | { type: 'restyle'; style: string; language?: boolean }  // language: design-language shift ("make it more minimal") — appends to style + designDNA.designLanguage instead of replacing the render style
   | { type: 'replace'; what: string; withWhat: string }   // "actually, he goes to New York"

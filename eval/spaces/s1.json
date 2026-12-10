@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-10T00:31:46.236Z",
+  "generated": "2026-12-10T17:18:46.462Z",
   "rows": [
     {
       "id": 1,
@@ -315,20 +315,25 @@
       "signature": "{\"dna\":{\"ceilingCharacter\":\"coffered\",\"colorTempK\":2900,\"contrast\":0.45,\"density",
       "problems": [],
       "notes": [
-        "the hotel lobby spans the full 9.9 m width so every room meets it",
+        "the 4 rooms sit off a real corridor upstairs — not door-through-door",
+        "the hotel lobby spans the full 16.8 m width so every room meets it",
+        "the upper corridor spans the full 16.8 m width so every room meets it",
         "hotel lobby: 1 furnishing item moved off their anchor to a clear spot",
-        "hotel lobby: dropped 1 furnishing item for clearance — chandelier — no clear spot (c)",
-        "library: 2 furnishing items moved off their anchor to a clear spot",
-        "library: dropped 3 furnishing items for clearance — sofa — no clear spot (facing:fireplace); coffee-table — no sofa in front; side-table — no sofa to flank",
-        "bar: 11 furnishing items moved off their anchor to a clear spot",
-        "bar: dropped 1 furnishing item for clearance — chair — no clear spot (around:table)",
-        "12 furnishing items nudged to clear a doorway or the stairwell"
+        "hotel lobby: 2 furnishing items stood in the stairwell — dropped",
+        "guest room 1: 5 furnishing items moved off their anchor to a clear spot",
+        "guest room 1: dropped 1 furnishing item for clearance — bench — no clear spot (front:bed)",
+        "guest room 2: 3 furnishing items moved off their anchor to a clear spot",
+        "guest room 3: 4 furnishing items moved off their anchor to a clear spot",
+        "guest room 4: 4 furnishing items moved off their anchor to a clear spot",
+        "library: 4 furnishing items moved off their anchor to a clear spot",
+        "bar: 4 furnishing items moved off their anchor to a clear spot",
+        "3 furnishing items nudged to clear a doorway or the stairwell"
       ],
-      "nodes": 49,
+      "nodes": 96,
       "room": {
-        "w": 9.9,
-        "d": 8.8,
-        "h": 3.8
+        "w": 16.8,
+        "d": 12.4,
+        "h": 6.6
       },
       "legacy": false
     },
@@ -528,26 +533,20 @@
       "id": 28,
       "category": "worlds",
       "text": "A forest with a hidden tea house.",
-      "buildState": "needs_input",
-      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":3400,\"contrast\":0.3,\"density\":0.1",
+      "buildState": "world",
       "problems": [],
-      "notes": [
-        "world generation is S6 — a forest is beyond the single-room builder"
-      ],
-      "nodes": 0,
+      "notes": [],
+      "nodes": 4,
       "legacy": false
     },
     {
       "id": 29,
       "category": "worlds",
       "text": "A future city with gardens on every roof.",
-      "buildState": "needs_input",
-      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4800,\"contrast\":0.15,\"density\":0.",
+      "buildState": "world",
       "problems": [],
-      "notes": [
-        "world generation is S6 — a city is beyond the single-room builder"
-      ],
-      "nodes": 0,
+      "notes": [],
+      "nodes": 4,
       "legacy": false
     },
     {

@@ -268,11 +268,14 @@ ok('bound entity renders AT the solved spot, not the generic grid',
   !!fpNode && Math.abs(fpNode.position[0] - fpBound!.transform.position[0]) < 0.01
   && Math.abs(fpNode.position[2] - fpBound!.transform.position[2]) < 0.01);
 ok('no duplicate fireplace node (inferred + entity)', sceneBound.nodes.filter((n) => /fireplace/.test(n.name)).length === 1);
-// move — "move the fireplace left" shifts the placed entity
-const wMoved = say(wU, 'move the fireplace to the left');
+// move — "move the fireplace south" shifts the placed entity (the
+// space lane owns furnishing moves now: it refuses destinations that
+// don't clear — west is the wall it already hugs, east is the sofa —
+// south is the one honest landing in this room)
+const wMoved = say(wU, 'move the fireplace south');
 const fpMoved = buildScene(wMoved).nodes.find((n) => n.id === fpObj?.id);
-ok('"move the fireplace left" shifts the bound node',
-  !!fpMoved && Math.abs(fpMoved.position[0] - fpNode!.position[0]) > 0.5);
+ok('"move the fireplace south" shifts the bound node',
+  !!fpMoved && Math.hypot(fpMoved.position[0] - fpNode!.position[0], fpMoved.position[2] - fpNode!.position[2]) > 0.5);
 // remove — the placement goes with the entity, no inferred pop-back
 const wGone = say(wMoved, 'remove the fireplace');
 ok('"remove the fireplace" deletes entity AND placement',

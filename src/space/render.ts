@@ -18,7 +18,7 @@ import { POSE_LIFT } from '../motion/rocketPose';
 import { canMove } from '../core/manipulate';
 import { isRocketAssembly } from './strategy';
 import { buildScene, type SceneSpec, type Part, type MaterialSpec, type Ground } from './scene';
-import { roomWalkable, roomWalls, partitionSegs, slabEdgeSegs, openSlabEdges, floorAt, doorSpawn, centerSpawn, clampInside, aabbSegs, WALK_EYE } from './walk';
+import { roomWalkable, roomWalls, partitionSegs, slabEdgeSegs, openSlabEdges, floorAt, doorSpawn, centerSpawn, clampInside, aabbSegs, annexSegs, WALK_EYE } from './walk';
 import { bodyFrom, stepAvatar, type AvatarBody, type ColliderSeg } from '../core/avatar';
 
 type THREE = typeof import('three') & {
@@ -551,6 +551,52 @@ function buildGeneratedRoom(T: THREE, r: RoomSpec, scene: InstanceType<THREE['Sc
     const pad = add(o.x1 - o.x0, 0.09, o.z1 - o.z0, (o.x0 + o.x1) / 2, -0.02, (o.z0 + o.z1) / 2,
       mat({ color: '#8d8478', roughness: 0.9, texture: 'grain' }));
     pad.castShadow = false;
+  }
+  // S5 — annexes: a grafted room outside the envelope gets its own
+  // floor + roof + three walls; the shell's wall is its fourth (the
+  // door through it lives in r.openings, drawn by the envelope pass)
+  const annexFacing: Record<string, string> = { north: 'south', south: 'north', east: 'west', west: 'east' };
+  for (const a of r.annexes ?? []) {
+    const aH = a.height || H;
+    const acx = (a.rect.x0 + a.rect.x1) / 2, acz = (a.rect.z0 + a.rect.z1) / 2;
+    const afloor = add(a.rect.x1 - a.rect.x0, 0.1, a.rect.z1 - a.rect.z0, acx, -0.04, acz, mat(r.floorMaterial, 3));
+    afloor.castShadow = false;
+    if (!r.openCeiling)
+      add(a.rect.x1 - a.rect.x0 + th * 2, 0.1, a.rect.z1 - a.rect.z0 + th * 2, acx, aH + 0.04, acz, mat(r.ceilingMaterial ?? r.wallMaterial));
+    const skip = annexFacing[a.side] ?? 'south';
+    const awl: { side: string; len: number; origin: [number, number]; dir: [number, number]; out: [number, number] }[] = [
+      { side: 'north', len: a.rect.x1 - a.rect.x0, origin: [a.rect.x0, a.rect.z0], dir: [1, 0], out: [0, -1] },
+      { side: 'south', len: a.rect.x1 - a.rect.x0, origin: [a.rect.x0, a.rect.z1], dir: [1, 0], out: [0, 1] },
+      { side: 'west', len: a.rect.z1 - a.rect.z0, origin: [a.rect.x0, a.rect.z0], dir: [0, 1], out: [-1, 0] },
+      { side: 'east', len: a.rect.z1 - a.rect.z0, origin: [a.rect.x1, a.rect.z0], dir: [0, 1], out: [1, 0] },
+    ];
+    for (const wl of awl) {
+      if (wl.side === skip) continue;
+      const ops = (a.openings ?? []).filter((o) => o.wall === wl.side).sort((x, y) => x.center - y.center);
+      const at = (u: number, y: number): [number, number, number] => [wl.origin[0] + wl.dir[0] * u + wl.out[0] * th / 2, y, wl.origin[1] + wl.dir[1] * u + wl.out[1] * th / 2];
+      const along = wl.dir[0] !== 0;
+      const box = (u0: number, u1: number, y0: number, y1: number) => {
+        if (u1 - u0 < 0.01 || y1 - y0 < 0.01) return;
+        const [cx, cy, cz] = at((u0 + u1) / 2, (y0 + y1) / 2);
+        add(along ? u1 - u0 : th, y1 - y0, along ? th : u1 - u0, cx, cy, cz);
+      };
+      let u = 0;
+      for (const o of ops) {
+        const o0 = o.center - o.width / 2, o1 = o.center + o.width / 2;
+        box(u, o0, 0, aH);
+        box(o0, o1, o.sill + o.height, aH);
+        if (o.sill > 0.01) box(o0, o1, 0, o.sill);
+        if (o.glazed) {
+          const [cx, cy, cz] = at(o.center, o.sill + o.height / 2);
+          const pane = new T.Mesh(new T.BoxGeometry(along ? o.width : 0.02, o.height, along ? 0.02 : o.width),
+            mat({ color: '#cfd8dc', transmission: 0.6, opacity: 0.3, roughness: 0.08 }));
+          pane.position.set(cx, cy, cz); scene.add(pane);
+          add(along ? o.width : 0.06, 0.05, along ? 0.06 : o.width, ...at(o.center, o.sill + 0.025), trimMat, false);
+        }
+        u = o1;
+      }
+      box(u, wl.len, 0, aH);
+    }
   }
   // exterior massing — a pitched roof reads alpine/residential; the
   // interior flat ceiling stays, the ridge shows from outside. The
@@ -1741,14 +1787,21 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         const b = new T.Box3().setFromObject(g);
         if (b.isEmpty()) continue;
         const cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2;
-        if (Math.abs(cx) > r.width / 2 + 0.5 || Math.abs(cz) > r.depth / 2 + 0.5) continue;
+        // annex furnishings stand outside the envelope — the cull
+        // bound grows to the grafted rects, not past them
+        let bx = r.width / 2 + 0.5, bz = r.depth / 2 + 0.5;
+        for (const a of r.annexes ?? []) {
+          bx = Math.max(bx, Math.max(Math.abs(a.rect.x0), Math.abs(a.rect.x1)) + 0.5);
+          bz = Math.max(bz, Math.max(Math.abs(a.rect.z0), Math.abs(a.rect.z1)) + 0.5);
+        }
+        if (Math.abs(cx) > bx || Math.abs(cz) > bz) continue;
         const s = aabbSegs(b.min.x, b.min.z, b.max.x, b.max.z, b.min.y, b.max.y - b.min.y);
         if (s) segs.push(...s);
       }
       return segs;
     };
     const walkColliders = (): ColliderSeg[] => (spec.room
-      ? [...roomWalls(spec.room), ...partitionSegs(spec.room), ...slabEdgeSegs(spec.room), ...walkObstacles()]
+      ? [...roomWalls(spec.room), ...partitionSegs(spec.room), ...slabEdgeSegs(spec.room), ...annexSegs(spec.room), ...walkObstacles()]
       : []);
     const endWalk = () => {
       const wk = walk;

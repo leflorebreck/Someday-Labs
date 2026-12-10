@@ -642,6 +642,10 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
       case 'set-shot':
         w.camera.shot = i.shot;
         if (i.zoom !== undefined) w.camera.zoom = i.zoom;
+        // a room anchor is set by name or cleared by the next generic
+        // shot — it never survives an unrelated reframe
+        if (i.room !== undefined) w.camera.room = i.room;
+        else delete w.camera.room;
         break;
       case 'zoom':
         w.camera.zoom = Math.max(0, Math.min(1, w.camera.zoom + (i.direction === 'in' ? 0.25 : -0.25)));
@@ -703,7 +707,20 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         // the domain's business, not the hand's.
         const o = (i.id ? w.objects.find((x) => x.id === i.id) : null)
           ?? (i.match ? w.objects.find((x) => x.name === i.match || x.name.includes(i.match!) || i.match!.includes(x.name)) : null);
-        if (!o) break;
+        if (!o) {
+          // space furnishings aren't objects — a drag on one commits
+          // the same spec edit an utterance does: a move-item carrying
+          // a `from` fingerprint so a re-solve rebinds to this piece
+          const p = i.id ? w.space?.furnishing.find((x) => x.id === i.id) : undefined;
+          if (p && w.space && p.zone !== 'stair') {
+            const from: [number, number] = [p.transform.position[0], p.transform.position[2]];
+            const at: [number, number] = [+(from[0] + i.delta[0]).toFixed(2), +(from[1] + i.delta[2]).toFixed(2)];
+            const res = applySpaceEdit(w.space, { kind: 'move-item', match: p.id, from, at });
+            if (res.spec) { w.space = res.spec; w.narrative.events.push(res.note ?? `moved the ${p.concept}`); }
+            else w.narrative.events.push(`the ${p.concept.replace(/-/g, ' ')} can't move — ${res.error}`);
+          }
+          break;
+        }
         if (!canMove(w, o.id)) {
           w.narrative.events.push(`${o.name} sits where the design puts it — resize the parameters instead`);
           break;
@@ -737,7 +754,19 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         if (i.value !== undefined && !Number.isFinite(i.value)) break;
         const o = (i.id ? w.objects.find((x) => x.id === i.id) : null)
           ?? (i.match ? w.objects.find((x) => x.name === i.match || x.name.includes(i.match!) || i.match!.includes(x.name)) : null);
-        if (!o) break;
+        if (!o) {
+          const p = i.id ? w.space?.furnishing.find((x) => x.id === i.id) : undefined;
+          if (p && w.space && p.zone !== 'stair' && i.factor !== undefined) {
+            const res = applySpaceEdit(w.space, {
+              kind: 'scale-item', match: p.id,
+              from: [p.transform.position[0], p.transform.position[2]],
+              scale: +(((p.params?.scale as number | undefined) ?? 1) * i.factor).toFixed(3),
+            });
+            if (res.spec) { w.space = res.spec; w.narrative.events.push(res.note ?? `resized the ${p.concept}`); }
+            else w.narrative.events.push(`the ${p.concept.replace(/-/g, ' ')} can't resize — ${res.error}`);
+          }
+          break;
+        }
         if (i.param !== undefined && i.value !== undefined) {
           // assembly resize goes through the model path — the same
           // stated-param write, rerun and comparison an utterance
@@ -758,7 +787,19 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         if (!Number.isFinite(i.delta)) break;
         const o = (i.id ? w.objects.find((x) => x.id === i.id) : null)
           ?? (i.match ? w.objects.find((x) => x.name === i.match || x.name.includes(i.match!) || i.match!.includes(x.name)) : null);
-        if (!o) break;
+        if (!o) {
+          const p = i.id ? w.space?.furnishing.find((x) => x.id === i.id) : undefined;
+          if (p && w.space && p.zone !== 'stair') {
+            const res = applySpaceEdit(w.space, {
+              kind: 'turn-item', match: p.id,
+              from: [p.transform.position[0], p.transform.position[2]],
+              yaw: p.transform.yaw + i.delta,
+            });
+            if (res.spec) { w.space = res.spec; w.narrative.events.push(res.note ?? `turned the ${p.concept}`); }
+            else w.narrative.events.push(`the ${p.concept.replace(/-/g, ' ')} can't turn — ${res.error}`);
+          }
+          break;
+        }
         if (!canMove(w, o.id)) {
           w.narrative.events.push(`${o.name} faces where the design puts it — that's a parameter, not a pose`);
           break;

@@ -202,9 +202,10 @@ export function furnitureSegs(spec: SpaceSpec): ColliderSeg[] {
     const fc = FURNISH[p.concept];
     if (!fc || fc.surface || fc.hanging || fc.onWall) continue;
     const [l, h, w] = fc.size;
-    const span = (p.params?.span as number) ?? l;
+    const scl = (p.params?.scale as number) ?? 1;
+    const span = ((p.params?.span as number) ?? l) * scl;
     const [x, y, z] = p.transform.position;
-    const bs = boxSegs(x, z, Math.max(span, 0.1) / 2, Math.max(w, 0.05) / 2, p.transform.yaw, y, h);
+    const bs = boxSegs(x, z, Math.max(span, 0.1) / 2, Math.max(w * scl, 0.05) / 2, p.transform.yaw, y, h * scl);
     if (bs) segs.push(...bs);
   }
   return segs;
@@ -240,8 +241,38 @@ export function centerSpawn(room: RoomSpec): WalkSpawn {
     this so a resize never drops the camera into a wall */
 export function clampInside(room: RoomSpec, x: number, z: number): [number, number] {
   const th = (room.thickness ?? 0.15) + WALK_RADIUS;
+  // an annex keeps its own walker — the envelope clamp would eject
+  // them through the graft wall
+  const a = room.annexes?.find((r) => x >= r.rect.x0 - 0.1 && x <= r.rect.x1 + 0.1 && z >= r.rect.z0 - 0.1 && z <= r.rect.z1 + 0.1);
+  if (a) return [
+    Math.min(Math.max(x, a.rect.x0 + th), a.rect.x1 - th),
+    Math.min(Math.max(z, a.rect.z0 + th), a.rect.z1 - th),
+  ];
   return [
     Math.min(Math.max(x, -room.width / 2 + th), room.width / 2 - th),
     Math.min(Math.max(z, -room.depth / 2 + th), room.depth / 2 - th),
   ];
+}
+
+/** annex walls as collider segments — the shared wall is the
+    shell's own (its door gap already lives in roomWalls); the
+    annex's other three sides bound the walker, windows solid */
+export function annexSegs(room: RoomSpec): ColliderSeg[] {
+  const th = room.thickness ?? 0.15;
+  const facing: Record<string, string> = { north: 'south', south: 'north', east: 'west', west: 'east' };
+  const segs: ColliderSeg[] = [];
+  for (const a of room.annexes ?? []) {
+    const skip = facing[a.side] ?? 'south';
+    const walls: { side: string; x0: number; z0: number; x1: number; z1: number }[] = [
+      { side: 'north', x0: a.rect.x0, z0: a.rect.z0 - th / 2, x1: a.rect.x1, z1: a.rect.z0 - th / 2 },
+      { side: 'south', x0: a.rect.x0, z0: a.rect.z1 + th / 2, x1: a.rect.x1, z1: a.rect.z1 + th / 2 },
+      { side: 'west', x0: a.rect.x0 - th / 2, z0: a.rect.z0, x1: a.rect.x0 - th / 2, z1: a.rect.z1 },
+      { side: 'east', x0: a.rect.x1 + th / 2, z0: a.rect.z0, x1: a.rect.x1 + th / 2, z1: a.rect.z1 },
+    ];
+    for (const wl of walls) {
+      if (wl.side === skip) continue;
+      segs.push({ x0: wl.x0, z0: wl.z0, x1: wl.x1, z1: wl.z1, y: 0, h: a.height || room.height });
+    }
+  }
+  return segs;
 }

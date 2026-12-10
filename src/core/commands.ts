@@ -92,7 +92,8 @@ export function specPatchFromText(text: string): Partial<WorldSpec> {
 
 /** the full interpreter — returns null when the text isn't world-shaped. */
 export function interpretWorldCommand(text: string, world: WorldState, at?: [number, number]): WorldCommand | null {
-  const t = text.toLowerCase().trim();
+  // accents fold to their base letters — "café" parses like "cafe"
+  const t = text.toLowerCase().trim().normalize('NFD').replace(/[̀-ͯ]/g, '');
   if (!t) return null;
 
   // Resolve placement before environmental words: a "snow globe" is an
@@ -107,6 +108,17 @@ export function interpretWorldCommand(text: string, world: WorldState, at?: [num
     return { ops: [{ kind: 'place-object', id: rootOf(world.objects, target.id), at: point }],
       caption: `${target.name} placed` };
   }
+  // "put a café on that ridge" — a building grafted into the world's
+  // spec as a landmark anchored to the named terrain feature. Only a
+  // terrain anchor qualifies — "put the mug on the table" stays an
+  // object placement, not a landmark.
+  const putOn = /^(?:put|place|build|set|plant|stick|plop)\s+(?:a\s+|an\s+|the\s+|one\s+|another\s+)?([a-z][a-z' -]*?)\s+(?:on|atop|in|at|by|near|onto|upon|next to|beside|behind|overlooking)\s+(?:the\s+|that\s+|this\s+|a\s+)?((?:(?:north|south|east|west|far|near|old|new|big|small|little|high)\s+)*(?:ridge|hill|peak|cliff|shore|beach|meadow|valley|plateau|point|cove|island|mesa|summit|bluff|overlook|bank|edge|lake|river|waterfall|coast)s?)\s*[.!]?$/.exec(t);
+  if (putOn && world.generation?.spec) {
+    const spec = world.generation.spec;
+    const lm = { kind: 'building', name: putOn[1].trim(), near: putOn[2].replace(/\s+/g, ' ').trim() };
+    return { ops: [{ kind: 'spec-update', patch: { landmarks: [...spec.landmarks, lm] } }], caption: `${lm.name} on ${lm.near}` };
+  }
+
   // Object edits must reach the object interpreter rather than weather,
   // terrain, or time rules matching words inside the object's name.
   if (/^(?:move|shift|slide|drag|nudge|relocate|put|place|set|rest|attach|mount|connect|rotate|resize|scale)\s/.test(t)
@@ -216,6 +228,30 @@ export function interpretWorldCommand(text: string, world: WorldState, at?: [num
   if (takeOut) {
     return { ops: [{ kind: 'unplace-object', match: takeOut[1] }], caption: `out of the world` };
   }
+
+  // grow a settlement already in the spec — "make the village bigger"
+  // scales its count and promotes its size, never appends a second one
+  const grow = /\b(?:make|grow|expand|enlarge|swell)\s+(?:the\s+|that\s+|this\s+)?(hamlet|village|town|city|settlement)s?\s+(?:bigger|larger|grander|up|out)\b|\b(?:bigger|larger|expand|grow)\s+(?:the\s+)?(hamlet|village|town|city|settlement)s?\b/.exec(t);
+  if (grow && world.generation?.spec?.settlements.length) {
+    const spec = world.generation.spec;
+    const want = (grow[1] ?? grow[2]).replace('settlement', 'village');
+    const rank = { hamlet: 0, village: 1, town: 2, city: 3 } as const;
+    const base = { hamlet: 6, village: 14, town: 30, city: 60 } as const;
+    // the stated size wins; a loose "village"/"settlement" grows the
+    // smallest settlement on the map
+    const exact = spec.settlements.some((s) => s.size === want);
+    const smallest = spec.settlements.reduce((a, b) => (a.count <= b.count ? a : b));
+    const next = spec.settlements.map((s) => {
+      const hit = exact ? s.size === want : s === smallest;
+      if (!hit) return s;
+      const size = s.size === 'city' ? s.size : (Object.keys(rank) as (keyof typeof rank)[])[rank[s.size] + 1];
+      const count = Math.min(400, Math.max(Math.round(s.count * 1.5), base[size]));
+      return { ...s, size, count };
+    });
+    return { ops: [{ kind: 'spec-update', patch: { settlements: next } }], caption: `${want} → bigger` };
+  }
+  if (grow && !world.generation?.spec?.settlements.length)
+    return { ops: [], caption: `there's no ${(grow[1] ?? grow[2])} here to grow` };
 
   // settlements — "add a village" / "a town" — appends to the spec's
   // settlement list; the layout itself is deterministic from the spec

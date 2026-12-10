@@ -14,7 +14,7 @@ import { rocketScope } from '../construct/rocketAssembly';
 import { domainFor } from '../construct/domains';
 import { resolveObject } from './references';
 import { isMetric } from './formLayout';
-import { spaceDraftFromText, spaceEditsFromText, surfacesFromText, SURFACE_WORD_RE, type SpaceDraft } from './spaceSpec';
+import { spaceDraftFromText, spaceEditsFromText, surfacesFromText, SURFACE_WORD_RE, roomKeyOf, FURNISH_ALIAS, type SpaceDraft } from './spaceSpec';
 import { garmentDraftFromText, garmentEditsFromText, GARMENT_TAIL } from './garmentSpec';
 import { worldSpecFromText } from './worldmodel';
 import { playFromText, actionOnlyFromText, describeBehavior } from './play';
@@ -233,11 +233,26 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     intents.push({ type: 'clarify', question });
     return question;
   }
-  const inside = match(t, /^(?:show me|let'?s see|take me (?:to|into)|go (?:to|into))\s+(?:the\s+)?(kitchen|entrance|courtyard|dining room|bedroom|garden|terrace|lobby|back|front)$/);
+  const inside = match(t, /^(?:show me|let'?s see|take me (?:to|into)|go (?:to|into))\s+(?:the\s+)?(kitchen|entrance|courtyard|dining room|bedroom|bathroom|office|studio|attic|suite|den|living room|guest room|room|garden|terrace|lobby|back|front)$/);
   if (inside && ctx.hasSubject) {
     intents.push({ type: 'set-representation', kind: 'scene', facet: inside[1] });
     if (!/^(back|front)$/.test(inside[1])) intents.push({ type: 'set-interior', interior: !/garden|terrace|courtyard/.test(inside[1]) });
+    // a live space anchors the interior shot in the named room —
+    // "take me to the kitchen" aims the camera into that room's heart
+    if (w?.space?.shell && !/^(back|front|garden|terrace|courtyard)$/.test(inside[1]))
+      intents.push({ type: 'set-shot', shot: 'interior', room: inside[1] });
     return `the ${inside[1]}`;
+  }
+  // a live space answers by room name too — "take me to the bar" on a
+  // lodge: any program room the lexicon resolves anchors the shot
+  if (!inside && w?.space?.shell && ctx.hasSubject) {
+    const go = match(t, /^(?:show me|let'?s see|take me (?:to|into)|go (?:to|into))\s+(?:the\s+)?(.+?)\s*[.!?]?$/);
+    if (go && roomKeyOf(w.space.program.rooms, go[1])) {
+      intents.push({ type: 'set-representation', kind: 'scene', facet: go[1] });
+      intents.push({ type: 'set-interior', interior: true });
+      intents.push({ type: 'set-shot', shot: 'interior', room: go[1] });
+      return `the ${go[1]}`;
+    }
   }
   const contextView = match(t, /^(?:what would (?:this|it) look like|show (?:me )?(?:this|it))\s+(?:in|on|at)\s+(.+)$/);
   if (contextView && ctx.hasSubject) {
@@ -357,7 +372,36 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   // once a shell op claimed the clause.
   const spaceEditKinds = new Set<import('./spaceSpec').SpaceEdit['kind']>();
   if (w?.space?.shell) {
+    const boundIds = new Set((w.space.furnishing ?? []).map((p) => p.entityId).filter(Boolean) as string[]);
     for (const edit of spaceEditsFromText(t)) {
+      // entity arbitration — a furnishing op whose referent is a real
+      // world entity defers to the entity lane when that lane owns the
+      // clause: "turn the table 45°" is the ring-drag spoken (rotate-
+      // entity), "put the table on the bar" stacks it (place-on), and a
+      // free piece's move/resize/turn belongs to the object — the spec's
+      // anonymous furnishing isn't the referent. A BOUND piece named
+      // exactly stays in the spec lane: moving the bar IS moving its
+      // placement. And a qualified noun that ISN'T the furnishing's
+      // name ("the espresso bar" vs the 'bar' placement) is a new
+      // referent — the entity lane introduces it.
+      const fref = edit.kind === 'move-item' || edit.kind === 'turn-item' || edit.kind === 'scale-item' ? edit.match
+        : edit.kind === 'add-zone' ? edit.items[0]?.c : undefined;
+      const e = fref ? findEntity(w, fref.replace(/-/g, ' ')) : null;
+      const ent = e?.kind === 'object' ? w.objects.find((o) => o.name === e.name) ?? null : null;
+      const named = fref ? new RegExp(`\\b(?:the|that)\\s+${fref.replace(/-/g, '[ -]')}\\b`).test(t) : false;
+      const bound = ent ? boundIds.has(ent.id) : false;
+      if (fref) {
+        if (edit.kind === 'turn-item' && ent && /\d+(?:\.\d+)?\s*degrees?/.test(t)) continue;
+        if (edit.kind === 'add-zone' && ent && named && /\b(?:put|place|set|lay)\b[^]*\bon(?:to)?\b/.test(t)) continue;
+        if (ent && !bound && (edit.kind === 'move-item' || edit.kind === 'scale-item')) continue;
+        if (ent && !bound && edit.kind === 'turn-item') {
+          // no degree phrasing — "turn the bench around" on a free
+          // object still spins the object, not an anonymous placement
+          intents.push({ type: 'rotate-entity', id: ent.id, delta: edit.delta ?? Math.PI });
+          continue;
+        }
+        if (!named && (edit.kind === 'move-item' || edit.kind === 'turn-item' || edit.kind === 'scale-item')) continue;
+      }
       intents.push({ type: 'space-edit', edit });
       spaceEditKinds.add(edit.kind);
     }
@@ -692,7 +736,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   }
 
   const targeted = match(t, /^make\s+(the\s+\w+|that\s+\w+|him|her|them)\s+(\w+)(?:\s+and\s+(\w+))?$/);
-  if (targeted && !garmentEditKinds.size && !(spaceEditKinds.size && shellNoun.test(targeted[1])) && !/\b(lighting|lights?|mood|weather|time|palette|atmosphere)\b/.test(targeted[1]) && !/^(a|an|the)$/.test(targeted[2])) {
+  if (targeted && !garmentEditKinds.size && !(spaceEditKinds.size && shellNoun.test(targeted[1])) && !spaceEditKinds.has('scale-item') && !/\b(lighting|lights?|mood|weather|time|palette|atmosphere)\b/.test(targeted[1]) && !/^(a|an|the)$/.test(targeted[2])) {
     for (const value of targeted.slice(2).filter(Boolean))
       intents.push(COLORS.has(value) ? { type: 'set-color', match: targeted[1], color: value } : { type: 'modify-entity', match: targeted[1], attribute: value });
     return `${targeted[1]} → ${targeted.slice(2).filter(Boolean).join(' + ')}`;
@@ -959,9 +1003,23 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   // moves — "move the bar outside", "put the counter in the corner", "move it inside"
   const mv = match(t, /\b(?:move|put|place|drag|shift|relocate)\s+(the|a|an|that|it|him|her)\s*(.*?)\s+(?:to|into|in|on|near|by|against)\s+(.+)/)
     ?? match(t, /\b(?:move|put|place|drag|shift|relocate)\s+(the|a|an|that|it|him|her)\s*(.*?)\s+(outside|inside|outdoors?|indoors?|upstairs|downstairs)\b/);
-  if (mv && !(spaceEditKinds.has('move-opening') && /\b(doors?|windows?|openings?)\b/.test(mv[2] ?? ''))) {
-    const ref = (mv[1] + ' ' + mv[2]).trim() || mv[1];
-    const e = w ? findEntity(w, ref) : null;
+  // a claimed space edit owns the clause — "put a café on that ridge"
+  // grafts an annex; it must not also spawn a phantom 'café' object
+  const ref = mv ? ((mv[1] + ' ' + mv[2]).trim() || mv[1]) : '';
+  const mvEntity = mv && w ? findEntity(w, ref) : null;
+  if (mv && !(spaceEditKinds.has('move-opening') && /\b(doors?|windows?|openings?)\b/.test(mv[2] ?? ''))
+    // a claimed space edit owns the clause — "move the bar to the
+    // center" moves the furnishing, it doesn't relocate the subject
+    && !(spaceEditKinds.size > 0 && (!mvEntity || (mvEntity.kind !== 'object' && mvEntity.kind !== 'character')))
+    // a claimed move-item owns the clause when the referent is the
+    // furnishing-BOUND entity itself — "move the bar to the center"
+    // moves the placement; the bound record carries no stray location.
+    // A differently-named referent ("the espresso bar") still reaches
+    // the entity lane — it introduces/relocates that entity.
+    && !(spaceEditKinds.has('move-item') && mvEntity?.kind === 'object'
+      && (w?.space?.furnishing ?? []).some((p) => p.entityId === w?.objects.find((o) => o.name === mvEntity.name)?.id)
+      && mvEntity.name === `${mv[1]} ${mv[2]}`.trim().replace(/^(?:the|a|an|that|it)\s+/i, ''))) {
+    const e = mvEntity;
     const to = mv[3].trim();
     if (/outside|street|patio|terrace/.test(to) && (!e || e.kind === 'subject')) {
       intents.push({ type: 'set-interior', interior: false });
@@ -998,7 +1056,10 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   }
 
   // reframing — "same concept from the street", "close up", "from above", "wider shot"
-  if (/\b(turn (?:it|this|that|her|him|them|the \w+) around|spin (?:it|this|that)(?: around)?|flip (?:it|this|that)(?: around)?|rotate (?:it|this|that))\b/.test(t)) {
+  // a claimed turn-item owns the clause — "turn the bench around"
+  // rotates the furnishing, not the camera
+  if (/\b(turn (?:it|this|that|her|him|them|the \w+) around|spin (?:it|this|that)(?: around)?|flip (?:it|this|that)(?: around)?|rotate (?:it|this|that))\b/.test(t)
+    && !spaceEditKinds.has('turn-item')) {
     intents.push({ type: 'set-shot', shot: 'back' });
     return 'turned around';
   }
@@ -1211,7 +1272,7 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     return 'cleared';
   }
   if (/\b(zoom in|closer|get closer|move in)\b/.test(t)) { intents.push({ type: 'zoom', direction: 'in' }); return 'moved closer'; }
-  if (/\b(zoom out|further|farther|pull back|wider|step back|from above|aerial|bird's eye)\b/.test(t) && !spaceEditKinds.has('resize')) {
+  if (/\b(zoom out|further|farther|pull back|wider|step back|from above|aerial|bird's eye)\b/.test(t) && !spaceEditKinds.has('resize') && !spaceEditKinds.has('resize-opening')) {
     if (/\b(above|aerial|bird)\b/.test(t)) intents.push({ type: 'set-shot', shot: 'aerial' });
     intents.push({ type: 'zoom', direction: 'out' });
     return 'pulled back';
@@ -1480,7 +1541,9 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     : false;
   if (/\b(imagining|imagine|pictur|i want|open|thinking (?:of|about)|dreaming of|show me|i have an idea|idea for|idea is|concept for|invent|build me|create|design)\b/.test(t)) {
     const s = extractSubject(t);
-    if (s && !spaceClaimed && !surfaceOnlyClause && !(ctx.hasSubject && (futureSignal || facetM))) {
+    // a claimed space edit owns the clause — "open the bar to the
+    // lobby" is an open-plan op on the live plan, never a new subject
+    if (s && !spaceClaimed && !surfaceOnlyClause && !spaceEditKinds.size && !(ctx.hasSubject && (futureSignal || facetM))) {
       intents.push({ type: 'imagine', subject: s.subject, kind: s.kind, mode: mode ?? undefined });
       caption ??= s.subject;
     }
@@ -1559,8 +1622,11 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     // object list gets it, so referents/resizes keep working; the scene
     // builder's named-wins rule drops the duplicate placement
     // shell nouns a space edit already claimed stay out of the object
-    // list — "add a window" makes an opening, not a floating entity
-    extractObjects(t, intents, spaceEditKinds.size ? /\b(doors?|windows?|openings?)$/ : (garmentEditKinds.size || garmentClaimed) ? GARMENT_TAIL : undefined);
+    // list — "add a window" makes an opening, not a floating entity;
+    // a claimed furnishing op owns its nouns too — "turn the bench
+    // around" rotates the placement, it doesn't spawn a second bench
+    const itemOp = [...spaceEditKinds].some((k) => k === 'add-zone' || k === 'move-item' || k === 'turn-item' || k === 'scale-item');
+    extractObjects(t, intents, spaceEditKinds.size ? (itemOp ? new RegExp(`\\b(doors?|windows?|openings?)$|${FURNISH_ALIAS.source}`) : /\b(doors?|windows?|openings?)$/) : (garmentEditKinds.size || garmentClaimed) ? GARMENT_TAIL : undefined);
   }
   // a comparative riff on a named thing is a mutation — "longer bar"
   const compNoun = match(t, /^(\w+er)\s+(?:the\s+|a\s+)?(\w+?)s?$/);
@@ -1596,7 +1662,10 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   // correction above: this swaps an entity in its slot)
   const repObj = match(t, /\b(?:replace|swap)\s+(?:the\s+)?(.+?)\s+(?:with|for)\s+(?:a|an|the\s+)?(.+?)\s*$/)
     ?? match(t, /\bchange\s+(?:the\s+)?(.+?)\s+(?:to|into)\s+(?:a|an|the\s+)?(.+?)\s*$/);
-  if (repObj && !/\b(light|lighting|color|colour|material|background|backdrop|weather|time|era|location)\b/.test(repObj[1])) {
+  // a claimed swap-material owns the clause — "swap the oak for
+  // walnut" is a material op on the live shell, not an entity swap
+  if (repObj && !/\b(light|lighting|color|colour|material|background|backdrop|weather|time|era|location)\b/.test(repObj[1])
+    && !spaceEditKinds.has('swap-material') && !spaceEditKinds.has('surface')) {
     // the noun extractor already queued both operands as adds — a
     // replacement isn't two new objects; drop the redundant creates
     const m1 = repObj[1].trim().replace(/^(?:the|a|an)\s+/, '');
@@ -1623,7 +1692,9 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
   // world facets (lighting, mood, palette…) have dedicated rules —
   // they're not entities and must not spawn objects
   const FACET = /^(?:the\s+|that\s+)?(?:lighting|light|lights|mood|atmosphere|palette|colors?|time|weather|camera|temperature|ambiance|ambience)$/i;
-  if (modE && !garmentEditKinds.size && !(spaceEditKinds.size && shellNoun.test(modE[1])) && !FACET.test(modE[1]) && !/^(a|an|the)$/i.test(modE[2]) && !TIMES.some(([re]) => re.test(modE[2])) && !/^\d/.test(modE[2])) {
+  // a claimed scale-item owns the clause — "make the wardrobe bigger"
+  // resizes the placement, not a phantom entity attribute
+  if (modE && !garmentEditKinds.size && !(spaceEditKinds.size && shellNoun.test(modE[1])) && !spaceEditKinds.has('scale-item') && !FACET.test(modE[1]) && !/^(a|an|the)$/i.test(modE[2]) && !TIMES.some(([re]) => re.test(modE[2])) && !/^\d/.test(modE[2])) {
     intents.push({ type: 'modify-entity', match: modE[1], attribute: modE[2].trim() });
     if (modE[3]) {
       if (COLORS.has(modE[3])) intents.push({ type: 'set-color', match: modE[1], color: modE[3] });

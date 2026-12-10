@@ -11,7 +11,7 @@
 
 import type { WorldState, WorldObject } from '../core/types';
 import type { SpaceSpec, SpacePlacement, SpaceOpening, ResolvedMaterials } from '../core/spaceSpec';
-import { FURNISH, spaceMaterial, resolveMaterialSet, PLACEMENT_ALIAS, statedSurface } from '../core/spaceSpec';
+import { FURNISH, spaceMaterial, resolveMaterialSet, PLACEMENT_ALIAS, statedSurface, roomKeyOf } from '../core/spaceSpec';
 import { CATALOG } from '../core/catalog';
 import type { CatalogSpec } from '../core/catalog';
 import { hashString, prng } from '../core/prng';
@@ -652,6 +652,21 @@ function spaceCamera(w: WorldState, spec: SpaceSpec): SceneSpec['camera'] {
   }
   if (shot === 'close' || shot === 'detail')
     return { position: [0.4, 1.5, D * 0.12], target: [0, 1.1, -D * 0.2], fov: 40 };
+  // "take me to the kitchen" — the camera stands just inside the
+  // named room, at its edge nearest the plan's heart, looking in
+  const roomName = w.camera.room?.toLowerCase();
+  const roomKey = roomName ? roomKeyOf(spec.program.rooms, roomName) : undefined;
+  const room = roomKey ? spec.program.rooms.find((r) => !r.outdoor && r.rect && r.id === roomKey)
+    : roomName ? spec.program.rooms.find((r) => !r.outdoor && r.rect
+      && (r.label.toLowerCase().includes(roomName) || roomName.includes(r.label.toLowerCase()))) : undefined;
+  if (room?.rect) {
+    const c = room.rect;
+    const cx = (c.x0 + c.x1) / 2, cz = (c.z0 + c.z1) / 2;
+    const dl = Math.hypot(cx, cz) || 1;
+    const pull = Math.min(dl, Math.min(c.x1 - c.x0, c.z1 - c.z0) * 0.42);
+    const standX = cx - (cx / dl) * pull, standZ = cz - (cz / dl) * pull;
+    return { position: [standX, 1.58, standZ], target: [cx, Math.min(H * 0.42, 1.6), cz], fov: 58 };
+  }
   // interior default — standing just inside the entry door, aiming at
   // the heart of the room the door opens into; 'back' slides the
   // stance to the door's other jamb. Aiming at the room (not the
@@ -766,7 +781,7 @@ export function buildSpaceScene(w: WorldState, allWords: string[]): BuiltSpace |
         rotationY: p.transform.yaw + (boundObj.rotateY ?? 0),
         // stated edits keep working through the placement — "make the
         // bar longer" stretches the placed bar, "turn it" re-aims it
-        scale: scaleOf(ow) * (boundObj.sizeScale ?? 1),
+        scale: scaleOf(ow) * (boundObj.sizeScale ?? 1) * ((p.params?.scale as number | undefined) ?? 1),
         heightScale: heightOf(ow), widthScale: widthOf(ow),
       });
       continue;
@@ -778,7 +793,7 @@ export function buildSpaceScene(w: WorldState, allWords: string[]): BuiltSpace |
       position: p.transform.position, rotationY: p.transform.yaw,
       // a stair's `rise` stretches its risers to meet the real slab —
       // the mesh is authored for a 2.6 m climb and scales from there
-      scale: 1, heightScale: (p.params?.rise as number) ?? 1, widthScale: 1, inferred: true,
+      scale: (p.params?.scale as number | undefined) ?? 1, heightScale: (p.params?.rise as number) ?? 1, widthScale: 1, inferred: true,
     });
   }
 
@@ -807,6 +822,10 @@ export function buildSpaceScene(w: WorldState, allWords: string[]): BuiltSpace |
     rooms: spec.program.rooms.filter((r) => r.rect).map((r) => ({ id: r.id, type: r.type, rect: r.rect!, level: r.level ?? 0, outdoor: r.outdoor })),
     roof: spec.shell.roof,
     outdoorRects: spec.program.rooms.filter((r) => r.outdoor && r.rect).map((r) => r.rect!),
+    annexes: spec.program.rooms.filter((r) => r.annex && r.rect).map((r) => ({
+      rect: r.rect!, height: r.ceilingHeightM, side: r.annexSide ?? 'north',
+      openings: r.openings?.map((o) => ({ kind: o.kind, wall: o.wall, center: o.centerM, width: o.widthM, height: o.heightM, sill: o.sillM, glazed: o.glazed })),
+    })),
   };
   void rng;
   return {

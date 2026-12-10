@@ -122,6 +122,15 @@ export interface SceneSpec {
     roof?: 'flat' | 'pitched';
     /** S4 — outdoor attachments (patios) floored but unwalled */
     outdoorRects?: { x0: number; z0: number; x1: number; z1: number }[];
+    /** S5 — grafted annexes ("put a café on that ridge"): a walled
+        room outside the envelope. `side` names the shell edge it
+        shares; `openings` are annex-local (the shared wall itself is
+        drawn by the envelope pass — its door lives in `openings`) */
+    annexes?: {
+      rect: { x0: number; z0: number; x1: number; z1: number };
+      height: number; side: 'north' | 'south' | 'east' | 'west';
+      openings?: { kind: 'door' | 'window'; wall: 'north' | 'south' | 'east' | 'west'; center: number; width: number; height: number; sill: number; glazed?: boolean }[];
+    }[];
   };
   /** honest build log from a generated space (approximation notes) */
   buildNotes?: string[];

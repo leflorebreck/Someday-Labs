@@ -1,0 +1,271 @@
+{
+  "generated": "2026-12-10T17:18:51.151Z",
+  "checks": [
+    {
+      "label": "fixtures built — bedroom, apartment, lobby, village world",
+      "pass": true
+    },
+    {
+      "label": "nook → added lounge chair, side table, floor lamp, bookshelf by the window",
+      "pass": true
+    },
+    {
+      "label": "open-plan → opened the kitchen to the living room (widest pass 2.6m)",
+      "pass": true
+    },
+    {
+      "label": "move bar → the bar couldn't move — it stayed put",
+      "pass": true
+    },
+    {
+      "label": "ceiling → ceiling 2.6 m → 3.1 m",
+      "pass": true
+    },
+    {
+      "label": "swap-material → white oak → walnut",
+      "pass": true
+    },
+    {
+      "label": "night → set-time (spec untouched)",
+      "pass": true
+    },
+    {
+      "label": "annex → built a cafe on ridge (rooms 6, scene annexes 1, side north)",
+      "pass": true
+    },
+    {
+      "label": "dense-room annex → the cafe couldn't graft — no wall gives the cafe a clear door corridor — it wasn't grafted",
+      "pass": true
+    },
+    {
+      "label": "second floor → added a second floor (levels 2, stairs 1)",
+      "pass": true
+    },
+    {
+      "label": "second ask → spec edit rejected — the plan already has an upper level",
+      "pass": true
+    },
+    {
+      "label": "village → village → bigger (8 → 30 buildings)",
+      "pass": true
+    },
+    {
+      "label": "turn the bench around → turned the bench",
+      "pass": true
+    },
+    {
+      "label": "move the rug to the left → moved the rug to the west",
+      "pass": true
+    },
+    {
+      "label": "make the wardrobe bigger → the wardrobe couldn't resize — it stayed put",
+      "pass": true
+    },
+    {
+      "label": "the walls are sage → wall → sage",
+      "pass": true
+    },
+    {
+      "label": "widen the door → doors resized",
+      "pass": true
+    },
+    {
+      "label": "placement ids stable across the edit chain",
+      "pass": true
+    },
+    {
+      "label": "canMove() admits furnishing placements",
+      "pass": true
+    },
+    {
+      "label": "drag rug → moved the rug",
+      "pass": true
+    },
+    {
+      "label": "rotate+resize → the bench couldn't turn — it stayed put / the rug couldn't resize — it stayed put",
+      "pass": true
+    },
+    {
+      "label": "stair placement refuses drags",
+      "pass": true
+    },
+    {
+      "label": "landmark → hotel on peak",
+      "pass": true
+    },
+    {
+      "label": "second landmark → lighthouse on cliff",
+      "pass": true
+    },
+    {
+      "label": "object placement stays out of the spec",
+      "pass": true
+    },
+    {
+      "label": "take me to the bar → camera.room=bar pos [0,1.6,2.7] in {\"x0\":-8.4,\"z0\":2.4,\"x1\":8.4,\"z1\":6.2}",
+      "pass": true
+    },
+    {
+      "label": "turn the bench around → [\"space-edit\"]",
+      "pass": true
+    },
+    {
+      "label": "make the wardrobe bigger → [\"space-edit\"]",
+      "pass": true
+    },
+    {
+      "label": "swap the white oak for walnut → [\"space-edit\"]",
+      "pass": true
+    },
+    {
+      "label": "swap the oak floor for walnut → [\"space-edit\"]",
+      "pass": true
+    },
+    {
+      "label": "move the bench to the window → [\"space-edit\"]",
+      "pass": true
+    },
+    {
+      "label": "knock down the wall → [\"space-edit\"]",
+      "pass": true
+    },
+    {
+      "label": "zero objects spawned by space-lane clauses",
+      "pass": true
+    },
+    {
+      "label": "widen the door → no zoom intent",
+      "pass": true
+    },
+    {
+      "label": "prompts 1–15 stay single-room",
+      "pass": true
+    },
+    {
+      "label": "prompts 16–23 stay multi-room",
+      "pass": true
+    },
+    {
+      "label": "all 23 built, signature-distinct and problem-free",
+      "pass": true
+    }
+  ],
+  "failures": 0,
+  "regression": [
+    {
+      "id": 1,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 2,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 3,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 4,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 5,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 6,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 7,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 8,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 9,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 10,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 11,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 12,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 13,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 14,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 15,
+      "problems": [],
+      "rooms": 1
+    },
+    {
+      "id": 16,
+      "problems": [],
+      "rooms": 5
+    },
+    {
+      "id": 17,
+      "problems": [],
+      "rooms": 8
+    },
+    {
+      "id": 18,
+      "problems": [],
+      "rooms": 2
+    },
+    {
+      "id": 19,
+      "problems": [],
+      "rooms": 3
+    },
+    {
+      "id": 20,
+      "problems": [],
+      "rooms": 3
+    },
+    {
+      "id": 21,
+      "problems": [],
+      "rooms": 2
+    },
+    {
+      "id": 22,
+      "problems": [],
+      "rooms": 2
+    },
+    {
+      "id": 23,
+      "problems": [],
+      "rooms": 13
+    }
+  ]
+}

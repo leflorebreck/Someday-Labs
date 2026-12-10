@@ -27,7 +27,10 @@ export function tilesAround(x: number, z: number, level: number, radius: number,
   for (let dz = -radius; dz <= radius; dz++)
     for (let dx = -radius; dx <= radius; dx++) {
       const tx = cx + dx, tz = cz + dz;
-      if (tx >= -1 && tz >= -1 && tx <= lim && tz <= lim) out.push({ x: tx, z: tz, level });
+      // world content is origin-centered — the grid must cover the
+      // negative half too, not just one overshoot tile; a settlement
+      // at x<0 otherwise stands at the edge of nothing
+      if (tx >= -lim && tz >= -lim && tx <= lim && tz <= lim) out.push({ x: tx, z: tz, level });
     }
   return out;
 }

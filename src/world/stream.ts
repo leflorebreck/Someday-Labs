@@ -132,7 +132,9 @@ function ring(req: Omit<TileRequest, 'tile'>, cx: number, cz: number, level: num
     for (let dx = -radius; dx <= radius; dx++) {
       if (level > 0 && Math.abs(dx) <= 1 && Math.abs(dz) <= 1 && lodForDistance(Math.max(Math.abs(dx), Math.abs(dz)) * m) < level) continue;
       const x = tx + dx, z = tz + dz;
-      if (x >= -1 && z >= -1 && x <= lim && z <= lim) out.push({ x, z, level });
+      // content is origin-centered — cover the negative half of the
+      // grid symmetrically, or anything past −1 tile renders as void
+      if (x >= -lim && z >= -lim && x <= lim && z <= lim) out.push({ x, z, level });
     }
   return out;
 }

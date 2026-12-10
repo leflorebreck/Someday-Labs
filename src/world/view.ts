@@ -12,8 +12,10 @@ import { TileStreamer } from './stream';
 import { TILE_VERTS, tileId, tileOrigin, tileStep } from './tiles';
 import { heightAt, naturalHeight, TERRAIN_PARAMS } from './terrain';
 import { specBiomes } from './climate';
-import { treeSpots } from './vegetation';
-import { settlementsFor } from './settlements';
+import { vegSpots, type VegSpecies } from './vegetation';
+import { settlementsFor, type Settlement } from './settlements';
+import { landmarksFor } from './landmarks';
+import { entrySpotFor } from './entry';
 import { three, nodeGroup } from '../space/render';
 import { buildScene } from '../space/scene';
 import { hashf3 } from '../core/prng';
@@ -66,6 +68,39 @@ const SKY_HORIZON = new THREE.Color('#9fb8cf');
 const NIGHT_TOP = new THREE.Color('#04070f');
 const NIGHT_HORIZON = new THREE.Color('#16202e');
 
+// ── settlement massing — the spec's style word drives silhouette,
+//    palette and detail. A one-off structure word ('tea house',
+//    'hotel', 'observatory') resolves through the same table. ──
+type RoofKind = 'hip' | 'flat' | 'steep' | 'tier' | 'dome';
+interface StyleLook { wall: string; roof: string; roofKind: RoofKind; trunk?: boolean; garden?: boolean; winRows: number }
+const STYLE_LOOKS: Record<string, StyleLook> = {
+  coastal: { wall: '#e5d9c2', roof: '#b8573c', roofKind: 'hip', winRows: 1 },
+  adobe: { wall: '#c9a878', roof: '#b0926a', roofKind: 'flat', winRows: 1 },
+  alpine: { wall: '#8a6b48', roof: '#5c4a38', roofKind: 'steep', winRows: 2 },
+  treehouse: { wall: '#7a5c3e', roof: '#4a6a3a', roofKind: 'flat', trunk: true, winRows: 1 },
+  urban: { wall: '#8d97a5', roof: '#5a6570', roofKind: 'flat', winRows: 8 },
+  town: { wall: '#b3a58e', roof: '#7a5a44', roofKind: 'hip', winRows: 2 },
+  village: { wall: '#a89a82', roof: '#6f5643', roofKind: 'hip', winRows: 1 },
+  undersea: { wall: '#7a8a92', roof: '#3f5a66', roofKind: 'dome', winRows: 1 },
+};
+const STYLE_WORDS: [RegExp, StyleLook][] = [
+  [/\b(?:tea|pagoda|temple|shrine|dojo|zen)\b/, { wall: '#5f4a36', roof: '#37424e', roofKind: 'tier', winRows: 1 }],
+  [/\b(?:alpine|chalet|lodge|cabin|hut|bothy|refuge|hermitage|shack)\b/, { wall: '#8a6b48', roof: '#5c4a38', roofKind: 'steep', winRows: 1 }],
+  [/\b(?:hotel|inn|tavern|villa|mansion|manor|monastery|bathhouse|hall)\b/, { wall: '#b8a992', roof: '#6b4f3e', roofKind: 'hip', winRows: 3 }],
+  [/\b(?:castle|fort|keep)\b/, { wall: '#8d8578', roof: '#4a4f58', roofKind: 'steep', winRows: 2 }],
+  [/\b(?:observatory)\b/, { wall: '#9aa4ac', roof: '#5a6570', roofKind: 'dome', winRows: 1 }],
+  [/\b(?:windmill|mill|tower|watchtower|silo|minaret|bunker|hangar|station|gatehouse)\b/, { wall: '#9a8f80', roof: '#5c4a38', roofKind: 'steep', winRows: 1 }],
+  [/\b(?:barn|farmhouse|stable)\b/, { wall: '#7a5540', roof: '#8a4a38', roofKind: 'hip', winRows: 1 }],
+  [/\b(?:greenhouse|conservatory)\b/, { wall: '#8fa8a0', roof: '#a8c8c0', roofKind: 'flat', winRows: 2 }],
+  [/\b(?:cottage|farm|house|home)\b/, STYLE_LOOKS.village],
+];
+function styleLook(style: string, size: string): StyleLook {
+  const s = style.toLowerCase();
+  if (STYLE_LOOKS[s]) return { ...STYLE_LOOKS[s], garden: s === 'urban' };
+  for (const [re, look] of STYLE_WORDS) if (re.test(s)) return look;
+  return STYLE_LOOKS[size === 'city' ? 'urban' : 'village'];
+}
+
 /** H-M8 — the quality budget, pure so acceptance can hold it honest:
       below 30 real fps step down a tier, above 55 step back up,
       bounded [0..2] (tier 2 = device pixel ratio, 0 = 1×). */
@@ -87,7 +122,14 @@ export class WorldView {
   private precip: THREE.Points | null = null;
   private trees = new Map<string, THREE.InstancedMesh>();
   private treeGeoCache = new Map<string, THREE.BufferGeometry>();
+  private waterTiles = new Map<string, THREE.Mesh>();
   private structures = new THREE.Group();
+  private landmarkGroup = new THREE.Group();
+  private settlementList: Settlement[] = [];
+  private beams: THREE.Object3D[] = [];
+  private smokes: { spr: THREE.Sprite; x: number; y: number; z: number; ph: number }[] = [];
+  private fallMats: THREE.ShaderMaterial[] = [];
+  private windowMat: THREE.MeshBasicMaterial | null = null;
   private placedRoot = new THREE.Group();       // M8: built objects planted in the world
   private placedGroups = new Map<string, THREE.Group>();  // placement rootId → its group
   private placedSeq = 0;
@@ -163,8 +205,10 @@ export class WorldView {
     this.streamer = new TileStreamer();
     this.streamer.onTile((r) => this.addTile(r));
     this.scene.add(this.structures);
+    this.scene.add(this.landmarkGroup);
     this.scene.add(this.placedRoot);
     this.buildStructures();
+    this.buildLandmarks();
     void this.buildPlaced();
     this.applyAtmosphere();
     this.bind();
@@ -193,9 +237,12 @@ export class WorldView {
       this.meshes.clear();
       for (const tr of this.trees.values()) { this.scene.remove(tr); tr.dispose(); }
       this.trees.clear();
+      for (const wp of this.waterTiles.values()) { this.scene.remove(wp); wp.geometry.dispose(); }
+      this.waterTiles.clear();
       this.terrainMatCache?.dispose(); this.terrainMatCache = null;   // spec params feed its uniforms
       this.streamer.invalidate();
       this.buildStructures();   // settlements derive from spec+seed+deltas
+      this.buildLandmarks();    // landmarks too
       if (prevTerrain !== w.generation?.spec?.terrain) {
         if (this.cloudDeck) { this.scene.remove(this.cloudDeck); this.cloudDeck.geometry.dispose(); this.cloudDeck = null; }
         this.buildCloudDeck();
@@ -372,6 +419,15 @@ export class WorldView {
       ~1.1 s — any input skips it; reduced motion skips entirely. */
   enter(at: AvatarState) {
     if (this.mode === 'build') this.buildCam = { position: this.camera.position.clone(), look: { ...this.look } };
+    // S6 — a real point of first contact: the [0,0,0] sentinel or a
+    // drowned spawn relocates to the entry vantage (dry, walkable,
+    // facing the town); a stated spawn the user set is honored as-is
+    const sea = this.world.laws?.seaLevel ?? -Infinity;
+    const g0 = this.groundAt(at.position[0], at.position[2]);
+    if ((at.position[0] === 0 && at.position[2] === 0) || g0 < sea - 0.2) {
+      const e = this.entrySpot();
+      at = { ...at, position: e.position, heading: e.heading };
+    }
     this.mode = 'be';
     this.body = bodyFrom(at);
     // never spawn under the ground
@@ -609,13 +665,69 @@ export class WorldView {
   private addTile(r: TileResult) {
     const key = tileId(r.tile);
     if (this.meshes.has(key)) return;
-    if (r.tile.level <= 1) this.addTrees(r); // trees only where you'd see them
+    if (r.tile.level <= 1) this.addVegetation(r); // plants only where you'd see them
+    if (r.tile.level <= 1) this.addWaterPatch(r); // rivers + raised lakes ride the same tiles
     const geo = this.tileGeometry(r);
     const mesh = new THREE.Mesh(geo, this.terrainMat());
     const [ox, oz] = tileOrigin(r.tile);
     mesh.position.set(ox, 0, oz);
     mesh.userData.tile = key;
     this.meshes.set(key, mesh);
+    this.scene.add(mesh);
+  }
+
+  // ── per-tile water — rivers follow the channels the hydraulic
+  //    pass carved (flow field), spec/delta lakes stand at their own
+  //    level. The ocean plane carries sea-level water; patches carry
+  //    everything else. Vertices tuck under terrain at dry edges so
+  //    shorelines blend instead of clipping. ──
+  private addWaterPatch(r: TileResult) {
+    const gen = this.world.generation!;
+    const spec = gen.spec!;
+    const sl = Number.isFinite(spec.water.seaLevel) ? spec.water.seaLevel : (this.world.laws?.seaLevel ?? 0);
+    const V = TILE_VERTS, step = tileStep(r.tile.level), [ox, oz] = tileOrigin(r.tile);
+    const RIVER_MIN = 90;
+    const riversOn = spec.water.rivers > 0 || spec.water.lakes > 0 || spec.water.ocean;
+    const surf = new Float32Array(V * V).fill(NaN);
+    let wet = 0;
+    for (let j = 0; j < V; j++) for (let i = 0; i < V; i++) {
+      const o = j * V + i, h = r.height[o], wl = r.water[o], f = r.flow[o];
+      if (Number.isFinite(wl) && wl > sl + 0.05 && h < wl) { surf[o] = wl; wet++; continue; }  // raised lake
+      if (riversOn && f > RIVER_MIN && h > (Number.isFinite(wl) ? wl : -Infinity) + 0.35) {
+        surf[o] = h + Math.min(1.4, 0.18 + Math.log10(f / RIVER_MIN) * 0.6); wet++;             // channel water
+      }
+    }
+    if (!wet) return;
+    const pos: number[] = [], depth: number[] = [], idx: number[] = [];
+    const vKey = new Map<number, number>();
+    const vert = (o: number) => {
+      const hit = vKey.get(o);
+      if (hit !== undefined) return hit;
+      const i = o % V, j = (o / V) | 0, h = r.height[o], s = surf[o];
+      const w = Number.isFinite(s);
+      vKey.set(o, pos.length / 3);
+      pos.push(ox + i * step, w ? s : h - 0.15, oz + j * step);
+      depth.push(w ? Math.min(4, Math.max(0, s - h)) : 0);
+      return vKey.get(o)!;
+    };
+    for (let j = 0; j < V - 1; j++) for (let i = 0; i < V - 1; i++) {
+      const o = j * V + i;
+      const w = [surf[o], surf[o + 1], surf[o + V], surf[o + V + 1]].filter(Number.isFinite).length;
+      if (w < 2) continue;
+      const a = vert(o), b = vert(o + 1), c = vert(o + V), d = vert(o + V + 1);
+      idx.push(a, c, b, b, c, d);
+    }
+    if (!idx.length) return;
+    const g = new THREE.BufferGeometry();
+    g.setAttribute('position', new THREE.BufferAttribute(new Float32Array(pos), 3));
+    g.setAttribute('aDepth', new THREE.BufferAttribute(new Float32Array(depth), 1));
+    const nrm = new Float32Array(pos.length);
+    for (let i = 1; i < nrm.length; i += 3) nrm[i] = 1;
+    g.setAttribute('normal', new THREE.BufferAttribute(nrm, 3));
+    g.setIndex(idx);
+    const mesh = new THREE.Mesh(g, this.waterMat());
+    mesh.userData.noTrace = true;
+    this.waterTiles.set(tileId(r.tile), mesh);
     this.scene.add(mesh);
   }
 
@@ -749,14 +861,16 @@ float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   }
 
   // ── water + sky ─────────────────────────────────────────────
-  // H-M3 — water: animated wave normals (two scrolling noise octaves),
-  // fresnel → sky color at grazing angles, sun glint on the perturbed
-  // normal. Uniforms are fed by applyAtmosphere — day/night/storm all
-  // follow real state. Still one quad — honest bound, labeled.
+  // H-M3/S6 — ONE water material shared by the ocean plane and every
+  // per-tile river/lake patch: animated wave normals (two scrolling
+  // noise octaves), fresnel → sky color at grazing angles, sun glint
+  // on the perturbed normal, `aDepth` driving shallow→deep tint,
+  // animated shore foam and a shoreline alpha blend. Uniforms are
+  // fed by applyAtmosphere — day/night/storm all follow real state.
   private waterUniforms: { uSunDir: { value: THREE.Vector3 }; uSunCol: { value: THREE.Color }; uSkyCol: { value: THREE.Color }; uTime: { value: number } } | null = null;
-  private buildWater() {
-    const geo = new THREE.PlaneGeometry(this.bounds * 4, this.bounds * 4, 1, 1);
-    geo.rotateX(-Math.PI / 2);
+  private waterMatCache: THREE.MeshStandardMaterial | null = null;
+  private waterMat(): THREE.MeshStandardMaterial {
+    if (this.waterMatCache) return this.waterMatCache;
     const mat = new THREE.MeshStandardMaterial({
       color: '#2e5d7d', transparent: true, opacity: 0.82, roughness: 0.18, metalness: 0.05,
     });
@@ -770,11 +884,11 @@ float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
       Object.assign(sh.uniforms, u);
       this.waterUniforms = u;
       sh.vertexShader = sh.vertexShader
-        .replace('#include <common>', '#include <common>\nvarying vec3 vWpos;')
-        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWpos = (modelMatrix * vec4(position,1.0)).xyz;');
+        .replace('#include <common>', '#include <common>\nvarying vec3 vWpos;\nattribute float aDepth;\nvarying float vDepth;')
+        .replace('#include <begin_vertex>', '#include <begin_vertex>\nvWpos = (modelMatrix * vec4(position,1.0)).xyz;\nvDepth = aDepth;');
       sh.fragmentShader = sh.fragmentShader
         .replace('#include <common>', `#include <common>
-varying vec3 vWpos;
+varying vec3 vWpos; varying float vDepth;
 uniform vec3 uSunDir; uniform vec3 uSunCol; uniform vec3 uSkyCol; uniform float uTime;
 float wGlint;
 float wh21(vec2 p){ p=fract(p*vec2(234.34,435.345)); p+=dot(p,p+34.23); return fract(p.x*p.y); }
@@ -788,14 +902,37 @@ float wvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
   vec3 wN = normalize(vec3((a1 - 0.5) * 0.55 + (a2 - 0.5) * 0.30, 1.0, (a1 - 0.5) * 0.35 - (a2 - 0.5) * 0.30));
   vec3 wv = normalize(cameraPosition - vWpos);
   float fres = pow(1.0 - max(dot(wv, wN), 0.0), 3.0);
+  // depth tint — tea-lit shallows out to open-water blue
+  float depth01 = smoothstep(0.0, 3.0, vDepth);
+  diffuseColor.rgb = mix(vec3(0.32, 0.50, 0.50), diffuseColor.rgb, depth01);
   diffuseColor.rgb = mix(diffuseColor.rgb, uSkyCol * (0.72 + 0.28 * fres), fres * 0.6);
+  // shore foam — animated white flecks over the last ~0.8 m of depth
+  float foamBand = smoothstep(0.85, 0.12, vDepth);
+  float foam = foamBand * smoothstep(0.35, 0.75, wvn(vWpos.xz * 1.4 + vec2(uTime * 0.5, -uTime * 0.35)));
+  diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.90, 0.94, 0.95), foam * 0.85);
+  // the waterline dissolves instead of clipping the shore
+  diffuseColor.a *= mix(0.3, 1.0, smoothstep(0.02, 0.55, vDepth));
   wGlint = pow(max(dot(reflect(-wv, wN), uSunDir), 0.0), 140.0);
 }`)
         .replace('#include <lights_fragment_end>', `#include <lights_fragment_end>
 reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     };
-    this.waterPlane = new THREE.Mesh(geo, mat);
+    this.waterMatCache = mat;
+    return mat;
+  }
+
+  private buildWater() {
+    const geo = new THREE.PlaneGeometry(this.bounds * 4, this.bounds * 4, 1, 1);
+    geo.rotateX(-Math.PI / 2);
+    // open ocean reads deep everywhere — the shore band belongs to
+    // the per-tile patches, not the plane
+    const depth = new Float32Array(geo.getAttribute('position').count).fill(4);
+    geo.setAttribute('aDepth', new THREE.BufferAttribute(depth, 1));
+    this.waterPlane = new THREE.Mesh(geo, this.waterMat());
     this.waterPlane.position.set(this.bounds / 2, this.world.laws?.seaLevel ?? 0, this.bounds / 2);
+    // the plane IS the ocean — worlds that never stated one keep it
+    // off; lake and river water arrives through the per-tile patches
+    this.waterPlane.visible = this.world.generation?.spec?.water.ocean === true;
     this.waterPlane.userData.noTrace = true;   // one 4×bounds quad — the R1 env capture carries it
     this.scene.add(this.waterPlane);
   }
@@ -824,15 +961,21 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
       side: THREE.BackSide, depthWrite: false, fog: false,
       uniforms: { top: { value: SKY_TOP.clone() }, horizon: { value: SKY_HORIZON.clone() },
         sunDir: { value: new THREE.Vector3(0.5, 0.6, 0.5) }, sunColor: { value: new THREE.Color('#fff2d8') },
-        night: { value: 0 } },
+        night: { value: 0 }, sunset: { value: 0 } },
       vertexShader: `varying vec3 vDir; void main(){ vDir = normalize(position); gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
       fragmentShader: `
-        varying vec3 vDir; uniform vec3 top, horizon, sunDir, sunColor; uniform float night;
+        varying vec3 vDir; uniform vec3 top, horizon, sunDir, sunColor; uniform float night, sunset;
         float hash13(vec3 p){ p = fract(p*0.1031); p += dot(p, p.zyx+31.32); return fract((p.x+p.y)*p.z); }
         void main(){
           float t = clamp(vDir.y*1.6+0.18, 0., 1.);
           vec3 c = mix(horizon, top, t);
           float s = max(dot(normalize(vDir), normalize(sunDir)), 0.);
+          // dawn/dusk — a warm band hugging the horizon on the sun's
+          // azimuth; it fades with |elevation|, so deep night is clean
+          float az = max(dot(normalize(vec3(vDir.x, 0., vDir.z)), normalize(vec3(sunDir.x, 0., sunDir.z))), 0.);
+          float band = smoothstep(0.55, 0.02, abs(vDir.y));
+          c = mix(c, vec3(0.98, 0.46, 0.20), sunset * band * (0.22 + 0.78 * pow(az, 2.5)));
+          c += vec3(1.0, 0.60, 0.28) * sunset * pow(s, 18.) * 0.55;
           c += sunColor * (pow(s, 350.)*3. + pow(s, 24.)*0.28);
           // moon — a small pale disc opposite the sun
           float m = max(dot(normalize(vDir), -normalize(sunDir)), 0.);
@@ -933,10 +1076,11 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
   private buildPrecip() {
     const N = 4000;
     const pos = new Float32Array(N * 3);
+    const seed = this.world.generation?.seed ?? 1;
     for (let i = 0; i < N; i++) {
-      pos[i * 3] = Math.random() * 2 - 1;
-      pos[i * 3 + 1] = Math.random() * 2 - 1;
-      pos[i * 3 + 2] = Math.random() * 2 - 1;
+      pos[i * 3] = hashf3(seed ^ 0x9a11, i, 0, 0) * 2 - 1;
+      pos[i * 3 + 1] = hashf3(seed ^ 0x9a11, i, 1, 0) * 2 - 1;
+      pos[i * 3 + 2] = hashf3(seed ^ 0x9a11, i, 2, 0) * 2 - 1;
     }
     const g = new THREE.BufferGeometry();
     g.setAttribute('position', new THREE.BufferAttribute(pos, 3));
@@ -947,13 +1091,13 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     this.scene.add(this.precip);
   }
 
-  /** instanced trees per tile — canopy cone + trunk cylinder merged
-      into one geometry; per-instance color jitters the canopy. */
-  // H-M2 — two seeded species: conifer (layered cones) on dry/high
-  // ground and broadleaf (clustered crowns) where moisture allows.
-  // Vertex colors bake bark/leaf; instanceColor only jitters lightness
-  // so the trunk stays bark, not green-tinted.
-  private treeGeometry(kind: 'conifer' | 'broadleaf'): THREE.BufferGeometry {
+  /** instanced plants per tile — one merged geometry per species;
+      vertex colors bake bark/leaf, instanceColor only jitters
+      lightness so the trunk stays bark, not green-tinted. */
+  // S6 — the species set reads the biome: conifer/broadleaf joined by
+  // palm (tropical shores), dead (cold/arid stands), shrub and grass
+  // as the ground-cover ring. All silhouettes procedural, seeded.
+  private vegGeometry(kind: VegSpecies): THREE.BufferGeometry {
     const hit = this.treeGeoCache.get(kind);
     if (hit) return hit;
     const paint = (g: THREE.BufferGeometry, hex: string) => {
@@ -971,46 +1115,62 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
       const c2 = paint(new THREE.ConeGeometry(2.2, 3.8, 7).translate(0, 8.6, 0), leaf);
       const c3 = paint(new THREE.ConeGeometry(1.4, 3.0, 6).translate(0, 10.8, 0), leaf);
       g = mergeGeoms(mergeGeoms(trunk, c1), mergeGeoms(c2, c3));
-    } else {
+    } else if (kind === 'broadleaf') {
       const trunk = paint(new THREE.CylinderGeometry(0.4, 0.65, 5.0, 5).translate(0, 2.5, 0), bark);
       const c1 = paint(new THREE.IcosahedronGeometry(2.8, 1).scale(1, 0.82, 1).translate(0, 6.4, 0), leaf);
       const c2 = paint(new THREE.IcosahedronGeometry(2.0, 1).translate(1.5, 7.3, 0.6), leaf);
       const c3 = paint(new THREE.IcosahedronGeometry(1.7, 1).translate(-1.3, 7.2, -0.7), leaf);
       g = mergeGeoms(mergeGeoms(trunk, c1), mergeGeoms(c2, c3));
+    } else if (kind === 'palm') {
+      // a leaning trunk with a fan of drooping blades
+      const trunk = paint(new THREE.CylinderGeometry(0.22, 0.42, 7.5, 5).rotateZ(0.12).translate(0.4, 3.7, 0), '#8a7350');
+      const frond = '#3e7a3a';
+      let crown: THREE.BufferGeometry | null = null;
+      for (let i = 0; i < 6; i++) {
+        const f = new THREE.ConeGeometry(0.42, 3.6, 4).scale(1, 1, 0.22);
+        f.translate(0, 1.7, 0).rotateX(-0.9 - (i % 3) * 0.22).rotateY(i * 1.05);
+        f.translate(0.85, 7.4, 0);
+        crown = crown ? mergeGeoms(crown, paint(f, frond)) : paint(f, frond);
+      }
+      g = mergeGeoms(trunk, crown!);
+    } else if (kind === 'dead') {
+      // a stripped snag — trunk + bare branches, no crown
+      const trunk = paint(new THREE.CylinderGeometry(0.18, 0.5, 5.8, 5).translate(0, 2.9, 0), '#4a3c30');
+      const b1 = paint(new THREE.CylinderGeometry(0.08, 0.16, 2.6, 4).rotateZ(0.9).translate(0.9, 4.4, 0), '#4a3c30');
+      const b2 = paint(new THREE.CylinderGeometry(0.06, 0.14, 2.0, 4).rotateZ(-0.7).rotateY(1.9).translate(-0.6, 5.2, 0.3), '#41352b');
+      const b3 = paint(new THREE.CylinderGeometry(0.05, 0.1, 1.4, 4).rotateX(0.8).translate(0.1, 6.0, -0.4), '#41352b');
+      g = mergeGeoms(mergeGeoms(trunk, b1), mergeGeoms(b2, b3));
+    } else if (kind === 'shrub') {
+      const c1 = paint(new THREE.IcosahedronGeometry(0.85, 1).scale(1.15, 0.62, 1.15).translate(0, 0.5, 0), '#46583a');
+      const c2 = paint(new THREE.IcosahedronGeometry(0.55, 1).scale(1, 0.6, 1).translate(0.5, 0.4, 0.3), '#3d4f33');
+      g = mergeGeoms(c1, c2);
+    } else {
+      // grass — two crossed blades quads, cheap enough for hundreds
+      const p1 = paint(new THREE.PlaneGeometry(1.0, 0.6).translate(0, 0.28, 0), '#6a7f42');
+      const p2 = paint(new THREE.PlaneGeometry(1.0, 0.6).rotateY(Math.PI / 2).translate(0, 0.28, 0), '#5f753c');
+      g = mergeGeoms(p1, p2);
     }
     this.treeGeoCache.set(kind, g);
     return g;
   }
 
-  private addTrees(r: TileResult) {
+  private addVegetation(r: TileResult) {
     const gen = this.world.generation!;
-    const spots = treeSpots(gen.spec!, gen.seed, this.world.laws ?? EARTH_LAWS,
-      this.world.deltas?.terrain ?? [], r.tile, r.moisture);
+    const spots = vegSpots(gen.spec!, gen.seed, this.world.laws ?? EARTH_LAWS,
+      this.world.deltas?.terrain ?? [], r.tile, r.moisture, r.biome);
     if (!spots.length) return;
-    // species: the spot's own tile moisture decides — wet ground gets
-    // broadleaf crowns, dry slopes stay conifer. Alpine/boreal specs
-    // bias conifer; tropical/temperate bias broadleaf.
-    const V = TILE_VERTS, step = tileStep(r.tile.level), [ox, oz] = tileOrigin(r.tile);
-    const mAt = (x: number, z: number) => {
-      const i = Math.min(V - 1, Math.max(0, Math.round((x - ox) / step)));
-      const j = Math.min(V - 1, Math.max(0, Math.round((z - oz) / step)));
-      return r.moisture[j * V + i];
-    };
-    const biomes = gen.spec!.biomes;
-    const cold = biomes.some((b) => /alpine|boreal|taiga|tundra/.test(b));
-    const lush = biomes.some((b) => /tropical|temperate|mediterranean/.test(b));
-    const split: Record<'conifer' | 'broadleaf', typeof spots> = { conifer: [], broadleaf: [] };
+    const key = tileId(r.tile);
+    const bySpecies = new Map<VegSpecies, typeof spots>();
     for (const s of spots) {
-      const moist = mAt(s.x, s.z);
-      const kind = moist > (cold ? 0.72 : lush ? 0.38 : 0.55) ? 'broadleaf' : 'conifer';
-      split[kind].push(s);
+      // ground cover is a near-field read — L1 carries trees only
+      if ((s.species === 'grass' || s.species === 'shrub') && r.tile.level > 0) continue;
+      const l = bySpecies.get(s.species); if (l) l.push(s); else bySpecies.set(s.species, [s]);
     }
-    const mat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, vertexColors: true });
-    const mat4 = new THREE.Matrix4(), col = new THREE.Color(), key = tileId(r.tile);
-    for (const kind of ['conifer', 'broadleaf'] as const) {
-      const list = split[kind];
+    const mat = new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0, vertexColors: true, side: THREE.DoubleSide });
+    const mat4 = new THREE.Matrix4(), col = new THREE.Color();
+    for (const [kind, list] of bySpecies) {
       if (!list.length) continue;
-      const m = new THREE.InstancedMesh(this.treeGeometry(kind), mat, list.length);
+      const m = new THREE.InstancedMesh(this.vegGeometry(kind), mat, list.length);
       for (let i = 0; i < list.length; i++) {
         const s = list[i];
         // seeded lean + squash — wind-shaped silhouettes, deterministic
@@ -1018,7 +1178,6 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
           .multiply(new THREE.Matrix4().makeScale(s.scale, s.scale * (0.9 + s.hue * 0.25), s.scale))
           .setPosition(s.x, s.y, s.z);
         m.setMatrixAt(i, mat4);
-        // lightness jitter only — bark/canopy keep their vertex colors
         col.setScalar(0.86 + s.hue * 0.28);
         m.setColorAt(i, col);
       }
@@ -1030,10 +1189,6 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
   }
 
   // ── M7 settlements — instanced architecture, enterable shells ──
-  private static STYLE_WALL: Record<string, string> = {
-    coastal: '#e5d9c2', adobe: '#c9a878', alpine: '#8a6b48', treehouse: '#7a5c3e' };
-  private static STYLE_ROOF: Record<string, string> = {
-    coastal: '#b8573c', adobe: '#b0926a', alpine: '#5c4a38', treehouse: '#4a6a3a' };
 
   /** rebuild settlements from spec+seed — pure data, deterministic. */
   private buildStructures() {
@@ -1047,6 +1202,8 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     }
     this.beWalls = [];
     const gen = this.world.generation;
+    this.settlementList = [];
+    this.windowMat = null;
     if (!gen?.spec?.settlements.length) return;
     const sea = this.world.laws?.seaLevel ?? 0;
     // layout samples the NATURAL field — the pads flatten heightAt,
@@ -1054,23 +1211,68 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     const natural = (x: number, z: number) =>
       naturalHeight(gen.spec!, gen.seed, this.world.deltas?.terrain ?? [], x, z, this.world.deltas?.regions);
     const sets = settlementsFor(gen.spec, gen.seed, natural, sea);
+    this.settlementList = sets;
+    // "gardens on every roof" is stated text — the spec keeps it and
+    // the renderer honors it for the urban style only
+    const roofGardens = /garden|green.?roof/i.test(gen.spec.setting);
 
     // gather every wall segment + roof + floor across settlements
     const segs: { s: { x0: number; z0: number; x1: number; z1: number; y: number; h: number }; col: string }[] = [];
     interface Piece { x: number; y: number; z: number; w: number; d: number; h: number; yaw: number; col: string }
-    const floors: Piece[] = [], hips: Piece[] = [], flats: Piece[] = [];
+    const floors: Piece[] = [], hips: Piece[] = [], flats: Piece[] = [], tiers: Piece[] = [], domes: Piece[] = [], posts: Piece[] = [], roofShrubs: Piece[] = [];
+    const winP: { x: number; y: number; z: number; yaw: number }[] = [];
     const roadVerts: number[] = [], roadIdx: number[] = [];
     for (const st of sets) {
-      const wallCol = WorldView.STYLE_WALL[st.style] ?? '#9a8f80';
-      const roofCol = WorldView.STYLE_ROOF[st.style] ?? '#6a5a48';
-      for (const s of st.walls) segs.push({ s, col: wallCol });
+      const look = styleLook(st.style, st.size);
+      if (!roofGardens) look.garden = false;   // stated words only
+      for (const s of st.walls) segs.push({ s, col: look.wall });
       this.beWalls.push(...st.walls);
       for (const b of st.buildings) {
         const y = this.groundAt(b.x, b.z);
         floors.push({ x: b.x, y: y - 0.7, z: b.z, w: b.w + 0.6, d: b.d + 0.6, h: 0.7, yaw: b.yaw, col: '#7a7066' });
-        const roofH = st.style === 'alpine' ? 4.2 : 2.6;
-        const flat = st.style === 'adobe' || st.style === 'treehouse' || b.floors > 3;
-        (flat ? flats : hips).push({ x: b.x, y: y + b.h - 0.5, z: b.z, w: b.w + 1.4, d: b.d + 1.4, h: flat ? 0.5 : roofH, yaw: b.yaw, col: roofCol });
+        if (look.trunk) {
+          // treehouse lineage — the building rides a stout trunk
+          posts.push({ x: b.x, y: y - 1.6, z: b.z, w: 1.6 + b.w * 0.06, d: 1.6 + b.w * 0.06, h: b.h * 0.5 + 2.4, yaw: 0, col: '#5f4630' });
+        }
+        const roofCol = look.garden && look.roofKind === 'flat' ? '#4d7040' : look.roof;
+        if (look.roofKind === 'dome') {
+          flats.push({ x: b.x, y: y + b.h - 0.5, z: b.z, w: b.w + 0.8, d: b.d + 0.8, h: 0.4, yaw: b.yaw, col: look.roof });
+          domes.push({ x: b.x, y: y + b.h - 0.1, z: b.z, w: Math.min(b.w, b.d) * 0.62, d: Math.min(b.w, b.d) * 0.62, h: Math.min(b.w, b.d) * 0.5, yaw: 0, col: '#b8c4cc' });
+        } else if (look.roofKind === 'tier') {
+          // stacked eaves — the tea-house/pagoda read
+          hips.push({ x: b.x, y: y + b.h - 0.5, z: b.z, w: b.w + 2.0, d: b.d + 2.0, h: 1.9, yaw: b.yaw, col: roofCol });
+          tiers.push({ x: b.x, y: y + b.h + 1.1, z: b.z, w: (b.w + 2.0) * 0.62, d: (b.d + 2.0) * 0.62, h: 1.5, yaw: b.yaw, col: roofCol });
+        } else if (look.roofKind === 'flat' || b.floors > 3) {
+          flats.push({ x: b.x, y: y + b.h - 0.5, z: b.z, w: b.w + 1.4, d: b.d + 1.4, h: 0.5, yaw: b.yaw, col: roofCol });
+          if (look.garden) {
+            // rooftop planting — a green slab plus seeded shrubs
+            flats.push({ x: b.x, y: y + b.h + 0.02, z: b.z, w: b.w + 1.0, d: b.d + 1.0, h: 0.14, yaw: b.yaw, col: '#4d7040' });
+            const nShrub = 1 + ((b.id.length * 7 + b.w) | 0) % 3;
+            for (let k = 0; k < nShrub; k++) {
+              const frac = 0.2 + 0.6 * hashf3(gen.seed ^ 0xd4a7, k, Math.round(b.x * 10), Math.round(b.z * 10));
+              const frac2 = hashf3(gen.seed ^ 0xd4a8, k, Math.round(b.x * 10), Math.round(b.z * 10));
+              roofShrubs.push({
+                x: b.x + (frac - 0.5) * b.w * 0.7, y: y + b.h + 0.1, z: b.z + (frac2 - 0.5) * b.d * 0.7,
+                w: 0.9 + frac2 * 0.8, d: 0.9 + frac2 * 0.8, h: 0.8 + frac * 0.7, yaw: 0, col: '#3f6134',
+              });
+            }
+          }
+        } else {
+          hips.push({ x: b.x, y: y + b.h - 0.5, z: b.z, w: b.w + 1.4, d: b.d + 1.4, h: look.roofKind === 'steep' ? 4.4 : 2.6, yaw: b.yaw, col: roofCol });
+        }
+        // windows — small quads on the street face, rows per floor.
+        // The material is shared so night glows them all at once.
+        const perRow = Math.max(1, Math.min(3, Math.floor(b.w / 3.4)));
+        const rows = Math.min(b.floors, look.winRows);
+        const c = Math.cos(b.yaw), s2 = Math.sin(b.yaw);
+        for (let fl = 0; fl < rows; fl++) {
+          for (let k = 0; k < perRow; k++) {
+            const lx = (k - (perRow - 1) / 2) * (b.w / (perRow + 0.4));
+            const wx = b.x + lx * c - (b.d / 2 + 0.06) * s2;
+            const wz = b.z + lx * s2 + (b.d / 2 + 0.06) * c;
+            winP.push({ x: wx, y: y + 1.9 + fl * 2.8, z: wz, yaw: b.yaw });
+          }
+        }
       }
       for (const r of st.roads) {
         const base = roadVerts.length / 3;
@@ -1123,6 +1325,63 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
       });
       rMesh.castShadow = true; this.structures.add(rMesh);
     }
+    // second-tier eaves — same pyramid, smaller and raised
+    if (tiers.length) {
+      const pyra = new THREE.ConeGeometry(Math.SQRT1_2, 1, 4);
+      pyra.rotateY(Math.PI / 4); pyra.translate(0, 0.5, 0);
+      const tMesh = new THREE.InstancedMesh(pyra, new THREE.MeshStandardMaterial({ roughness: 0.85, metalness: 0 }), tiers.length);
+      tiers.forEach((f, i) => {
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -f.yaw);
+        m4.compose(v.set(f.x, f.y, f.z), q, sc.set(f.w, f.h, f.d));
+        tMesh.setMatrixAt(i, m4); tMesh.setColorAt(i, col.set(f.col));
+      });
+      this.structures.add(tMesh);
+    }
+    // domes — observatory/civic silhouettes, half-spheres
+    if (domes.length) {
+      const dome = new THREE.SphereGeometry(1, 14, 8, 0, Math.PI * 2, 0, Math.PI / 2);
+      const dMesh = new THREE.InstancedMesh(dome, new THREE.MeshStandardMaterial({ roughness: 0.4, metalness: 0.35 }), domes.length);
+      domes.forEach((f, i) => {
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -f.yaw);
+        m4.compose(v.set(f.x, f.y, f.z), q, sc.set(f.w, f.h, f.d));
+        dMesh.setMatrixAt(i, m4); dMesh.setColorAt(i, col.set(f.col));
+      });
+      this.structures.add(dMesh);
+    }
+    // trunks — treehouse-style buildings ride a stout post
+    if (posts.length) {
+      const post = new THREE.CylinderGeometry(0.5, 0.62, 1, 6); post.translate(0, 0.5, 0);
+      const pMesh = new THREE.InstancedMesh(post, new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 }), posts.length);
+      posts.forEach((f, i) => {
+        q.identity();
+        m4.compose(v.set(f.x, f.y, f.z), q, sc.set(f.w, f.h, f.d));
+        pMesh.setMatrixAt(i, m4); pMesh.setColorAt(i, col.set(f.col));
+      });
+      this.structures.add(pMesh);
+    }
+    // rooftop shrubs — the garden roof reads green, not just tinted
+    if (roofShrubs.length) {
+      const shrub = new THREE.IcosahedronGeometry(0.5, 1); shrub.translate(0, 0.4, 0);
+      const sMesh = new THREE.InstancedMesh(shrub, new THREE.MeshStandardMaterial({ roughness: 0.95, metalness: 0 }), roofShrubs.length);
+      roofShrubs.forEach((f, i) => {
+        q.identity();
+        m4.compose(v.set(f.x, f.y, f.z), q, sc.set(f.w, f.h, f.d));
+        sMesh.setMatrixAt(i, m4); sMesh.setColorAt(i, col.set(f.col));
+      });
+      this.structures.add(sMesh);
+    }
+    // windows — one shared material; applyAtmosphere glows it at night
+    if (winP.length) {
+      const quad = new THREE.PlaneGeometry(0.72, 0.95);
+      this.windowMat = new THREE.MeshBasicMaterial({ color: '#2b3a48', fog: true });
+      const wMesh = new THREE.InstancedMesh(quad, this.windowMat, winP.length);
+      winP.forEach((p, i) => {
+        q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -p.yaw);
+        m4.compose(v.set(p.x, p.y, p.z), q, sc.set(1, 1, 1));
+        wMesh.setMatrixAt(i, m4);
+      });
+      this.structures.add(wMesh);
+    }
     // roads — ribbons hugging the terrain
     if (roadVerts.length) {
       const g = new THREE.BufferGeometry();
@@ -1130,6 +1389,130 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
       g.setIndex(roadIdx); g.computeVertexNormals();
       this.structures.add(new THREE.Mesh(g, new THREE.MeshStandardMaterial({ color: '#6b6055', roughness: 1, metalness: 0, polygonOffset: true, polygonOffsetFactor: -2 })));
     }
+  }
+
+  // ── S6 landmarks — authored silhouettes for the spec's stated
+  //    anchors. Placement is the same pure landmarksFor the terrain
+  //    relief reads, so a volcano's cone is where heightAt says. ──
+  private buildLandmarks() {
+    for (const c of [...this.landmarkGroup.children]) {
+      this.landmarkGroup.remove(c);
+      c.traverse((o) => { const m = o as THREE.Mesh; m.geometry?.dispose?.(); });
+    }
+    this.beams = []; this.smokes = []; this.fallMats = [];
+    const gen = this.world.generation;
+    if (!gen?.spec?.landmarks.length) return;
+    const sea = this.world.laws?.seaLevel ?? 0;
+    const natural = (x: number, z: number) =>
+      naturalHeight(gen.spec!, gen.seed, this.world.deltas?.terrain ?? [], x, z, this.world.deltas?.regions);
+    const rock = (hex = '#4a423c', rough = 0.95) => new THREE.MeshStandardMaterial({ color: hex, roughness: rough, metalness: 0 });
+    for (const lm of landmarksFor(gen.spec, gen.seed, natural, sea)) {
+      const y = this.groundAt(lm.x, lm.z);
+      if (lm.kind === 'volcano') {
+        // the terrain already carries the cone — dress the crater:
+        // a dark rim ring, a heat-glow throat, a lazy smoke column
+        const rimR = (lm.relief?.radius ?? 300) * (lm.relief?.crater ?? 0.16);
+        const rim = new THREE.Mesh(new THREE.TorusGeometry(rimR * 0.72, rimR * 0.16, 8, 26).rotateX(Math.PI / 2), rock('#3a322e'));
+        rim.position.set(lm.x, y + (lm.relief?.height ?? 200) * 0.05, lm.z);
+        this.landmarkGroup.add(rim);
+        const glow = new THREE.Mesh(new THREE.CircleGeometry(rimR * 0.5, 20).rotateX(-Math.PI / 2),
+          new THREE.MeshBasicMaterial({ color: '#ff5a20', transparent: true, opacity: 0.35 }));
+        glow.position.set(lm.x, y + 0.5, lm.z);
+        this.landmarkGroup.add(glow);
+        const puffTex = this.cloudPuffTex ?? this.cloudTexture('puffs');
+        for (let i = 0; i < 5; i++) {
+          const spr = new THREE.Sprite(new THREE.SpriteMaterial({ map: puffTex, color: '#8a8a90', transparent: true, opacity: 0.3, depthWrite: false }));
+          spr.scale.setScalar(26 + i * 14);
+          spr.position.set(lm.x, y + i * 30, lm.z);
+          this.landmarkGroup.add(spr);
+          this.smokes.push({ spr, x: lm.x, y, z: lm.z, ph: i * 0.9 });
+        }
+      } else if (lm.kind === 'waterfall') {
+        const drop = Math.max(8, lm.drop ?? 16), w = 9 * lm.scale;
+        // the falling sheet — scrolling streak shader, edge-faded
+        const mat = new THREE.ShaderMaterial({
+          transparent: true, depthWrite: false, side: THREE.DoubleSide, fog: false,
+          uniforms: { uTime: { value: 0 }, uSkyCol: { value: new THREE.Color('#cfe0ec') } },
+          vertexShader: `varying vec2 vUv; void main(){ vUv=uv; gl_Position=projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
+          fragmentShader: `
+            varying vec2 vUv; uniform float uTime; uniform vec3 uSkyCol;
+            float fh(vec2 p){ p=fract(p*vec2(234.34,435.345)); p+=dot(p,p+34.23); return fract(p.x*p.y); }
+            void main(){
+              float streak = fh(vec2(floor(vUv.x*22.), floor((vUv.y - uTime*0.55)*36.)));
+              float a = (0.35 + streak*0.5) * smoothstep(0.,0.25,vUv.x) * smoothstep(1.,0.75,vUv.x);
+              vec3 c = mix(uSkyCol, vec3(0.96,0.98,1.0), 0.55 + streak*0.3);
+              gl_FragColor = vec4(c, a*0.85);
+            }`,
+        });
+        this.fallMats.push(mat);
+        const sheet = new THREE.Mesh(new THREE.PlaneGeometry(w, drop, 6, 8), mat);
+        const dx = Math.cos(lm.yaw), dz = Math.sin(lm.yaw);
+        sheet.position.set(lm.x + dx * 6, lm.y - drop / 2, lm.z + dz * 6);
+        sheet.rotation.y = Math.atan2(dx, dz);
+        sheet.userData.noTrace = true;
+        this.landmarkGroup.add(sheet);
+        // plunge pool + foam collar at the toe
+        const base = this.groundAt(lm.x + dx * 14, lm.z + dz * 14);
+        const pool = new THREE.Mesh(new THREE.CircleGeometry(w * 1.5, 22).rotateX(-Math.PI / 2),
+          new THREE.MeshStandardMaterial({ color: '#2e5d7d', transparent: true, opacity: 0.85, roughness: 0.15 }));
+        pool.position.set(lm.x + dx * 14, base + 0.4, lm.z + dz * 14);
+        pool.userData.noTrace = true;
+        this.landmarkGroup.add(pool);
+        const foam = new THREE.Mesh(new THREE.TorusGeometry(w * 0.8, 0.9, 8, 20).rotateX(Math.PI / 2),
+          new THREE.MeshBasicMaterial({ color: '#e8f0f4', transparent: true, opacity: 0.7 }));
+        foam.position.set(lm.x + dx * 10, base + 0.55, lm.z + dz * 10);
+        this.landmarkGroup.add(foam);
+      } else if (lm.kind === 'lighthouse') {
+        const g = new THREE.Group();
+        const rockBase = new THREE.Mesh(new THREE.ConeGeometry(6 * lm.scale, 5, 7).translate(0, 2.5, 0), rock('#4a4440'));
+        g.add(rockBase);
+        const tower = new THREE.Mesh(new THREE.CylinderGeometry(1.1 * lm.scale, 1.7 * lm.scale, 15 * lm.scale, 10).translate(0, 4 + 7.5 * lm.scale, 0), rock('#e8e2d6', 0.8));
+        g.add(tower);
+        for (const fy of [0.35, 0.72]) {
+          const band = new THREE.Mesh(new THREE.CylinderGeometry((1.7 - fy * 0.6) * lm.scale * 1.04, (1.7 - fy * 0.6) * lm.scale * 1.04, 1.6, 10).translate(0, 4 + 15 * lm.scale * fy, 0), rock('#b33a2e', 0.85));
+          g.add(band);
+        }
+        const gallery = new THREE.Mesh(new THREE.CylinderGeometry(1.9, 1.9, 0.5, 10).translate(0, 4 + 15 * lm.scale + 0.25, 0), rock('#3a4048'));
+        g.add(gallery);
+        const lamp = new THREE.Mesh(new THREE.CylinderGeometry(1.15, 1.15, 1.9, 10).translate(0, 4 + 15 * lm.scale + 1.4, 0),
+          new THREE.MeshStandardMaterial({ color: '#ffedb8', emissive: '#ffe9a8', emissiveIntensity: 1.6, roughness: 0.3 }));
+        g.add(lamp);
+        const cap = new THREE.Mesh(new THREE.ConeGeometry(1.4, 1.6, 10).translate(0, 4 + 15 * lm.scale + 3.1, 0), rock('#3a4048'));
+        g.add(cap);
+        // the rotating beam — a translucent cone sweeping the sea side
+        const beam = new THREE.Mesh(
+          new THREE.ConeGeometry(4.5, 60 * lm.scale, 12, 1, true).rotateZ(Math.PI / 2).translate(30 * lm.scale, 0, 0),
+          new THREE.MeshBasicMaterial({ color: '#fff3c0', transparent: true, opacity: 0.16, side: THREE.DoubleSide, depthWrite: false, fog: false }));
+        beam.position.set(0, 4 + 15 * lm.scale + 1.4, 0);
+        beam.rotation.y = lm.yaw;
+        const pivot = new THREE.Group(); pivot.add(beam);
+        g.add(pivot);
+        this.beams.push(pivot);
+        g.position.set(lm.x, y - 0.5, lm.z);
+        g.rotation.y = lm.yaw;
+        this.landmarkGroup.add(g);
+      } else if (lm.kind === 'natural-arch') {
+        // a weathered span — half-torus standing on the mesa
+        const R = 11 * lm.scale, tube = Math.max(1.8, R * 0.2);
+        const arch = new THREE.Mesh(new THREE.TorusGeometry(R, tube, 8, 20, Math.PI), rock('#8a5f42'));
+        arch.rotation.y = lm.yaw + hashf3(this.world.generation!.seed, Math.round(lm.x), Math.round(lm.z), 0) * Math.PI;
+        arch.position.set(lm.x, y, lm.z);
+        this.landmarkGroup.add(arch);
+        for (const s of [-1, 1]) {
+          const foot = new THREE.Mesh(new THREE.DodecahedronGeometry(tube * 1.5), rock('#7a5340'));
+          foot.position.set(lm.x + Math.cos(arch.rotation.y) * R * s, y - tube * 0.4, lm.z - Math.sin(arch.rotation.y) * R * s);
+          this.landmarkGroup.add(foot);
+        }
+      }
+    }
+  }
+
+  /** the point of first contact — delegates to the pure helper. */
+  private entrySpot(): { position: [number, number, number]; heading: number } {
+    const gen = this.world.generation!;
+    return entrySpotFor(this.groundAt, this.world.laws?.seaLevel ?? -Infinity,
+      this.settlementList, this.bounds, gen.seed,
+      gen.spec!.terrain === 'floating-islands' ? -40 : -Infinity);
   }
 
   // ── M8 placed objects — assemblies planted in the world ──────
@@ -1226,9 +1609,27 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     this.hemi.groundColor.set('#4a4038');
     const mat = this.skyDome.material as THREE.ShaderMaterial;
     mat.uniforms.sunDir.value.copy(sunDir);
-    mat.uniforms.top.value.copy(SKY_TOP).lerp(NIGHT_TOP, 1 - vis);
-    mat.uniforms.horizon.value.copy(SKY_HORIZON).lerp(NIGHT_HORIZON, 1 - vis);
-    mat.uniforms.night.value = 1 - vis;
+    // S6 — sky darkness tracks the sun, not the legibility floor:
+    // `vis` keeps a 0.3 floor so dusk terrain stays readable, but
+    // the dome only falls to night once the sun is genuinely low —
+    // a starfield at 17:30 reads as a bug, not as evening
+    const skyDark = Math.min(1, Math.max(0, (0.45 - day) / 0.45));
+    mat.uniforms.top.value.copy(SKY_TOP).lerp(NIGHT_TOP, skyDark);
+    mat.uniforms.horizon.value.copy(SKY_HORIZON).lerp(NIGHT_HORIZON, skyDark);
+    mat.uniforms.night.value = skyDark;
+    // S6 — dawn/dusk: a sun-low factor the dome turns into the warm
+    // horizon band; it also dyes the key light, the hemi and the
+    // cloud deck so the whole scene agrees about golden hour
+    const golden = Math.max(0, 1 - Math.abs(elev) * 4) * (elev < -0.14 ? 0 : 1);
+    mat.uniforms.sunset.value = golden;
+    if (golden > 0.02) {
+      mat.uniforms.horizon.value.lerp(new THREE.Color('#e8915a'), golden * 0.4);
+      this.sun.color.lerp(new THREE.Color('#ffc07a'), golden * 0.6);
+      this.hemi.color.lerp(new THREE.Color('#d8a880'), golden * 0.35);
+    }
+    // S6 — lit windows read the real light level: warm glow after
+    // dusk, dim glass by day
+    this.windowMat?.color.set(vis < 0.55 ? '#ffd489' : '#2b3a48');
     // cloud layer coverage follows the weather state — 'clouds' is
     // broken cover, storm/fog are near-solid, clear is wisps
     if (this.cloudLayer) {
@@ -1236,6 +1637,7 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
       const cover = { clear: 0.1, clouds: 0.5, rain: 0.75, snow: 0.75, storm: 0.92, fog: 0.85, dust: 0.3 }[weather?.state ?? 'clear'];
       cm.opacity = cover * (0.55 + 0.35 * vis);
       cm.color.set(weather?.state === 'storm' ? '#5a6472' : '#e8edf2').multiplyScalar(0.35 + vis * 0.65);
+      if (golden > 0.02) cm.color.lerp(new THREE.Color('#ffb98a'), golden * 0.5);   // golden-hour clouds
       if (this.cirrusLayer) {
         const cm2 = this.cirrusLayer.material as THREE.MeshBasicMaterial;
         cm2.opacity = (0.15 + cover * 0.4) * (0.5 + 0.5 * vis);
@@ -1247,14 +1649,17 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
       this.hemi.intensity *= 1 - cover * 0.2;
       if (this.terrainUniforms) (this.terrainUniforms as Record<string, { value: number }>).uCloudCover.value = cover;
     }
-    // precipitation: rain falls fast + slants on wind, snow drifts
+    // precipitation: rain falls fast + slants on wind, snow drifts,
+    // dust hangs as a slow warm haze of particles
     if (this.precip) {
       const pm = this.precip.material as THREE.PointsMaterial;
       const wet = weather?.state === 'rain' || weather?.state === 'storm';
       const cold = weather?.state === 'snow';
-      pm.opacity = wet || cold ? (weather?.intensity ?? 0.5) * (wet ? 0.75 : 0.9) : 0;
-      pm.size = cold ? 2.4 : 1.3;
-      pm.color.set(cold ? '#eef2f8' : '#9fb2c4');
+      const dusty = weather?.state === 'dust';
+      pm.opacity = wet || cold ? (weather?.intensity ?? 0.5) * (wet ? 0.75 : 0.9)
+        : dusty ? (weather?.intensity ?? 0.5) * 0.45 : 0;
+      pm.size = cold ? 2.4 : dusty ? 3.4 : 1.3;
+      pm.color.set(cold ? '#eef2f8' : dusty ? '#d8b078' : '#9fb2c4');
     }
     // weather is real state — dust scatters warm, fog/storm close in
     const dusty = weather?.state === 'dust';
@@ -1384,10 +1789,14 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     }
     const lookAt = this.camera.position.clone().add(f);
     this.camera.lookAt(lookAt);
-    // stream around the camera
-    // a mid-swap world can lack generation (collab sync landing) —
-    // the view is about to be replaced; skip this frame's stream
-    if (this.world.generation) this.streamer.update(this.reqBase(), this.camera.position.x, this.camera.position.z, this.bounds);
+    // stream around the camera — lead the anchor along the look /
+    // velocity direction so Be-mode walking never hits a pop-in wall
+    if (this.world.generation) {
+      const hSpeed = this.body ? Math.hypot(this.body.velocity[0], this.body.velocity[2]) : 0;
+      const lead = this.mode === 'be' ? Math.min(220, 60 + hSpeed * 12) : 140;
+      const hl = Math.hypot(f.x, f.z) || 1;
+      this.streamer.update(this.reqBase(), this.camera.position.x + (f.x / hl) * lead, this.camera.position.z + (f.z / hl) * lead, this.bounds);
+    }
     // evict far tiles (and their trees) — paused while tracing: R1
     // reparents near-field meshes into its trace scene, and disposing
     // geometry the BVH owns would corrupt the trace. Re-home rebuilds.
@@ -1399,6 +1808,8 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
         for (const tk of [...this.trees.keys()].filter((k) => k === key || k.startsWith(key + ':'))) {
           const tr = this.trees.get(tk)!; this.scene.remove(tr); tr.dispose(); this.trees.delete(tk);
         }
+        const wp = this.waterTiles.get(t);
+        if (wp) { this.scene.remove(wp); wp.geometry.dispose(); this.waterTiles.delete(t); }
       }
     }
     // live world time — speed≠0 drifts the clock; atmosphere follows.
@@ -1426,7 +1837,8 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     // precipitation falls through the camera box
     if (this.precip && (this.precip.material as THREE.PointsMaterial).opacity > 0.01) {
       const cold = this.world.weather?.state === 'snow';
-      const fall = cold ? -180 * dt : -900 * dt;
+      const dusty = this.world.weather?.state === 'dust';
+      const fall = cold ? -180 * dt : dusty ? -70 * dt : -900 * dt;
       const wind = (this.world.laws?.windBase ?? 4) * dt * 2;
       const attr = this.precip.geometry.getAttribute('position') as THREE.BufferAttribute;
       for (let i = 0; i < attr.count; i++) {
@@ -1445,6 +1857,16 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     if (this.cloudLayer) {
       const tex = (this.cloudLayer.material as THREE.MeshBasicMaterial).map;
       if (tex) { tex.offset.x += dt * 0.003 * (1 + (this.world.laws?.windBase ?? 0) / 8); }
+    }
+    // landmarks alive: lighthouse beams sweep, waterfall sheets run,
+    // volcano smoke climbs and recycles
+    for (const b of this.beams) b.rotation.y += dt * 0.7;
+    for (const m of this.fallMats) m.uniforms.uTime.value = this.waterClock;
+    for (const s of this.smokes) {
+      const rise = (this.waterClock * 9 + s.ph * 34) % 140;
+      s.spr.position.y = s.y + rise;
+      (s.spr.material as THREE.SpriteMaterial).opacity = 0.32 * (1 - rise / 140);
+      s.spr.position.x = s.x + Math.sin(this.waterClock * 0.3 + s.ph) * 4 + rise * 0.06;
     }
     // M10 — live Rapier session: dropped assemblies settle onto the
     // terrain heightfield; body pose maps back through the seat offset
@@ -1518,6 +1940,9 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     this.meshes.clear();
     for (const tr of this.trees.values()) { this.scene.remove(tr); tr.dispose(); }
     this.trees.clear();
+    for (const wp of this.waterTiles.values()) { this.scene.remove(wp); wp.geometry.dispose(); }
+    this.waterTiles.clear();
+    for (const m of this.fallMats) m.dispose();
     for (const g of this.treeGeoCache.values()) g.dispose();
     this.treeGeoCache.clear();
     for (const g of this.peerMarkers.values()) this.scene.remove(g);

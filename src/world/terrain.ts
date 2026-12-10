@@ -6,6 +6,7 @@
 
 import { fbm, ridged, warp } from './noise';
 import { settlementsFor } from './settlements';
+import { landmarksFor } from './landmarks';
 import type { WorldSpec, SculptStroke, Region } from '../core/worldmodel';
 import { SCALE_METERS } from '../core/worldmodel';
 import { hashString } from '../core/prng';
@@ -149,12 +150,48 @@ function applyPads(pads: Pad[], x: number, z: number, h: number): number {
   return h;
 }
 
+// landmark relief — stated anchors that reshape the field itself.
+// A volcano is terrain, not a prop: its cone + crater are part of
+// heightAt so tiles, water, trees and the avatar all agree. Derived
+// from (spec, seed, regions) — memoized like the pads.
+interface Relief { x: number; z: number; radius: number; height: number; crater: number }
+const reliefCache = new Map<string, Relief[]>();
+export function reliefFor(spec: WorldSpec, seed: number, regions?: Region[]): Relief[] {
+  const key = `${seed}|${JSON.stringify(spec.landmarks)}|${JSON.stringify(spec.settlements)}|${spec.scale}|${spec.terrain}|${spec.water.seaLevel}|${JSON.stringify(regions ?? [])}`;
+  let rel = reliefCache.get(key);
+  if (rel) return rel;
+  if (reliefCache.size > 6) reliefCache.clear();
+  const ground = (x: number, z: number) => naturalHeight(spec, seed, [], x, z, regions);
+  rel = landmarksFor(spec, seed, ground, spec.water.seaLevel)
+    .filter((l) => l.relief)
+    .map((l) => ({ x: l.x, z: l.z, radius: l.relief!.radius, height: l.relief!.height, crater: l.relief!.crater }));
+  reliefCache.set(key, rel);
+  return rel;
+}
+
+function applyRelief(rels: Relief[], x: number, z: number, h: number): number {
+  for (const r of rels) {
+    const dx = x - r.x, dz = z - r.z;
+    if (Math.abs(dx) > r.radius || Math.abs(dz) > r.radius) continue;
+    const d = Math.hypot(dx, dz);
+    if (d >= r.radius) continue;
+    const t = 1 - d / r.radius;
+    let cone = r.height * Math.pow(t, 1.25);
+    const cr = r.radius * r.crater;
+    if (d < cr) cone -= r.height * 0.24 * (1 - d / cr);   // the crater bowl
+    h += cone;
+  }
+  return h;
+}
+
 /** the sample a renderer or solver should use. Regions carrying a
     `meta.regenSeed` re-roll their patch: inside the bounds the field
     is resampled with the regen seed, blended out over the margin.
-    Settlement lots flatten last so buildings always sit on a bench. */
+    Landmark relief reshapes next, then settlement lots flatten last
+    so buildings always sit on a bench. */
 export function heightAt(spec: WorldSpec, seed: number, strokes: SculptStroke[], x: number, z: number, regions?: Region[]): number {
-  const h = naturalHeight(spec, seed, strokes, x, z, regions);
+  let h = naturalHeight(spec, seed, strokes, x, z, regions);
+  if (spec.landmarks.length) h = applyRelief(reliefFor(spec, seed, regions), x, z, h);
   if (!spec.settlements.length) return h;
   return applyPads(padsFor(spec, seed, regions), x, z, h);
 }

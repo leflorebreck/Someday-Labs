@@ -57,8 +57,8 @@ export const SCALE_METERS: Record<WorldScale, number> = {
 /** pinned generator versions — bump when a generator's output
     changes so the same seed means the same world per version */
 export const GEN_VERSIONS = {
-  terrain: 1, hydrology: 1, climate: 1, vegetation: 1,
-  settlements: 1, sky: 1, water: 1,
+  terrain: 2, hydrology: 3, climate: 1, vegetation: 2,
+  settlements: 2, sky: 1, water: 3,
 } as const;
 
 export interface GenerationMeta {
@@ -280,6 +280,7 @@ export function worldSpecFromText(text: string, opts: { hasSubject: boolean }): 
   // terrain — stated words only, more specific kinds first
   if (/\b(?:mesa|buttes?|red rock|badlands?|canyonlands?)\b/.test(t)) spec.terrain = 'mesa';
   else if (/\b(?:canyons?|gorges?|ravines?)\b/.test(t)) spec.terrain = 'canyon';
+  else if (/\b(?:cliffs?|bluffs?|escarpments?)\b/.test(t)) spec.terrain = 'hills';   // bluff country — relief meets the sea
   else if (/\b(?:alpine|glacier|glacial|snowy|snow-?capped|arctic)\b/.test(t)) spec.terrain = 'alpine';
   else if (/\b(?:floating|sky islands?|cloud islands?|skylands?)\b/.test(t)) spec.terrain = 'floating-islands';
   else if (/\b(?:islands?|archipelago|atolls?|isles?|key)\b/.test(t)) spec.terrain = 'islands';
@@ -301,6 +302,14 @@ export function worldSpecFromText(text: string, opts: { hasSubject: boolean }): 
 
   // water — ocean for sea/coast/islands/underwater; stated rivers+lakes
   if (underwater || /\b(?:ocean|marine|coast(?:al)?|shore|beach|lagoon|bay|gulf|islands?|archipelago|atolls?|isles?|seas)\b/.test(t)) spec.water.ocean = true;
+  // a floating world hangs over the void — its "sea" is the cloud
+  // deck, not a mid-air water plane
+  if (spec.terrain === 'floating-islands') { spec.water.ocean = false; spec.water.seaLevel = -500; }
+  // an unstated sea shouldn't flood the low basins — a desert's
+  // oasis is its own stated lake, not half the map under water.
+  // Only an ocean ask gets a sea; lakes + rivers carry their own
+  // surfaces
+  else if (!spec.water.ocean && spec.water.seaLevel === 0) spec.water.seaLevel = -300;
   if (underwater) spec.water.seaLevel = 60;                  // a submerged world — Be mode swims
   if (/\brivers?\b/.test(t)) spec.water.rivers = 3;
   if (/\blakes?\b/.test(t)) spec.water.lakes = Math.max(spec.water.lakes, 1);
@@ -309,13 +318,16 @@ export function worldSpecFromText(text: string, opts: { hasSubject: boolean }): 
   // settlements — stated words → count/size; style keeps the word
   const style =
     /\bcoastal|harbor|port|fishing\b/.test(t) ? 'coastal'
-    : /\badobe|desert|mesa|pueblo\b/.test(t) ? 'adobe'
+    : /\badobe|desert|mesa|pueblo|oasis\b/.test(t) ? 'adobe'
+    : /\balpine|mountain|ski|chalet|snow(?:y)?|winter\b/.test(t) ? 'alpine'
     : /\btreehouse|canopy|forest\b/.test(t) ? 'treehouse'
     : underwater ? 'undersea'
     : 'village';
   if (/\b(?:metropolis|megacit(?:y|ies))\b/.test(t)) spec.settlements.push({ count: 40, size: 'city', style: 'urban' });
   else if (/\bcit(?:y|ies)\b/.test(t)) spec.settlements.push({ count: 24, size: 'city', style: 'urban' });
-  if (/\btowns?\b/.test(t)) spec.settlements.push({ count: 12, size: 'town', style: 'town' });
+  // a town keeps its stated character — a coastal town isn't a
+  // generic one; only an unstated ask gets the plain 'town' look
+  if (/\btowns?\b/.test(t)) spec.settlements.push({ count: 12, size: 'town', style: style === 'village' ? 'town' : style });
   if (/\bvillages?\b/.test(t)) spec.settlements.push({ count: 8, size: 'village', style });
   if (/\bhamlets?\b/.test(t)) spec.settlements.push({ count: 4, size: 'hamlet', style });
   if (!underwater && /\b(?:colony|outpost|settlement|base)\b/.test(t)) spec.settlements.push({ count: 1, size: 'hamlet', style });

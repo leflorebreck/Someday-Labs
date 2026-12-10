@@ -1,0 +1,86 @@
+[
+  {
+    "name": "24-mountain-village-night",
+    "fps": 60,
+    "inflight": 0,
+    "cached": 101,
+    "generated": 101,
+    "totalMs": 1260,
+    "lastMs": 6,
+    "tiles": 58,
+    "drawMs": 0.6,
+    "quality": 2
+  },
+  {
+    "name": "25-desert-oasis-town",
+    "fps": 60,
+    "inflight": 0,
+    "cached": 102,
+    "generated": 102,
+    "totalMs": 1084,
+    "lastMs": 7,
+    "tiles": 59,
+    "drawMs": 0.5,
+    "quality": 2
+  },
+  {
+    "name": "26-floating-archipelago",
+    "fps": 54,
+    "inflight": 0,
+    "cached": 90,
+    "generated": 90,
+    "totalMs": 869,
+    "lastMs": 5,
+    "tiles": 55,
+    "drawMs": 0.6,
+    "quality": 2
+  },
+  {
+    "name": "27-coastal-town-cliffs",
+    "fps": 60,
+    "inflight": 0,
+    "cached": 101,
+    "generated": 101,
+    "totalMs": 1110,
+    "lastMs": 6,
+    "tiles": 57,
+    "drawMs": 0.5,
+    "quality": 2
+  },
+  {
+    "name": "28-forest-tea-house",
+    "fps": 60,
+    "inflight": 0,
+    "cached": 99,
+    "generated": 99,
+    "totalMs": 850,
+    "lastMs": 5,
+    "tiles": 59,
+    "drawMs": 0.7,
+    "quality": 2
+  },
+  {
+    "name": "29-future-city-roof-gardens",
+    "fps": 51,
+    "inflight": 0,
+    "cached": 111,
+    "generated": 111,
+    "totalMs": 1073,
+    "lastMs": 13,
+    "tiles": 59,
+    "drawMs": 0.9,
+    "quality": 2
+  },
+  {
+    "name": "30-box-canyon-ridge-hotel",
+    "fps": 58,
+    "inflight": 0,
+    "cached": 99,
+    "generated": 99,
+    "totalMs": 1020,
+    "lastMs": 7,
+    "tiles": 61,
+    "drawMs": 0.7,
+    "quality": 2
+  }
+]

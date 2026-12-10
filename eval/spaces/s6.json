@@ -1,0 +1,493 @@
+{
+  "generated": "2026-12-10T20:47:18.832Z",
+  "checks": [
+    {
+      "label": "#24 \"A mountain village at night in the snow.…\" → world (mountains, temperate, 11 buildings)",
+      "pass": true
+    },
+    {
+      "label": "#25 \"A desert oasis town.…\" → world (mixed, desert, 21 buildings)",
+      "pass": true
+    },
+    {
+      "label": "#26 \"A floating archipelago at sunrise.…\" → world (floating-islands, temperate, 0 buildings)",
+      "pass": true
+    },
+    {
+      "label": "#27 \"A coastal town on cliffs.…\" → world (hills, temperate, 21 buildings, 90% water)",
+      "pass": true
+    },
+    {
+      "label": "#28 \"A forest with a hidden tea house.…\" → world (mixed, temperate, 1 buildings)",
+      "pass": true
+    },
+    {
+      "label": "#29 \"A future city with gardens on every roof.…\" → world (mixed, temperate, 41 buildings)",
+      "pass": true
+    },
+    {
+      "label": "#30 \"Telluride's box canyon with a new hotel on t…\" → world (canyon, temperate, 1 buildings)",
+      "pass": true
+    },
+    {
+      "label": "#28 forest: trees grow (202 on 4 tiles)",
+      "pass": true
+    },
+    {
+      "label": "#28 forest: ground cover (579 spots)",
+      "pass": true
+    },
+    {
+      "label": "#24 mountains: some vegetation (123)",
+      "pass": true
+    },
+    {
+      "label": "#25 desert: no trees (0), scrub stays (216)",
+      "pass": true
+    },
+    {
+      "label": "#26 archipelago: vegetation on the islands (133)",
+      "pass": true
+    },
+    {
+      "label": "#27 coastal town: the sea is real (90% water)",
+      "pass": true
+    },
+    {
+      "label": "#25 oasis: the spec lake exists",
+      "pass": true
+    },
+    {
+      "label": "#25 oasis: the lake tile holds water (17 cells)",
+      "pass": true
+    },
+    {
+      "label": "#25 oasis: the spring is beside the town",
+      "pass": true
+    },
+    {
+      "label": "#24 rivers: carved channels carry water (2075 cells)",
+      "pass": true
+    },
+    {
+      "label": "#26 floating: no mid-air ocean",
+      "pass": true
+    },
+    {
+      "label": "#24 night: 23:xx is dark",
+      "pass": true
+    },
+    {
+      "label": "#24 snow: weather state is 'snow'",
+      "pass": true
+    },
+    {
+      "label": "#26 sunrise: 5:xx is dawn",
+      "pass": true
+    },
+    {
+      "label": "#24 village ≥ 8 stated (got 11)",
+      "pass": true
+    },
+    {
+      "label": "#25 town ≥ 12 stated (got 21)",
+      "pass": true
+    },
+    {
+      "label": "#27 town ≥ 12 stated (got 21)",
+      "pass": true
+    },
+    {
+      "label": "#29 city ≥ 24 stated (got 41)",
+      "pass": true
+    },
+    {
+      "label": "#28 tea house is a single structure",
+      "pass": true
+    },
+    {
+      "label": "#30 the ridge hotel is a single structure",
+      "pass": true
+    },
+    {
+      "label": "#25 oasis town is adobe (adobe)",
+      "pass": true
+    },
+    {
+      "label": "#27 is a coastal town (coastal)",
+      "pass": true
+    },
+    {
+      "label": "#24 mountain village is alpine (alpine)",
+      "pass": true
+    },
+    {
+      "label": "landmarks land: lighthouse, natural-arch, volcano, waterfall",
+      "pass": true
+    },
+    {
+      "label": "the volcano carries real relief",
+      "pass": true
+    },
+    {
+      "label": "the cone rises (479→846m)",
+      "pass": true
+    },
+    {
+      "label": "the waterfall measured a real drop (60m)",
+      "pass": true
+    },
+    {
+      "label": "#24 entry: dry walkable ground (280m)",
+      "pass": true
+    },
+    {
+      "label": "#25 entry: dry walkable ground (35m)",
+      "pass": true
+    },
+    {
+      "label": "#26 entry: dry walkable ground (270m)",
+      "pass": true
+    },
+    {
+      "label": "#27 entry: dry walkable ground (46m)",
+      "pass": true
+    },
+    {
+      "label": "#28 entry: dry walkable ground (46m)",
+      "pass": true
+    },
+    {
+      "label": "#29 entry: dry walkable ground (66m)",
+      "pass": true
+    },
+    {
+      "label": "#30 entry: dry walkable ground (125m)",
+      "pass": true
+    },
+    {
+      "label": "#24 byte-identical world + tile",
+      "pass": true
+    },
+    {
+      "label": "#25 byte-identical world + tile",
+      "pass": true
+    },
+    {
+      "label": "#26 byte-identical world + tile",
+      "pass": true
+    },
+    {
+      "label": "#27 byte-identical world + tile",
+      "pass": true
+    },
+    {
+      "label": "#28 byte-identical world + tile",
+      "pass": true
+    },
+    {
+      "label": "#29 byte-identical world + tile",
+      "pass": true
+    },
+    {
+      "label": "#30 byte-identical world + tile",
+      "pass": true
+    },
+    {
+      "label": "near camera wants fine tiles",
+      "pass": true
+    },
+    {
+      "label": "a wanted tile generates on the main thread",
+      "pass": true
+    },
+    {
+      "label": "far camera unloads 30/57 old tiles",
+      "pass": true
+    },
+    {
+      "label": "far camera still wants its own fine tiles",
+      "pass": true
+    }
+  ],
+  "failures": 0,
+  "worlds": [
+    {
+      "id": 24,
+      "terrain": "mountains",
+      "biomes": [
+        "temperate"
+      ],
+      "waterFrac": 0,
+      "riverCells": 2075,
+      "buildings": 11,
+      "vegTrees": 23,
+      "vegCover": 100,
+      "spec": {
+        "version": 1,
+        "scale": "local",
+        "setting": "mountain village at night in the snow",
+        "terrain": "mountains",
+        "biomes": [
+          "temperate"
+        ],
+        "climate": {
+          "latitude": 45,
+          "season": "summer"
+        },
+        "water": {
+          "ocean": false,
+          "rivers": 1,
+          "lakes": 0,
+          "seaLevel": -300
+        },
+        "landmarks": [],
+        "settlements": [
+          {
+            "count": 8,
+            "size": "village",
+            "style": "alpine"
+          }
+        ],
+        "laws": "earth",
+        "time": "2025-06-21T23:30:00",
+        "weather": "snow"
+      }
+    },
+    {
+      "id": 25,
+      "terrain": "mixed",
+      "biomes": [
+        "desert"
+      ],
+      "waterFrac": 0,
+      "riverCells": 1238,
+      "buildings": 21,
+      "vegTrees": 0,
+      "vegCover": 216,
+      "spec": {
+        "version": 1,
+        "scale": "local",
+        "setting": "desert oasis town",
+        "terrain": "mixed",
+        "biomes": [
+          "desert"
+        ],
+        "climate": {
+          "latitude": 28,
+          "season": "summer"
+        },
+        "water": {
+          "ocean": false,
+          "rivers": 1,
+          "lakes": 1,
+          "seaLevel": -300
+        },
+        "landmarks": [],
+        "settlements": [
+          {
+            "count": 12,
+            "size": "town",
+            "style": "adobe"
+          }
+        ],
+        "laws": "earth"
+      }
+    },
+    {
+      "id": 26,
+      "terrain": "floating-islands",
+      "biomes": [
+        "temperate"
+      ],
+      "waterFrac": 0,
+      "riverCells": 780,
+      "buildings": 0,
+      "vegTrees": 133,
+      "vegCover": 462,
+      "spec": {
+        "version": 1,
+        "scale": "local",
+        "setting": "floating archipelago at sunrise",
+        "terrain": "floating-islands",
+        "biomes": [
+          "temperate"
+        ],
+        "climate": {
+          "latitude": 45,
+          "season": "summer"
+        },
+        "water": {
+          "ocean": false,
+          "rivers": 1,
+          "lakes": 0,
+          "seaLevel": -500
+        },
+        "landmarks": [],
+        "settlements": [],
+        "laws": "earth",
+        "time": "2025-06-21T05:45:00"
+      }
+    },
+    {
+      "id": 27,
+      "terrain": "hills",
+      "biomes": [
+        "temperate"
+      ],
+      "waterFrac": 0.904,
+      "riverCells": 187,
+      "buildings": 21,
+      "vegTrees": 14,
+      "vegCover": 48,
+      "spec": {
+        "version": 1,
+        "scale": "local",
+        "setting": "coastal town on cliffs",
+        "terrain": "hills",
+        "biomes": [
+          "temperate"
+        ],
+        "climate": {
+          "latitude": 45,
+          "season": "summer"
+        },
+        "water": {
+          "ocean": true,
+          "rivers": 1,
+          "lakes": 0,
+          "seaLevel": 0
+        },
+        "landmarks": [],
+        "settlements": [
+          {
+            "count": 12,
+            "size": "town",
+            "style": "coastal"
+          }
+        ],
+        "laws": "earth"
+      }
+    },
+    {
+      "id": 28,
+      "terrain": "mixed",
+      "biomes": [
+        "temperate"
+      ],
+      "waterFrac": 0,
+      "riverCells": 1301,
+      "buildings": 1,
+      "vegTrees": 202,
+      "vegCover": 579,
+      "spec": {
+        "version": 1,
+        "scale": "local",
+        "setting": "forest with a hidden tea house",
+        "terrain": "mixed",
+        "biomes": [
+          "temperate"
+        ],
+        "climate": {
+          "latitude": 45,
+          "season": "summer"
+        },
+        "water": {
+          "ocean": false,
+          "rivers": 1,
+          "lakes": 0,
+          "seaLevel": -300
+        },
+        "landmarks": [],
+        "settlements": [
+          {
+            "count": 1,
+            "size": "hamlet",
+            "style": "tea house"
+          }
+        ],
+        "laws": "earth"
+      }
+    },
+    {
+      "id": 29,
+      "terrain": "mixed",
+      "biomes": [
+        "temperate"
+      ],
+      "waterFrac": 0,
+      "riverCells": 1174,
+      "buildings": 41,
+      "vegTrees": 180,
+      "vegCover": 604,
+      "spec": {
+        "version": 1,
+        "scale": "local",
+        "setting": "future city with gardens on every roof",
+        "terrain": "mixed",
+        "biomes": [
+          "temperate"
+        ],
+        "climate": {
+          "latitude": 45,
+          "season": "summer"
+        },
+        "water": {
+          "ocean": false,
+          "rivers": 1,
+          "lakes": 0,
+          "seaLevel": -300
+        },
+        "landmarks": [],
+        "settlements": [
+          {
+            "count": 24,
+            "size": "city",
+            "style": "urban"
+          }
+        ],
+        "laws": "earth"
+      }
+    },
+    {
+      "id": 30,
+      "terrain": "canyon",
+      "biomes": [
+        "temperate"
+      ],
+      "waterFrac": 0,
+      "riverCells": 900,
+      "buildings": 1,
+      "vegTrees": 173,
+      "vegCover": 530,
+      "spec": {
+        "version": 1,
+        "scale": "local",
+        "setting": "telluride's box canyon with a new hotel on the ridge",
+        "terrain": "canyon",
+        "biomes": [
+          "temperate"
+        ],
+        "climate": {
+          "latitude": 45,
+          "season": "summer"
+        },
+        "water": {
+          "ocean": false,
+          "rivers": 1,
+          "lakes": 0,
+          "seaLevel": -300
+        },
+        "landmarks": [],
+        "settlements": [
+          {
+            "count": 1,
+            "size": "hamlet",
+            "style": "hotel"
+          }
+        ],
+        "laws": "earth"
+      }
+    }
+  ]
+}

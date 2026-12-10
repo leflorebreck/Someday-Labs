@@ -11,6 +11,7 @@ import { heightAt } from './terrain';
 import { thermalErode, hydraulicLite, type Grid } from './erode';
 import { temperatureAt, moistureAt, biomeAt, specBiomes, BIOME_CODES } from './climate';
 import { TILE_VERTS, tileStep, tileOrigin, type TileKey } from './tiles';
+import { lakesFor, type LakeSpec } from './water';
 
 const MARGIN = 4; // samples of border context for erosion/hydrology
 
@@ -66,6 +67,7 @@ export function generateTile(req: TileRequest): TileResult {
   const water = new Float32Array(V * V);
   const biomes = specBiomes(spec);
   const seaLevel = laws.seaLevel;
+  const lakes = lakesFor(spec, seed, deltas.regions ?? []);
 
   for (let j = 0; j < V; j++) {
     for (let i = 0; i < V; i++) {
@@ -77,7 +79,7 @@ export function generateTile(req: TileRequest): TileResult {
       const up = (grid.data[gi] - grid.data[gi - N]) / step;
       temp[o] = temperatureAt(spec, laws, h, Math.max(0, up));
       moisture[o] = moistureAt(spec, f, Math.max(0, -up) * 0.06);
-      water[o] = waterLevel(spec, deltas, ox + i * step, oz + j * step, seaLevel);
+      water[o] = waterLevel(spec, deltas, ox + i * step, oz + j * step, seaLevel, lakes);
       if (h <= water[o]) biome[o] = BIOME_CODES.WATER;
       else if (temp[o] < -4) biome[o] = BIOME_CODES.SNOW;
       else if (h < water[o] + 1.6) biome[o] = BIOME_CODES.BEACH;
@@ -89,13 +91,19 @@ export function generateTile(req: TileRequest): TileResult {
     ms: { sample: t1 - t0, erode: t2 - t1, classify: Date.now() - t2 } };
 }
 
-/** standing water surface — sea level plus lake edits (a lake sets
-    its own level; drain removes water in its radius). */
-function waterLevel(spec: WorldSpec, deltas: Pick<WorldDeltas, 'water'>, x: number, z: number, seaLevel: number): number {
+/** standing water surface — sea level plus placed lakes and lake
+    edits (a lake sets its own level; drain removes water in its
+    radius). Spec lakes are placed discs at their own levels, so a
+    spring above sea level reads as a pond, not a hole to the ocean. */
+function waterLevel(spec: WorldSpec, deltas: Pick<WorldDeltas, 'water'>, x: number, z: number, seaLevel: number, lakes: LakeSpec[] = []): number {
   // the spec declares sea level; the reducer mirrors it into laws at
   // generate time, so prefer the spec value and fall back to laws
   const sl = Number.isFinite(spec.water.seaLevel) ? spec.water.seaLevel : seaLevel;
   let level = spec.water.ocean || spec.water.lakes > 0 ? sl : -Infinity;
+  for (const l of lakes) {
+    const d = Math.hypot(x - l.x, z - l.z);
+    if (d < l.radius) level = Math.max(level, l.level);
+  }
   for (const e of deltas.water) {
     const d = Math.hypot(x - e.center[0], z - e.center[1]);
     if (d > e.radius) continue;

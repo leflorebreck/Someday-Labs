@@ -145,6 +145,7 @@ function extractObjects(part: string, intents: Intent[], skip?: RegExp) {
   const descriptors = part.match(/\b(long|short|tall|small|large|big|round|square|wooden|marble|brass|leather|velvet|stone|glass|open|hidden|antique|modern|minimal|white|black|red|blue|green|silver|gold|golden|pink|purple|orange|yellow|brown|grey|gray|cream|ivory|navy|teal|maroon|beige|charcoal|amber|copper|bronze|crimson|scarlet|violet)\b/g) ?? [];
   for (const o of new Set(objs)) {
     const name = o.replace(/s$/, (s) => (o === 'blinds' || o === 'stairs' || o === 'glass' || o === 'lens' ? s : ''));
+    if (name === 'box' && /\bbox\s+canyon\b/.test(part)) continue;  // a box canyon is terrain, not a container
     if (skip?.test(name)) continue;
     intents.push({
       type: 'add-object',

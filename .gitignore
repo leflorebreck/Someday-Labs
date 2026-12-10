@@ -28,3 +28,6 @@ dist-ssr
 *.sln
 *.sw?
 dist-embed
+
+# one-off browser/node probes (not product code)
+scripts/tmp/

@@ -20,6 +20,10 @@ export interface JourneyPost {
   setVignette(v: number): void;
   /** Act-1 shallow DoF; focus distance in meters */
   setDof(on: boolean, focus?: number, aperture?: number): void;
+  /** DoF cost knob — the depth pre-pass renders at k× resolution
+      (0.5 halves the extra scene render's fill without softening
+      the bokeh gather, which stays at full res) */
+  setDofScale(k: number): void;
   dispose(): void;
 }
 
@@ -129,13 +133,30 @@ export async function createJourneyPost(T: THREE,
   });
   composer.addPass(new ShaderPass(finalMat));
 
+  let dofScale = 1;
+  // composer feeds passes physical pixels (CSS size × pixelRatio) —
+  // dofScale applies on top, and since renderer pixelRatio already
+  // carries the journey's dynamic resScale, the depth pre-pass sags
+  // and recovers with it for free (I3 §7 Act-1 headroom)
+  const dofSize = (w: number, h: number) => bokeh.setSize?.(w * dofScale, h * dofScale);
   return {
     render(dt) { finalMat.uniforms.uTime.value = performance.now() / 1000; composer.render(dt); },
-    resize(nw, nh) { composer.setSize(nw, nh); bokeh.setSize?.(nw, nh); finalMat.uniforms.uRes.value.set(nw, nh); },
+    resize(nw, nh) {
+      composer.setSize(nw, nh);
+      const pr = renderer.getPixelRatio();
+      dofSize(nw * pr, nh * pr);
+      finalMat.uniforms.uRes.value.set(nw, nh);
+    },
     setBloom(on) { bloom.enabled = on; },
     setScene(s) { renderPass.scene = s; bokeh.scene = s; },
     setFade(v) { finalMat.uniforms.uFade.value = v; },
     setVignette(v) { finalMat.uniforms.uVig.value = v; },
+    setDofScale(k) {
+      dofScale = Math.min(1, Math.max(0.25, k));
+      const el = renderer.domElement;
+      const pr = renderer.getPixelRatio();
+      dofSize((el.clientWidth || 1280) * pr, (el.clientHeight || 720) * pr);
+    },
     setDof(on, focus, aperture) {
       bokeh.enabled = on;
       if (focus !== undefined) (bokeh as unknown as { uniforms?: { focus?: { value: number } } }).uniforms!.focus!.value = focus;

@@ -33,8 +33,16 @@ export const CLAIMS: Claim[] = [
   { line: 'Or step inside it.', flag: 'stepInside' },
 ];
 
-/** claims whose capability flag is live — the only lines that may render */
-export const liveClaims = () => CLAIMS.filter((c) => CAPABILITIES[c.flag]);
+/** claims whose capability flag is live — the only lines that may render.
+    `overrides` exists for the truth-table CI test (§2A rule 3): flipping a
+    flag there must flip the line, so the test exercises the same predicate
+    the render path uses. */
+export const liveClaims = (overrides: Partial<Record<CapabilityFlag, boolean>> = {}) =>
+  CLAIMS.filter((c) => ({ ...CAPABILITIES, ...overrides })[c.flag]);
+
+/** is the Act-5a proof beat on under these flags (same predicate as the schedule) */
+export const proofBeatOn = (overrides: Partial<Record<CapabilityFlag, boolean>> = {}) =>
+  ({ ...CAPABILITIES, ...overrides }).proofBeat;
 
 // ── act copy (§2 verbatim) ────────────────────────────────────
 export const COPY = {
@@ -55,6 +63,7 @@ export const COPY = {
   skip: 'Skip',
   enter: 'Enter',
   sound: 'Sound',
+  replay: 'Replay',   // §5 returning visitors — open on 5b, offer the full run
 } as const;
 
 // §2 Act 4 hero captions — the quoted sentence a person would say.
@@ -111,3 +120,37 @@ export function copyAt(u: number, captions: CopyWindow[]): string | null {
   for (const w of captions) if (u >= w.a && u < w.b) return w.text;
   return null;
 }
+
+// ── shared schedule helpers — the GL journey and the DOM-only
+//    stills fallback both read copy through these so the reduced
+//    path shows the same words (§8) ────────────────────────────
+
+/** hero caption focus windows — each caption holds while its hero
+    is the look-target (§2: caption appears on focus) */
+export const HERO_FOCUS: { id: keyof typeof HERO_CAPTIONS; a: number; b: number }[] = [
+  { id: 'house', a: 0.520, b: 0.615 },
+  { id: 'hotel', a: 0.645, b: 0.700 },
+  { id: 'cafe', a: 0.715, b: 0.762 },
+  { id: 'moto', a: 0.775, b: 0.812 },
+  { id: 'machine', a: 0.818, b: 0.870 },
+];
+
+/** the full sorted window list for a given flag state */
+export function copyWindows(proofOn = proofBeatOn()): CopyWindow[] {
+  return [
+    ...COPY_SCHEDULE.filter((w) => w.id !== 'proof' || proofOn),
+    ...HERO_FOCUS.map((f) => ({ id: `hero-${f.id}`, a: f.a, b: f.b, text: HERO_CAPTIONS[f.id], place: 'lower' as const })),
+  ].sort((x, y) => x.a - y.a);
+}
+
+export const copyWindowFor = (u: number, windows: CopyWindow[]): CopyWindow | null =>
+  windows.find((w) => u >= w.a && u < w.b) ?? null;
+
+export type ActId = 'room' | 'visor' | 'arrive' | 'world' | 'proof' | 'yours';
+export const actIdFor = (u: number, proofOn = proofBeatOn()): ActId =>
+  u < 0.15 ? 'room' : u < 0.30 ? 'visor' : u < 0.45 ? 'arrive' : u < 0.87 ? 'world'
+    : proofOn && u < 0.93 ? 'proof' : 'yours';
+
+// §8 reduced-motion / no-GL stills: five frames from the same
+// scenes at fixed timeline stops, each inside its act's copy window
+export const STILL_STOPS = [0.05, 0.17, 0.38, 0.66, 0.96] as const;

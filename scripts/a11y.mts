@@ -31,6 +31,12 @@ await page.goto('http://localhost:5199/');
 await page.waitForTimeout(1600);
 await audit('home');
 
+// the entry journey — Act 5b carries every interactive control
+await page.goto('http://localhost:5199/intro?seek=0.96&freeze=1');
+await page.waitForFunction('!!window.__INTRO2', null, { timeout: 40000 });
+await page.waitForTimeout(4000);
+await audit('intro journey act5');
+
 await page.goto('http://localhost:5199/play?idea=' + encodeURIComponent('a marble run'));
 await page.waitForSelector('.outline-row', { timeout: 20000 });
 await page.waitForTimeout(2200);

@@ -23,10 +23,19 @@
   background: var(--night);
 }
 .journey-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
-.journey-still {
-  position: absolute; inset: 0;
-  background: linear-gradient(180deg, #10141f 0%, #1b2333 55%, #0B0B0D 100%);
+/* still-frames path (§8) — token-only gradients keyed to the act;
+   the GL stills crossfade through .journey-stillshot, the no-GL
+   fallback carries these five */
+.journey-stillshot {
+  position: absolute; inset: 0; width: 100%; height: 100%;
+  z-index: 2; pointer-events: none;
 }
+.journey-still { position: absolute; inset: 0; }
+.journey-still.s0 { background: linear-gradient(180deg, var(--night) 0%, color-mix(in srgb, var(--night) 78%, var(--titanium) 22%) 68%, color-mix(in srgb, var(--night) 62%, var(--graphite) 38%) 100%); }
+.journey-still.s1 { background: linear-gradient(180deg, var(--night) 0%, var(--night) 70%, color-mix(in srgb, var(--night) 88%, var(--graphite) 12%) 100%); }
+.journey-still.s2 { background: linear-gradient(180deg, color-mix(in srgb, var(--night) 82%, var(--titanium) 18%) 0%, color-mix(in srgb, var(--night) 55%, var(--titanium) 45%) 72%, var(--graphite) 100%); }
+.journey-still.s3 { background: linear-gradient(180deg, color-mix(in srgb, var(--night) 70%, var(--titanium) 30%) 0%, color-mix(in srgb, var(--titanium) 62%, var(--first-light) 38%) 74%, var(--graphite) 100%); }
+.journey-still.s4 { background: linear-gradient(180deg, var(--night) 0%, color-mix(in srgb, var(--night) 80%, var(--titanium) 20%) 78%, var(--graphite) 100%); }
 
 /* ── the eyelids (Act 3 reveal) ── */
 .journey-lid {
@@ -190,6 +199,8 @@
   text-decoration-color: rgba(138, 141, 147, .4);
 }
 .journey-explore:hover { color: var(--silver); }
+.journey-secondary { display: flex; gap: 18px; align-items: center; }
+.journey-replay { /* same quiet secondary style as Explore first */ }
 
 /* the moment of commitment — the field collapses into a thin
    line of First Light, then the product takes over (§6.1) */

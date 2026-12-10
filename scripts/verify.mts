@@ -19,6 +19,7 @@ const steps: [string, string[]][] = [
   ['copylint', ['tsx', 'scripts/copylint.mts']],
   ['contrast', ['tsx', 'scripts/contrast.mts']],
   ['firstlight', ['tsx', 'scripts/firstlight.mts']],
+  ['intro-truth', ['tsx', 'scripts/intro-truth.mts']],
 ];
 
 let failed = 0;

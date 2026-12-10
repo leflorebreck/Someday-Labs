@@ -34,6 +34,7 @@ function Routes() {
     case 'accuracy':
       return <Suspense fallback={null}><AccuracyPage /></Suspense>;
     case 'design': case 'perf': return null; // owned by boot.tsx
+    case 'journey': case 'intro-legacy': return null; // owned by boot.tsx
     case 'legacy':
       return (
         <div className="legacy-mount">

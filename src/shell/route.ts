@@ -15,7 +15,8 @@ export type Route =
   | { name: 'perf' }
   | { name: 'legacy' }
   | { name: 'lookdev' }
-  | { name: 'journey' };
+  | { name: 'journey' }
+  | { name: 'intro-legacy' };
 
 // /accuracy is a dev/QA route — unreachable in production builds unless
 // flagged on for a QA build (VITE_IMAGINE_ACCURACY=1 or the global).
@@ -34,9 +35,13 @@ export function matchRoute(path: string): Route {
   // /lookdev is the I1 dev harness — a single authored frame of the
   // Act 3/4 boundary, unlinked from the shipping intro path.
   if (path === '/lookdev') return { name: 'lookdev' };
-  // /intro — the I2 five-act journey. Unlinked until I3; the old
-  // intro still owns '/'. (docs/product/entry.md §11)
+  // /intro — the five-act journey as an explicit route (probes and
+  // direct links). '/' owns it for fresh visitors via the intro gate
+  // in boot.tsx; everyone else gets the classic entry (docs/product/entry.md §11).
   if (path === '/intro') return { name: 'journey' };
+  // /intro-legacy — the pre-I2 intro, parked. Unlinked from the
+  // shipping path; kept for reference captures only.
+  if (path === '/intro-legacy') return { name: 'intro-legacy' };
   if (path === '/accuracy') return ACCURACY_ROUTE ? { name: 'accuracy' } : { name: 'home' };
   const play = path.match(/^\/play(?:\/([^/?#]+))?\/?$/);
   if (play) return { name: 'play', projectId: play[1] };

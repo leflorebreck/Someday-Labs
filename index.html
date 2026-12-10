@@ -2,9 +2,21 @@
 <html lang="en">
   <head>
     <meta charset="UTF-8" />
-    <link rel="icon" type="image/svg+xml" href="" />
+    <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>Someday — make it real</title>
+    <!-- §2A: title + share card match the promise verbatim. The
+         "Introducing" lead carries the 90-day launch flag —
+         src/shell/intro2/meta.ts drops it after LAUNCH_ISO + 90 d. -->
+    <title>Introducing Someday — Describe anything. See it in 3D.</title>
+    <meta name="description" content="Describe anything and Someday builds it in 3D. Change it by saying so." />
+    <meta property="og:type" content="website" />
+    <meta property="og:title" content="Introducing Someday." />
+    <meta property="og:description" content="Describe anything. See it in 3D." />
+    <meta property="og:image" content="/assets/intro/og-card.png" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Introducing Someday." />
+    <meta name="twitter:description" content="Describe anything. See it in 3D." />
+    <meta name="theme-color" content="#0B0B0D" />
   </head>
   <body>
     <div id="root"></div>

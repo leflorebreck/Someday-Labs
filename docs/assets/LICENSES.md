@@ -21,3 +21,18 @@ add one row per file:
 | Asset | Source | License | Author | Files |
 |---|---|---|---|---|
 | — none yet — | | | | |
+
+## Entry journey audio (I3)
+
+The three sound cues (§5 Sound: ambient pad, boot tone, arrival wind)
+are **original synthesized audio** — generated in-repo by
+`scripts/intro-audio-gen.mts` (oscillator + filtered-noise synthesis;
+no samples, no downloaded content). Fetched and decoded lazily, only
+when the Sound toggle turns on.
+
+| Asset | Source | License | Author | Files |
+|---|---|---|---|---|
+| Ambient pad | synthesized in-repo (`scripts/intro-audio-gen.mts`) | Original work — © Someday Labs | Devin (Cognition) | `public/assets/intro/pad.wav` |
+| Arrival wind | synthesized in-repo (`scripts/intro-audio-gen.mts`) | Original work — © Someday Labs | Devin (Cognition) | `public/assets/intro/wind.wav` |
+| Boot tone | synthesized in-repo (`scripts/intro-audio-gen.mts`) | Original work — © Someday Labs | Devin (Cognition) | `public/assets/intro/boot.wav` |
+| Share card (Act-3 sunrise frame) | captured from the journey renderer (`?seek=0.37`) | Original work — © Someday Labs | Devin (Cognition) | `public/assets/intro/og-card.png` |

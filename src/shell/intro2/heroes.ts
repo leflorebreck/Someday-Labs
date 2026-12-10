@@ -17,8 +17,27 @@ export interface Hero {
   /** world-space point the look-target spline biases toward */
   focus: InstanceType<THREE['Vector3']>;
   update(t: number, dt: number): void;
+  /** fade the hero's motion-layer objects out of frame (the yours
+      act doesn't carry them — I3 §6 fix). 0 live … 1 gone */
+  setMotionFade?(k: number): void;
   dispose(): void;
 }
+
+// material-fade helper — transparent flips need needsUpdate; armed
+// once, unarmed back to opaque when the fade returns to zero
+const fadeSet = <M extends { transparent: boolean; opacity: number; needsUpdate: boolean }>(mats: M[]) => {
+  let armed = false;
+  return (k: number) => {
+    if (k <= 0.001) {
+      if (armed) for (const m of mats) { m.transparent = false; m.opacity = 1; m.needsUpdate = true; }
+      armed = false;
+      return;
+    }
+    if (!armed) for (const m of mats) { m.transparent = true; m.needsUpdate = true; }
+    armed = true;
+    for (const m of mats) m.opacity = 1 - k;
+  };
+};
 
 // deterministic value noise (same family as clouds.ts)
 const vnoise = (() => {
@@ -266,6 +285,9 @@ export function createCafe(T: THREE, aerial: AerialHandle, pos: [number, number,
   return {
     id: 'cafe', group: g,
     focus: new T.Vector3(px, py + 5, pz),
+    // the motion layer is the whole lift line — pylons, cable, chairs
+    // (steel is lift-only; the hut and deck ride timber)
+    setMotionFade: fadeSet([steel, chairMat]),
     update(t) {
       for (const ch of chairs) {
         const u = (ch.userData.u + t * 0.012) % 1;
@@ -366,12 +388,12 @@ export function createMoto(T: THREE, aerial: AerialHandle, pos: [number, number,
   bike.add(bar);
   // the headlight — the moving light the caption promises; emissive
   // hot enough to cross the bloom threshold
-  const lamp = new T.Mesh(track(new T.SphereGeometry(0.16, 10, 8)),
-    track(new T.MeshStandardMaterial({ color: 0x111111, emissive: 0xfff2d8, emissiveIntensity: 60 })));
+  const lampMat = track(new T.MeshStandardMaterial({ color: 0x111111, emissive: 0xfff2d8, emissiveIntensity: 60 }));
+  const lamp = new T.Mesh(track(new T.SphereGeometry(0.16, 10, 8)), lampMat);
   lamp.position.set(0.95, 0.95, 0);
   bike.add(lamp);
-  const tailL = new T.Mesh(track(new T.SphereGeometry(0.07, 8, 6)),
-    track(new T.MeshStandardMaterial({ color: 0x220000, emissive: 0xff3020, emissiveIntensity: 30 })));
+  const tailLMat = track(new T.MeshStandardMaterial({ color: 0x220000, emissive: 0xff3020, emissiveIntensity: 30 }));
+  const tailL = new T.Mesh(track(new T.SphereGeometry(0.07, 8, 6)), tailLMat);
   tailL.position.set(-1.12, 0.95, 0);
   bike.add(tailL);
   const rider = new T.Mesh(track(new T.CapsuleGeometry(0.26, 0.6, 4, 8)), dark);
@@ -384,6 +406,8 @@ export function createMoto(T: THREE, aerial: AerialHandle, pos: [number, number,
   return {
     id: 'moto', group: g,
     focus,
+    // the motion layer is the bike + its lights (all bike-only mats)
+    setMotionFade: fadeSet([dark, tire, lampMat, tailLMat]),
     update(t) {
       const u = (0.12 + t * 0.011) % 0.86;
       const p = roadCurve.getPointAt(u);

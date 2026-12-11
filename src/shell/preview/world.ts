@@ -381,7 +381,8 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
   anchors.push({ id: 'featured', p: new T.Vector3(2.0, 1.75, 6.0), dist: 6.5 });
 
   // ── the crowd — the luminous figures, kept from the first cut ──
-  const N = 84;
+  const packed = /packed/.test(location.search);
+  const N = packed ? 420 : 84;
   const figureGeo = geo(new T.CapsuleGeometry(0.14, 0.8, 4, 10));
   const figureMat = mat(new T.MeshStandardMaterial({
     color: '#f4efe2', emissive: '#e5d2a6', emissiveIntensity: 0.42, roughness: 0.55,
@@ -393,7 +394,7 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
   {
     const tone = new T.Color();
     for (let i = 0; i < N; i++) {
-      const r = 6.3 + rnd() * 4.2;
+      const r = packed ? 5.1 + rnd() * 9.8 : 6.3 + rnd() * 4.2;
       let th = rnd() * Math.PI * 2;
       while (Math.sin(th) * r > 4.0) th = rnd() * Math.PI * 2;
       tone.set('#f4efe2').lerp(new T.Color('#e6c98f'), rnd() * 0.7);

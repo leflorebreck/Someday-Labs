@@ -644,3 +644,129 @@
 .biz-run.stale { opacity: .62; border-style: dashed; }
 .biz-note { margin: var(--s-3) 0 0; font-size: var(--t-11); line-height: 1.5; color: var(--fg-2); }
 @media (max-width: 760px) { .biz-panel { left: 0; right: 0; bottom: 140px; width: auto; border-left: none; border-right: none; } }
+
+/* ── the unveiling — save's other half ──────────────────────────
+   pointer-events: none — the film never jails the room, the card
+   claims the click. First Light stays on .btn.commitment alone. */
+.unveil {
+  position: fixed; inset: 0; z-index: 50;
+  pointer-events: none;
+}
+.unveil-bar {
+  position: absolute; left: 0; right: 0; height: 11vh;
+  background: var(--bg-0);
+  transition: transform .9s var(--ease);
+}
+.unveil-bar.t { top: 0; }
+.unveil-bar.b { bottom: 0; }
+.unveil.phase-arc .unveil-bar,
+.unveil.phase-card .unveil-bar,
+.unveil.phase-busy .unveil-bar,
+.unveil.phase-done .unveil-bar { transform: translateY(0); }
+.unveil-skip {
+  position: absolute; left: 50%; bottom: 12vh; transform: translateX(-50%);
+  background: none; border: none; cursor: pointer;
+  color: var(--fg-2); font: 400 var(--t-12)/1 var(--font-ui);
+  letter-spacing: .34em; text-indent: .34em; text-transform: uppercase;
+  pointer-events: auto; padding: var(--s-3) var(--s-4);
+  animation: unveil-in .8s var(--ease) .4s both;
+}
+.unveil-skip kbd { margin-left: var(--s-2); font-size: var(--t-10); letter-spacing: .08em; }
+.unveil-card {
+  position: absolute; left: 50%; bottom: 13vh; transform: translateX(-50%);
+  width: min(430px, calc(100vw - 48px));
+  pointer-events: auto;
+  background: var(--surface-2); backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--hairline); border-radius: var(--r-panel);
+  padding: var(--s-6) var(--s-6) var(--s-5);
+  display: flex; flex-direction: column; gap: var(--s-4);
+  animation: unveil-in .7s var(--ease) both;
+}
+@keyframes unveil-in {
+  from { opacity: 0; transform: translate(-50%, 14px); }
+  to   { opacity: 1; transform: translate(-50%, 0); }
+}
+.unveil-card.done { align-items: stretch; text-align: center; }
+.unveil-field { display: flex; flex-direction: column; gap: var(--s-1); flex: 1; min-width: 0; }
+.unveil-field label, .unveil-label {
+  font: 400 var(--t-10)/1 var(--font-ui);
+  letter-spacing: .22em; text-transform: uppercase;
+  color: var(--fg-2);
+}
+.unveil-field input, .unveil-field select {
+  width: 100%; min-width: 0; box-sizing: border-box;
+  background: var(--bg-0); border: 1px solid var(--hairline);
+  border-radius: var(--r-8); padding: 8px 10px;
+  color: var(--fg-0); font: 400 var(--t-14)/1.3 var(--font-ui);
+  outline: none;
+}
+.unveil-field input:focus, .unveil-field select:focus { box-shadow: var(--ring); }
+.unveil-row { display: flex; gap: var(--s-4); align-items: flex-end; }
+.unveil-credit { color: var(--fg-0); font: 400 var(--t-14)/1.3 var(--font-ui); padding: 8px 0; }
+.unveil-line-note { margin: 0; font-size: var(--t-11); color: var(--fg-2); }
+.unveil-line-note em { font-style: normal; font-family: var(--font-mono); }
+.unveil-actions { display: flex; gap: var(--s-3); align-items: center; justify-content: center; margin-top: var(--s-1); }
+.unveil-done-line { margin: 0; font: 500 var(--t-16)/1.4 var(--font-serif); color: var(--fg-0); }
+.unveil-addr {
+  border: 1px solid var(--hairline); border-radius: var(--r-8);
+  background: var(--bg-0); padding: 10px var(--s-4);
+}
+.unveil-addr code { font: 400 var(--t-14)/1 var(--font-mono); color: var(--fg-0); letter-spacing: .06em; }
+@media (prefers-reduced-motion: reduce) {
+  .unveil-bar, .unveil-skip, .unveil-card { transition: none; animation: none; }
+}
+@media (max-width: 760px) {
+  .unveil-card { bottom: 8vh; padding: var(--s-5); }
+  .unveil-row { flex-direction: column; align-items: stretch; gap: var(--s-3); }
+}
+
+/* ── the visit — /c/{slug}, first person only ── */
+.visit {
+  position: fixed; inset: 0;
+  background: var(--bg-0);
+  overflow: hidden;
+}
+.visit-canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
+.visit-still { position: absolute; inset: 0; width: 100%; height: 100%; object-fit: cover; }
+.visit-still.empty { background: linear-gradient(180deg, var(--night) 0%, var(--graphite) 100%); }
+.visit-chrome.tl { position: absolute; top: var(--s-5); left: var(--s-5); z-index: 3; }
+.visit-loading {
+  position: absolute; inset: 0; display: grid; place-items: center;
+  margin: 0; color: var(--fg-2); font: 400 var(--t-12)/1 var(--font-ui);
+  letter-spacing: .3em; text-indent: .3em;
+}
+.visit-missing {
+  position: absolute; inset: 0; z-index: 3;
+  display: flex; flex-direction: column; align-items: center; justify-content: center;
+  gap: var(--s-4); text-align: center; padding: var(--s-6);
+}
+.visit-missing h1 { margin: 0; font: 500 var(--t-20)/1.3 var(--font-serif); color: var(--fg-0); }
+.visit-missing p { margin: 0; max-width: 320px; color: var(--fg-2); font-size: var(--t-12); }
+.visit-hud {
+  position: absolute; left: 50%; bottom: var(--s-6); transform: translateX(-50%);
+  width: min(560px, calc(100vw - 32px)); z-index: 3;
+  display: flex; flex-direction: column; align-items: center; gap: var(--s-3);
+  background: var(--surface-1); backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--hairline); border-radius: var(--r-panel);
+  padding: var(--s-4) var(--s-5);
+  animation: visit-in .6s var(--ease) .2s both;
+}
+@keyframes visit-in {
+  from { opacity: 0; transform: translate(-50%, 10px); }
+  to   { opacity: 1; transform: translate(-50%, 0); }
+}
+.visit-title { text-align: center; }
+.visit-title h1 { margin: 0; font: 500 var(--t-16)/1.35 var(--font-serif); color: var(--fg-0); }
+.visit-title p { margin: 3px 0 0; font-size: var(--t-12); color: var(--fg-1); }
+.visit-actions { display: flex; gap: var(--s-2); flex-wrap: wrap; justify-content: center; }
+.visit-report { display: flex; gap: var(--s-2); }
+.visit-report button {
+  background: var(--bg-0); border: 1px solid var(--hairline); border-radius: var(--r-pill);
+  color: var(--fg-1); font: 400 var(--t-11)/1 var(--font-ui);
+  padding: 6px 14px; cursor: pointer;
+}
+.visit-report button:hover { color: var(--fg-0); border-color: var(--hairline-hi); }
+.visit-keys { margin: 0; font-size: var(--t-11); color: var(--fg-dim); letter-spacing: .04em; }
+@media (prefers-reduced-motion: reduce) {
+  .visit-hud { animation: none; }
+}

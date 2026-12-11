@@ -8,6 +8,7 @@ export type Route =
   | { name: 'play'; projectId?: string }
   | { name: 'library' }
   | { name: 'share'; payload: string }
+  | { name: 'visit'; slug: string }
   | { name: 'delivered'; payload: string }
   | { name: 'embed'; payload: string }
   | { name: 'accuracy' }
@@ -47,6 +48,10 @@ export function matchRoute(path: string): Route {
   if (play) return { name: 'play', projectId: play[1] };
   const share = path.match(/^\/s\/([^/?#]+)\/?$/);
   if (share) return { name: 'share', payload: share[1] };
+  // /c/{slug} — a published creation's permanent address; the
+  // #p= fragment (not in the path) carries the offline payload
+  const visit = path.match(/^\/c\/([^/?#]+)\/?$/);
+  if (visit) return { name: 'visit', slug: visit[1] };
   const delivered = path.match(/^\/d\/([^/?#]+)\/?$/);
   if (delivered) return { name: 'delivered', payload: delivered[1] };
   const embed = path.match(/^\/e\/([^/?#]+)\/?$/);

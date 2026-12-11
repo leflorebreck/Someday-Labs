@@ -1,0 +1,64 @@
+# ─────────────────────────────────────────────────────────────
+# SOMEDAY — publishing API worker
+# Deploy: see README.md. Values marked ◆ need the founder's
+# Cloudflare account before `wrangler deploy` works.
+# ─────────────────────────────────────────────────────────────
+
+name = "someday-api"
+main = "src/index.ts"
+compatibility_date = "2025-06-01"
+
+# ── D1 — relational store (schema.sql) ────────────────────────
+# ◆ Fill database_id after:  npx wrangler d1 create someday
+[[d1_databases]]
+binding = "DB"
+database_name = "someday"
+database_id = "00000000-0000-0000-0000-000000000000"  # ◆ replace
+
+# ── R2 — snapshot payloads + poster frames ────────────────────
+# ◆ Create with:  npx wrangler r2 bucket create someday-snapshots
+[[r2_buckets]]
+binding = "SNAPSHOTS"
+bucket_name = "someday-snapshots"
+
+# ── Durable Object — presence stub for later phases ──────────
+# Hibernation-capable WebSocket rooms keyed by snapshot slug.
+[[durable_objects.bindings]]
+name = "PRESENCE"
+class_name = "Presence"
+
+[[migrations]]
+tag = "v1"
+new_classes = ["Presence"]
+
+# ── non-secret config ────────────────────────────────────────
+# Secrets (never committed):
+#   npx wrangler secret put AUTH_SECRET   — HMAC key for magic
+#                                         tokens + session cookies
+#   npx wrangler secret put ADMIN_TOKEN   — bearer for /api/admin/*
+[vars]
+EMAIL_MODE = "log"          # prints magic links to logs; a real
+                            # provider name once one is wired in
+SPA_ENTRY = "/assets/index.js"  # the Pages-hosted SPA bundle
+
+# ◆ Set to the real origin when the domain lands:
+# BASE_URL = "https://someday.example.com"
+
+# Dev only — returns the magic link in POST /api/auth/magic's
+# response so offline flows work without reading logs.
+# NEVER set in the deployed worker.
+# DEV_AUTH_LINK = "1"
+
+# ── routes ───────────────────────────────────────────────────
+# ◆ Uncomment once someday.example.com (or the real domain) is a
+# Cloudflare zone. The SPA on Pages owns everything else; only
+# /c/* and /api/* hit this worker.
+#
+# routes = [
+#   { pattern = "someday.example.com/c/*",    zone_name = "example.com" },
+#   { pattern = "someday.example.com/api/*",  zone_name = "example.com" },
+# ]
+#
+# During bring-up a workers.dev URL works with zero config:
+#   npx wrangler dev        → http://localhost:8787
+#   npx wrangler deploy     → https://someday-api.<acct>.workers.dev

@@ -1141,6 +1141,11 @@ export interface SpatialView {
   /** the live (derived) walk pose — for the HUD and for tests; never
       canonical state */
   walkthroughPose(): { position: [number, number, number]; yaw: number; pitch: number } | null;
+  /** The Unveiling — a slow camera arc around the scene's framing
+      bounds (presentation only; world untouched, same spherical
+      machinery resetView uses). `onDone` fires when the sweep ends.
+      False while a walkthrough owns the camera. */
+  unveilArc(durationMs: number, onDone?: () => void): boolean;
   dispose(): void;
 }
 
@@ -1174,6 +1179,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
   let walkLeave: (() => void) | null = null;
   let walkActive: (() => boolean) | null = null;
   let walkPose: (() => { position: [number, number, number]; yaw: number; pitch: number } | null) | null = null;
+  let arcFn: ((dur: number, onDone?: () => void) => boolean) | null = null;
   void (async () => {
     const T = await three();
     const { OrbitControls } = await import('three/examples/jsm/controls/OrbitControls.js');
@@ -1953,6 +1959,34 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         cam.updateProjectionMatrix();
       });
     };
+    // The Unveiling — a slow arc around the creation, derived from
+    // the same framing bounds buildScene measured. Presentation
+    // only: tweens on the camera, nothing canonical moves.
+    arcFn = (dur: number, onDone?: () => void) => {
+      if (walk) return false;
+      const seq = ++cameraSeq;
+      const t0 = controls.target.clone();
+      const t1 = new T.Vector3(...(spec.framing?.center ?? spec.camera.target));
+      const radius = Math.max(0.5, spec.framing?.radius ?? 4);
+      const s0 = new T.Spherical().setFromVector3(cam.position.clone().sub(t0));
+      // settle into a flattering orbit — far enough to hold the whole
+      // build, slightly raised, sweeping ~155°
+      const s1r = Math.max(s0.radius, radius * 2.2);
+      const s1p = Math.min(Math.max(s0.phi, Math.PI * 0.3), Math.PI * 0.6);
+      const SWEEP = Math.PI * 0.85;
+      controls.enabled = false;
+      add(Math.max(1200, dur), (k) => {
+        if (seq !== cameraSeq) return;
+        const tt = t0.clone().lerp(t1, Math.min(1, k * 1.6));
+        const sp = new T.Spherical(
+          s0.radius + (s1r - s0.radius) * Math.min(1, k * 2),
+          s0.phi + (s1p - s0.phi) * Math.min(1, k * 2),
+          s0.theta + SWEEP * k);
+        controls.target.copy(tt);
+        cam.position.copy(tt).add(new T.Vector3().setFromSpherical(sp));
+      }, () => { controls.enabled = true; onDone?.(); });
+      return true;
+    };
     const num = (o: Record<string, number>, k: string, to: number, dur = 650) => {
       const from = o[k]; if (Math.abs(from - to) < 1e-4) return;
       add(dur, (t) => { o[k] = from + (to - from) * t; });
@@ -2236,6 +2270,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     capturePhoto: () => photoFn ? photoFn() : Promise.resolve(canvas.toDataURL('image/png') ? { url: canvas.toDataURL('image/png'), tier: 'R0', samples: 1 } : null),
     enterWalkthrough: (onExit?: () => void) => walkEnter?.(onExit) ?? false,
     leaveWalkthrough: () => { walkLeave?.(); },
+    unveilArc: (dur: number, onDone?: () => void) => arcFn?.(dur, onDone) ?? false,
     walkthroughActive: () => walkActive?.() ?? false,
     walkthroughPose: () => walkPose?.() ?? null,
     dispose: () => { inner?.dispose(); inner = null; },

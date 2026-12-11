@@ -19,6 +19,7 @@ const steps: [string, string[]][] = [
   ['spaces-s5', ['tsx', 'scripts/spaces-s5.mts']],
   ['spaces-s6', ['tsx', 'scripts/spaces-s6.mts']],
   ['spaces-s7', ['tsx', 'scripts/spaces-s7.mts']],
+  ['publish', ['tsx', 'scripts/publish-tests.mts']],
   ['build', ['run', 'build']],
   ['lint', ['run', 'lint']],
   ['copylint', ['tsx', 'scripts/copylint.mts']],

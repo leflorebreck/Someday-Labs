@@ -667,6 +667,35 @@ export class WorldView {
 
   isDriving() { return !!this.drive; }
   driveRootId() { return this.drive?.rootId ?? null; }
+
+  // ── The Unveiling — a slow arc around the world's heart.
+  //    Presentation only: the build camera resumes where the arc
+  //    lands; no state moves. ──
+  private unveil: {
+    t0: number; dur: number;
+    cx: number; cy: number; cz: number;
+    r: number; a0: number; y0: number;
+    onDone?: () => void;
+  } | null = null;
+
+  /** start the arc — focus on the terrain's heart, sweep ~150° over
+      `durationMs`. False when a world isn't showing or the camera
+      belongs to Be/Drive. */
+  unveilArc(durationMs: number, onDone?: () => void): boolean {
+    if (this.mode !== 'build' || !this.world.generation) return false;
+    const cx = 0, cz = 0;
+    const cy = this.groundAt(cx, cz) + Math.max(30, this.bounds * 0.06);
+    const dx = this.camera.position.x - cx, dz = this.camera.position.z - cz;
+    this.unveil = {
+      t0: performance.now(), dur: Math.max(1200, durationMs),
+      cx, cy, cz,
+      r: Math.max(120, Math.hypot(dx, dz)),
+      a0: Math.atan2(dz, dx),
+      y0: this.camera.position.y,
+      onDone,
+    };
+    return true;
+  }
   /** placed groups land async — drive entry waits on this. */
   placedReady() { return this.placedBuilding ?? Promise.resolve(); }
 
@@ -2176,6 +2205,24 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
         };
         if (this.arriveT >= 1) this.arriveFrom = null;
       }
+    } else if (this.unveil) {
+      // The Unveiling — the build camera sweeps an arc around the
+      // world's heart, easing down toward the orbit radius.
+      const u = this.unveil;
+      const kArc = Math.min(1, (t - u.t0) / u.dur);
+      const e = 1 - Math.pow(1 - kArc, 3);
+      const a = u.a0 + Math.PI * 0.85 * e;
+      this.camera.position.set(
+        u.cx + Math.cos(a) * u.r,
+        u.y0 + (u.cy + u.r * 0.42 - u.y0) * e,
+        u.cz + Math.sin(a) * u.r);
+      const tx = u.cx - this.camera.position.x,
+        ty = u.cy - this.camera.position.y,
+        tz = u.cz - this.camera.position.z;
+      this.look.yaw = Math.atan2(-tx, -tz);
+      this.look.pitch = Math.atan2(ty, Math.hypot(tx, tz));
+      this.vel.set(0, 0, 0);
+      if (kArc >= 1) { this.unveil = null; u.onDone?.(); }
     } else {
       // Build — free fly
       const sp = (k.has('shift') ? 480 : 140) * (1 / 60);

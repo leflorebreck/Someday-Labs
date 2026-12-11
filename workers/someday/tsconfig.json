@@ -1,0 +1,20 @@
+{
+  "compilerOptions": {
+    "target": "es2023",
+    // DOM lib supplies Request/Response/WebSocket/crypto; the
+    // worker-specific surface (D1, R2, DO) is declared in
+    // src/cloudflare.d.ts — swap it for @cloudflare/workers-types
+    // when the account is wired up.
+    "lib": ["ES2023", "DOM"],
+    "module": "esnext",
+    "moduleResolution": "bundler",
+    "allowImportingTsExtensions": true,
+    "verbatimModuleSyntax": true,
+    "noEmit": true,
+    "strict": true,
+    "noUnusedLocals": true,
+    "noUnusedParameters": true,
+    "skipLibCheck": true
+  },
+  "include": ["src", "contract.ts"]
+}

@@ -1,0 +1,20 @@
+{
+  "name": "someday-api",
+  "private": true,
+  "version": "0.0.0",
+  "type": "module",
+  "description": "Someday publishing API — Cloudflare Worker (D1 + R2 + Durable Objects)",
+  "scripts": {
+    "dev": "wrangler dev --local",
+    "test": "tsx test.mts",
+    "typecheck": "tsc -p tsconfig.json",
+    "deploy": "wrangler deploy",
+    "schema:local": "wrangler d1 execute someday --local --file=schema.sql",
+    "schema": "wrangler d1 execute someday --file=schema.sql"
+  },
+  "devDependencies": {
+    "tsx": "^4.23.15",
+    "typescript": "~6.0.2",
+    "wrangler": "^4.0.0"
+  }
+}

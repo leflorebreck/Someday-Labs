@@ -41,6 +41,8 @@ import { exportBundle, noteExport, drawingSvg } from '../realize/exports';
 import { gltfFromWorld } from '../realize/gltf';
 import { loadComfort, saveComfort, COMFORT_PRESET, type ComfortPrefs } from './prefs';
 import { ambience } from './ambience';
+import { Unveil } from '../share/unveil/Unveil';
+import { lineageFor } from '../share/publish';
 import { listProjects } from '../state/projects';
 import { EARTH_LAWS } from '../core/worldmodel';
 import * as I from './icons';
@@ -672,6 +674,11 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     });
   };
 
+  const [unveil, setUnveil] = useState(false);
+
+  // The Unveiling rides on save: the local write lands first (the
+  // library entry, unchanged), then the creation is offered an
+  // address — arc, card, /c/{slug}. Dismissed, it stays private.
   const save = () => {
     setSaveState('saving');
     engine.saveCurrent(title || undefined);
@@ -679,7 +686,28 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       setSaveState('saved');
       toast('Saved — stored on this device');
       setTimeout(() => setSaveState('idle'), 3000);
+      const w = worldRef.current;
+      if (w && (w.subject || w.objects.length || w.generation)) setUnveil(true);
     }, 400);
+  };
+
+  // the arc around the creation — the live view's own camera does
+  // the sweep (read-only on the world); false → the card shows anyway
+  const runArc = (done: () => void): boolean =>
+    (viewRef.current as { unveilArc?: (d: number, f?: () => void) => boolean } | null)
+      ?.unveilArc?.(4800, done) ?? false;
+
+  // the poster is a real frame of the creation — the live view's
+  // capture for worlds, the scene snapshot for object builds
+  const posterFor = async (): Promise<string | null> => {
+    const w = worldRef.current;
+    if (!w) return null;
+    if (isWorld) {
+      const shot = await (viewRef.current as WorldView | null)?.capturePhoto?.().catch(() => null);
+      if (shot?.url) return shot.url;
+    }
+    const { renderSceneSnapshot } = await import('../space/render');
+    return renderSceneSnapshot(w, 1600, 900).catch(() => null);
   };
 
   const download = (url: string, name: string) => {
@@ -1348,6 +1376,19 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         <button className="present-exit" onClick={() => setChrome(true)} aria-label="Show interface (Tab)">
           <I.IFrame /> <span>interface</span> <kbd>Tab</kbd>
         </button>
+      )}
+
+      {/* the Unveiling — save's other half: the creation is frozen,
+          offered an address, or kept private. Lives outside the
+          chrome toggle — the film plays whether the interface is
+          dressed or not */}
+      {unveil && world && (
+        <Unveil world={world} initialTitle={title} creator={me.name}
+          parentSlug={lineageFor(projectId).parentSlug}
+          lineage={lineageFor(projectId).lineage}
+          doc={ideaDoc ?? undefined}
+          posterFor={posterFor} runArc={runArc}
+          onClose={() => setUnveil(false)} />
       )}
     </div>
   );

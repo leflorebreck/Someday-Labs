@@ -945,7 +945,7 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
     veilGeo.computeVertexNormals();
   }
   const veilMat = mat(new T.MeshStandardMaterial({
-    color: '#e9e4d8', roughness: 0.92, side: T.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false,
+    color: '#e9e4d8', roughness: 0.92, side: T.DoubleSide, transparent: true, opacity: 1, depthWrite: false,
   }));
   const veil = new T.Mesh(veilGeo, veilMat);
   const veilBase = 1.46;
@@ -1009,12 +1009,12 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
     const progSage = mat(new T.MeshStandardMaterial({ color: '#8a9a7b', roughness: 0.8 }));
     const progPedMat = mat(new T.MeshStandardMaterial({ color: '#cfc7b4', roughness: 0.6 }));
     // one cloth shape, jittered the same way as the single veil's
-    const progVeilGeo = geo(new T.ConeGeometry(0.52, 1.1, 56, 8, true));
+    const progVeilGeo = geo(new T.ConeGeometry(0.72, 1.7, 56, 8, true));
     {
       const vp = progVeilGeo.attributes.position!;
       for (let i = 0; i < vp.count; i++) {
         const vy = vp.getY(i);
-        const w = 1 - (vy + 0.55) / 1.1;
+        const w = 1 - (vy + 0.85) / 1.7;
         vp.setX(i, vp.getX(i)! + Math.sin(vy * 9 + i * 1.7) * 0.03 * w);
         vp.setZ(i, vp.getZ(i)! + Math.cos(vy * 7 + i * 2.3) * 0.03 * w);
       }
@@ -1054,7 +1054,7 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
         m.castShadow = true; return m;
       },
     ];
-    const restY = [0.93, 1.17, 0.9, 0.9, 1.27];
+    const restY = [0.93, 1.17, 0.9, 0.9, 1.12];
     for (let i = 0; i < PROG_SLOTS.length; i++) {
       const th = Math.PI / 2 + (i - 2) * 0.62;      // arc bulging toward the crowd
       const px = Math.cos(th) * 2.7, pz = Math.sin(th) * 2.7;
@@ -1066,10 +1066,10 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
       obj.userData.hit = `progview:${i}`;
       g.add(obj);
       const vm = mat(new T.MeshStandardMaterial({
-        color: '#e9e4d8', roughness: 0.92, side: T.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false,
+        color: '#e9e4d8', roughness: 0.92, side: T.DoubleSide, transparent: true, opacity: 1, depthWrite: false,
       }));
       const v = new T.Mesh(progVeilGeo, vm);
-      const veilBase = 1.45;
+      const veilBase = 1.62;
       v.position.y = veilBase; v.castShadow = true;
       g.add(v);
       g.userData.hit = 'act:unveil';
@@ -1301,7 +1301,7 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
       veil.position.y = veilBase + veilK * 2.6;
       veil.rotation.y = veilK * 0.9;
       veil.scale.x = veil.scale.z = 1 + veilK * 0.12;
-      veilMat.opacity = 0.72 * (1 - veilK);
+      veilMat.opacity = 1 - veilK;
       veil.visible = veilK < 1;
 
       // the program — per-cloth lift, per-creation flight; the key
@@ -1312,7 +1312,7 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
         s.veil.position.y = s.veilBase + s.veilK * 2.2;
         s.veil.rotation.y = s.veilK * 0.9;
         s.veil.scale.x = s.veil.scale.z = 1 + s.veilK * 0.12;
-        s.veilMat.opacity = 0.72 * (1 - s.veilK);
+        s.veilMat.opacity = 1 - s.veilK;
         s.veil.visible = s.veilK < 1;
         if (s.veilK > 0.02 && !s.landed) progActive = s;
         if (s.flightK >= 0) {

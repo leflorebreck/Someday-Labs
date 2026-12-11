@@ -85,6 +85,12 @@ export function validatePublish(body: unknown): Validation<PublishInput> {
   // treated as NOT omitted — publish refuses.
   if (b.ipMarksOmitted !== true) return { ok: false, error: 'ip-marks: snapshots without marks omitted cannot be published' };
 
+  // visibility: a publish may only choose 'draft' | 'unveiled';
+  // 'hidden' is set by the report/admin path, never by request.
+  if (b.visibility !== undefined && b.visibility !== 'draft' && b.visibility !== 'unveiled') {
+    return { ok: false, error: "visibility must be 'draft' or 'unveiled'" };
+  }
+
   return {
     ok: true,
     value: {
@@ -99,6 +105,7 @@ export function validatePublish(body: unknown): Validation<PublishInput> {
       payloadR2Key: b.payloadR2Key as string,
       posterR2Key: b.posterR2Key as string,
       ipMarksOmitted: true,
+      visibility: (b.visibility as 'draft' | 'unveiled' | undefined) ?? 'unveiled',
     },
   };
 }

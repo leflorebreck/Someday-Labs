@@ -6,7 +6,7 @@
 
 import type {
   AccountInfo, District, FeedQuery, PublishInput,
-  ReportRow, Slug, SnapshotMeta,
+  ReportRow, Slug, SnapshotMeta, SnapshotVisibility, SpaceRole,
 } from '../contract';
 import { randomId } from './crypto';
 
@@ -40,7 +40,7 @@ export interface SnapshotRow {
   payload_r2_key: string;
   poster_r2_key: string;
   ip_marks_omit: number;       // 1 — enforced at publish
-  hidden: number;
+  visibility: SnapshotVisibility;
   hidden_reason: string | null;
   created_at: number;
   entry_count: number;
@@ -97,12 +97,12 @@ export async function countUnveils(db: D1Database, accountId: string, since: num
 export async function insertSnapshot(db: D1Database, input: PublishInput, slug: Slug, accountId: string, now: number): Promise<void> {
   await db.prepare(`INSERT INTO snapshots
       (slug, account_id, state_hash, title, line, creator, parent_slug, lineage,
-       district, payload_r2_key, poster_r2_key, ip_marks_omit, hidden, created_at,
+       district, payload_r2_key, poster_r2_key, ip_marks_omit, visibility, created_at,
        entry_count, dwell_ms_total)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, 0, ?, 0, 0)`)
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?, ?, 0, 0)`)
     .bind(slug, accountId, input.stateHash, input.title, input.line, input.creator,
       input.parentSlug ?? null, JSON.stringify(input.lineage), input.district,
-      input.payloadR2Key, input.posterR2Key, now).run();
+      input.payloadR2Key, input.posterR2Key, input.visibility ?? 'unveiled', now).run();
 }
 
 /** Plaza feed. `fresh` → strictly newest-first; default lets
@@ -111,7 +111,7 @@ export async function insertSnapshot(db: D1Database, input: PublishInput, slug: 
 export async function listFeed(db: D1Database, q: FeedQuery): Promise<SnapshotRow[]> {
   const limit = Math.min(Math.max(q.limit ?? 50, 1), 100);
   const args: unknown[] = [];
-  let where = 's.hidden = 0';
+  let where = "s.visibility = 'unveiled'";
   if (q.district) { where += ' AND s.district = ?'; args.push(q.district); }
   const order = q.fresh ? 's.created_at DESC' : 'COALESCE(p.placed_at, s.created_at) DESC';
   const r = await db.prepare(`
@@ -143,7 +143,7 @@ export async function addReport(db: D1Database, r: { slug: Slug; reason?: string
       .bind(id, r.slug, r.visitorHash ?? null, r.reason ?? null, now),
     // Hide pending review — one report is enough to pull a public
     // snapshot until a human looks. Honest default, founder-set.
-    db.prepare("UPDATE snapshots SET hidden = 1, hidden_reason = 'reported' WHERE slug = ?").bind(r.slug),
+    db.prepare("UPDATE snapshots SET visibility = 'hidden', hidden_reason = 'reported' WHERE slug = ?").bind(r.slug),
   ]);
   return id;
 }
@@ -175,14 +175,110 @@ export async function resolveReport(
       .bind(action, now, reportId),
   ];
   if (action === 'restore') {
-    stmts.push(db.prepare('UPDATE snapshots SET hidden = 0, hidden_reason = NULL WHERE slug = ?')
+    stmts.push(db.prepare("UPDATE snapshots SET visibility = 'unveiled', hidden_reason = NULL WHERE slug = ?")
       .bind(report.snapshot_slug as string));
   } else if (action === 'hide') {
-    stmts.push(db.prepare("UPDATE snapshots SET hidden = 1, hidden_reason = 'moderated' WHERE slug = ?")
+    stmts.push(db.prepare("UPDATE snapshots SET visibility = 'hidden', hidden_reason = 'moderated' WHERE slug = ?")
       .bind(report.snapshot_slug as string));
   }
   await db.batch(stmts);
   return 'ok';
+}
+
+// ── assets — uploaded blobs + signed-URL access ownership ────
+
+export interface AssetRow {
+  r2_key: string;
+  owner_account_id: string | null;
+  snapshot_slug: string | null;
+  kind: string;
+  created_at: number;
+}
+
+export async function insertAsset(
+  db: D1Database, key: string, kind: string, ownerAccountId: string | null, now: number,
+): Promise<void> {
+  await db.prepare('INSERT INTO assets (r2_key, owner_account_id, kind, created_at) VALUES (?, ?, ?, ?)')
+    .bind(key, ownerAccountId, kind, now).run();
+}
+
+export async function assetByKey(db: D1Database, key: string): Promise<AssetRow | null> {
+  return db.prepare('SELECT * FROM assets WHERE r2_key = ?').bind(key).first<AssetRow>();
+}
+
+/** Bind uploaded keys to their snapshot at publish. A key already
+    bound to another snapshot is left alone — identical bytes are
+    already reachable (or gated) through the first binding, and
+    rebinding would silently re-gate the earlier snapshot. */
+export async function bindAssetsToSnapshot(db: D1Database, slug: Slug, keys: string[]): Promise<void> {
+  const stmts = keys.filter(Boolean).map((k) =>
+    db.prepare('UPDATE assets SET snapshot_slug = ? WHERE r2_key = ? AND snapshot_slug IS NULL').bind(slug, k));
+  if (stmts.length) await db.batch(stmts);
+}
+
+/** Every snapshot referencing this R2 key as payload or poster.
+    Access rule: public if ANY referencing snapshot is unveiled —
+    same key, same bytes, so a hidden sibling leaks nothing new.
+    Otherwise each referencing owner may read (fail closed). */
+export async function snapshotsByAssetKey(
+  db: D1Database, key: string,
+): Promise<Array<Pick<SnapshotRow, 'slug' | 'visibility' | 'account_id'>>> {
+  const r = await db.prepare(
+    'SELECT slug, visibility, account_id FROM snapshots WHERE payload_r2_key = ? OR poster_r2_key = ?',
+  ).bind(key, key).all<Pick<SnapshotRow, 'slug' | 'visibility' | 'account_id'>>();
+  return r.results;
+}
+
+// ── rate limits — fixed-window counters, one row per window ──
+
+/** Increment `bucket`/`subject` for the window containing `now`
+    and return the new count. The upsert resets the counter when
+    the stored window_start predates the current boundary; stale
+    rows are swept when a fresh window starts. */
+export async function hitRateLimit(
+  db: D1Database, bucket: string, subject: string, windowStart: number,
+): Promise<number> {
+  await db.batch([
+    db.prepare(`INSERT INTO rate_limits (bucket, subject, window_start, count)
+                VALUES (?, ?, ?, 1)
+                ON CONFLICT (bucket, subject) DO UPDATE SET
+                  count = CASE WHEN rate_limits.window_start = excluded.window_start
+                               THEN rate_limits.count + 1 ELSE 1 END,
+                  window_start = excluded.window_start`)
+      .bind(bucket, subject, windowStart),
+    db.prepare('DELETE FROM rate_limits WHERE bucket = ? AND window_start < ?')
+      .bind(bucket, windowStart),
+  ]);
+  const r = await db.prepare('SELECT count FROM rate_limits WHERE bucket = ? AND subject = ?')
+    .bind(bucket, subject).first<{ count: number }>();
+  return r?.count ?? 1;
+}
+
+// ── spaces — access groundwork (owner/member) ────────────────
+
+export interface SpaceRow {
+  id: string;
+  slug: string;
+  name: string;
+  district: string;
+  kind: string;
+  owner_account_id: string | null;
+  created_at: number;
+}
+
+export async function spaceById(db: D1Database, id: string): Promise<SpaceRow | null> {
+  return db.prepare('SELECT * FROM spaces WHERE id = ?').bind(id).first<SpaceRow>();
+}
+
+/** Member role from space_members, or null — the space owner
+    (spaces.owner_account_id) is resolved by the caller too, so
+    an owner who never wrote a member row still answers 'owner'. */
+export async function spaceMemberRole(
+  db: D1Database, spaceId: string, accountId: string,
+): Promise<SpaceRole | null> {
+  const r = await db.prepare('SELECT role FROM space_members WHERE space_id = ? AND account_id = ?')
+    .bind(spaceId, accountId).first<{ role: SpaceRole }>();
+  return r?.role ?? null;
 }
 
 // ── boundary: row → contract ─────────────────────────────────
@@ -196,6 +292,7 @@ export function toMeta(row: SnapshotRow, objectUrl: (key: string) => string): Sn
     title: row.title,
     line: row.line,
     creator: row.creator,
+    visibility: row.visibility,
     parentSlug: row.parent_slug ?? undefined,
     lineage,
     district: row.district as District,

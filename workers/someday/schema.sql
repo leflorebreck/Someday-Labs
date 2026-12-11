@@ -25,7 +25,9 @@ CREATE INDEX IF NOT EXISTS idx_sessions_account ON sessions(account_id);
 
 -- Snapshots: a published creation. Immutable once unveiled —
 -- a new version is a new snapshot with parent_slug/lineage.
--- hidden: 0 public | 1 pulled (reported / moderated).
+-- visibility: 'unveiled' public | 'draft' owner+admin only |
+-- 'hidden' owner+admin only (reported / moderated). 'hidden'
+-- is server-set only — a publish chooses draft | unveiled.
 CREATE TABLE IF NOT EXISTS snapshots (
   slug           TEXT PRIMARY KEY,
   account_id     TEXT NOT NULL REFERENCES accounts(id),
@@ -39,16 +41,42 @@ CREATE TABLE IF NOT EXISTS snapshots (
   payload_r2_key TEXT NOT NULL,
   poster_r2_key  TEXT NOT NULL,
   ip_marks_omit  INTEGER NOT NULL DEFAULT 1 CHECK (ip_marks_omit = 1),
-  hidden         INTEGER NOT NULL DEFAULT 0,
+  visibility     TEXT NOT NULL DEFAULT 'unveiled'
+                 CHECK (visibility IN ('draft', 'unveiled', 'hidden')),
   hidden_reason  TEXT,
   created_at     INTEGER NOT NULL,
   entry_count    INTEGER NOT NULL DEFAULT 0,
   dwell_ms_total INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS idx_snapshots_feed
-  ON snapshots(hidden, district, created_at DESC);
+  ON snapshots(visibility, district, created_at DESC);
 CREATE INDEX IF NOT EXISTS idx_snapshots_account_window
   ON snapshots(account_id, created_at);
+
+-- Assets: every uploaded R2 blob, owned by an account. Signing
+-- an /api/assets/:key URL and streaming it both gate through
+-- this table + the referencing snapshot's visibility. kind:
+-- 'payload' | 'poster' | 'media' (P3 media reuses this path).
+CREATE TABLE IF NOT EXISTS assets (
+  r2_key           TEXT PRIMARY KEY,
+  owner_account_id TEXT REFERENCES accounts(id),
+  snapshot_slug    TEXT REFERENCES snapshots(slug),
+  kind             TEXT NOT NULL DEFAULT 'media',
+  created_at       INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_assets_snapshot ON assets(snapshot_slug);
+
+-- Rate limits: fixed-window counters keyed by bucket+subject.
+-- bucket: 'entry-ip' | 'report-ip' | ...; subject: client IP.
+-- window_start is the floored window boundary, not a timestamp
+-- of first hit — a new boundary resets the count atomically.
+CREATE TABLE IF NOT EXISTS rate_limits (
+  bucket       TEXT NOT NULL,
+  subject      TEXT NOT NULL,
+  window_start INTEGER NOT NULL,
+  count        INTEGER NOT NULL DEFAULT 0,
+  PRIMARY KEY (bucket, subject)
+);
 
 -- Entries: anonymous entry + dwell. visitor_hash is computed
 -- client-side; the worker never stores a raw identity.

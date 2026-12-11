@@ -15,11 +15,39 @@ untouched; this is the account-backed route for published creations.
 
 See `ROUTES` in `contract.ts` — the table there is the contract.
 
+## Access model (P1)
+
+- `snapshots.visibility`: `unveiled` (public) | `draft` |
+  `hidden`. `draft`/`hidden` are **owner-or-admin only** —
+  enforced on `/c/:slug`, `GET /api/snapshots/:slug`,
+  `POST /api/assets/sign`, and the `/api/assets/:key` stream
+  itself. Public callers get 410 `gone` for hidden, 404 for
+  drafts (existence never leaks). `POST /api/entries` may still
+  *count* a hidden snapshot — it never returns its payload.
+- Asset reads: `GET /api/assets/:key?token=` — an HMAC-signed,
+  ≤15-min capability (`purpose: 'asset'`, key bound into the
+  signature). `POST /api/assets/sign {key, ttlMs?}` mints one:
+  anyone for assets of an unveiled snapshot, owner/admin for
+  private keys. No token, no bytes — `/api/objects/:key` is now
+  the same gated handler. `toMeta` emits freshly signed URLs.
+- Rate limits: unveil stays per-account/24h; entries and reports
+  are additionally per-IP fixed-window counters (`rate_limits`
+  table, `cf-connecting-ip` → `x-forwarded-for` → `unknown`).
+- `GET /api/spaces/:id/access` — owner (`spaces.owner_account_id`
+  or member role `owner`) → `'owner'`, member row → `'member'`,
+  anything else → 403 without confirming the space exists.
+- `migrations/0001_access.sql` upgrades pre-access DBs
+  (`hidden`→`visibility`, drops the old column, adds `assets` +
+  `rate_limits`, backfills asset ownership). Fresh installs get
+  it all from `schema.sql`.
+
 ## Layout
 
 ```
 contract.ts      the ShareStore contract + wire types (app mirrors this)
 src/index.ts     router + route handlers + Env
+src/access.ts    pure access rules (visibility × caller role) + client IP
+src/assets.ts    signed asset grants: mint, verify, meta URL wiring
 src/auth.ts      magic-link tokens, session cookies (HMAC)
 src/crypto.ts    b64url + HMAC helpers (Web Crypto — runs in node too)
 src/validate.ts  pure input validation + rate-limit math
@@ -29,8 +57,11 @@ src/email.ts     EmailSender interface + LogMailer dev fallback
 src/presence.ts  Durable Object stub (hibernation-capable WS)
 src/cloudflare.d.ts  minimal ambient CF types (swap for
                      @cloudflare/workers-types when wired up)
-schema.sql       D1 schema — the approved model
-test.mts         offline tests (no CF account needed)
+schema.sql       D1 schema — current model (fresh installs)
+migrations/      numbered upgrades for pre-existing DBs
+test.mts         offline tests — tokens, cookies, slugs, validation, OG
+test-access.mts  offline tests — access rules + signed asset grants
+e2e-access.mts   wrangler-dev e2e (auth→publish→asset→expire, gates)
 ```
 
 ## Offline (no Cloudflare account)
@@ -38,7 +69,15 @@ test.mts         offline tests (no CF account needed)
 ```
 npx tsx test.mts          # 104 pure-logic checks — tokens, cookies,
                           # slugs, rate math, validation, OG HTML
+npx tsx test-access.mts   # 55 checks — asset grants, visibility rules,
+                          # roles, rate windows, client IP, validation
 npx tsc -p tsconfig.json  # typecheck
+
+# Route-level e2e (needs a running dev server):
+npx wrangler d1 execute someday --local --file=schema.sql   # fresh DB, or:
+npx wrangler d1 execute someday --local --file=migrations/0001_access.sql
+npx wrangler dev --port 8787 &
+npx tsx e2e-access.mts    # 44 checks — full auth→publish→asset→expire
 ```
 
 ## Bring-up — what needs the founder's CF account
@@ -86,8 +125,17 @@ publish path — presence is for later phases.
   `/api/admin/reports` — one report is enough to pull a snapshot.
 - `ipMarksOmitted` must be `true` or publish refuses (422
   `ip-marks`) — public snapshots never carry brand marks.
-- `/api/objects/:key` proxies R2 for the scaffold; at scale put a
-  public R2 domain or CDN in front and switch `objectUrl()`.
+- `/api/assets/:key` proxies R2 behind HMAC tokens; at scale a
+  public R2 domain or CDN in front can replace the stream for
+  `unveiled` assets — private keys still need the worker gate.
+- Asset tokens are minted per meta fetch and live ≤15 min. A
+  hidden snapshot's already-minted token keeps working for its
+  remaining minutes for anonymous holders — the stream route
+  re-checks visibility, so only *public* assets stream; private
+  ones refuse regardless of token freshness.
+- Entries on a `hidden` snapshot are still counted (counting
+  reveals no payload); `draft` refuses 404 so existence never
+  leaks. Reports on hidden snapshots still record (more signal).
 - Upload size caps rely on `content-length` (chunked uploads
   without it aren't pre-checked).
 - Entries trust the client's `visitorHash` + `dwellMs` — clamped,
@@ -114,5 +162,13 @@ path is R2 and not a CDN-shaped store.
   cross-purpose, cookie seal/parse/clear, slug regex + slugify +
   derive, unveil window math, publish/entry/report validation,
   OG shell tags + XSS escaping, `toMeta` mapping. **104 checks.**
-- Route-level tests (D1 SQL, R2 round-trips, admin flow) belong to
-  `wrangler dev` / miniflare — they need the runtime; not faked here.
+- `test-access.mts` (offline): asset grant roundtrip/forgery/
+  expiry/TTL clamp/cross-purpose, meta URL signing, visibility ×
+  role matrix, entry-count rules, refusal codes, window math,
+  client-IP precedence, publish-visibility validation.
+  **55 checks.**
+- `e2e-access.mts` (`wrangler dev`): auth → upload → publish →
+  signed URL → stream → expire, hidden gating on /c/ + meta +
+  sign + stream (owner still reads), admin restore/hide round
+  trip, entry + report per-IP 429s, draft invisibility, unveil
+  limit, space owner/member/outsider. **44 checks.**

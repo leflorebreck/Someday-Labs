@@ -6,7 +6,8 @@
   "description": "Someday publishing API — Cloudflare Worker (D1 + R2 + Durable Objects)",
   "scripts": {
     "dev": "wrangler dev --local",
-    "test": "tsx test.mts",
+    "test": "tsx test.mts && tsx test-access.mts",
+    "e2e": "tsx e2e-access.mts",
     "typecheck": "tsc -p tsconfig.json",
     "deploy": "wrangler deploy",
     "schema:local": "wrangler d1 execute someday --local --file=schema.sql",

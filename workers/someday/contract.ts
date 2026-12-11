@@ -46,6 +46,31 @@ export const UNVEIL_WINDOW_MS = 24 * 60 * 60 * 1000;
 export const MAX_PAYLOAD_BYTES = 32 * 1024 * 1024; // full state JSON
 export const MAX_POSTER_BYTES = 8 * 1024 * 1024;   // poster frame
 
+// ── access control ──────────────────────────────────────────
+
+/** Snapshot visibility — the server-side access rule:
+      unveiled → public (anyone reads shell, meta, assets)
+      draft    → owner or admin only (created, never unveiled)
+      hidden   → owner or admin only (reported / moderated)
+    `hidden` is only ever set by the server (report → hide,
+    admin resolve); a publish may choose 'draft' | 'unveiled'. */
+export type SnapshotVisibility = 'draft' | 'unveiled' | 'hidden';
+
+/** Signed asset URLs: R2 bytes are only readable through
+    GET /api/assets/:key?token= — an HMAC-signed, expiring
+    capability. A minted token lives at most this long; clients
+    mint fresh ones per view and never persist them. */
+export const ASSET_URL_TTL_MS = 15 * 60 * 1000;
+
+/** Per-IP entry-beacon limit per rolling window (fixed boundary
+    windows — see rate_limits table). */
+export const ENTRY_IP_LIMIT = 120;
+export const ENTRY_IP_WINDOW_MS = 60 * 60 * 1000; // 1 h
+
+/** Per-IP report-submission limit per rolling window. */
+export const REPORT_IP_LIMIT = 10;
+export const REPORT_IP_WINDOW_MS = 60 * 60 * 1000; // 1 h
+
 // ── store interface ──────────────────────────────────────────
 // The shape src/share/store.ts will define. Keep method names in
 // sync with the ROUTES table — one method, one route.
@@ -130,6 +155,11 @@ export interface PublishInput {
       The worker refuses to publish `false`/absent — marks-in
       snapshots cannot go public. */
   ipMarksOmitted: boolean;
+  /** 'unveiled' (default) → public. 'draft' → owner/admin only —
+      the snapshot exists, its assets are gated, nothing public
+      sees it. 'hidden' can never be requested: it's set by the
+      report/admin path only. */
+  visibility?: 'draft' | 'unveiled';
 }
 
 export interface PublishResult {
@@ -144,15 +174,22 @@ export interface SnapshotMeta {
   title: string;
   line: string;
   creator: string;
+  /** Server-side access state. Meta for 'draft'/'hidden'
+      snapshots is only ever returned to the owner or an admin —
+      a public caller sees 404/410 instead. */
+  visibility: SnapshotVisibility;
   parentSlug?: Slug;
   lineage: Slug[];
   district: District;
-  /** Absolute URL that streams the state payload (worker → R2).
+  /** Absolute SIGNED URL that streams the state payload
+      (worker → R2). Minted at meta-fetch time, expires within
+      ASSET_URL_TTL_MS — fetch promptly, never persist.
       On LocalStore this is a `local:`/`someday.blob.` key —
       readLocalBlob() resolves it on-device. */
   payloadUrl: string;
-  /** Absolute poster URL for og:image and feed cards — '' when
-      no frame was rendered (or a local: blob key). */
+  /** Absolute signed poster URL for og:image and feed cards —
+      '' when no frame was rendered (or a local: blob key).
+      Same expiry rules as payloadUrl. */
   posterUrl: string;
   createdAt: number;          // epoch ms
   entryCount: number;         // recorded entries
@@ -212,16 +249,19 @@ export interface AccountInfo {
 //               (same slug, same stateHash) is idempotent → 200;
 //               a taken slug with different content → 409 'conflict'.
 export const ROUTES = {
-  creationShell: 'GET  /c/:slug',                    // og shell + SPA boot
+  creationShell: 'GET  /c/:slug',                    // og shell + SPA boot (access-gated)
   publish:       'POST /api/snapshots',
-  getSnapshot:   'GET  /api/snapshots/:slug',
-  feed:          'GET  /api/snapshots?district&new&limit → SnapshotMeta[]',
+  getSnapshot:   'GET  /api/snapshots/:slug          (hidden→410 public, draft→404 public)',
+  feed:          'GET  /api/snapshots?district&new&limit → SnapshotMeta[]  (unveiled only)',
   upload:        'PUT  /api/uploads/:kind            (kind = payload|poster)',
-  object:        'GET  /api/objects/:key             (R2 read proxy)',
-  entry:         'POST /api/entries',
-  report:        'POST /api/reports',
+  assetSign:     'POST /api/assets/sign              {key, ttlMs?} → AssetGrant',
+  asset:         'GET  /api/assets/:key?token        (signed R2 stream; nothing readable without a token)',
+  object:        'GET  /api/objects/:key?token       (legacy alias of /api/assets/:key)',
+  entry:         'POST /api/entries                  (per-IP limited; may count hidden, never reads it)',
+  report:        'POST /api/reports                  (per-IP limited)',
   adminQueue:    'GET  /api/admin/reports            (Bearer ADMIN_TOKEN)',
   adminResolve:  'POST /api/admin/reports            (Bearer ADMIN_TOKEN)',
+  spaceAccess:   'GET  /api/spaces/:id/access        (owner/member only)',
   magic:         'POST /api/auth/magic',
   verify:        'GET  /api/auth/verify?token',
   session:       'GET  /api/auth/session → AccountInfo | null',
@@ -254,4 +294,31 @@ export type AdminAction = 'hide' | 'restore' | 'dismiss';
 export interface AdminResolveInput {
   reportId: string;
   action: AdminAction;
+}
+
+// ── assets + spaces wire types ───────────────────────────────
+
+/** Answer to POST /api/assets/sign. `url` is absolute and
+    already carries the token — GET it before `expiresAt`. */
+export interface AssetGrant {
+  key: R2Key;
+  url: string;
+  expiresAt: number; // epoch ms; ≤ now + ASSET_URL_TTL_MS
+}
+
+export type SpaceRole = 'owner' | 'member';
+
+/** Answer to GET /api/spaces/:id/access for an authorized
+    caller. Non-members get 403, unauthenticated callers 401 —
+    the space's existence is never confirmed to an outsider. */
+export interface SpaceAccessInfo {
+  spaceId: string;
+  access: SpaceRole;
+  space: {
+    id: string;
+    slug: string;
+    name: string;
+    district: District;
+    kind: string;
+  };
 }

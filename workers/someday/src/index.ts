@@ -10,10 +10,16 @@
 // ─────────────────────────────────────────────────────────────
 
 import {
-  MAX_PAYLOAD_BYTES, MAX_POSTER_BYTES,
-  type AccountInfo, type AdminResolveInput, type ApiError,
-  type PublishResult,
+  ENTRY_IP_LIMIT, ENTRY_IP_WINDOW_MS, MAX_PAYLOAD_BYTES, MAX_POSTER_BYTES,
+  REPORT_IP_LIMIT, REPORT_IP_WINDOW_MS,
+  type AccountInfo, type AdminResolveInput, type ApiError, type AssetGrant,
+  type PublishResult, type SpaceAccessInfo,
 } from '../contract';
+import {
+  canCountEntry, canReadSnapshot, clientIp, rateLimited, rateWindowStart,
+  refusalFor, roleFor, type CallerRole,
+} from './access';
+import { createAssetGrant, metaWithAssets, verifyAssetToken } from './assets';
 import {
   SESSION_COOKIE, SESSION_TTL_MS, createMagicToken, parseCookies,
   sealSessionCookie, sessionClearCookie, sessionSetCookie,
@@ -23,9 +29,11 @@ import { randomId } from './crypto';
 import { mailerFor } from './email';
 import { renderCreationGone, renderCreationNotFound, renderCreationShell } from './og';
 import {
-  accountInfo, addReport, countUnveils, createSession, insertSnapshot,
-  listFeed, listReports, liveSession, recordEntry, resolveReport,
-  revokeSession, snapshotBySlug, toMeta, upsertAccount,
+  accountInfo, addReport, assetByKey, bindAssetsToSnapshot, countUnveils,
+  createSession, insertAsset, insertSnapshot, listFeed, listReports,
+  liveSession, recordEntry, resolveReport, revokeSession,
+  snapshotBySlug, snapshotsByAssetKey, spaceById, spaceMemberRole,
+  upsertAccount, hitRateLimit,
 } from './store';
 import { Presence } from './presence';
 import {
@@ -75,10 +83,6 @@ function originOf(req: Request, env: Env): string {
   return env.BASE_URL ?? new URL(req.url).origin;
 }
 
-function objectUrl(origin: string, key: string): string {
-  return `${origin}/api/objects/${key}`;
-}
-
 // ── session resolution ───────────────────────────────────────
 
 async function currentAccount(req: Request, env: Env): Promise<AccountInfo | null> {
@@ -97,6 +101,43 @@ function adminOk(req: Request, env: Env): 'ok' | 'disabled' | 'denied' {
   return tok === `Bearer ${env.ADMIN_TOKEN}` ? 'ok' : 'denied';
 }
 
+/** Who is asking, for a row owned by `ownerAccountId`. */
+async function callerRole(req: Request, env: Env, ownerAccountId: string | null | undefined): Promise<CallerRole> {
+  const account = await currentAccount(req, env);
+  return roleFor(account?.id ?? null, ownerAccountId, adminOk(req, env) === 'ok');
+}
+
+/** Access state of an R2 key: unveiled-referencing snapshot →
+    'public'; referenced only by draft/hidden snapshots →
+    'private' to those snapshots' owners; an unreferenced upload
+    → 'private' to its uploader; never registered → 'unknown'. */
+type AssetAccess =
+  | { status: 'public' }
+  | { status: 'private'; ownerIds: string[] }
+  | { status: 'unknown' };
+
+async function accessForAsset(env: Env, key: string): Promise<AssetAccess> {
+  const refs = await snapshotsByAssetKey(env.DB, key);
+  if (refs.some((r) => r.visibility === 'unveiled')) return { status: 'public' };
+  if (refs.length) {
+    return { status: 'private', ownerIds: [...new Set(refs.map((r) => r.account_id))] };
+  }
+  const a = await assetByKey(env.DB, key);
+  if (a) return { status: 'private', ownerIds: a.owner_account_id ? [a.owner_account_id] : [] };
+  return { status: 'unknown' };
+}
+
+/** Gate a private asset for this caller. Returns null when the
+    read is allowed; otherwise the refusal Response. */
+async function privateAssetGate(req: Request, env: Env, ownerIds: string[]): Promise<Response | null> {
+  const isAdmin = adminOk(req, env) === 'ok';
+  const account = await currentAccount(req, env);
+  if (isAdmin || (account && ownerIds.includes(account.id))) return null;
+  return account
+    ? err(403, 'not your asset', 'forbidden')
+    : err(401, 'sign in to read this asset', 'auth');
+}
+
 // ── route handlers ───────────────────────────────────────────
 
 async function handleCreationShell(req: Request, env: Env, slug: string): Promise<Response> {
@@ -104,8 +145,15 @@ async function handleCreationShell(req: Request, env: Env, slug: string): Promis
   if (!validSlug(slug)) return html(renderCreationNotFound({ origin }), 404);
   const row = await snapshotBySlug(env.DB, slug);
   if (!row) return html(renderCreationNotFound({ origin }), 404);
-  if (row.hidden) return html(renderCreationGone({ slug, origin }), 410);
-  const meta = toMeta(row, (k) => objectUrl(origin, k));
+  // Access: unveiled → public. draft/hidden → owner-or-admin only;
+  // hidden is said honestly (410 gone), drafts never existed (404).
+  const role = await callerRole(req, env, row.account_id);
+  if (!canReadSnapshot(row.visibility, role)) {
+    return refusalFor(row.visibility) === 'gone'
+      ? html(renderCreationGone({ slug, origin }), 410)
+      : html(renderCreationNotFound({ origin }), 404);
+  }
+  const meta = await metaWithAssets(row, origin, env.AUTH_SECRET);
   return html(renderCreationShell({
     meta,
     origin,
@@ -135,11 +183,23 @@ async function handlePublish(req: Request, env: Env): Promise<Response> {
   // collision splits honestly: same stateHash = idempotent
   // re-unveil (the snapshot already IS this content); different
   // hash = the slug is taken → 409.
+  // Referenced assets must be this account's own uploads or
+  // legacy/unregistered keys — borrowing someone else's upload
+  // would let them re-gate this snapshot's reads.
+  for (const key of [v.value.payloadR2Key, v.value.posterR2Key]) {
+    if (!key) continue;
+    const a = await assetByKey(env.DB, key);
+    if (a && a.owner_account_id && a.owner_account_id !== account.id) {
+      return err(403, 'asset key is owned by another account', 'asset-owner');
+    }
+  }
+
   const callerSlug = v.value.slug;
   for (let attempt = 0; attempt < 4; attempt++) {
     const slug = callerSlug ?? deriveSlug(v.value.title, randomId(4));
     try {
       await insertSnapshot(env.DB, v.value, slug, account.id, now);
+      await bindAssetsToSnapshot(env.DB, slug, [v.value.payloadR2Key, v.value.posterR2Key]);
       const url = `${originOf(req, env)}/c/${slug}`;
       return json({ slug, url } satisfies PublishResult, 201);
     } catch (e) {
@@ -161,8 +221,13 @@ async function handleGetSnapshot(req: Request, env: Env, slug: string): Promise<
   const origin = originOf(req, env);
   const row = await snapshotBySlug(env.DB, slug);
   if (!row) return err(404, 'not found', 'missing');
-  if (row.hidden) return err(410, 'removed', 'hidden');
-  return json(toMeta(row, (k) => objectUrl(origin, k)));
+  const role = await callerRole(req, env, row.account_id);
+  if (!canReadSnapshot(row.visibility, role)) {
+    return refusalFor(row.visibility) === 'gone'
+      ? err(410, 'removed', 'hidden')
+      : err(404, 'not found', 'missing');
+  }
+  return json(await metaWithAssets(row, origin, env.AUTH_SECRET));
 }
 
 async function handleFeed(req: Request, env: Env, url: URL): Promise<Response> {
@@ -172,8 +237,10 @@ async function handleFeed(req: Request, env: Env, url: URL): Promise<Response> {
     fresh: url.searchParams.get('new') === '1',
     limit: url.searchParams.has('limit') ? Number(url.searchParams.get('limit')) : undefined,
   });
-  // bare array — ShareStore.feed() consumes SnapshotMeta[]
-  return json(rows.map((r) => toMeta(r, (k) => objectUrl(origin, k))));
+  // bare array — ShareStore.feed() consumes SnapshotMeta[].
+  // Feed only returns 'unveiled' rows; every asset URL is a fresh
+  // signed grant.
+  return json(await Promise.all(rows.map((r) => metaWithAssets(r, origin, env.AUTH_SECRET))));
 }
 
 async function handleUpload(req: Request, env: Env, kind: string): Promise<Response> {
@@ -188,17 +255,61 @@ async function handleUpload(req: Request, env: Env, kind: string): Promise<Respo
     ?? (kind === 'poster' ? 'image/png' : 'application/json');
   const key = `${kind}s/${randomId(16)}${kind === 'poster' ? '.png' : '.json'}`;
   await env.SNAPSHOTS.put(key, req.body as ReadableStream, { httpMetadata: { contentType } });
+  // Register the upload — until a snapshot claims it, only the
+  // uploader can mint a signed URL for it.
+  await insertAsset(env.DB, key, kind, account.id, Date.now());
   return json({ key }, 201);
 }
 
-async function handleObject(_req: Request, env: Env, key: string): Promise<Response> {
+// ── signed asset reads ───────────────────────────────────────
+
+async function handleAssetSign(req: Request, env: Env): Promise<Response> {
+  if (!env.AUTH_SECRET) return err(503, 'signing not configured', 'auth-disabled');
+  let body: unknown;
+  try { body = await req.json(); } catch { return err(400, 'json body required'); }
+  const b = body as Record<string, unknown>;
+  const key = b?.key;
+  if (typeof key !== 'string' || !key || key.length > 512 || key.includes('..')) {
+    return err(422, 'key required', 'invalid');
+  }
+  const ttlMs = typeof b.ttlMs === 'number' ? b.ttlMs : undefined;
+
+  const access = await accessForAsset(env, key);
+  if (access.status === 'unknown') return err(404, 'unknown asset key', 'missing');
+  if (access.status === 'private') {
+    const refusal = await privateAssetGate(req, env, access.ownerIds);
+    if (refusal) return refusal;
+  }
+  return json(await createAssetGrant(originOf(req, env), key, env.AUTH_SECRET, Date.now(), ttlMs) satisfies AssetGrant);
+}
+
+/** Worker-proxied R2 stream. No token → 401, always; a valid
+    token is necessary but not sufficient for draft/hidden
+    assets — those also need the owner session or admin bearer. */
+async function handleAsset(req: Request, env: Env, rawKey: string, url: URL): Promise<Response> {
+  let key = rawKey;
+  try { key = decodeURIComponent(rawKey); } catch { return err(400, 'bad key', 'invalid'); }
   if (key.includes('..')) return err(400, 'bad key', 'invalid');
+  if (!env.AUTH_SECRET) return err(503, 'signing not configured', 'auth-disabled');
+
+  const token = url.searchParams.get('token') ?? '';
+  const grant = await verifyAssetToken(token, key, env.AUTH_SECRET);
+  if (!grant) return err(401, 'valid signed url required', 'auth');
+
+  const access = await accessForAsset(env, key);
+  if (access.status === 'private') {
+    const refusal = await privateAssetGate(req, env, access.ownerIds);
+    if (refusal) return refusal;
+  }
+
   const obj = await env.SNAPSHOTS.get(key);
   if (!obj) return err(404, 'not found', 'missing');
   return new Response(obj.body, {
     headers: {
       'content-type': obj.httpMetadata?.contentType ?? 'application/octet-stream',
-      'cache-control': 'public, max-age=31536000, immutable',
+      // The token expires within 15 min; a short cache window
+      // keeps a re-GET honest without making bytes uncacheable.
+      'cache-control': `${access.status === 'public' ? 'public' : 'private'}, max-age=300`,
     },
   });
 }
@@ -210,8 +321,18 @@ async function handleEntry(req: Request, env: Env): Promise<Response> {
   if (!v.ok) return err(422, v.error, 'invalid');
   const row = await snapshotBySlug(env.DB, v.value.slug);
   if (!row) return err(404, 'not found', 'missing');
-  if (row.hidden) return err(410, 'removed', 'hidden');
-  await recordEntry(env.DB, v.value, Date.now());
+  // Counting an entry reveals nothing about the payload, so a
+  // hidden snapshot still counts — a draft doesn't exist publicly.
+  const role = await callerRole(req, env, row.account_id);
+  if (!canCountEntry(row.visibility, role)) return err(404, 'not found', 'missing');
+
+  const now = Date.now();
+  const windowStart = rateWindowStart(now, ENTRY_IP_WINDOW_MS);
+  const hits = await hitRateLimit(env.DB, 'entry-ip', clientIp(req), windowStart);
+  if (rateLimited(hits, ENTRY_IP_LIMIT)) {
+    return err(429, 'entry rate limit reached', 'rate-limited');
+  }
+  await recordEntry(env.DB, v.value, now);
   return json({ ok: true }, 201);
 }
 
@@ -222,7 +343,20 @@ async function handleReport(req: Request, env: Env): Promise<Response> {
   if (!v.ok) return err(422, v.error, 'invalid');
   const row = await snapshotBySlug(env.DB, v.value.slug);
   if (!row) return err(404, 'not found', 'missing');
-  const id = await addReport(env.DB, v.value, Date.now());
+  // A draft can't be reported — it isn't publicly visible, so the
+  // report would leak that it exists.
+  const role = await callerRole(req, env, row.account_id);
+  if (!canReadSnapshot(row.visibility, role) && refusalFor(row.visibility) === 'missing') {
+    return err(404, 'not found', 'missing');
+  }
+
+  const now = Date.now();
+  const windowStart = rateWindowStart(now, REPORT_IP_WINDOW_MS);
+  const hits = await hitRateLimit(env.DB, 'report-ip', clientIp(req), windowStart);
+  if (rateLimited(hits, REPORT_IP_LIMIT)) {
+    return err(429, 'report rate limit reached', 'rate-limited');
+  }
+  const id = await addReport(env.DB, v.value, now);
   return json({ ok: true, reportId: id }, 201);
 }
 
@@ -244,6 +378,31 @@ async function handleAdminReports(req: Request, env: Env): Promise<Response> {
   }
   const r = await resolveReport(env.DB, b.reportId, b.action, Date.now());
   return r === 'ok' ? json({ ok: true }) : err(404, 'report not found', 'missing');
+}
+
+// ── spaces ───────────────────────────────────────────────────
+
+/** GET /api/spaces/:id/access — groundwork for space-gated
+    content. Owner (row or owner_account_id) and members get
+    their role; non-members get 403 and the space's existence is
+    never confirmed to an outsider. */
+async function handleSpaceAccess(req: Request, env: Env, spaceId: string): Promise<Response> {
+  const account = await currentAccount(req, env);
+  if (!account) return err(401, 'sign in to access spaces', 'auth');
+  const space = await spaceById(env.DB, spaceId);
+  if (!space) return err(404, 'not found', 'missing');
+  const memberRole = await spaceMemberRole(env.DB, spaceId, account.id);
+  const access = (space.owner_account_id === account.id || memberRole === 'owner')
+    ? 'owner'
+    : memberRole === 'member' ? 'member' : null;
+  if (!access) {
+    return json({ error: 'space members only', reason: 'forbidden', access: 'none' } satisfies ApiError & { access: 'none' }, 403);
+  }
+  return json({
+    spaceId: space.id,
+    access,
+    space: { id: space.id, slug: space.slug, name: space.name, district: space.district, kind: space.kind },
+  } satisfies SpaceAccessInfo);
 }
 
 // ── auth routes ──────────────────────────────────────────────
@@ -334,15 +493,22 @@ export default {
       const snap = pathname.match(/^\/api\/snapshots\/([a-z0-9-]+)\/?$/);
       if (snap && m === 'GET') return await handleGetSnapshot(req, env, snap[1]);
 
-      // blobs
+      // blobs — uploads write, reads are signed + access-gated
       const up = pathname.match(/^\/api\/uploads\/([a-z]+)\/?$/);
       if (up && m === 'PUT') return await handleUpload(req, env, up[1]);
-      const obj = pathname.match(/^\/api\/objects\/(.+)$/);
-      if (obj && m === 'GET') return await handleObject(req, env, obj[1]);
+      if (pathname === '/api/assets/sign' && m === 'POST') return await handleAssetSign(req, env);
+      const ast = pathname.match(/^\/api\/assets\/(.+)$/);
+      if (ast && m === 'GET') return await handleAsset(req, env, ast[1], url);
+      const obj = pathname.match(/^\/api\/objects\/(.+)$/); // legacy alias
+      if (obj && m === 'GET') return await handleAsset(req, env, obj[1], url);
 
       // entries / reports
       if (pathname === '/api/entries' && m === 'POST') return await handleEntry(req, env);
       if (pathname === '/api/reports' && m === 'POST') return await handleReport(req, env);
+
+      // spaces
+      const sp = pathname.match(/^\/api\/spaces\/([A-Za-z0-9_-]+)\/access\/?$/);
+      if (sp && m === 'GET') return await handleSpaceAccess(req, env, sp[1]);
 
       // admin
       if (pathname === '/api/admin/reports' && (m === 'GET' || m === 'POST')) {

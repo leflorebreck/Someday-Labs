@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-10T17:18:46.462Z",
+  "generated": "2026-12-11T00:49:56.672Z",
   "rows": [
     {
       "id": 1,
@@ -556,7 +556,7 @@
       "buildState": "world",
       "problems": [],
       "notes": [],
-      "nodes": 6,
+      "nodes": 5,
       "legacy": false
     }
   ]

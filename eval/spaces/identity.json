@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-09T20:37:42.311Z",
+  "generated": "2026-12-11T00:50:23.444Z",
   "checks": [
     {
       "label": "\"a cafe\" builds a shell",
@@ -1162,7 +1162,7 @@
       "pass": true
     },
     {
-      "label": "a reading room: spawn clears all 9 furnishing solids",
+      "label": "a reading room: spawn clears all 6 furnishing solids",
       "pass": true
     },
     {
@@ -1288,14 +1288,14 @@
           "kind": "add-opening",
           "drift": false,
           "det": true,
-          "problems": 2
+          "problems": 0
         },
         {
           "t": "make the ceiling white",
           "kind": "surface",
           "drift": false,
           "det": true,
-          "problems": 2
+          "problems": 0
         }
       ]
     },
@@ -1382,70 +1382,70 @@
           "kind": "add-opening",
           "drift": false,
           "det": true,
-          "problems": 4
+          "problems": 0
         },
         {
           "t": "make the room bigger",
           "kind": "resize",
           "drift": false,
           "det": true,
-          "problems": 2
+          "problems": 0
         },
         {
           "t": "taller windows",
           "kind": "resize-opening",
           "drift": false,
           "det": true,
-          "problems": 2
+          "problems": 0
         },
         {
           "t": "move the window to the north wall",
           "kind": "move-opening",
           "drift": false,
           "det": true,
-          "problems": 2
+          "problems": 0
         },
         {
           "t": "the walls are sage",
           "kind": "surface",
           "drift": false,
           "det": true,
-          "problems": 2
+          "problems": 0
         },
         {
           "t": "lower the ceiling",
           "kind": "ceiling",
           "drift": false,
           "det": true,
-          "problems": 2
+          "problems": 0
         },
         {
           "t": "the room feels too small",
           "kind": "resize",
           "drift": false,
           "det": true,
-          "problems": 2
+          "problems": 0
         },
         {
           "t": "narrower",
           "kind": "resize",
           "drift": false,
           "det": true,
-          "problems": 2
+          "problems": 0
         },
         {
           "t": "add two windows on the south wall",
           "kind": "add-opening",
           "drift": false,
           "det": true,
-          "problems": 2
+          "problems": 0
         },
         {
           "t": "the floors are black",
           "kind": "surface",
           "drift": false,
           "det": true,
-          "problems": 2
+          "problems": 0
         }
       ]
     },
@@ -1520,7 +1520,7 @@
           "kind": "add-opening",
           "drift": false,
           "det": true,
-          "problems": 1
+          "problems": 0
         }
       ]
     },

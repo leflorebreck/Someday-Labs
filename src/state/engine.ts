@@ -63,6 +63,7 @@ import type { PeerIdentity, PresenceInfo, SyncPayload } from '../collab/session'
 import { OpLog, opKey, stampNs, touchedTargets, persistOpLog, loadOpLog, clearOpLog } from '../collab/replication';
 import type { SharedOp, OpStamp } from '../collab/replication';
 import { stateHash } from '../core/hash';
+import { hashString } from '../core/prng';
 
 export interface VersionView { id: string; label: string; index: number; saved: boolean; active: boolean; branch: string }
 export interface BranchView { id: string; count: number; active: boolean; headId: string; label: string }
@@ -232,7 +233,7 @@ const DIRECTION_RECIPES: Array<[RegExp, (w: WorldState) => void]> = [
   }],
 ];
 
-function applyDirection(w: WorldState, name: string) {
+export function applyDirection(w: WorldState, name: string) {
   const recipe = DIRECTION_RECIPES.find(([re]) => re.test(name));
   if (recipe) recipe[1](w);
   else w.descriptors.push(name);
@@ -241,6 +242,10 @@ function applyDirection(w: WorldState, name: string) {
   // from its stored draft under a lens + a direction-hashed seed —
   // four directions differ in layout, DNA and seed, not color (S2)
   if (w.space?.draft) w.space = redirectSpace(w.space, name, w.seed);
+  // a world direction is the same ask re-drawn: the spec keeps the
+  // stated setting, the generation seed takes the direction's hash —
+  // four directions land as four real worlds, not four labels (S8)
+  if (w.generation) w.generation.seed = (w.generation.seed ^ hashString(name)) >>> 0;
   w.direction = name;
   w.stateVersion = (w.stateVersion ?? 0) + 1;
 }

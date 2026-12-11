@@ -53,7 +53,7 @@ const flows: Record<string, { open: string; steps: string[] }> = {
 };
 
 try {
-  await page.goto('http://localhost:5173');
+  await page.goto('http://localhost:5173/legacy');
   await page.waitForTimeout(800);
   for (const [key, flow] of Object.entries(flows)) {
     if (only && key !== only) continue;

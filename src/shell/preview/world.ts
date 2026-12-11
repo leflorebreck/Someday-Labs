@@ -906,9 +906,11 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
   }
   scene.add(cabinG);
 
-  // ── the veiled creation — the unveiling's stage is in place ──
+  // ── the veiled creation — on the Main Stage at the plaza's heart ──
+  // the unveiling is the brand's signature public moment: the cloth
+  // waits at the dais's south edge, the crowd ring all around it
   const unveilPed = new T.Group();
-  unveilPed.position.set(52.6, 0, 13.4);
+  unveilPed.position.set(0, 0.56, 2.4);
   {
     cyl(0.55, 0.64, 0.9, 48, mat(new T.MeshStandardMaterial({ color: '#cfc7b4', roughness: 0.6 })), 0, 0.45, 0, unveilPed);
     cyl(0.72, 0.78, 0.08, 48, stone, 0, 0.04, 0, unveilPed);
@@ -959,8 +961,8 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
   hits.push(unveilPed);
   scene.add(unveilPed);
   anchors.push({
-    id: 'veil', p: new T.Vector3(52.6, 1.85, 13.4), dist: 7,
-    when: (c) => c.place === 'cabin' && c.unveil === 'idle',
+    id: 'veil', p: new T.Vector3(0, 2.7, 2.4), dist: 9,
+    when: (c) => (c.place === 'center' || c.place === 'unveil') && c.unveil === 'idle',
   });
   anchors.push({
     id: 'made', p: new T.Vector3(-25, 1.9, -36), dist: 10,
@@ -968,8 +970,8 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
   });
   // a key light arrives when the unveiling begins
   const unveilKey = new T.SpotLight(0xfff0d8, 0, 18, 0.7, 0.9, 1.4);
-  unveilKey.position.set(55.5, 5.6, 16.4);
-  unveilKey.target.position.set(52.6, 1, 13.4);
+  unveilKey.position.set(3.6, 7.0, 8.2);
+  unveilKey.target.position.set(0, 1.3, 2.4);
   unveilKey.castShadow = false;
   scene.add(unveilKey, unveilKey.target);
 
@@ -1010,7 +1012,7 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
   let dusk = 0, lastEl = DAY_EL;
   let now_t = 0;
   const vel = new T.Vector3();
-  const flightFrom = new T.Vector3(52.6, 1.35, 13.4);
+  const flightFrom = new T.Vector3(0, 1.46, 2.4);
   const flightTo = new T.Vector3(-25, 1.25, -36);
   let flightK = -1;                       // <0 idle, 0..1 flying
   let veilK = 0;
@@ -1038,7 +1040,7 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
       nookMini.visible = nook;
       flyObj = nook ? nookMini : vessel;
     },
-    unveilDone() { /* the vessel rests in New Today; the cabin pedestal stays bare */ },
+    unveilDone() { /* the vessel rests in New Today; the stage pedestal stays bare */ },
 
     update(t, dt, cam) {
       now_t = t;
@@ -1054,7 +1056,7 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
       sun.position.copy(sky.sunDir).multiplyScalar(300);
       sun.intensity = 2.6 * (1 - dusk * 0.78);
       hemi.intensity = 1.05 * (1 - dusk * 0.55);
-      stageGlow.intensity = 18 + dusk * 46;
+      stageGlow.intensity = 18 + dusk * 46 + gatherK * 8;
       (scene.fog as THREE_NS.Fog).color.lerpColors(fogDay, fogDusk, dusk);
 
       clouds.update(t, cam);

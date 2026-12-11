@@ -152,6 +152,10 @@ export async function createController(
 
   // unveil clock
   let unveilT = 0;
+  // the crowd gathers for the unveiling — ramps 0→1 during the arc
+  let unveilGather = 0, unveilGatherTarget = 0;
+  // applause fired as the veil clears — once per unveiling
+  let unveiled = false;
 
   // arrive clock
   let arriveT = 0;
@@ -265,24 +269,35 @@ export async function createController(
   const startUnveil = () => {
     if (unveilPhase !== 'idle') return;
     sfx.ensure();
-    unveilPhase = 'arc'; unveilT = 0;
+    unveilPhase = 'arc'; unveilT = 0; unveiled = false;
+    unveilGatherTarget = 1;          // the crowd gathers first
     setPlace('unveil');
     startLegs([
-      leg({ pos: [55.6, 1.7, 16.2], tgt: [52.6, 1.3, 13.4], fov: 44 }),
-      leg({ pos: [50.2, 1.9, 16.8], tgt: [52.6, 1.3, 13.4], fov: 44 }),
-      leg({ pos: [49.4, 1.6, 11.2], tgt: [52.6, 1.25, 13.4], fov: 44 }),
-    ], () => { unveilPhase = 'card'; ui.unveilCard(true); }, 'unveil');
+      leg({ pos: [1.2, 2.5, 13.2], tgt: [0, 1.3, 1.2], fov: 54 }),
+      leg({ pos: [8.0, 2.7, 6.4], tgt: [0, 1.35, 2.2], fov: 48 }),
+      leg({ pos: [0.9, 2.05, 8.4], tgt: [0, 1.45, 2.4], fov: 46 }),
+    ], () => {
+      if (rm) {
+        // reduced motion — the moment lands at once: gathered, lifted,
+        // applauded, and the naming card
+        unveilGather = 1; city.setVeil(1);
+        city.crowdPulse('applause'); sfx.applause(0.9);
+        unveilPhase = 'card'; ui.unveilCard(true);
+      }
+    }, 'unveil');
   };
   const confirmUnveil = () => {
     if (unveilPhase !== 'card') return;
     ui.unveilCard(false);
     unveilPhase = 'send'; unveilT = 0;
     startLegs([
-      leg({ pos: [44, 3.4, 2], tgt: [30, 2, -10], fov: 50 }),
-      leg({ pos: [0, 4.2, -18], tgt: [-25, 1.4, -36], fov: 52 }),
+      leg({ pos: [7, 3.8, 13.5], tgt: [0, 2, 0], fov: 52 }),
+      leg({ pos: [-9, 5.2, -12], tgt: [-22, 1.8, -33], fov: 52 }),
       leg(PLACES.newtoday.anchor),
     ], () => {
+      if (rm) city.setFlight(1);
       setPlace('newtoday'); unveilPhase = 'done'; cabinPhase = 'done';
+      unveilGatherTarget = 0;
       sfx.applause(0.9); city.crowdPulse('applause');
       toasts(unveilObj === 'nook' ? 'Your nook — unveiled, landed in New Today.' : 'Unveiled — it landed in New Today.');
       mode = 'walk';
@@ -292,9 +307,10 @@ export async function createController(
     if (unveilPhase !== 'card') return;
     ui.unveilCard(false);
     unveilPhase = 'idle';
+    unveilGatherTarget = 0;
     city.setVeil(0); // eased down in update
     mode = 'glide';
-    go(PLACES.cabin.anchor, () => { mode = 'walk'; setPlace('cabin'); });
+    go(PLACES.center.anchor, () => { mode = 'walk'; setPlace('center'); });
     toasts('Not yet — it waits under the cloth.');
   };
 
@@ -364,7 +380,7 @@ export async function createController(
       case 'act:use-sound':
         sfx.chime(); toasts('The kettle whistle is yours — it will be waiting when you make.');
         break;
-      case 'act:unveil': if (place === 'cabin' || place === 'unveil') startUnveil(); break;
+      case 'act:unveil': startUnveil(); break;
       case 'act:otd': toasts('On this day, one year ago — someone remixed it for the first time.'); break;
       case 'door:cabin': doorSeq('cabin'); break;
       case 'door:org': doorSeq('org'); break;
@@ -430,8 +446,14 @@ export async function createController(
       if (mode === 'live' || liveOn) { endLive(); go(PLACES.center.anchor, () => { mode = 'walk'; setPlace('center'); }); return; }
       if (place === 'tree') { treeNext(-99); return; }
       if (unveilPhase === 'card') { notYet(); return; }
-      if (place === 'nowInside' || place === 'newtoday' || place === 'org' || place === 'lot' || place === 'mineDoor' || place === 'cabin' || place === 'unveil' || place === 'making') {
-        go(place === 'cabin' || place === 'unveil' || place === 'org' || place === 'lot' || place === 'mineDoor' || place === 'making' ? PLACES.hood.anchor : PLACES.now.anchor,
+      if (place === 'unveil') {
+        if (unveilPhase === 'send') return;            // let the flight land
+        if (unveilPhase === 'arc') { unveilPhase = 'idle'; unveilGatherTarget = 0; city.setVeil(0); }
+        go(PLACES.center.anchor, () => { mode = 'walk'; setPlace('center'); });
+        return;
+      }
+      if (place === 'nowInside' || place === 'newtoday' || place === 'org' || place === 'lot' || place === 'mineDoor' || place === 'cabin' || place === 'making') {
+        go(place === 'cabin' || place === 'org' || place === 'lot' || place === 'mineDoor' || place === 'making' ? PLACES.hood.anchor : PLACES.now.anchor,
           () => { mode = 'walk'; setPlace(place === 'nowInside' ? 'now' : place === 'newtoday' ? 'newtoday' : 'hood'); });
         return;
       }
@@ -508,7 +530,9 @@ export async function createController(
     go(p) {
       if (p === 'drift') { enterDrift(); return; }
       if (p === 'unveil') {
-        if (place !== 'cabin') { setPlace('cabin'); startLegs([leg(PLACES.cabin.anchor)], () => { mode = 'walk'; startUnveil(); }); return; }
+        // the unveiling lives at the Center now — arrive there, see
+        // the veiled thing on the stage, then the arc begins
+        if (place !== 'center') { setPlace('center'); startLegs([leg(PLACES.center.anchor)], () => { mode = 'walk'; startUnveil(); }); return; }
         startUnveil(); return;
       }
       if (p === 'live') {
@@ -554,12 +578,14 @@ export async function createController(
       if (place !== 'making' || makingPhase !== 'ready' || unveilPhase !== 'idle') return;
       makingPhase = 'done'; ui.makingPhase('done');
       unveilObj = 'nook'; city.setUnveilObject('nook');
-      // out of the studio, back through the garden, up to the pedestal —
-      // then the ordinary unveiling arc carries what you made
+      unveilGatherTarget = 1;        // the crowd is already gathering
+      // out of the studio, around the lot, down the street to the
+      // plaza — then the ordinary unveiling arc carries what you made
       startLegs([
-        leg({ pos: [57.8, 1.7, 33.2], tgt: [57.8, 1.5, 35], fov: 50 }),
-        leg({ pos: [65.5, 1.7, 22], tgt: [58, 1.5, 16], fov: 50 }),
-        leg({ pos: [56.5, 1.7, 16.6], tgt: [52.6, 1.3, 13.4], fov: 46 }),
+        leg({ pos: [57.8, 1.7, 32.9], tgt: [50, 1.5, 30], fov: 50 }),
+        leg({ pos: [43.5, 1.9, 32.6], tgt: [38, 1.5, 12], fov: 52 }),
+        leg({ pos: [37.5, 2.0, 9.5], tgt: [12, 1.4, 2.5], fov: 52 }),
+        leg({ pos: [9.5, 2.2, 6.2], tgt: [0, 1.4, 2.4], fov: 50 }),
       ], () => startUnveil(), 'door');
       toasts('Time to share it — the city is waiting.');
     },
@@ -626,7 +652,9 @@ export async function createController(
     // dusk ramp — the Live countdown the environment tells
     dusk += (duskTarget - dusk) * Math.min(1, dt * (duskTarget > dusk ? 0.28 : 0.5));
     city.setDusk(dusk);
-    city.gather(dusk);
+    // the crowd gathers for Live at dusk — and for the unveiling
+    unveilGather += (unveilGatherTarget - unveilGather) * Math.min(1, dt * 1.7);
+    city.gather(Math.max(dusk, unveilGather));
     renderer.toneMappingExposure = city.exposure();
 
     // arrival hold → the seamless glide into the Center
@@ -668,10 +696,18 @@ export async function createController(
       }
     }
 
-    // the veil ride: during the arc, lift follows the camera's own clock
+    // the veil ride: the crowd gathers first, then the lift follows
+    // the camera's own clock; applause as it clears, then the card
     if (mode === 'unveil') {
       unveilT += dt;
-      city.setVeil(smooth(0.5, 6.2, unveilT));
+      city.setVeil(smooth(3.0, 8.2, unveilT));
+      if (!unveiled && unveilT > 7.5) {
+        unveiled = true;
+        city.crowdPulse('applause'); sfx.applause(0.9);
+      }
+      if (unveilPhase === 'arc' && !legs.length && unveilT > 9.6) {
+        unveilPhase = 'card'; ui.unveilCard(true);
+      }
     }
     if (unveilPhase === 'send') {
       unveilT += dt;

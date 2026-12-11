@@ -65,8 +65,8 @@ export const PLACES: Record<PlaceId, Place> = {
     anchor: { pos: [49.2, 1.9, 15.6], tgt: [58.5, 1.7, 8], fov: 48 },
   },
   unveil: {
-    id: 'unveil', name: 'The unveiling', sub: 'in place, in light', dot: true,
-    anchor: { pos: [54.6, 1.7, 15.6], tgt: [57.5, 1.3, 12.4], fov: 44 },
+    id: 'unveil', name: 'The unveiling', sub: 'on the Main Stage', dot: true,
+    anchor: { pos: [6.8, 2.4, 10.6], tgt: [0, 1.35, 2.2], fov: 50 },
   },
   live: {
     id: 'live', name: 'Live at the Center', sub: "tonight's premiere", dot: true,

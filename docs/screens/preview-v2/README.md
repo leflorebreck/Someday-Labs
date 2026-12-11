@@ -14,7 +14,7 @@ door pass, unveil reveal, live dusk, tree walk) or free WASD + mouse-look.
 | 06 | `06-sound-home.png` | Sound's home |
 | 07–08 | `07-neighborhood`, `08-cabin` | Your neighborhood (doors you keep) + the Cabin (build together) |
 | 18–20 | `18-making-empty`, `19-making-materialize`, `20-making-done` | Making — your studio: the empty room + universal input, the nook assembling live, the grown window after one refinement |
-| 09, 21, 10–11 | `09-unveiling`, `21-unveil-made`, `10-vessel-flight`, `11-new-today` | The unveiling — cloth lift, the made nook on the pedestal (continuity from Making), flight, landing in New Today |
+| 09, 21, 25–27, 10–11 | `09-unveiling`, `21-unveil-made`, `25-unveil-stage`, `26-unveil-lift`, `27-unveil-flight`, `10-vessel-flight`, `11-new-today` | The unveiling — on the Main Stage: the veiled creation on the glowing dais with the crowd gathered around it, the lift + applause, the naming card, then the flight to New Today (09/10/11 predate the move to the stage) |
 | 12–13 | `12-live-dusk`, `13-live-applause` | Live at the Center — dusk shift + applause |
 | 14 | `14-archive.png` | The archive |
 | 15–17 | `15-drift`, `16-drift-next`, `17-step-inside` | The Drift — floating moment cards, next, step inside |
@@ -52,7 +52,10 @@ resolution tier downgrade triggered on this hardware.
 - **Drift "step inside" is a camera leg into the card's field**, not a separate
   scene — the card contents are the same geometries seen up close.
 - **The unveil cloth is a skinned-vertex approximation** (vertex-displaced
-  plane animated up and off), not a cloth sim.
+  plane animated up and off), not a cloth sim. The unveiling plays on the
+  Main Stage — the same crowd system that gathers for Live pulls into a
+  tight ring around the dais for the lift; the applause is one radial
+  wavefront (lift + warm tint), not per-person animation.
 - **Making is scripted mockery, not generation.** The input is real and takes
   focus, but it auto-types a fixed utterance as a demo affordance and any text
   builds the same reading nook. "Make the window bigger" is a preset growth

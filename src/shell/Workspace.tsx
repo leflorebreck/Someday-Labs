@@ -879,7 +879,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
             <Btn variant="icon" tip="Undo" kbd="⌘Z" disabled={!snap?.canUndo} onClick={() => engine.undo()} aria="Undo"><I.IUndo /></Btn>
             <Btn variant="icon" tip="Redo" kbd="⇧⌘Z" disabled={!snap?.canRedo} onClick={() => engine.redo()} aria="Redo"><I.IRedo /></Btn>
             <Btn variant="icon" tip="Library" onClick={() => navigate('/library')} aria="Library"><I.ILibrary /></Btn>
-            <Btn variant="icon" tip="Save" kbd="" onClick={save} aria="Save"><I.ISave /></Btn>
+            <Btn variant="primary" tip="Save a draft and unveil it" onClick={save} aria="Unveil">Unveil</Btn>
             <Btn variant="icon" tip="Photo → twin — drop a photo or pick one" onClick={() => photoFileRef.current?.click()} aria="Photo to twin"><I.ICamera /></Btn>
             <Btn variant="icon" tip="Share & export" active={!!shareLink} onClick={() => shareLink ? setShareLink(null) : share()} aria="Share and export"><I.IShare /></Btn>
             <Btn variant="icon" tip="Together" active={together || !!snap?.collab} onClick={() => setTogether((t) => !t)} aria="Together"><I.IPeers /></Btn>

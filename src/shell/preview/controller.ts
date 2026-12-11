@@ -1,0 +1,652 @@
+// PREVIEW CONTROLLER — one camera, one city, no cuts. State
+// machine over a single PerspectiveCamera:
+//
+//   arrive   the intro's final frame, held ~2.6 s, then a glide in
+//   walk     first-person WASD + drag-look; click glides to what
+//            you clicked (a place, a door, the ground underfoot)
+//   glide    an eased pos+aim transition; never a load
+//   door     a glide chain through a doorway, the slab swinging
+//   drift    lean-back: the camera rides a slow loop and Moments
+//            come to it; scroll/arrows advance
+//   tree     the family-tree walk — pedestal to pedestal
+//   unveil   the veil's lift + camera arc, then the naming card
+//   live     the scripted premiere — the environment counts down
+//
+// DOM plates are positioned here each frame from world anchors —
+// the React layer renders them once and never re-renders for
+// camera motion.
+
+import type * as THREE_NS from 'three';
+import { createStage, loop, anchor as project, smooth, reducedMotion, type T } from './gl';
+import { buildWorld, type City, type AnchorCtx } from './world';
+import { PLACES, CLUSTERS, TREE, TREE_POS, MOMENTS, DRIFT_PATH, type PlaceId, type Anchor } from './map';
+import { createSoundscape } from './audio';
+
+export interface Ui {
+  place(p: PlaceId): void;
+  toast(msg: string): void;
+  moment(m: { name: string; by: string; line: string } | null, idx: number, total: number): void;
+  unveilCard(show: boolean): void;
+  cabinPhase(p: 'build' | 'refine' | 'unveil' | 'done'): void;
+  liveChip(on: boolean): void;
+  hint(): void;
+  stepIn(show: boolean): void;
+  ready(): void;
+}
+
+export interface Stats {
+  place: string; mode: string;
+  fps: number; calls: number; tris: number;
+  ttff: number; gpu: string;
+}
+
+export interface Controller {
+  go(p: PlaceId): void;
+  enterDrift(): void;
+  exitDrift(): void;
+  driftStep(dir: number): void;
+  driftInside(): void;
+  act(a: 'laugh' | 'remix' | 'send' | 'use-sound' | 'primary' | 'notyet' | 'confirm-unveil' | 'tree-next'): void;
+  toggleMute(): void;
+  stepIn(): void;
+  stats(): Stats;
+  dispose(): void;
+}
+
+type Mode = 'arrive' | 'walk' | 'glide' | 'door' | 'drift' | 'tree' | 'unveil' | 'live';
+
+const ease = (s: number) => s < 0.5 ? 4 * s * s * s : 1 - Math.pow(-2 * s + 2, 3) / 2;
+const EYE = 1.62;
+
+// closed Catmull-Rom over vec3 keys
+function loopPoint(keys: [number, number, number][], u: number, out: THREE_NS.Vector3) {
+  const n = keys.length;
+  const f = ((u % 1) + 1) % 1 * n;
+  const i = Math.floor(f) % n, s = f - Math.floor(f);
+  const s2 = s * s, s3 = s2 * s;
+  const w = (k: number) => keys[((i + k) % n + n) % n]!;
+  const p0 = w(-1), p1 = w(0), p2 = w(1), p3 = w(2);
+  for (let c = 0; c < 3; c++) {
+    const m1 = (p2[c]! - p0[c]!) * 0.5, m2 = (p3[c]! - p1[c]!) * 0.5;
+    out.setComponent(c, (2 * s3 - 3 * s2 + 1) * p1[c]! + (s3 - 2 * s2 + s) * m1 + (-2 * s3 + 3 * s2) * p2[c]! + (s3 - s2) * m2);
+  }
+}
+
+export async function createController(
+  T: T,
+  canvas: HTMLCanvasElement,
+  rootEl: HTMLElement,
+  ui: Ui,
+): Promise<Controller | null> {
+  const stage = createStage(T, canvas, 50);
+  if (!stage) return null;
+  const { camera, renderer } = stage;
+  const rm = reducedMotion();
+  const sfx = createSoundscape();
+  const city: City = buildWorld(T, renderer);
+  const scene = city.scene;              // the city's own scene — its sky/env/fog apply
+  camera.fov = PLACES.arrival.anchor.fov ?? 50;
+  camera.updateProjectionMatrix();
+
+  // ── state ──
+  let mode: Mode = 'arrive';
+  let place: PlaceId = 'arrival';
+  let cluster = -1;
+  let unveilPhase: 'idle' | 'arc' | 'card' | 'send' | 'done' = 'idle';
+  let cabinPhase: 'build' | 'refine' | 'unveil' | 'done' = 'build';
+  let liveOn = false, dusk = 0, duskTarget = 0;
+  const pos = new T.Vector3(...PLACES.arrival.anchor.pos);
+  const aim = new T.Vector3(...PLACES.arrival.anchor.tgt);
+  camera.position.copy(pos); camera.lookAt(aim);
+  const keys = new Set<string>();
+  let yaw = 0, pitch = 0;
+  const syncYawPitch = () => {
+    const d = new T.Vector3(); camera.getWorldDirection(d);
+    yaw = Math.atan2(-d.x, -d.z);
+    pitch = Math.asin(Math.max(-1, Math.min(1, d.y)));
+  };
+  syncYawPitch();
+
+  // glide
+  interface Leg { pos: THREE_NS.Vector3; tgt: THREE_NS.Vector3; fov: number; cb?: () => void }
+  let legs: Leg[] = [], legFrom: Leg | null = null, legT = 0, legDur = 1, after: (() => void) | null = null;
+  const leg = (a: Anchor, cb?: () => void): Leg => ({ pos: new T.Vector3(...a.pos), tgt: new T.Vector3(...a.tgt), fov: a.fov ?? 50, cb });
+  const curLeg = (): Leg => ({ pos: camera.position.clone(), tgt: aim.clone(), fov: camera.fov });
+
+  const startLegs = (ls: Leg[], then: (() => void) | null, as: Mode = 'glide') => {
+    if (rm) {
+      // reduced motion — cut to the last leg, fire callbacks in order
+      for (const l of ls) { camera.position.copy(l.pos); aim.copy(l.tgt); camera.fov = l.fov; camera.updateProjectionMatrix(); l.cb?.(); }
+      camera.lookAt(aim); syncYawPitch(); then?.(); return;
+    }
+    legs = ls; legFrom = curLeg(); legT = 0;
+    legDur = Math.min(4.2, Math.max(1.4, legs[0]!.pos.distanceTo(camera.position) / 9));
+    after = then; mode = as;
+  };
+  const go = (a: Anchor, then?: () => void) => startLegs([leg(a)], then ?? null);
+
+  // drift
+  let driftI = -1, driftU = 0, driftUTarget = 0;
+  const driftPos = DRIFT_PATH.map((w) => w.pos) as [number, number, number][];
+  const driftTgt = DRIFT_PATH.map((w) => w.tgt) as [number, number, number][];
+
+  // tree walk
+  let treeI = -1;
+
+  // live premiere clock
+  let liveT = 0, liveBeat = 0;
+
+  // unveil clock
+  let unveilT = 0;
+
+  // arrive clock
+  let arriveT = 0;
+  let stepped = false;
+
+  // walk hint once
+  let hinted = false;
+
+  const toasts = (m: string) => ui.toast(m);
+
+  const setPlace = (p: PlaceId) => { place = p; ui.place(p); };
+
+  // ── anchors → DOM plates ──
+  const plates = new Map<string, HTMLElement>();
+  rootEl.querySelectorAll<HTMLElement>('[data-a]').forEach((el) => plates.set(el.dataset.a!, el));
+  const ctxOf = (): AnchorCtx => ({ place, cluster, unveil: unveilPhase, live: liveOn });
+  const platesVisible = () => mode === 'walk' || mode === 'glide' || mode === 'door' || mode === 'tree' || mode === 'arrive';
+
+  const placeAnchors = () => {
+    const ctx = ctxOf();
+    for (const a of city.anchors) {
+      const el = plates.get(a.id);
+      if (!el) continue;
+      if (!platesVisible() || (a.when && !a.when(ctx))) { el.style.opacity = '0'; continue; }
+      const d = camera.position.distanceTo(a.p);
+      const op = 1 - smooth(a.dist * 0.55, a.dist, d);
+      if (op <= 0.01) { el.style.opacity = '0'; continue; }
+      const s = project(a.p, camera, canvas);
+      el.style.opacity = s.behind ? '0' : String(op);
+      el.style.transform = `translate(${s.x}px, ${s.y}px) translate(-50%, calc(-100% - 14px))`;
+    }
+  };
+
+  // ── actions on world hits ──
+  const featuredAnchor: Anchor = { pos: [0.7, 1.62, 9.4], tgt: [2.0, 1.2, 6.0], fov: 46 };
+  const clusterAnchor = (i: number): Anchor => {
+    const [cx, cz] = CLUSTERS[i]!.pos;
+    const dir = Math.atan2(camera.position.z - cz, camera.position.x - cx);
+    return { pos: [cx + Math.cos(dir) * 6.4, 1.7, cz + Math.sin(dir) * 6.4], tgt: [cx, 1.1, cz], fov: 50 };
+  };
+  const treeAnchor = (i: number): Anchor => {
+    const [x, z] = TREE_POS[i]!;
+    const [nx, nz] = TREE_POS[Math.min(i + 1, TREE_POS.length - 1)]!;
+    const dx = i < TREE_POS.length - 1 ? x - nx : x - TREE_POS[i - 1]![0];
+    const dz = i < TREE_POS.length - 1 ? z - nz : z - TREE_POS[i - 1]![1];
+    const l = Math.hypot(dx, dz) || 1;
+    return { pos: [x + (dx / l) * 2.6, 1.6, z + (dz / l) * 2.6], tgt: [x, 1.15, z], fov: 46 };
+  };
+
+  const startTree = () => {
+    cluster = -1; treeI = 0;
+    setPlace('tree');
+    go(treeAnchor(0));
+    toasts('The family tree — walk it forward with →');
+  };
+  const treeNext = (d: number) => {
+    if (place !== 'tree') return;
+    const n = treeI + d;
+    if (n < 0) { treeI = -1; go(PLACES.now.anchor, () => setPlace('now')); return; }
+    if (n >= TREE.length) { toasts('The newest — it is still growing.'); return; }
+    treeI = n; go(treeAnchor(n));
+  };
+
+  const doorSeq = (id: string) => {
+    sfx.ensure();
+    if (id === 'mine') {
+      go({ pos: [40.6, 1.7, 16], tgt: [43.2, 1.6, 16], fov: 50 }, () => {
+        sfx.knock();
+        toasts('This one is yours alone — it stays shut for everyone else.');
+      });
+      return;
+    }
+    if (id === 'cabin') {
+      doorsState.set('cabin', 1);
+      startLegs([
+        leg({ pos: [40.9, 1.7, 8], tgt: [44, 1.7, 8], fov: 50 }),
+        leg({ pos: [44.6, 1.7, 8], tgt: [52, 1.6, 8], fov: 50 }, () => { city.openDoor('cabin', 1); sfx.chime(); }),
+        leg(PLACES.cabin.anchor),
+      ], () => { mode = 'walk'; setPlace('cabin'); ui.cabinPhase(cabinPhase); }, 'door');
+      return;
+    }
+    if (id === 'org') {
+      doorsState.set('org', 1);
+      startLegs([
+        leg({ pos: [40.9, 1.7, -8], tgt: [44, 1.7, -8], fov: 50 }),
+        leg({ pos: [44.8, 1.7, -8], tgt: [52, 1.4, -9], fov: 50 }, () => { city.openDoor('org', 1); sfx.chime(); }),
+        leg(PLACES.org.anchor),
+      ], () => { mode = 'walk'; setPlace('org'); toasts('Atelier North — an organization, mid-morning.'); }, 'door');
+      return;
+    }
+    if (id === 'new') {
+      doorsState.set('new', 1);
+      startLegs([
+        leg({ pos: [40.9, 1.7, 24], tgt: [44, 1.7, 24], fov: 50 }),
+        leg({ pos: [44.6, 1.7, 24], tgt: [50, 1.5, 25], fov: 50 }, () => sfx.chime()),
+        leg(PLACES.lot.anchor),
+      ], () => { mode = 'walk'; setPlace('lot'); toasts('A new space begins here — the string is already up.'); }, 'door');
+      return;
+    }
+  };
+
+  const startUnveil = () => {
+    if (unveilPhase !== 'idle') return;
+    sfx.ensure();
+    unveilPhase = 'arc'; unveilT = 0;
+    setPlace('unveil');
+    startLegs([
+      leg({ pos: [55.6, 1.7, 16.2], tgt: [52.6, 1.3, 13.4], fov: 44 }),
+      leg({ pos: [50.2, 1.9, 16.8], tgt: [52.6, 1.3, 13.4], fov: 44 }),
+      leg({ pos: [49.4, 1.6, 11.2], tgt: [52.6, 1.25, 13.4], fov: 44 }),
+    ], () => { unveilPhase = 'card'; ui.unveilCard(true); }, 'unveil');
+  };
+  const confirmUnveil = () => {
+    if (unveilPhase !== 'card') return;
+    ui.unveilCard(false);
+    unveilPhase = 'send'; unveilT = 0;
+    startLegs([
+      leg({ pos: [44, 3.4, 2], tgt: [30, 2, -10], fov: 50 }),
+      leg({ pos: [0, 4.2, -18], tgt: [-25, 1.4, -36], fov: 52 }),
+      leg(PLACES.newtoday.anchor),
+    ], () => {
+      setPlace('newtoday'); unveilPhase = 'done'; cabinPhase = 'done';
+      sfx.applause(0.9); city.crowdPulse('applause');
+      toasts('Unveiled — it landed in New Today.');
+      mode = 'walk';
+    });
+  };
+  const notYet = () => {
+    if (unveilPhase !== 'card') return;
+    ui.unveilCard(false);
+    unveilPhase = 'idle';
+    city.setVeil(0); // eased down in update
+    mode = 'glide';
+    go(PLACES.cabin.anchor, () => { mode = 'walk'; setPlace('cabin'); });
+    toasts('Not yet — it waits under the cloth.');
+  };
+
+  const startLive = () => {
+    if (liveOn) return;
+    sfx.ensure();
+    liveOn = true; liveT = 0; liveBeat = 0; duskTarget = 1;
+    setPlace('live'); ui.liveChip(true);
+    go(PLACES.live.anchor, () => { mode = 'live'; });
+    toasts('The light is changing — something is about to begin.');
+  };
+  const endLive = () => {
+    liveOn = false; duskTarget = 0; ui.liveChip(false);
+    if (mode === 'live') mode = 'walk';
+    if (place === 'live') setPlace('center');
+    toasts('The premiere ends — the city keeps it.');
+  };
+
+  const enterDrift = () => {
+    sfx.ensure(); sfx.ambience();
+    driftI = 0; driftU = 0; driftUTarget = 0;
+    setPlace('drift');
+    ui.moment(MOMENTS[0]!, 0, MOMENTS.length);
+    // climb to the loop first, then ride it — continuous, not a cut
+    startLegs([leg({ pos: DRIFT_PATH[0]!.pos, tgt: DRIFT_PATH[0]!.tgt, fov: 55 })],
+      () => { mode = 'drift'; });
+    toasts('Lean back — Moments come to you. Scroll or → to drift on.');
+  };
+  const exitDrift = () => {
+    ui.moment(null, 0, 0); driftI = -1;
+    go(PLACES.center.anchor, () => { mode = 'walk'; setPlace('center'); });
+  };
+  const driftStep = (d: number) => {
+    if (mode !== 'drift') return;
+    const n = driftI + d;
+    if (n >= MOMENTS.length) { exitDrift(); return; }
+    if (n < 0) return;
+    driftI = n;
+    ui.moment(MOMENTS[n]!, n, MOMENTS.length);
+    if (d > 0) sfx.chime();
+  };
+
+  const onHit = (id: string, point?: THREE_NS.Vector3) => {
+    if (mode !== 'walk' && mode !== 'glide' && mode !== 'door') return;
+    if (id === 'walk' && point) {
+      // click-to-glide across the ground
+      const dir = new T.Vector3(); camera.getWorldDirection(dir); dir.y = 0; dir.normalize();
+      const p = point.clone(); p.y = EYE; p.addScaledVector(dir, -1.2);
+      if (p.length() > 96) p.setLength(96);
+      go({ pos: [p.x, p.y, p.z], tgt: [p.x + dir.x * 4, EYE - 0.1, p.z + dir.z * 4], fov: camera.fov });
+      return;
+    }
+    const [kind, arg] = id.split(':') as [string, string];
+    if (kind === 'go' || kind === 'view' || kind === 'cluster' || kind === 'door' || kind === 'act') sfx.ensure();
+    switch (`${kind}:${arg}`) {
+      case 'go:now': setPlace('now'); go(PLACES.now.anchor); break;
+      case 'go:newtoday': setPlace('newtoday'); go(PLACES.newtoday.anchor); break;
+      case 'view:featured': go(featuredAnchor); break;
+      case 'cluster:0': case 'cluster:1': case 'cluster:2': {
+        const i = +arg; cluster = i;
+        setPlace('nowInside'); go(clusterAnchor(i));
+        toasts(`${CLUSTERS[i]!.name} — ${CLUSTERS[i]!.stage}. Its Moments are around you.`);
+        break;
+      }
+      case 'act:tree': startTree(); break;
+      case 'act:live': startLive(); break;
+      case 'act:use-sound':
+        sfx.chime(); toasts('The kettle whistle is yours — it will be waiting when you make.');
+        break;
+      case 'act:unveil': if (place === 'cabin' || place === 'unveil') startUnveil(); break;
+      case 'act:otd': toasts('On this day, one year ago — someone remixed it for the first time.'); break;
+      case 'door:cabin': doorSeq('cabin'); break;
+      case 'door:org': doorSeq('org'); break;
+      case 'door:mine': doorSeq('mine'); break;
+      case 'door:new': doorSeq('new'); break;
+    }
+  };
+
+  // ── input ──
+  const raycaster = new T.Raycaster();
+  const ndc = new T.Vector2();
+  let downAt = 0, downX = 0, downY = 0, dragging = false;
+  const onDown = (e: PointerEvent) => {
+    if ((e.target as HTMLElement).closest('button, input, a, [data-ui]')) return;
+    sfx.ensure(); sfx.ambience();
+    downAt = performance.now(); downX = e.clientX; downY = e.clientY; dragging = false;
+  };
+  const onMove = (e: PointerEvent) => {
+    if (downAt === 0) return;
+    const dx = e.clientX - downX, dy = e.clientY - downY;
+    if (!dragging && Math.hypot(dx, dy) > 6) dragging = true;
+    if (dragging && (mode === 'walk' || mode === 'arrive' || mode === 'tree')) {
+      yaw -= e.movementX * 0.0032;
+      pitch -= e.movementY * 0.0032;
+      pitch = Math.max(-1.35, Math.min(1.35, pitch));
+      const cp = Math.cos(pitch);
+      aim.set(
+        camera.position.x - Math.sin(yaw) * cp,
+        camera.position.y + Math.sin(pitch),
+        camera.position.z - Math.cos(yaw) * cp,
+      );
+      camera.lookAt(aim);
+    }
+  };
+  const onUp = (e: PointerEvent) => {
+    const wasDown = downAt; downAt = 0;
+    if (dragging || !wasDown) { dragging = false; return; }
+    if (performance.now() - wasDown > 400) { dragging = false; return; }
+    // click — raycast for a glide
+    const r = canvas.getBoundingClientRect();
+    ndc.set(((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1);
+    raycaster.setFromCamera(ndc, camera);
+    const hitsAll = raycaster.intersectObjects(city.hits, true);
+    for (const h of hitsAll) {
+      let o: THREE_NS.Object3D | null = h.object;
+      while (o && !o.userData.hit) o = o.parent;
+      if (!o) continue;
+      const id = o.userData.hit as string;
+      onHit(id, h.point);
+      return;
+    }
+  };
+  const onWheel = (e: WheelEvent) => {
+    if (mode === 'drift') { e.preventDefault(); driftStep(e.deltaY > 0 ? 1 : -1); }
+  };
+  const onKey = (e: KeyboardEvent) => {
+    const el = e.target as HTMLElement | null;
+    if (el && (el.tagName === 'INPUT' || el.tagName === 'TEXTAREA' || el.isContentEditable)) return;
+    sfx.ensure();
+    const k = e.key.toLowerCase();
+    if (k === 'escape') {
+      if (mode === 'drift') { exitDrift(); return; }
+      if (mode === 'live' || liveOn) { endLive(); go(PLACES.center.anchor, () => { mode = 'walk'; setPlace('center'); }); return; }
+      if (place === 'tree') { treeNext(-99); return; }
+      if (unveilPhase === 'card') { notYet(); return; }
+      if (place === 'nowInside' || place === 'newtoday' || place === 'org' || place === 'lot' || place === 'mineDoor' || place === 'cabin' || place === 'unveil') {
+        go(place === 'cabin' || place === 'unveil' || place === 'org' || place === 'lot' || place === 'mineDoor' ? PLACES.hood.anchor : PLACES.now.anchor,
+          () => { mode = 'walk'; setPlace(place === 'nowInside' ? 'now' : place === 'newtoday' ? 'newtoday' : 'hood'); });
+        return;
+      }
+      return;
+    }
+    if (mode === 'drift' && (k === 'arrowright' || k === 'arrowdown' || k === ' ')) { e.preventDefault(); driftStep(1); return; }
+    if (mode === 'drift' && (k === 'arrowleft' || k === 'arrowup')) { e.preventDefault(); driftStep(-1); return; }
+    if (place === 'tree' && (k === 'arrowright' || k === 'arrowdown')) { e.preventDefault(); treeNext(1); return; }
+    if (place === 'tree' && (k === 'arrowleft' || k === 'arrowup')) { e.preventDefault(); treeNext(-1); return; }
+    if (/^[1-9]$/.test(k) || k === '0') {
+      const order = (Object.keys(PLACES) as PlaceId[]).filter((p) => PLACES[p].dot);
+      const i = k === '0' ? 9 : +k - 1;
+      if (order[i]) ctl.go(order[i]!);
+      return;
+    }
+    keys.add(k === ' ' ? 'space' : k);
+  };
+  const onKeyUp = (e: KeyboardEvent) => keys.delete(e.key.toLowerCase() === ' ' ? 'space' : e.key.toLowerCase());
+
+  window.addEventListener('keydown', onKey);
+  window.addEventListener('keyup', onKeyUp);
+  rootEl.addEventListener('pointerdown', onDown);
+  window.addEventListener('pointermove', onMove);
+  window.addEventListener('pointerup', onUp);
+  rootEl.addEventListener('wheel', onWheel, { passive: false });
+
+  // ── frame loop ──
+  const t0 = performance.now();
+  let ttff = -1;
+  const dts: number[] = [];
+  const walkBounds: [number, number, number, number][] = [
+    // [x, halfW, z, halfD] — the facade wall blocks walking through
+    [43, 0.45, 5, 27],
+  ];
+  const doorsState = new Map<string, number>();
+
+  const walkStep = (dt: number) => {
+    const sp = keys.has('shift') ? 7.5 : 3.4;
+    const f = (keys.has('w') || keys.has('arrowup') ? 1 : 0) - (keys.has('s') || keys.has('arrowdown') ? 1 : 0);
+    const r = (keys.has('d') || keys.has('arrowright') ? 1 : 0) - (keys.has('a') || keys.has('arrowleft') ? 1 : 0);
+    if (!f && !r) return;
+    const fx = -Math.sin(yaw), fz = -Math.cos(yaw);
+    const rx = Math.cos(yaw), rz = -Math.sin(yaw);
+    const p = camera.position;
+    p.x += (fx * f + rx * r) * sp * dt;
+    p.z += (fz * f + rz * r) * sp * dt;
+    // keep on the island
+    const rad = Math.hypot(p.x, p.z);
+    if (rad > 98) { p.x *= 98 / rad; p.z *= 98 / rad; }
+    // facade wall — block unless inside an open doorway
+    for (const [wx, hw, wz, hd] of walkBounds) {
+      const inX = Math.abs(p.x - wx) < hw, inZ = Math.abs(p.z - wz) < hd;
+      if (inX && inZ) {
+        // doorways: z near a door that's open (or the always-open 'new')
+        const gaps = [['org', -8, 1.4], ['cabin', 8, 0.8], ['mine', 16, 0.6], ['new', 24, 0.6]] as const;
+        const through = gaps.some(([id, gz, gw]) => Math.abs(p.z - gz) < gw && (id === 'new' || city.doorState(id) > 0.4));
+        if (!through) p.x = wx + (p.x > wx ? hw : -hw);
+      }
+    }
+    p.y = EYE;
+    aim.set(p.x - Math.sin(yaw) * Math.cos(pitch), p.y + Math.sin(pitch), p.z - Math.cos(yaw) * Math.cos(pitch));
+    camera.lookAt(aim);
+  };
+
+  // ── the controller API (built before the loop so callbacks can go()) ──
+  const ctl: Controller = {
+    go(p) {
+      if (p === 'drift') { enterDrift(); return; }
+      if (p === 'unveil') {
+        if (place !== 'cabin') { setPlace('cabin'); startLegs([leg(PLACES.cabin.anchor)], () => { mode = 'walk'; startUnveil(); }); return; }
+        startUnveil(); return;
+      }
+      if (p === 'live') {
+        if (place !== 'center') { setPlace('center'); startLegs([leg(PLACES.center.anchor)], () => { mode = 'walk'; startLive(); }); return; }
+        startLive(); return;
+      }
+      if (p === 'tree') { startTree(); return; }
+      if (p === 'cabin') { doorSeq('cabin'); return; }
+      if (p === 'mineDoor') { doorSeq('mine'); return; }
+      if (p === 'org') { doorSeq('org'); return; }
+      if (p === 'lot') { doorSeq('new'); return; }
+      if (p === 'nowInside') { cluster = 0; setPlace('nowInside'); go(clusterAnchor(0)); return; }
+      exitDriftIfNeeded();
+      if (!stepped) { stepped = true; ui.stepIn(false); sfx.arrival(); }
+      cluster = -1;
+      setPlace(p);
+      go(PLACES[p].anchor, () => { if (mode === 'glide') mode = 'walk'; });
+    },
+    enterDrift, exitDrift, driftStep,
+    driftInside() {
+      if (mode !== 'drift' || driftI < 0) return;
+      const inside = MOMENTS[driftI]!.inside;
+      ui.moment(null, 0, 0); driftI = -1;
+      // continuous motion into the moment's own place
+      ctl.go(inside);
+    },
+    act(a) {
+      switch (a) {
+        case 'laugh': sfx.laugh(); city.crowdPulse('laugh'); break;
+        case 'remix': sfx.chime(); toasts('Remix started — it is yours now.'); break;
+        case 'send': sfx.chime(); toasts('Sent to Mom.'); break;
+        case 'use-sound': onHit('act:use-sound'); break;
+        case 'primary':
+          if (cabinPhase === 'build') { cabinPhase = 'refine'; ui.cabinPhase('refine'); sfx.chime(); toasts('The walls stand — now the roof.'); }
+          else if (cabinPhase === 'refine') { cabinPhase = 'unveil'; ui.cabinPhase('unveil'); toasts('The roof sits right. It is ready.'); }
+          else if (cabinPhase === 'unveil') startUnveil();
+          break;
+        case 'confirm-unveil': confirmUnveil(); break;
+        case 'notyet': notYet(); break;
+        case 'tree-next': treeNext(1); break;
+      }
+    },
+    toggleMute() { sfx.ensure(); sfx.setMuted(!sfx.muted()); },
+    stepIn() {
+      if (stepped) return;
+      stepped = true;
+      sfx.arrival();
+      ui.stepIn(false);
+      go(PLACES.center.anchor, () => { mode = 'walk'; setPlace('center'); if (!hinted) { hinted = true; ui.hint(); } });
+    },
+    stats: () => ({ place, mode, fps, calls: draws, tris, ttff, gpu }),
+    dispose() {
+      stop(); stage.dispose(); city.dispose(); sfx.dispose();
+      window.removeEventListener('keydown', onKey);
+      window.removeEventListener('keyup', onKeyUp);
+      window.removeEventListener('pointermove', onMove);
+      window.removeEventListener('pointerup', onUp);
+      rootEl.removeEventListener('pointerdown', onDown);
+      rootEl.removeEventListener('wheel', onWheel);
+    },
+  };
+  const exitDriftIfNeeded = () => { if (mode === 'drift') { ui.moment(null, 0, 0); driftI = -1; } };
+
+  const gpu = (() => {
+    try {
+      const gl = renderer.getContext();
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      return String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    } catch { return 'unknown'; }
+  })();
+  let fps = 0, draws = 0, tris = 0;
+
+  const stop = loop((t, dt) => {
+    if (ttff < 0) ttff = performance.now() - t0;
+    dts.push(t); if (dts.length > 0 && t - dts[0]! > 4) dts.shift();
+    fps = dts.length > 1 ? (dts.length - 1) / Math.max(0.001, t - dts[0]!) : 0;
+
+    // dusk ramp — the Live countdown the environment tells
+    dusk += (duskTarget - dusk) * Math.min(1, dt * (duskTarget > dusk ? 0.28 : 0.5));
+    city.setDusk(dusk);
+    city.gather(dusk);
+    renderer.toneMappingExposure = city.exposure();
+
+    // arrival hold → the seamless glide into the Center
+    if (mode === 'arrive') {
+      arriveT += dt;
+      const hold = rm ? 1.2 : 2.6;
+      if (arriveT > hold && !stepped) ctl.stepIn();
+      // a held breath — the tiniest sway so the frame is alive
+      if (!rm) {
+        camera.position.x = pos.x + Math.sin(t * 0.3) * 0.05;
+        camera.position.y = pos.y + Math.sin(t * 0.22) * 0.03;
+      }
+      camera.lookAt(aim);
+    }
+
+    // glides + door chains
+    if (mode === 'glide' || mode === 'door' || (mode === 'unveil' && legs.length)) {
+      legT += dt;
+      const s = Math.min(1, legT / legDur);
+      const k = ease(s);
+      const l0 = legs[0]!;
+      camera.position.lerpVectors(legFrom!.pos, l0.pos, k);
+      aim.lerpVectors(legFrom!.tgt, l0.tgt, k);
+      camera.fov += (l0.fov - camera.fov) * 0.2;
+      camera.updateProjectionMatrix();
+      camera.lookAt(aim);
+      if (s >= 1) {
+        l0.cb?.();
+        legs.shift(); legFrom = curLeg();
+        legT = 0;
+        if (legs.length) {
+          legDur = Math.min(4.2, Math.max(1.2, legs[0]!.pos.distanceTo(camera.position) / 9));
+        } else {
+          const done = after; after = null;
+          if (mode === 'glide') mode = 'walk';
+          syncYawPitch();
+          done?.();
+        }
+      }
+    }
+
+    // the veil ride: during the arc, lift follows the camera's own clock
+    if (mode === 'unveil') {
+      unveilT += dt;
+      city.setVeil(smooth(0.5, 6.2, unveilT));
+    }
+    if (unveilPhase === 'send') {
+      unveilT += dt;
+      const k = smooth(0.2, 4.4, unveilT);
+      city.setFlight(k);
+    }
+
+    // drift — the camera rides the loop while Moments come to it
+    if (mode === 'drift') {
+      const span = 1 / DRIFT_PATH.length;
+      driftUTarget = Math.max(0, driftI) * span;
+      driftU += (driftUTarget - driftU) * Math.min(1, dt * (rm ? 20 : 0.9));
+      loopPoint(driftPos, driftU, camera.position);
+      loopPoint(driftTgt, driftU, aim);
+      camera.lookAt(aim);
+      camera.fov += (55 - camera.fov) * 0.05; camera.updateProjectionMatrix();
+    }
+
+    // the premiere — applause + laugh beats while dusk holds
+    if (liveOn) {
+      liveT += dt;
+      const beats = [7, 11.5, 16, 20.5];
+      if (liveBeat < beats.length && liveT > beats[liveBeat]!) {
+        if (liveBeat % 2 === 0) { sfx.applause(1); city.crowdPulse('applause'); }
+        else { sfx.laugh(); city.crowdPulse('laugh'); }
+        liveBeat++;
+      }
+      if (liveT > 26) endLive();
+    }
+
+    if (mode === 'walk' || mode === 'tree') walkStep(dt);
+
+    city.update(t, dt, camera.position);
+    placeAnchors();
+    renderer.render(scene, camera);
+    draws = renderer.info.render.calls;
+    tris = renderer.info.render.triangles;
+  });
+
+  // expose for probes
+  (window as unknown as { __PREVIEW?: Controller }).__PREVIEW = ctl;
+  ui.ready();
+  ui.stepIn(true);                     // the invitation is there either way
+  return ctl;
+}

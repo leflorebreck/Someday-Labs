@@ -404,6 +404,54 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
     crowd.instanceColor!.needsUpdate = true;
   }
   scene.add(crowd);
+
+  // ── the invention arcade — ?packed also fills the rim with creations ──
+  // a living plaza: plinths of everyone's work between the crowd and the
+  // walks, gaps kept at the paths out
+  if (packed) {
+    const pathGaps = [0.0, 1.05, 2.35, 3.45, 4.35, 5.3];
+    const spots: { x: number; z: number; yaw: number; kind: number }[] = [];
+    for (let band = 0; band < 2; band++) {
+      const n = band === 0 ? 30 : 26;
+      for (let i = 0; i < n; i++) {
+        const th = (i / n) * Math.PI * 2 + band * 0.11 + (rnd() - 0.5) * 0.06;
+        if (pathGaps.some((g) => Math.abs(Math.atan2(Math.sin(th - g), Math.cos(th - g))) < 0.17)) continue;
+        const r = (band === 0 ? 19.5 : 26.5) + rnd() * 3.4;
+        spots.push({ x: Math.cos(th) * r, z: Math.sin(th) * r, yaw: rnd() * Math.PI * 2, kind: Math.floor(rnd() * 5) });
+      }
+    }
+    const plinthGeo = geo(new T.CylinderGeometry(0.55, 0.62, 1.0, 20));
+    const plinths = new T.InstancedMesh(plinthGeo, ivory, spots.length);
+    plinths.castShadow = plinths.receiveShadow = true;
+    const brass = mat(new T.MeshStandardMaterial({ color: '#c9a35c', metalness: 0.7, roughness: 0.3 }));
+    const walnut = mat(new T.MeshStandardMaterial({ color: '#6e4f33', roughness: 0.75 }));
+    const sageM = mat(new T.MeshStandardMaterial({ color: '#8a9a7b', roughness: 0.8 }));
+    const glowM = mat(new T.MeshStandardMaterial({ color: '#f4efe2', emissive: '#ffd98a', emissiveIntensity: 0.9, roughness: 0.4 }));
+    // five archetypes — same instancing discipline as everything else here
+    const makers: { geo: THREE_NS.BufferGeometry; mat: THREE_NS.Material; y: number; s: number }[] = [
+      { geo: geo(new T.TorusKnotGeometry(0.32, 0.1, 64, 10)), mat: brass, y: 1.5, s: 1 },               // a vessel
+      { geo: geo(new T.SphereGeometry(0.32, 16, 12)), mat: glowM, y: 1.85, s: 1 },                      // a lamp
+      { geo: geo(new T.BoxGeometry(0.72, 0.9, 0.6)), mat: ivory, y: 1.5, s: 1 },                        // a building model
+      { geo: geo(new T.CylinderGeometry(0.3, 0.38, 0.8, 14)), mat: walnut, y: 1.42, s: 1 },             // a machine
+      { geo: geo(new T.ConeGeometry(0.4, 0.85, 4)), mat: sageM, y: 1.45, s: 1 },                        // a form study
+    ];
+    const insts = makers.map((m) => {
+      const im = new T.InstancedMesh(m.geo, m.mat, spots.filter((s) => s.kind === makers.indexOf(m)).length || 1);
+      im.castShadow = true;
+      scene.add(im);
+      return { im, k: 0 };
+    });
+    const d2 = new T.Object3D();
+    spots.forEach((s, i) => {
+      d2.position.set(s.x, 0.5, s.z); d2.scale.setScalar(1); d2.rotation.set(0, s.yaw, 0); d2.updateMatrix();
+      plinths.setMatrixAt(i, d2.matrix);
+      const m = makers[s.kind]!;
+      d2.position.set(s.x, m.y, s.z); d2.updateMatrix();
+      insts[s.kind]!.im.setMatrixAt(insts[s.kind]!.k++, d2.matrix);
+    });
+    scene.add(plinths);
+  }
+
   const crowdDummy = new T.Object3D();
   const crowdColor = new T.Color();
   const crowdGold = new T.Color('#ffe6b0');

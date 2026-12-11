@@ -1,0 +1,150 @@
+// ─────────────────────────────────────────────────────────────
+// THE CENTER — /center. The walkable heart of the one world:
+// a daylight plaza, a glowing Main Stage, the New Today ring,
+// and the rim districts where every published creation stands
+// on a door of light. Entering one walks you inside it (the
+// /c/ visit machinery, untouched) and back to the same spot.
+//
+// Everything here is additive — the shell routes, the visit
+// view, the store all behave exactly as before; this page only
+// stands in front of them.
+// ─────────────────────────────────────────────────────────────
+
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { Link } from '../shell/router';
+import { useRoute } from '../shell/route';
+import { toast } from '../shell/toast';
+import { storeFor, type SnapshotMeta } from '../share/store';
+import { posterUrlFor } from '../share/resolve';
+import { listProjects } from '../state/projects';
+import { placeSnapshots, anchorFor, type PlazaSpot } from './placement';
+import { routeInput, type PlazaDoor, type PlazaContext } from './intent';
+import { PlazaView } from './view';
+import { PlazaDock } from './dock';
+
+const reducedMotion = () =>
+  typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+export function Center() {
+  const { navigate } = useRoute();
+  const canvasRef = useRef<HTMLCanvasElement>(null);
+  const viewRef = useRef<PlazaView | null>(null);
+  const [metas, setMetas] = useState<SnapshotMeta[]>([]);
+  const [near, setNear] = useState<PlazaSpot | null>(null);
+  const [receded, setReceded] = useState(false);
+  const [peek, setPeek] = useState(false);
+  const layout = useMemo(() => placeSnapshots(metas), [metas]);
+
+  // the feed — every published creation this store knows. Local
+  // or remote, storeFor() answers honestly either way.
+  useEffect(() => {
+    let dead = false;
+    void storeFor().feed({ limit: 200 }).then((ms) => { if (!dead) setMetas(ms); });
+    return () => { dead = true; };
+  }, []);
+
+  // Your Spaces — a street of doors: private drafts veiled,
+  // published/shared ones glowing
+  const doors = useMemo<PlazaDoor[]>(() => {
+    const mine = listProjects().map((p) => ({ id: p.id, name: p.name, shared: false }));
+    const shared = metas.map((m) => ({ id: `snap:${m.slug}`, name: m.title, shared: true }));
+    return [...mine, ...shared];
+  }, [metas]);
+
+  // the view — one continuous camera for the page's life
+  useEffect(() => {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const v = new PlazaView(canvas, {
+      reduced: reducedMotion(),
+      onNear: setNear,
+      onEnter: (spot) => navigate(`/c/${spot.slug}`),
+      onMove: setReceded,
+    });
+    viewRef.current = v;
+    return () => { viewRef.current = null; v.dispose(); };
+  }, [navigate]);
+
+  useEffect(() => { viewRef.current?.setLayout(layout); }, [layout]);
+
+  // the quiet gesture back — Esc or tapping the wordmark-less
+  // stage itself is a return to the Center, always
+  useEffect(() => {
+    const kd = (e: KeyboardEvent) => {
+      if (e.key === 'Escape') void viewRef.current?.returnToCenter();
+    };
+    window.addEventListener('keydown', kd);
+    return () => window.removeEventListener('keydown', kd);
+  }, []);
+
+  // the dock returns on pointer intent near the bottom edge
+  useEffect(() => {
+    const pm = (e: PointerEvent) => setPeek(e.clientY > window.innerHeight - 76);
+    window.addEventListener('pointermove', pm);
+    return () => window.removeEventListener('pointermove', pm);
+  }, []);
+
+  const ctx = (): PlazaContext => ({
+    // "my X" looks up your spaces first — the private doors — then
+    // placed creations by title; the dock's shared doors are the
+    // same things the plaza's markers are
+    spaces: doors.filter((d) => !d.id.startsWith('snap:')),
+    spots: layout.spots.map((s) => ({ slug: s.slug, title: s.meta.title, district: s.district })),
+  });
+
+  const submit = (raw: string) => {
+    const a = routeInput(raw, ctx());
+    const v = viewRef.current;
+    switch (a.kind) {
+      case 'build':
+        navigate(`/play?idea=${encodeURIComponent(a.idea)}`);
+        return;
+      case 'glide': {
+        const an = anchorFor(a.target, layout);
+        if (an) void v?.glideTo(an);
+        else toast('That district is still empty');
+        return;
+      }
+      case 'open':
+        navigate(a.door.type === 'space' ? `/play/${a.door.id}` : `/c/${a.door.slug}`);
+        return;
+      case 'none':
+        toast(a.message);
+    }
+  };
+
+  const onDoor = (d: PlazaDoor) =>
+    navigate(d.id.startsWith('snap:') ? `/c/${d.id.slice(5)}` : `/play/${d.id}`);
+
+  const poster = near?.meta ? posterUrlFor({ ...near.meta, via: 'local' }) : null;
+
+  return (
+    <div className="plaza" data-testid="plaza">
+      <canvas ref={canvasRef} className="plaza-canvas" aria-label="The Center — a walkable plaza of creations" />
+      <div className="plaza-chrome">
+        <Link to="/" className="wordmark" aria-label="Someday — home">someday<span className="wordmark-dot">.</span></Link>
+      </div>
+
+      {/* the approach read — poster, name, creator, line; in on
+          approach, out on leave. Never a popup. */}
+      <div className={`plaza-label${near ? ' on' : ''}`} aria-live="polite">
+        {near && (
+          <div className="plaza-label-card">
+            {poster && <img className="plaza-label-poster" src={poster} alt="" />}
+            <div className="plaza-label-text">
+              <strong>{near.meta.title || 'untitled'}</strong>
+              <span>{[near.meta.line, `by ${near.meta.creator}`].filter(Boolean).join(' · ')}</span>
+              <em>Enter ↵ to step inside</em>
+            </div>
+          </div>
+        )}
+      </div>
+
+      <p className="plaza-keys">WASD walk · drag to look · a door up close opens it · Esc returns</p>
+
+      <PlazaDock receded={receded} peek={peek} doors={doors.slice(0, 14)}
+        onCenter={() => void viewRef.current?.returnToCenter()}
+        onDoor={onDoor} onSubmit={submit} />
+    </div>
+  );
+}

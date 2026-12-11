@@ -17,7 +17,8 @@ export type Route =
   | { name: 'legacy' }
   | { name: 'lookdev' }
   | { name: 'journey' }
-  | { name: 'intro-legacy' };
+  | { name: 'intro-legacy' }
+  | { name: 'center' };
 
 // /accuracy is a dev/QA route — unreachable in production builds unless
 // flagged on for a QA build (VITE_IMAGINE_ACCURACY=1 or the global).
@@ -44,6 +45,9 @@ export function matchRoute(path: string): Route {
   // shipping path; kept for reference captures only.
   if (path === '/intro-legacy') return { name: 'intro-legacy' };
   if (path === '/accuracy') return ACCURACY_ROUTE ? { name: 'accuracy' } : { name: 'home' };
+  // /center — the one-world plaza. Reachable directly; replaces
+  // nothing — every existing route keeps its behavior.
+  if (path === '/center') return { name: 'center' };
   const play = path.match(/^\/play(?:\/([^/?#]+))?\/?$/);
   if (play) return { name: 'play', projectId: play[1] };
   const share = path.match(/^\/s\/([^/?#]+)\/?$/);

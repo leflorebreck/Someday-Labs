@@ -1,0 +1,383 @@
+// ─────────────────────────────────────────────────────────────
+// PLAZA VIEW — the Center in first person. One continuous
+// camera: walking (the shared avatar capsule on flat ground,
+// colonnade + marker colliders), gliding (every "take me to…"
+// and every entry is an eased move, never a cut), and the
+// approach read (a spot's poster/name fades in near, out far).
+//
+// prefers-reduced-motion → glides snap; fades stay fades.
+// window.__plaza is the test seam — plain data only, the same
+// contract __imagine uses in Workspace.
+// ─────────────────────────────────────────────────────────────
+
+import * as THREE from 'three';
+import { bodyFrom, stepAvatar, type AvatarBody, type AvatarInput } from '../core/avatar';
+import { EARTH_LAWS } from '../core/worldmodel';
+import { readLocalBlob } from '../share/store';
+import { buildPlazaScene, type PlazaSceneHandle } from './scene';
+import {
+  SPAWN, PLAZA_EDGE_R, REVEAL_DIST, ENTER_DIST, anchorFor,
+  type GlideAnchor, type PlazaLayout, type PlazaSpot,
+} from './placement';
+
+const EYE = 1.6;                     // human eye height, meters
+const GLIDE_SPEED = 8.5;             // m/s — unhurried, continuous
+const GLIDE_MIN_S = 0.7;
+const GLIDE_MAX_S = 4.5;
+const STAND_OFF = 2.6;               // entry stands this far off the marker's face
+const CLICK_ENTER_DIST = 11;         // a click on a door this near walks you in
+const POSE_KEY = 'someday.plaza.pose';
+
+export interface PlazaViewOpts {
+  reduced: boolean;
+  onNear?: (spot: PlazaSpot | null) => void;
+  onEnter?: (spot: PlazaSpot) => void;
+  onMove?: (moving: boolean) => void;
+}
+
+interface Glide {
+  fx: number; fz: number; fy: number;
+  tx: number; tz: number; ty: number;
+  t: number; dur: number;
+  resolve: () => void;
+}
+
+const smooth = (k: number) => k * k * (3 - 2 * k);
+const lerpAngle = (a: number, b: number, k: number) => {
+  let d = b - a;
+  while (d > Math.PI) d -= Math.PI * 2;
+  while (d < -Math.PI) d += Math.PI * 2;
+  return a + d * k;
+};
+
+/** resolve a posterUrl — `local:`/`someday.blob.` keys read from
+    this device's blob store; remote URLs pass through */
+function posterSrc(u: string | undefined): string | null {
+  if (!u) return null;
+  if (u.startsWith('local:') || u.startsWith('someday.blob.')) {
+    const body = readLocalBlob(u);
+    return body && body.startsWith('data:') ? body : null;
+  }
+  return u;
+}
+
+function restorePose(): { x: number; z: number; yaw: number } | null {
+  try {
+    const p = JSON.parse(sessionStorage.getItem(POSE_KEY) ?? 'null');
+    if (p && Number.isFinite(p.x) && Number.isFinite(p.z) && Number.isFinite(p.yaw)
+      && Math.hypot(p.x, p.z) < PLAZA_EDGE_R + 10) return { x: p.x, z: p.z, yaw: p.yaw };
+  } catch { /* no pose yet */ }
+  return null;
+}
+
+export class PlazaView {
+  private canvas: HTMLCanvasElement;
+  private renderer: THREE.WebGLRenderer;
+  private camera: THREE.PerspectiveCamera;
+  private scene = new THREE.Scene();
+  private opts: PlazaViewOpts;
+  private body: AvatarBody;
+  private pitch = 0;
+  private keys = new Set<string>();
+  private glide: Glide | null = null;
+  private built: PlazaSceneHandle | null = null;
+  private layout: PlazaLayout = { spots: [], districts: [] };
+  private revealed: string | null = null;
+  private moving = false;
+  private raf = 0;
+  private last = performance.now();
+  private frames = 0;
+  private fps = 0;
+  private fpsT = performance.now();
+  private poseT = 0;
+  private disposed = false;
+  private disposers: (() => void)[] = [];
+  private ray = new THREE.Raycaster();
+  private loader = new THREE.TextureLoader();
+
+  constructor(canvas: HTMLCanvasElement, opts: PlazaViewOpts) {
+    this.canvas = canvas;
+    this.opts = opts;
+    this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
+    this.camera = new THREE.PerspectiveCamera(68, 1, 0.1, 420);
+    this.camera.rotation.order = 'YXZ';
+    this.scene.fog = new THREE.Fog(0xe8e0cf, 60, 300);
+
+    const at = restorePose() ?? { x: SPAWN.x, z: SPAWN.z, yaw: SPAWN.yaw };
+    this.body = bodyFrom({ position: [at.x, 0, at.z], heading: at.yaw, mode: 'walk' });
+
+    this.resize();
+    const onResize = () => this.resize();
+    window.addEventListener('resize', onResize);
+    this.disposers.push(() => window.removeEventListener('resize', onResize));
+
+    // walk keys — arrows too; Space is a hop
+    const kd = (e: KeyboardEvent) => {
+      if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      const k = e.key.toLowerCase();
+      if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift', ' '].includes(k)) {
+        this.keys.add(k);
+        if (k === ' ') e.preventDefault();
+      }
+      if (k === 'e' || k === 'enter') this.enterNearest();
+    };
+    const ku = (e: KeyboardEvent) => this.keys.delete(e.key.toLowerCase());
+    window.addEventListener('keydown', kd);
+    window.addEventListener('keyup', ku);
+    this.disposers.push(() => { window.removeEventListener('keydown', kd); window.removeEventListener('keyup', ku); });
+
+    // drag to look — a click on a nearby door enters it
+    let drag: { x: number; y: number; moved: boolean } | null = null;
+    const pd = (e: PointerEvent) => { drag = { x: e.clientX, y: e.clientY, moved: false }; canvas.setPointerCapture?.(e.pointerId); };
+    const pm = (e: PointerEvent) => {
+      if (!drag) return;
+      const dx = e.clientX - drag.x, dy = e.clientY - drag.y;
+      if (Math.abs(dx) + Math.abs(dy) > 2) drag.moved = true;
+      drag.x = e.clientX; drag.y = e.clientY;
+      this.body.heading -= dx * 0.0032;
+      this.pitch = Math.max(-1.25, Math.min(1.25, this.pitch - dy * 0.0028));
+    };
+    const pu = (e: PointerEvent) => {
+      const wasClick = drag && !drag.moved;
+      drag = null;
+      if (wasClick) this.clickEnter(e);
+    };
+    canvas.addEventListener('pointerdown', pd);
+    window.addEventListener('pointermove', pm);
+    window.addEventListener('pointerup', pu);
+    this.disposers.push(() => {
+      canvas.removeEventListener('pointerdown', pd);
+      window.removeEventListener('pointermove', pm);
+      window.removeEventListener('pointerup', pu);
+    });
+
+    (window as unknown as { __plaza?: unknown }).__plaza = this.testSeam();
+    this.loop();
+  }
+
+  // ── data ───────────────────────────────────────────────────
+  setLayout(layout: PlazaLayout) {
+    this.layout = layout;
+    if (this.built) { this.scene.remove(this.built.group); this.built.dispose(); }
+    this.built = buildPlazaScene(layout);
+    this.scene.add(this.built.group);
+    // posters ride in asynchronously — a marker is itself before
+    // it carries an image
+    for (const s of layout.spots) {
+      const src = posterSrc(s.meta.posterUrl);
+      const face = src && this.built.posterFace(s.slug);
+      if (!src || !face) continue;
+      this.loader.load(src, (tex) => {
+        if (this.disposed) { tex.dispose(); return; }
+        tex.colorSpace = THREE.SRGBColorSpace;
+        const m = face.material as THREE.MeshStandardMaterial;
+        m.map = tex; m.color.set('#ffffff'); m.needsUpdate = true;
+        face.visible = true;
+      });
+    }
+  }
+
+  // ── movement — walking is the capsule; everything else glides ──
+  /** an eased move to a stand-point. Reduced motion → arrive now. */
+  glideTo(a: GlideAnchor): Promise<void> {
+    if (this.disposed) return Promise.resolve();
+    this.glide?.resolve();                    // a new intent supersedes
+    const [x, , z] = this.body.position;
+    if (this.opts.reduced) {
+      this.body.position[0] = a.x; this.body.position[2] = a.z;
+      this.body.heading = a.yaw; this.pitch = 0;
+      this.savePose();
+      return Promise.resolve();
+    }
+    const dist = Math.hypot(a.x - x, a.z - z);
+    if (dist < 0.05) { this.body.heading = a.yaw; return Promise.resolve(); }
+    return new Promise((resolve) => {
+      this.glide = {
+        fx: x, fz: z, fy: this.body.heading,
+        tx: a.x, tz: a.z, ty: a.yaw,
+        t: 0, dur: Math.min(GLIDE_MAX_S, Math.max(GLIDE_MIN_S, dist / GLIDE_SPEED)),
+        resolve,
+      };
+    });
+  }
+
+  /** the quiet gesture back — glide to the dais edge */
+  returnToCenter() { return this.glideTo({ x: 0, z: 8.5, yaw: 0 }); }
+
+  /** walk into a creation: glide to its threshold, then hand off —
+    the caller navigates to /c/{slug}. The pose is saved so coming
+    back lands on the same spot. */
+  enterSpot(spot: PlazaSpot): Promise<void> {
+    const r = Math.hypot(spot.x, spot.z) || 1;
+    const sx = spot.x * (1 - STAND_OFF / r), sz = spot.z * (1 - STAND_OFF / r);
+    const yaw = Math.atan2(-(spot.x - sx), -(spot.z - sz));
+    return this.glideTo({ x: sx, z: sz, yaw }).then(() => {
+      this.savePose();
+      this.opts.onEnter?.(spot);
+    });
+  }
+
+  enterNearest(): string | null {
+    const s = this.nearest(ENTER_DIST * 1.8);
+    if (!s) return null;
+    void this.enterSpot(s);
+    return s.slug;
+  }
+
+  teleport(x: number, z: number, yaw = this.body.heading) {
+    this.glide?.resolve(); this.glide = null;
+    this.body.position[0] = x; this.body.position[2] = z; this.body.position[1] = 0;
+    this.body.velocity = [0, 0, 0];
+    this.body.heading = yaw;
+  }
+
+  savePose(slug?: string) {
+    try {
+      sessionStorage.setItem(POSE_KEY, JSON.stringify({
+        x: +this.body.position[0].toFixed(3), z: +this.body.position[2].toFixed(3),
+        yaw: +this.body.heading.toFixed(4), slug: slug ?? null, t: Date.now(),
+      }));
+    } catch { /* private mode */ }
+  }
+
+  pose() { return { x: this.body.position[0], z: this.body.position[2], yaw: this.body.heading }; }
+  stats() {
+    let glRenderer = 'unknown';
+    try {
+      const gl = this.renderer.getContext();
+      const ext = gl.getExtension('WEBGL_debug_renderer_info');
+      glRenderer = String(ext ? gl.getParameter(ext.UNMASKED_RENDERER_WEBGL) : gl.getParameter(gl.RENDERER));
+    } catch { /* context lost */ }
+    return { fps: this.fps, calls: this.renderer.info.render.calls, tris: this.renderer.info.render.triangles, gl: glRenderer };
+  }
+
+  // ── internals ──────────────────────────────────────────────
+  private nearest(dist: number): PlazaSpot | null {
+    const [x, , z] = this.body.position;
+    let best: PlazaSpot | null = null, bd = dist;
+    for (const s of this.layout.spots) {
+      const d = Math.hypot(s.x - x, s.z - z);
+      if (d < bd) { bd = d; best = s; }
+    }
+    return best;
+  }
+
+  private clickEnter(e: PointerEvent) {
+    if (this.glide || !this.built) return;
+    const r = this.canvas.getBoundingClientRect();
+    this.ray.setFromCamera(new THREE.Vector2(
+      ((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera);
+    const hit = this.ray.intersectObjects(this.built.hitTargets(), false)[0];
+    const slug = hit ? this.built.spotOf(hit) : null;
+    const spot = slug && this.layout.spots.find((s) => s.slug === slug);
+    if (!spot) return;
+    const [x, , z] = this.body.position;
+    if (Math.hypot(spot.x - x, spot.z - z) < CLICK_ENTER_DIST) void this.enterSpot(spot);
+  }
+
+  private input(): AvatarInput {
+    const k = this.keys;
+    return {
+      forward: (k.has('w') || k.has('arrowup') ? 1 : 0) - (k.has('s') || k.has('arrowdown') ? 1 : 0),
+      strafe: (k.has('d') || k.has('arrowright') ? 1 : 0) - (k.has('a') || k.has('arrowleft') ? 1 : 0),
+      up: k.has(' ') ? 1 : 0,
+      sprint: k.has('shift'),
+      yaw: this.body.heading,
+    };
+  }
+
+  private resize() {
+    const w = this.canvas.clientWidth || window.innerWidth, h = this.canvas.clientHeight || window.innerHeight;
+    this.renderer.setSize(w, h, false);
+    this.camera.aspect = w / h;
+    this.camera.updateProjectionMatrix();
+  }
+
+  private loop = () => {
+    if (this.disposed) return;
+    this.raf = requestAnimationFrame(this.loop);
+    const now = performance.now();
+    const dt = Math.min(0.05, (now - this.last) / 1000);
+    this.last = now;
+
+    const wasMoving = this.moving;
+    if (this.glide) {
+      const g = this.glide;
+      g.t += dt;
+      const k = smooth(Math.min(1, g.t / g.dur));
+      this.body.position[0] = g.fx + (g.tx - g.fx) * k;
+      this.body.position[2] = g.fz + (g.tz - g.fz) * k;
+      this.body.position[1] = 0;
+      this.body.heading = lerpAngle(g.fy, g.ty, k);
+      this.pitch *= 1 - k * 0.12;
+      if (g.t >= g.dur) {
+        this.body.heading = g.ty;
+        this.glide = null;
+        this.savePose();
+        g.resolve();
+      }
+      this.moving = true;
+    } else {
+      const inp = this.input();
+      this.body = stepAvatar(this.body, inp, dt, () => 0, EARTH_LAWS, -Infinity, this.built?.colliders ?? []);
+      // the plaza's edge is a soft bound — the light thins out
+      const [x, , z] = this.body.position;
+      const rr = Math.hypot(x, z);
+      if (rr > PLAZA_EDGE_R) { this.body.position[0] = x * PLAZA_EDGE_R / rr; this.body.position[2] = z * PLAZA_EDGE_R / rr; }
+      this.moving = Math.abs(inp.forward) + Math.abs(inp.strafe) > 0.01;
+      if (this.moving) { this.poseT += dt; if (this.poseT > 1.5) { this.poseT = 0; this.savePose(); } }
+    }
+    if (this.moving !== wasMoving) this.opts.onMove?.(this.moving);
+
+    // the approach read — nearest marker inside the reveal ring
+    const near = this.nearest(REVEAL_DIST);
+    const slug = near?.slug ?? null;
+    if (slug !== this.revealed) { this.revealed = slug; this.opts.onNear?.(near); }
+
+    this.camera.position.set(this.body.position[0], this.body.position[1] + EYE, this.body.position[2]);
+    this.camera.rotation.y = this.body.heading;
+    this.camera.rotation.x = this.pitch;
+    this.renderer.render(this.scene, this.camera);
+
+    this.frames++;
+    if (now - this.fpsT >= 1000) { this.fps = this.frames * 1000 / (now - this.fpsT); this.frames = 0; this.fpsT = now; }
+  };
+
+  private testSeam() {
+    return {
+      pos: () => [+this.body.position[0].toFixed(4), +this.body.position[1].toFixed(4), +this.body.position[2].toFixed(4)],
+      yaw: () => this.body.heading,
+      spots: () => this.layout.spots.map((s) => ({ slug: s.slug, x: s.x, z: s.z, yaw: s.yaw, district: s.district, fresh: s.fresh })),
+      districts: () => [...this.layout.districts],
+      revealed: () => this.revealed,
+      gliding: () => !!this.glide,
+      teleport: (x: number, z: number, yaw?: number) => this.teleport(x, z, yaw),
+      glideTo: (x: number, z: number, yaw = 0) => this.glideTo({ x, z, yaw }),
+      returnToCenter: () => this.returnToCenter(),
+      enter: (slug: string) => {
+        const s = this.layout.spots.find((p) => p.slug === slug);
+        if (s) void this.enterSpot(s);
+        return !!s;
+      },
+      enterNearest: () => this.enterNearest(),
+      anchor: (t: string) => anchorFor(t, this.layout),
+      stats: () => this.stats(),
+      reduced: () => this.opts.reduced,
+      savePose: () => this.savePose(),
+    };
+  }
+
+  dispose() {
+    if (this.disposed) return;
+    this.disposed = true;
+    cancelAnimationFrame(this.raf);
+    this.savePose();
+    for (const d of this.disposers) d();
+    this.built?.dispose();
+    this.renderer.dispose();
+    if ((window as unknown as { __plaza?: unknown }).__plaza) {
+      try { delete (window as unknown as { __plaza?: unknown }).__plaza; } catch { /* read-only */ }
+    }
+  }
+}

@@ -27,7 +27,8 @@ const LAYERS: Record<string, string[]> = {
   motion: ['core', 'construct'],
   space: ['core', 'construct', 'motion'],
   state: ['core', 'develop', 'sim', 'construct', 'generation', 'motion', 'space', 'speech', 'collab', 'validation', 'optimize', 'idea', 'domains', 'accuracy'],  // +accuracy (Phase 3b): engine runs the twin silhouette gate — ADR 0004 note
-  shell: ['core', 'state', 'sim', 'space', 'speech', 'collab', 'generation', 'world', 'accuracy', 'idea', 'domains', 'data', 'realize', 'share'],  // +realize (Phase 4): the purchase bar + exports live in realize; +share (P1): the unveil/visit surface lives in share — ADR 0004 note
+  shell: ['core', 'state', 'sim', 'space', 'speech', 'collab', 'generation', 'world', 'accuracy', 'idea', 'domains', 'data', 'realize', 'share', 'plaza'],  // +realize (Phase 4): the purchase bar + exports live in realize; +share (P1): the unveil/visit surface lives in share; +plaza (one-world P1): the Center mounts at /center — ADR 0004 note
+  plaza: ['core', 'share', 'state', 'shell', 'space'],   // one-world milestone: the Center, districts, dock, universal input — reads the store + projects, wraps the /c/ visit route, reuses walk collider helpers — ADR 0004 note
   share: ['core', 'shell', 'collab', 'state', 'space', 'world', 'idea'],   // P1 — publishing milestone: SnapshotStore + the Unveiling; reads the shell's payload codec + kit, mounts first-person views
   realize: ['core', 'idea', 'space', 'accuracy', 'data'],  // exports-from-state + order ledger + pay handlers — measurement + scene factory shared with accuracy/space
   // world-engine layers (M3+): generators are pure over core

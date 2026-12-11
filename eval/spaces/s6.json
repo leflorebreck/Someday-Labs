@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-11T01:04:44.733Z",
+  "generated": "2026-12-11T04:00:27.888Z",
   "checks": [
     {
       "label": "#24 \"A mountain village at night in the snow.…\" → world (mountains, temperate, 11 buildings)",
@@ -30,19 +30,19 @@
       "pass": true
     },
     {
-      "label": "#28 forest: trees grow (202 on 4 tiles)",
+      "label": "#28 forest: trees grow (204 on 4 tiles)",
       "pass": true
     },
     {
-      "label": "#28 forest: ground cover (579 spots)",
+      "label": "#28 forest: ground cover (581 spots)",
       "pass": true
     },
     {
-      "label": "#24 mountains: some vegetation (123)",
+      "label": "#24 mountains: some vegetation (125)",
       "pass": true
     },
     {
-      "label": "#25 desert: no trees (0), scrub stays (216)",
+      "label": "#25 desert: no trees (0), scrub stays (217)",
       "pass": true
     },
     {
@@ -58,7 +58,7 @@
       "pass": true
     },
     {
-      "label": "#25 oasis: the lake tile holds water (17 cells)",
+      "label": "#25 oasis: the lake tile holds water (16 cells)",
       "pass": true
     },
     {
@@ -66,7 +66,7 @@
       "pass": true
     },
     {
-      "label": "#24 rivers: carved channels carry water (2075 cells)",
+      "label": "#24 rivers: carved channels carry water (2124 cells)",
       "pass": true
     },
     {
@@ -158,11 +158,11 @@
       "pass": true
     },
     {
-      "label": "#29 entry: dry walkable ground (66m)",
+      "label": "#29 entry: dry walkable ground (95m)",
       "pass": true
     },
     {
-      "label": "#30 entry: dry walkable ground (125m)",
+      "label": "#30 entry: dry walkable ground (127m)",
       "pass": true
     },
     {
@@ -219,10 +219,10 @@
         "temperate"
       ],
       "waterFrac": 0,
-      "riverCells": 2075,
+      "riverCells": 2124,
       "buildings": 11,
       "vegTrees": 23,
-      "vegCover": 100,
+      "vegCover": 102,
       "spec": {
         "version": 1,
         "scale": "local",
@@ -261,10 +261,10 @@
         "desert"
       ],
       "waterFrac": 0,
-      "riverCells": 1238,
+      "riverCells": 1206,
       "buildings": 21,
       "vegTrees": 0,
-      "vegCover": 216,
+      "vegCover": 217,
       "spec": {
         "version": 1,
         "scale": "local",
@@ -301,10 +301,10 @@
         "temperate"
       ],
       "waterFrac": 0,
-      "riverCells": 780,
+      "riverCells": 783,
       "buildings": 0,
       "vegTrees": 133,
-      "vegCover": 462,
+      "vegCover": 461,
       "spec": {
         "version": 1,
         "scale": "local",
@@ -336,7 +336,7 @@
         "temperate"
       ],
       "waterFrac": 0.904,
-      "riverCells": 187,
+      "riverCells": 189,
       "buildings": 21,
       "vegTrees": 14,
       "vegCover": 48,
@@ -376,10 +376,10 @@
         "temperate"
       ],
       "waterFrac": 0,
-      "riverCells": 1301,
+      "riverCells": 1291,
       "buildings": 1,
-      "vegTrees": 202,
-      "vegCover": 579,
+      "vegTrees": 204,
+      "vegCover": 581,
       "spec": {
         "version": 1,
         "scale": "local",
@@ -416,9 +416,9 @@
         "temperate"
       ],
       "waterFrac": 0,
-      "riverCells": 1174,
+      "riverCells": 1163,
       "buildings": 41,
-      "vegTrees": 180,
+      "vegTrees": 181,
       "vegCover": 604,
       "spec": {
         "version": 1,
@@ -456,10 +456,10 @@
         "temperate"
       ],
       "waterFrac": 0,
-      "riverCells": 900,
+      "riverCells": 892,
       "buildings": 1,
       "vegTrees": 173,
-      "vegCover": 530,
+      "vegCover": 528,
       "spec": {
         "version": 1,
         "scale": "local",

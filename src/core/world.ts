@@ -31,7 +31,7 @@ import { isMetric, formTransforms, spatialProblems } from './formLayout';
 import { groundingProblem, groundedObjects, verifyGrounding } from './grounding';
 import {
   SCHEMA_VERSION, GEN_VERSIONS, SCALE_METERS, EARTH_LAWS, LAW_PRESETS,
-  WEATHER_STATES, SEASONS, emptyDeltas, validateSpec,
+  WEATHER_STATES, SEASONS, emptyDeltas, validateSpec, vibeVector,
   type WeatherState,
 } from './worldmodel';
 
@@ -1314,7 +1314,16 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         if (!w.generation?.spec) break;
         const merged = { ...w.generation.spec, ...i.patch, version: 1 as const };
         const v = validateSpec(merged);
-        if (v.spec) w.generation.spec = v.spec;
+        if (v.spec) {
+          // a mood/setting re-word re-reads the vibe unless the patch
+          // carried its own vector — the spec keeps interpreting words
+          if ((i.patch.mood !== undefined || i.patch.setting !== undefined) && i.patch.vibe === undefined) {
+            const nv = vibeVector(`${v.spec.setting} ${v.spec.mood ?? ''}`);
+            if (nv) { const { weather: _w, time: _t, ...vec } = nv; void _w; void _t; v.spec.vibe = vec; }
+            else delete v.spec.vibe;
+          }
+          w.generation.spec = v.spec;
+        }
         else w.narrative.events.push(`spec edit rejected — ${v.issues[0]?.detail ?? 'invalid'}`);
         break;
       }

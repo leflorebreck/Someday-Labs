@@ -20,7 +20,7 @@ const lakeCache = new Map<string, LakeSpec[]>();
     surface — terrain below it inside the disc is lakebed. */
 export function lakesFor(spec: WorldSpec, seed: number, regions?: Region[]): LakeSpec[] {
   if (!spec.water.lakes) return [];
-  const key = `${seed}|${spec.water.lakes}|${JSON.stringify(spec.settlements)}|${spec.scale}|${spec.terrain}|${spec.water.seaLevel}|${JSON.stringify(regions ?? [])}`;
+  const key = `${seed}|${spec.water.lakes}|${JSON.stringify(spec.settlements)}|${spec.scale}|${spec.terrain}|${spec.water.seaLevel}|${JSON.stringify(regions ?? [])}|${JSON.stringify(spec.vibe ?? null)}`;
   const hit = lakeCache.get(key);
   if (hit) return hit;
   if (lakeCache.size > 6) lakeCache.clear();

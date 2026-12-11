@@ -20,6 +20,8 @@ export const VEG_MATERIAL: Record<VegSpecies, PBRParams> = {
   dead:      { roughness: 0.97, metalness: 0 },
   shrub:     { roughness: 0.90, metalness: 0 },
   grass:     { roughness: 0.94, metalness: 0 },
+  stone:     { roughness: 0.88, metalness: 0 },
+  ruin:      { roughness: 0.86, metalness: 0 },
 };
 export const vegMaterialParams = (s: VegSpecies): PBRParams => VEG_MATERIAL[s];
 

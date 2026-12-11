@@ -1,0 +1,254 @@
+{
+  "generated": "2026-12-11T05:09:18.145Z",
+  "checks": [
+    {
+      "label": "desolate: word recorded",
+      "pass": true
+    },
+    {
+      "label": "desolate: veg stripped (×0.15)",
+      "pass": true
+    },
+    {
+      "label": "desolate: palette drained (sat ×0.55)",
+      "pass": true
+    },
+    {
+      "label": "desolate: implied weather 'dust'",
+      "pass": true
+    },
+    {
+      "label": "desolate: moisture dropped (0.275)",
+      "pass": true
+    },
+    {
+      "label": "lush: veg choked (×2.30)",
+      "pass": true
+    },
+    {
+      "label": "lush: moisture rose (0.7475)",
+      "pass": true
+    },
+    {
+      "label": "lush: standing water implied (2 lakes)",
+      "pass": true
+    },
+    {
+      "label": "lush: softer relief (×0.85)",
+      "pass": true
+    },
+    {
+      "label": "eerie: thick fog (×2.60)",
+      "pass": true
+    },
+    {
+      "label": "eerie: fog weather + dusk (fog, 2025-06-21T19:45:00)",
+      "pass": true
+    },
+    {
+      "label": "eerie: dead stands biased (0.40)",
+      "pass": true
+    },
+    {
+      "label": "majestic: relief ×1.50 rugged 0.45",
+      "pass": true
+    },
+    {
+      "label": "majestic: low golden sun (17:xx)",
+      "pass": true
+    },
+    {
+      "label": "serene: low relief + low contrast (×0.72, -0.35)",
+      "pass": true
+    },
+    {
+      "label": "serene: lakes earned (2)",
+      "pass": true
+    },
+    {
+      "label": "serene: morning (8:xx)",
+      "pass": true
+    },
+    {
+      "label": "ancient+overgrown: both words kept",
+      "pass": true
+    },
+    {
+      "label": "ancient+overgrown: ruins 1.00 veg ×3.00",
+      "pass": true
+    },
+    {
+      "label": "harsh: contrast 0.50 veg ×0.35",
+      "pass": true
+    },
+    {
+      "label": "neon: night + saturated (2025-06-21T23:00:00, ×1.50)",
+      "pass": true
+    },
+    {
+      "label": "neon city: the city lands as a settlement",
+      "pass": true
+    },
+    {
+      "label": "plain valley: no vibe invented",
+      "pass": true
+    },
+    {
+      "label": "majestic vs serene valley: relief range differs by 88m",
+      "pass": true
+    },
+    {
+      "label": "terrain params differ (amp 240 vs 115)",
+      "pass": true
+    },
+    {
+      "label": "lush forest vs desolate forest: 284 vs 16 trees",
+      "pass": true
+    },
+    {
+      "label": "desolate forest: dead stands appear (6)",
+      "pass": true
+    },
+    {
+      "label": "lush forest: cover thickens (1029 grass)",
+      "pass": true
+    },
+    {
+      "label": "lush vs desolate valley: 50 biome cells reclassed",
+      "pass": true
+    },
+    {
+      "label": "climate moisture shifted (0.7475 vs 0.275)",
+      "pass": true
+    },
+    {
+      "label": "rugged canyon: 26 stones scattered",
+      "pass": true
+    },
+    {
+      "label": "ancient overgrown: 36 ruin stubs",
+      "pass": true
+    },
+    {
+      "label": "dead haunted forest: 45% snags",
+      "pass": true
+    },
+    {
+      "label": "desolate+majestic: relief 1.72 > either alone",
+      "pass": true
+    },
+    {
+      "label": "desolate+majestic: rugged 0.75 stacks",
+      "pass": true
+    },
+    {
+      "label": "desolate+majestic: the dry palette survives",
+      "pass": true
+    },
+    {
+      "label": "lush+serene: veg ×2.64 stacks over lush alone",
+      "pass": true
+    },
+    {
+      "label": "lush+serene: water earns lakes (3)",
+      "pass": true
+    },
+    {
+      "label": "stated time wins over the vibe",
+      "pass": true
+    },
+    {
+      "label": "stated weather wins over the vibe",
+      "pass": true
+    },
+    {
+      "label": "stated water outranks the vibe (1 stated lake)",
+      "pass": true
+    },
+    {
+      "label": "\"a desolate canyon\": byte-identical world + tile + veg",
+      "pass": true
+    },
+    {
+      "label": "\"a lush valley\": byte-identical world + tile + veg",
+      "pass": true
+    },
+    {
+      "label": "\"an eerie forest\": byte-identical world + tile + veg",
+      "pass": true
+    },
+    {
+      "label": "different seed → different world",
+      "pass": true
+    },
+    {
+      "label": "unknown words: no vibe invented",
+      "pass": true
+    },
+    {
+      "label": "unknown words: the canyon still lands",
+      "pass": true
+    },
+    {
+      "label": "vibeVector: no match → null",
+      "pass": true
+    },
+    {
+      "label": "repeated words apply once",
+      "pass": true
+    },
+    {
+      "label": "spec-update mood → vibe re-read",
+      "pass": true
+    },
+    {
+      "label": "out-of-range vibe rejected",
+      "pass": true
+    },
+    {
+      "label": "the live vibe validates",
+      "pass": true
+    },
+    {
+      "label": "tile gen 24ms < 900ms",
+      "pass": true
+    },
+    {
+      "label": "veg pass 6ms < 300ms",
+      "pass": true
+    },
+    {
+      "label": "instance budget: 408 spots < 3000",
+      "pass": true
+    },
+    {
+      "label": "fixture-light budget holds (8)",
+      "pass": true
+    },
+    {
+      "label": "micro-relief present (2.7m)",
+      "pass": true
+    },
+    {
+      "label": "majestic amp 210 > base 140",
+      "pass": true
+    }
+  ],
+  "failures": 0,
+  "vibeRows": {
+    "harsh": {
+      "words": [
+        "harsh"
+      ],
+      "relief": 1.2,
+      "fog": 0.8,
+      "veg": 0.35,
+      "sat": 0.75,
+      "dead": 0.35,
+      "ruins": 0,
+      "rugged": 0.5,
+      "water": 0,
+      "contrast": 0.5
+    }
+  }
+}

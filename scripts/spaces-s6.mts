@@ -42,14 +42,16 @@ const groundOf = (w: WorldState) => (x: number, z: number) =>
 const seaOf = (w: WorldState) => w.laws?.seaLevel ?? genOf(w).spec!.water.seaLevel;
 const vegCount = (w: WorldState, tiles: { x: number; z: number; level: number }[]) => {
   const gen = genOf(w);
-  let trees = 0, cover = 0;
+  let trees = 0, cover = 0, scatter = 0;
   for (const t of tiles) {
     const r = generateTile({ spec: gen.spec!, seed: gen.seed, deltas: w.deltas!, tile: t });
     for (const s of vegSpots(gen.spec!, gen.seed, w.laws ?? EARTH_LAWS, w.deltas?.terrain ?? [], r.tile, r.moisture, r.biome)) {
-      if (s.species === 'grass' || s.species === 'shrub') cover++; else trees++;
+      if (s.species === 'grass' || s.species === 'shrub') cover++;
+      else if (s.species === 'stone' || s.species === 'ruin') scatter++;   // rocks ≠ trees
+      else trees++;
     }
   }
-  return { trees, cover };
+  return { trees, cover, scatter };
 };
 // scan a grid of L1 tiles over the world for water coverage + rivers
 const waterStats = (w: WorldState) => {

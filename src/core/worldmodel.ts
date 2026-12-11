@@ -18,6 +18,131 @@ export interface WorldMeta {
   parentWorldId?: string;
 }
 
+// ── WorldVibe — the resolved interpretation of the utterance's
+//    tone words. `words` is the verbatim vocabulary that matched;
+//    the rest is a bounded numeric vector every generator reads:
+//    the vibe drives the WORLD, not a tint. Multiplicative fields
+//    hover around 1; additive axes around 0. ──
+export interface WorldVibe {
+  words: string[];         // verbatim matched vocabulary, text order
+  relief: number;          // terrain amplitude multiplier (0.5…2)
+  rugged: number;          // crest sharpness + micro-relief bias (−1…1)
+  fog: number;             // fog/aerial-haze density multiplier (0.5…3)
+  haze: number;            // low-altitude valley-mist extra haze (0…1)
+  warm: number;            // palette/light warm↔cool shift (−1…1)
+  sat: number;             // palette saturation multiplier (0.5…1.8)
+  val: number;             // palette lightness multiplier (0.6…1.35)
+  veg: number;             // vegetation density multiplier (0…3)
+  dead: number;            // live trees → dead-snag conversion bias (0…0.9)
+  scale: number;           // vegetation size multiplier (0.7…1.7)
+  contrast: number;        // sun-shadow contrast (−1…1)
+  water: number;           // extra standing-water presence (0…1)
+  ruins: number;           // broken-stone/ruin scatter density (0…1)
+  moist: number;           // climate moisture delta (−1…1) → climate.moisture
+}
+
+/** the neutral vector — a spec with no vibe words is identity. */
+export const IDENTITY_VIBE: WorldVibe = {
+  words: [], relief: 1, rugged: 0, fog: 1, haze: 0, warm: 0, sat: 1,
+  val: 1, veg: 1, dead: 0, scale: 1, contrast: 0, water: 0, ruins: 0, moist: 0,
+};
+
+/** a spec's resolved vibe — absent means identity, never invented. */
+export const vibeOf = (spec: Pick<WorldSpec, 'vibe'>): WorldVibe => spec.vibe ?? IDENTITY_VIBE;
+
+/** one vocabulary entry: `m` multiplies, `a` adds. `weather`/`time`
+    are stated-adjacent defaults — used only when the utterance
+    stated neither (a stated "at noon in the clear" always wins). */
+interface VibeEntry {
+  m?: Partial<Record<'relief' | 'fog' | 'sat' | 'val' | 'veg' | 'scale', number>>;
+  a?: Partial<Record<'rugged' | 'haze' | 'warm' | 'dead' | 'contrast' | 'water' | 'ruins' | 'moist', number>>;
+  weather?: WeatherState;
+  time?: string;           // 'HH:MM' on the shared June date
+}
+
+/** the vibe vocabulary — tone words → world-shaping vectors.
+    Composable: "desolate majestic" stacks both contributions. */
+export const VIBE_VOCAB: Record<string, VibeEntry> = {
+  desolate:   { m: { relief: 1.15, sat: 0.55, val: 0.92, veg: 0.15, fog: 0.7 }, a: { rugged: 0.3, dead: 0.5, contrast: 0.35, warm: 0.1, moist: -0.5 }, weather: 'dust', time: '13:00' },
+  barren:     { m: { relief: 1.1, sat: 0.6, veg: 0.2 }, a: { rugged: 0.25, dead: 0.45, contrast: 0.3, moist: -0.45 }, weather: 'clear', time: '12:00' },
+  bleak:      { m: { sat: 0.6, val: 0.88, veg: 0.3, fog: 1.4 }, a: { dead: 0.3, contrast: 0.2, warm: -0.15, moist: -0.2 }, weather: 'clouds', time: '15:00' },
+  grim:       { m: { sat: 0.65, val: 0.85, veg: 0.4, fog: 1.4 }, a: { dead: 0.3, contrast: 0.2, warm: -0.2, moist: -0.15 }, weather: 'clouds', time: '15:30' },
+  lush:       { m: { relief: 0.85, sat: 1.35, val: 1.04, veg: 2.3, fog: 1.2 }, a: { rugged: -0.15, haze: 0.3, water: 0.6, moist: 0.55 }, weather: 'clouds', time: '09:00' },
+  verdant:    { m: { sat: 1.3, veg: 2.0 }, a: { moist: 0.5, water: 0.5, haze: 0.2 }, weather: 'clear', time: '09:30' },
+  cozy:       { m: { relief: 0.8, sat: 1.15, veg: 1.3, fog: 1.2, scale: 0.92 }, a: { rugged: -0.25, warm: 0.5, haze: 0.2, contrast: -0.25 }, weather: 'clouds', time: '18:15' },
+  eerie:      { m: { fog: 2.6, sat: 0.6, val: 0.82, veg: 0.75 }, a: { haze: 0.5, warm: -0.4, dead: 0.4, contrast: 0.15 }, weather: 'fog', time: '19:45' },
+  ominous:    { m: { fog: 1.8, val: 0.78, sat: 0.75 }, a: { contrast: 0.3, warm: -0.3, dead: 0.2 }, weather: 'clouds', time: '18:30' },
+  forbidding: { m: { relief: 1.2, fog: 1.6, val: 0.82, sat: 0.75 }, a: { rugged: 0.3, contrast: 0.3, warm: -0.25 }, weather: 'clouds', time: '17:00' },
+  gloomy:     { m: { fog: 1.7, val: 0.8, sat: 0.7 }, a: { warm: -0.2, contrast: 0.1 }, weather: 'clouds', time: '16:00' },
+  majestic:   { m: { relief: 1.5, sat: 1.1, fog: 0.75 }, a: { rugged: 0.45, contrast: 0.35, water: 0.2 }, time: '17:45' },
+  epic:       { m: { relief: 1.45, fog: 0.8 }, a: { rugged: 0.35, contrast: 0.3 }, time: '17:30' },
+  grand:      { m: { relief: 1.35 }, a: { rugged: 0.25, contrast: 0.25 }, time: '17:30' },
+  vast:       { m: { relief: 1.25, fog: 0.7 }, a: { rugged: 0.15, contrast: 0.15 }, time: '16:30' },
+  serene:     { m: { relief: 0.72, sat: 0.95, val: 1.05, veg: 1.15, fog: 1.15 }, a: { rugged: -0.35, haze: 0.35, water: 0.7, contrast: -0.35, warm: 0.15, moist: 0.2 }, weather: 'clear', time: '08:30' },
+  peaceful:   { m: { relief: 0.75, sat: 0.95, val: 1.04, veg: 1.15, fog: 1.1 }, a: { rugged: -0.3, haze: 0.3, water: 0.6, contrast: -0.3, warm: 0.15, moist: 0.2 }, weather: 'clear', time: '08:45' },
+  calm:       { m: { relief: 0.8, fog: 1.1 }, a: { rugged: -0.25, water: 0.5, contrast: -0.3, warm: 0.1, moist: 0.15 }, weather: 'clear', time: '09:00' },
+  tranquil:   { m: { relief: 0.75, veg: 1.15, fog: 1.1 }, a: { rugged: -0.3, haze: 0.3, water: 0.6, contrast: -0.3, warm: 0.1, moist: 0.2 }, weather: 'clear', time: '08:45' },
+  idyllic:    { m: { sat: 1.15, veg: 1.6 }, a: { rugged: -0.3, water: 0.5, contrast: -0.25, warm: 0.2, moist: 0.3 }, weather: 'clear', time: '09:30' },
+  harsh:      { m: { relief: 1.2, sat: 0.75, veg: 0.35, fog: 0.8 }, a: { rugged: 0.5, dead: 0.35, contrast: 0.5, warm: 0.15, moist: -0.4 }, weather: 'clear', time: '12:30' },
+  overgrown:  { m: { veg: 2.8, sat: 1.15, fog: 1.25, relief: 0.95 }, a: { ruins: 0.55, dead: 0.15, haze: 0.25, rugged: 0.1, water: 0.3, moist: 0.4 }, weather: 'clouds', time: '10:30' },
+  ancient:    { m: { sat: 0.85, val: 0.95, veg: 1.2, fog: 1.3, scale: 1.15 }, a: { ruins: 0.85, dead: 0.3, rugged: 0.2, haze: 0.2 }, weather: 'fog', time: '16:30' },
+  ruined:     { m: { sat: 0.8, veg: 1.4, fog: 1.3 }, a: { ruins: 0.8, dead: 0.4, moist: 0.15 }, weather: 'clouds', time: '15:30' },
+  abandoned:  { m: { sat: 0.8, veg: 1.5, fog: 1.35 }, a: { ruins: 0.7, dead: 0.35, moist: 0.1 }, weather: 'clouds', time: '16:00' },
+  forgotten:  { m: { sat: 0.75, veg: 1.4, fog: 1.5 }, a: { ruins: 0.65, dead: 0.3, haze: 0.3, moist: 0.1 }, weather: 'fog', time: '16:30' },
+  neon:       { m: { sat: 1.5, val: 1.08, veg: 0.55 }, a: { warm: -0.2, contrast: 0.3 }, weather: 'clear', time: '23:00' },
+  dreamlike:  { m: { relief: 0.85, fog: 1.5, sat: 1.2, val: 1.08 }, a: { rugged: -0.25, haze: 0.4, warm: 0.1, contrast: -0.3, water: 0.3 }, weather: 'clouds', time: '17:30' },
+  dreamy:     { m: { relief: 0.85, fog: 1.45, sat: 1.18, val: 1.08 }, a: { rugged: -0.25, haze: 0.4, warm: 0.1, contrast: -0.3, water: 0.3 }, weather: 'clouds', time: '17:30' },
+  mysterious: { m: { fog: 1.9, sat: 0.85, val: 0.9 }, a: { haze: 0.3, dead: 0.15, warm: -0.15 }, weather: 'fog', time: '18:00' },
+  alien:      { m: { relief: 1.25, sat: 1.3, veg: 0.6, fog: 1.3 }, a: { rugged: 0.3, warm: -0.5, dead: 0.2, haze: 0.3, contrast: 0.2 }, weather: 'clouds', time: '15:00' },
+  lonely:     { m: { veg: 0.5, sat: 0.85, fog: 1.15 }, a: { dead: 0.2, water: 0.2, contrast: 0.1 }, weather: 'clouds', time: '16:00' },
+  forlorn:    { m: { veg: 0.45, sat: 0.8, fog: 1.3 }, a: { dead: 0.3, water: 0.2, contrast: 0.1, warm: -0.1 }, weather: 'clouds', time: '16:00' },
+  quiet:      { m: { veg: 0.9, fog: 1.1 }, a: { contrast: -0.2, water: 0.3 }, weather: 'clear', time: '08:00' },
+  haunted:    { m: { fog: 2.2, val: 0.8, sat: 0.65 }, a: { dead: 0.55, haze: 0.4, warm: -0.3, ruins: 0.4 }, weather: 'fog', time: '20:30' },
+  sacred:     { m: { relief: 1.2, sat: 1.05, fog: 1.2 }, a: { haze: 0.3, warm: 0.25, contrast: 0.1 }, weather: 'clear', time: '08:00' },
+  golden:     { m: { sat: 1.2, val: 1.08 }, a: { warm: 0.65, contrast: 0.15 }, time: '18:15' },
+  wild:       { m: { relief: 1.15, veg: 1.5 }, a: { rugged: 0.35, contrast: 0.2, moist: 0.2 }, weather: 'clouds' },
+  windswept:  { m: { veg: 0.6 }, a: { rugged: 0.3, contrast: 0.2, moist: -0.2 }, weather: 'clear' },
+  dead:       { m: { veg: 0.45, sat: 0.7, val: 0.92 }, a: { dead: 0.75, rugged: 0.2, moist: -0.3 }, weather: 'clear' },
+  misty:      { m: { fog: 2.2 }, a: { haze: 0.45 }, weather: 'fog' },
+  enchanted:  { m: { sat: 1.3, veg: 1.8, fog: 1.3 }, a: { haze: 0.35, water: 0.4, warm: 0.15, moist: 0.3 }, weather: 'clouds', time: '16:00' },
+};
+
+const VIBE_RE = new RegExp(`\\b(${Object.keys(VIBE_VOCAB).join('|')})\\b`, 'g');
+
+export interface VibeResult extends WorldVibe { weather?: WeatherState; time?: string }
+
+const VIBE_BOUNDS: Record<keyof Omit<WorldVibe, 'words'>, [number, number]> = {
+  relief: [0.5, 2], rugged: [-1, 1], fog: [0.5, 3], haze: [0, 1],
+  warm: [-1, 1], sat: [0.5, 1.8], val: [0.6, 1.35], veg: [0, 3],
+  dead: [0, 0.9], scale: [0.7, 1.7], contrast: [-1, 1], water: [0, 1],
+  ruins: [0, 1], moist: [-1, 1],
+};
+
+/** utterance → resolved vibe. Pure: same text → same vector; words
+    not in the table contribute nothing (they stay in the setting
+    text and the honest report). Composition is multiplicative on
+    `m` fields, additive on `a` fields, then clamped to bounds. */
+export function vibeVector(text: string): VibeResult | null {
+  const found = new Set<string>();
+  for (const m of text.matchAll(VIBE_RE)) found.add(m[1]);
+  if (!found.size) return null;
+  const v: VibeResult = {
+    words: [...found], relief: 1, rugged: 0, fog: 1, haze: 0, warm: 0,
+    sat: 1, val: 1, veg: 1, dead: 0, scale: 1, contrast: 0, water: 0, ruins: 0, moist: 0,
+  };
+  for (const word of v.words) {
+    const e = VIBE_VOCAB[word];
+    if (!e) continue;
+    if (e.m) for (const k of Object.keys(e.m) as (keyof NonNullable<VibeEntry['m']>)[]) v[k] *= e.m[k]!;
+    if (e.a) for (const k of Object.keys(e.a) as (keyof NonNullable<VibeEntry['a']>)[]) v[k] += e.a[k]!;
+    if (!v.weather && e.weather) v.weather = e.weather;
+    if (!v.time && e.time) v.time = e.time;
+  }
+  for (const k of Object.keys(VIBE_BOUNDS) as (keyof typeof VIBE_BOUNDS)[])
+    v[k] = Math.max(VIBE_BOUNDS[k][0], Math.min(VIBE_BOUNDS[k][1], v[k]));
+  return v;
+}
+
 // ── WorldSpec — intent made explicit (§4.2). Human-readable,
 // editable, validated, sanitized. ──
 export interface WorldSpec {
@@ -34,6 +159,7 @@ export interface WorldSpec {
   laws: string;                          // preset id or 'custom'
   time?: string;
   weather?: string;
+  vibe?: WorldVibe;                      // resolved tone vector — drives the world
   constraints?: string[];
 }
 
@@ -57,7 +183,7 @@ export const SCALE_METERS: Record<WorldScale, number> = {
 /** pinned generator versions — bump when a generator's output
     changes so the same seed means the same world per version */
 export const GEN_VERSIONS = {
-  terrain: 2, hydrology: 3, climate: 1, vegetation: 2,
+  terrain: 3, hydrology: 3, climate: 1, vegetation: 3,
   settlements: 2, sky: 1, water: 3,
 } as const;
 
@@ -250,6 +376,21 @@ export function validateSpec(s: unknown): { spec?: WorldSpec; issues: SpecIssue[
     issues.push({ field: 'settlements', detail: 'up to 6 settlement specs; count ≤400; known size' });
   if (typeof p.laws !== 'string' || (p.laws !== 'custom' && !(p.laws in LAW_PRESETS)))
     issues.push({ field: 'laws', detail: `preset id (${Object.keys(LAW_PRESETS).join('/')}) or "custom"` });
+  // vibe — optional resolved vector; every axis must be a finite
+  // number inside its declared band (the resolver clamps, but a
+  // hand-edited spec could carry anything)
+  if (p.vibe !== undefined) {
+    const vb = p.vibe as Partial<WorldVibe>;
+    if (!vb || typeof vb !== 'object' || !Array.isArray(vb.words) || vb.words.length > 10 || vb.words.some((w) => typeof w !== 'string'))
+      issues.push({ field: 'vibe.words', detail: 'up to 10 verbatim words' });
+    else {
+      for (const k of Object.keys(VIBE_BOUNDS) as (keyof typeof VIBE_BOUNDS)[]) {
+        const x = vb[k];
+        if (typeof x !== 'number' || !Number.isFinite(x) || x < VIBE_BOUNDS[k][0] || x > VIBE_BOUNDS[k][1])
+          issues.push({ field: `vibe.${k}`, detail: `finite number in ${VIBE_BOUNDS[k].join('…')}` });
+      }
+    }
+  }
   if (issues.length) return { issues };
   return { spec: p as WorldSpec, issues };
 }
@@ -394,5 +535,25 @@ export function worldSpecFromText(text: string, opts: { hasSubject: boolean }): 
   // mood — stated tone kept verbatim
   const mood = t.match(/\b(calm|serene|peaceful|vast|dreamlike|dreamy|ominous|quiet|lonely|lush|harsh|epic|cozy|mysterious|alien|ancient)\b/);
   if (mood) spec.mood = mood[1];
+
+  // vibe — the tone words drive the world itself: the resolved
+  // vector lands on the spec (terrain reads relief/rugged, veg reads
+  // density/dead, the view reads fog/palette/contrast), and the
+  // spec fields they imply land as stated-adjacent defaults —
+  // only where the utterance didn't already say (stated wins).
+  const vibe = vibeVector(t);
+  if (vibe) {
+    const { weather: vibeWeather, time: vibeTime, ...vec } = vibe;
+    spec.vibe = vec;
+    if (!spec.mood) spec.mood = vec.words[0];
+    if (spec.climate.moisture === undefined && vec.moist !== 0)
+      spec.climate.moisture = Math.max(0.05, Math.min(1, 0.5 + vec.moist * 0.45));
+    if (!spec.weather && vibeWeather) spec.weather = vibeWeather;
+    if (!spec.time && vibeTime) spec.time = `2025-06-21T${vibeTime}:00`;
+    // water presence — a lush or serene ask earns standing water;
+    // a stated lake/river/ocean always outranks the vibe
+    if (!/\b(?:lakes?|oasis|oases|seas?|oceans?|rivers?|shore|coast|beach|lagoon|bay)\b/.test(t) && vec.water > 0.35)
+      spec.water.lakes = Math.max(spec.water.lakes, Math.min(6, Math.round(vec.water * 3)));
+  }
   return spec;
 }

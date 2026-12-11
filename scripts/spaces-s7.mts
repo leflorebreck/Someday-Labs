@@ -19,8 +19,8 @@ import { canonicalJSON } from '../src/core/hash';
 import { WORLD_QUALITY, presetForTier, qualityCeiling, adaptTier } from '../src/world/quality';
 import { bakeTerrainAO, shadePatches, bounceFor } from '../src/world/lightmap';
 import { vegMaterialParams, shellMaterialParams, WATER_MATERIAL, VEG_MATERIAL, SHELL_MATERIAL, type ShellKind } from '../src/world/materials';
+import type { VegSpecies } from '../src/world/vegetation';
 import { TILE_VERTS } from '../src/world/tiles';
-import { EARTH_LAWS } from '../src/core/worldmodel';
 import { MAX_FIXTURE_LIGHTS } from '../src/space/render';
 
 const bench = JSON.parse(readFileSync(new URL('../eval/spaces/benchmark.json', import.meta.url), 'utf8')) as {
@@ -146,7 +146,8 @@ console.log('\n═══ SPACES S7 — lightmap / GI ═══');
 
 console.log('\n═══ SPACES S7 — material pass ═══');
 {
-  for (const sp of ['conifer', 'broadleaf', 'palm', 'dead', 'shrub', 'grass'] as const) {
+  const species: VegSpecies[] = ['conifer', 'broadleaf', 'palm', 'dead', 'shrub', 'grass', 'stone', 'ruin'];
+  for (const sp of species) {
     const p = vegMaterialParams(sp);
     ok(`veg ${sp}: valid PBR (r=${p.roughness}, m=${p.metalness})`, p.roughness > 0 && p.roughness <= 1 && p.metalness >= 0 && p.metalness <= 1);
   }
@@ -155,7 +156,7 @@ console.log('\n═══ SPACES S7 — material pass ═══');
     const p = shellMaterialParams(k);
     ok(`shell ${k}: valid PBR (r=${p.roughness}, m=${p.metalness})`, p.roughness > 0 && p.roughness <= 1 && p.metalness >= 0 && p.metalness <= 1);
   }
-  ok('the tables cover every kind', Object.keys(VEG_MATERIAL).length === 6 && Object.keys(SHELL_MATERIAL).length === kinds.length);
+  ok('the tables cover every kind', species.every((sp) => sp in VEG_MATERIAL) && Object.keys(SHELL_MATERIAL).length === kinds.length);
   ok('domes stay civic metal, roads stay matte', SHELL_MATERIAL.dome.metalness > 0.2 && SHELL_MATERIAL.road.roughness > 0.85);
   ok('water: wind drives the wave field', WATER_MATERIAL.waveAmp(0) < WATER_MATERIAL.waveAmp(8) && WATER_MATERIAL.waveAmp(0) === 0.55);
   ok('water: storm roughness exceeds calm', WATER_MATERIAL.stormRoughness > WATER_MATERIAL.roughness);

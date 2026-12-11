@@ -7,12 +7,12 @@
 
 import * as THREE from 'three';
 import type { WorldState } from '../core/types';
-import { EARTH_LAWS } from '../core/worldmodel';
+import { EARTH_LAWS, vibeOf } from '../core/worldmodel';
 import { TileStreamer } from './stream';
 import { TILE_VERTS, tileId, tileOrigin, tileStep } from './tiles';
-import { heightAt, naturalHeight, TERRAIN_PARAMS } from './terrain';
+import { heightAt, naturalHeight, terrainParamsFor } from './terrain';
 import { specBiomes } from './climate';
-import { vegSpots, type VegSpecies } from './vegetation';
+import { vegSpots, type VegSpecies, type VegSpot } from './vegetation';
 import { settlementsFor, type Settlement } from './settlements';
 import { landmarksFor } from './landmarks';
 import { entrySpotFor } from './entry';
@@ -137,6 +137,24 @@ export class WorldView {
   private smokes: { spr: THREE.Sprite; x: number; y: number; z: number; ph: number }[] = [];
   private fallMats: THREE.ShaderMaterial[] = [];
   private windowMat: THREE.MeshStandardMaterial | null = null;
+  // city skyglow — light pollution: one additive billboard per
+  // settlement, lifted over the rooftops. Honest physics: a town's
+  // lamps scatter off the air into a visible dome at night; the
+  // vibe's saturation pushes it from tungsten toward electric hues.
+  private cityGlows: THREE.Sprite[] = [];
+  private glowTexC: THREE.CanvasTexture | null = null;
+  private glowTexture(): THREE.CanvasTexture {
+    if (this.glowTexC) return this.glowTexC;
+    const cv = document.createElement('canvas'); cv.width = cv.height = 128;
+    const g = cv.getContext('2d')!;
+    const grad = g.createRadialGradient(64, 64, 0, 64, 64, 64);
+    grad.addColorStop(0, 'rgba(255,255,255,0.85)');
+    grad.addColorStop(0.4, 'rgba(255,255,255,0.32)');
+    grad.addColorStop(1, 'rgba(255,255,255,0)');
+    g.fillStyle = grad; g.fillRect(0, 0, 128, 128);
+    this.glowTexC = new THREE.CanvasTexture(cv);
+    return this.glowTexC;
+  }
   private placedRoot = new THREE.Group();       // M8: built objects planted in the world
   private placedGroups = new Map<string, THREE.Group>();  // placement rootId → its group
   private placedSeq = 0;
@@ -347,7 +365,7 @@ export class WorldView {
         this.buildCloudDeck();
       }
     }
-    if (changedAtmo) this.applyAtmosphere();
+    if (changedAtmo || changedSpec) this.applyAtmosphere();   // spec carries the vibe — fog/contrast/haze follow it
   }
 
   // ── M9 reality tiers ─────────────────────────────────────────
@@ -924,9 +942,16 @@ export class WorldView {
   private addTile(r: TileResult) {
     const key = tileId(r.tile);
     if (this.meshes.has(key)) return;
-    if (r.tile.level <= 1) this.addVegetation(r); // plants only where you'd see them
-    if (r.tile.level <= 1) this.addWaterPatch(r); // rivers + raised lakes ride the same tiles
-    const geo = this.tileGeometry(r);
+    let spots: VegSpot[] | undefined;
+    if (r.tile.level <= 1) {
+      // plants only where you'd see them — computed once per tile so
+      // the instanced meshes AND the ground-shade bake agree
+      spots = vegSpots(this.world.generation!.spec!, this.world.generation!.seed,
+        this.world.laws ?? EARTH_LAWS, this.world.deltas?.terrain ?? [], r.tile, r.moisture, r.biome);
+      this.addVegetation(r, spots);
+      this.addWaterPatch(r); // rivers + raised lakes ride the same tiles
+    }
+    const geo = this.tileGeometry(r, spots);
     const mesh = new THREE.Mesh(geo, this.terrainMat());
     const [ox, oz] = tileOrigin(r.tile);
     mesh.position.set(ox, 0, oz);
@@ -997,7 +1022,7 @@ export class WorldView {
   private terrainMat(): THREE.MeshStandardMaterial {
     if (this.terrainMatCache) return this.terrainMatCache;
     const gen = this.world.generation;
-    const p = gen?.spec ? TERRAIN_PARAMS[gen.spec.terrain] : null;
+    const p = gen?.spec ? terrainParamsFor(gen.spec) : null;   // vibe-scaled params — snowline agrees with the field
     const sea = this.world.laws?.seaLevel ?? 0;
     const mat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.96, metalness: 0 });
     const snowLine = p && p.amp >= 300 ? sea + p.base + p.amp * 0.5 : 1e9;
@@ -1011,6 +1036,11 @@ export class WorldView {
       sh.uniforms.uCloudScale = { value: 2 / this.bounds };
       sh.uniforms.uRain = { value: 0 };
       sh.uniforms.uSnowAccum = { value: 0 };
+      // vibe — valley mist + micro-normal strength ride the resolved
+      // vector; applyAtmosphere feeds the real numbers every pass
+      sh.uniforms.uHaze = { value: 0 };
+      sh.uniforms.uHazeAlt = { value: sea + 90 };
+      sh.uniforms.uMicro = { value: 0.30 };
       // S7 — baked vertex AO strength (the data lands per-tile as
       // aAO; this only scales it — toggles need no rebuild)
       sh.uniforms.uAOStrength = { value: this.preset.bakedAO ? this.preset.aoStrength : 0 };
@@ -1024,6 +1054,7 @@ varying vec3 vWpos; varying float vH; varying float vAO;
 uniform float uSnow; uniform float uSea;
 uniform float uRain; uniform float uSnowAccum;
 uniform float uAOStrength;
+uniform float uHaze; uniform float uHazeAlt; uniform float uMicro;
 uniform sampler2D uCloudTex; uniform float uCloudCover; uniform vec2 uCloudOff; uniform float uCloudScale;
 float th21(vec2 p){ p=fract(p*vec2(234.34,435.345)); p+=dot(p,p+34.23); return fract(p.x*p.y); }
 float tvn(vec2 p){ vec2 i=floor(p),f=fract(p); f=f*f*(3.-2.*f);
@@ -1036,7 +1067,18 @@ float tGrain; float tSlope; float tWet;`)
   float g = tvn(vWpos.xz * 0.35) * 0.55 + tvn(vWpos.xz * 2.4) * 0.30 + tvn(vWpos.xz * 14.0) * 0.15;
   tGrain = g; tSlope = slope;
   diffuseColor.rgb *= 0.88 + g * 0.24;
+  // ground breakup — large patch fields drift the tone so flat
+  // biome color never reads as a single sheet of paint
+  float tPatch = tvn(vWpos.xz * 0.013);
+  float tPatch2 = tvn(vWpos.xz * 0.047 + 3.7);
+  diffuseColor.rgb *= 0.90 + tPatch * 0.22 + (tPatch2 - 0.5) * 0.10;
+  // scree — patchy talus on mid slopes, heavier with altitude;
+  // steep faces read as rock, flats keep their biome color
   vec3 rock = vec3(0.44, 0.41, 0.38) * (0.80 + g * 0.35);
+  vec3 talus = vec3(0.55, 0.50, 0.44) * (0.78 + g * 0.40);
+  float scree = smoothstep(0.10, 0.26, slope) * (1.0 - smoothstep(0.42, 0.62, slope));
+  scree *= (0.30 + 0.70 * tPatch2) * (0.55 + 0.45 * smoothstep(uSea + 30.0, uSea + 220.0, vH));
+  diffuseColor.rgb = mix(diffuseColor.rgb, talus, scree * 0.6);
   diffuseColor.rgb = mix(diffuseColor.rgb, rock, smoothstep(0.30, 0.62, slope) * 0.9);
   float snow = smoothstep(uSnow, uSnow + 22.0, vH) * (1.0 - smoothstep(0.5, 0.72, slope));
   diffuseColor.rgb = mix(diffuseColor.rgb, vec3(0.93, 0.95, 0.98) * (0.90 + g * 0.10), snow * 0.95);
@@ -1071,7 +1113,9 @@ float tGrain; float tSlope; float tWet;`)
     vec3 wN = normalize(transpose(mat3(viewMatrix)) * normal);
     float rn = tvn(vWpos.xz * 3.1) - 0.5;
     float rn2 = tvn(vWpos.zx * 3.1 + 4.7) - 0.5;
-    wN.xz += vec2(rn, rn2) * 0.30 * (1.0 - tSlope * 0.4);
+    // uMicro rides the vibe's rugged axis — a shattered world's
+    // soil glints and facets, a serene meadow stays soft
+    wN.xz += vec2(rn, rn2) * uMicro * (1.0 - tSlope * 0.4);
     normal = normalize(mat3(viewMatrix) * wN);
   }`)
         .replace('#include <fog_fragment>', `#ifdef USE_FOG
@@ -1082,14 +1126,45 @@ float tGrain; float tSlope; float tWet;`)
   float tfog = smoothstep(fogNear, fogFar, vFogDepth);
   float pathAlt = max(((vH + cameraPosition.y) * 0.5) - uSea, 0.0);
   tfog *= exp(-pathAlt * 0.0011);
-  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, tfog);
+  // vibe valley-mist — an extra haze pooling below uHazeAlt that
+  // thickens with distance; uHaze=0 leaves the H-M4 field untouched
+  tfog += uHaze * (1.0 - smoothstep(0.0, uHazeAlt, pathAlt)) * smoothstep(fogNear * 0.25, fogFar * 0.7, vFogDepth) * 0.55;
+  gl_FragColor.rgb = mix(gl_FragColor.rgb, fogColor, clamp(tfog, 0.0, 1.0));
 #endif`);
     };
     this.terrainMatCache = mat;
     return mat;
   }
 
-  private tileGeometry(r: TileResult): THREE.BufferGeometry {
+  /** canopy/rock shade pools — each veg spot darkens the baked
+      vertex AO (and a touch of albedo — leaf litter) under its
+      footprint. Same honest-AO contract as the terrain bake:
+      indirect light only. Zero extra draw calls — it's in the
+      vertices the tile already carries. */
+  private static SHADE_RADIUS: Record<VegSpecies, number> = {
+    conifer: 3.2, broadleaf: 4.0, palm: 2.4, dead: 1.2,
+    shrub: 1.0, grass: 0, stone: 1.7, ruin: 2.0,
+  };
+  private bakeVegShade(spots: VegSpot[], ao: Float32Array, col: Float32Array, S: number, V: number, ox: number, oz: number, step: number) {
+    for (const s of spots) {
+      const rad = WorldView.SHADE_RADIUS[s.species] * s.scale;
+      if (rad < step * 0.4) continue;
+      const i0 = Math.max(0, Math.floor((s.x - rad - ox) / step)), i1 = Math.min(V - 1, Math.ceil((s.x + rad - ox) / step));
+      const j0 = Math.max(0, Math.floor((s.z - rad - oz) / step)), j1 = Math.min(V - 1, Math.ceil((s.z + rad - oz) / step));
+      for (let j = j0; j <= j1; j++) {
+        for (let i = i0; i <= i1; i++) {
+          const d = Math.hypot(ox + i * step - s.x, oz + j * step - s.z);
+          if (d >= rad) continue;
+          const f = 1 - d / rad, k = f * f * (3 - 2 * f);
+          ao[(j + 1) * S + (i + 1)] *= 1 - 0.5 * k;                     // canopy sky-occlusion
+          const o = ((j + 1) * S + (i + 1)) * 3;
+          col[o] *= 1 - 0.14 * k; col[o + 1] *= 1 - 0.14 * k; col[o + 2] *= 1 - 0.14 * k;
+        }
+      }
+    }
+  }
+
+  private tileGeometry(r: TileResult, spots?: VegSpot[]): THREE.BufferGeometry {
     const V = TILE_VERTS, S = V + 2; // + skirt ring
     const step = tileStep(r.tile.level);
     const skirtDepth = Math.max(2, step * 2.5);
@@ -1102,6 +1177,7 @@ float tGrain; float tSlope; float tWet;`)
     const gen = this.world.generation!;
     const strokes = this.world.deltas?.terrain ?? [];
     const [ox, oz] = tileOrigin(r.tile);
+    const vibe = vibeOf(gen.spec!);
     const palette = specBiomes(gen.spec!).map((b) => b.palette?.ground ?? BIOME_FALLBACK);
 
     const h = (i: number, j: number) => r.height[Math.min(V - 1, Math.max(0, j)) * V + Math.min(V - 1, Math.max(0, i))];
@@ -1133,9 +1209,13 @@ float tGrain; float tSlope; float tWet;`)
         c.set(base);
         // moisture modulates ground color toward wet-dark
         c.multiplyScalar(0.82 + m(ii, jj) * 0.3);
+        // vibe palette — saturation/value/warmth shift the whole
+        // ground read; identity vibe is a no-op (offsetHSL(0,0,0))
+        c.offsetHSL(vibe.warm * 0.015, (vibe.sat - 1) * 0.5, (vibe.val - 1) * 0.35);
         col[o] = c.r; col[o + 1] = c.g; col[o + 2] = c.b;
       }
     }
+    if (spots?.length) this.bakeVegShade(spots, ao, col, S, V, ox, oz, step);
     const idx: number[] = [];
     for (let j = 0; j < S - 1; j++) for (let i = 0; i < S - 1; i++) {
       const a = j * S + i, bb = a + 1, cc = a + S, d = cc + 1;
@@ -1389,61 +1469,116 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
       lightness so the trunk stays bark, not green-tinted. */
   // S6 — the species set reads the biome: conifer/broadleaf joined by
   // palm (tropical shores), dead (cold/arid stands), shrub and grass
-  // as the ground-cover ring. All silhouettes procedural, seeded.
+  // as the ground-cover ring, plus stone (talus/outcrop) and ruin
+  // (broken stubs the vibe scatters). All silhouettes procedural,
+  // seeded; the vibe palette tints paint once per tint signature.
+  private vibeTint(hex: string): THREE.Color {
+    const c = new THREE.Color(hex);
+    const v = vibeOf(this.world.generation?.spec ?? { vibe: undefined });
+    if (v.words.length)
+      c.offsetHSL(v.warm * 0.015, Math.max(-0.4, Math.min(0.4, (v.sat - 1) * 0.5)), Math.max(-0.2, Math.min(0.2, (v.val - 1) * 0.3)));
+    return c;
+  }
+
+  /** vertex joggle — deterministic surface irregularity. The
+      displacement hashes the quantized POSITION, not the vertex
+      index, so split verts at the same spot move together — lobes
+      deform without cracking; rocks still read faceted. */
+  private static joggle(g: THREE.BufferGeometry, amp: number, seedBase: number, topOnly = 0): THREE.BufferGeometry {
+    const pos = g.getAttribute('position') as THREE.BufferAttribute;
+    const a = pos.array as Float32Array;
+    for (let i = 0; i < pos.count; i++) {
+      if (topOnly && a[i * 3 + 1] < topOnly) continue;
+      const key = (Math.round(a[i * 3] * 9) + 64) * 97 + (Math.round(a[i * 3 + 1] * 9) + 64) * 389 + (Math.round(a[i * 3 + 2] * 9) + 64) * 7;
+      a[i * 3] += (hashf3(seedBase, key, 0, 0) - 0.5) * amp;
+      a[i * 3 + 1] += (hashf3(seedBase, key, 1, 0) - 0.5) * amp;
+      a[i * 3 + 2] += (hashf3(seedBase, key, 2, 0) - 0.5) * amp;
+    }
+    g.computeVertexNormals();
+    return g;
+  }
+
   private vegGeometry(kind: VegSpecies): THREE.BufferGeometry {
-    const hit = this.treeGeoCache.get(kind);
+    const v = vibeOf(this.world.generation?.spec ?? { vibe: undefined });
+    const key = `${kind}|${v.words.length ? `${v.sat.toFixed(2)}:${v.val.toFixed(2)}:${v.warm.toFixed(2)}` : 'id'}`;
+    const hit = this.treeGeoCache.get(key);
     if (hit) return hit;
     const paint = (g: THREE.BufferGeometry, hex: string) => {
-      const c = new THREE.Color(hex), n = g.getAttribute('position').count;
+      const c = this.vibeTint(hex), n = g.getAttribute('position').count;
       const a = new Float32Array(n * 3);
       for (let i = 0; i < n; i++) { a[i * 3] = c.r; a[i * 3 + 1] = c.g; a[i * 3 + 2] = c.b; }
       g.setAttribute('color', new THREE.BufferAttribute(a, 3));
       return g;
     };
+    const merge = (...gs: THREE.BufferGeometry[]) => gs.reduce((a, b) => mergeGeoms(a, b));
     const bark = '#5b4530', leaf = '#3d5c2e';
     let g: THREE.BufferGeometry;
     if (kind === 'conifer') {
-      const trunk = paint(new THREE.CylinderGeometry(0.35, 0.6, 5.2, 5).translate(0, 2.6, 0), bark);
-      const c1 = paint(new THREE.ConeGeometry(2.9, 4.6, 7).translate(0, 6.0, 0), leaf);
-      const c2 = paint(new THREE.ConeGeometry(2.2, 3.8, 7).translate(0, 8.6, 0), leaf);
-      const c3 = paint(new THREE.ConeGeometry(1.4, 3.0, 6).translate(0, 10.8, 0), leaf);
-      g = mergeGeoms(mergeGeoms(trunk, c1), mergeGeoms(c2, c3));
+      // five jittered tiers + a real trunk — a tapered crown, not a cone stack
+      const trunk = paint(new THREE.CylinderGeometry(0.32, 0.62, 5.6, 5).translate(0, 2.8, 0), bark);
+      const tiers = [
+        [3.1, 4.2, 0.0, 5.6, 0.15], [2.6, 3.9, 0.35, 7.4, -0.2], [2.0, 3.4, -0.3, 9.0, 0.1],
+        [1.4, 2.9, 0.15, 10.4, 0.0], [0.8, 2.2, -0.1, 11.6, 0.0],
+      ].map(([r, h, ox2, oy, oz2], i) =>
+        paint(WorldView.joggle(new THREE.ConeGeometry(r, h, 7).translate(ox2, oy, oz2), 0.16, 0xc0 + i), leaf));
+      g = merge(trunk, ...tiers);
     } else if (kind === 'broadleaf') {
-      const trunk = paint(new THREE.CylinderGeometry(0.4, 0.65, 5.0, 5).translate(0, 2.5, 0), bark);
-      const c1 = paint(new THREE.IcosahedronGeometry(2.8, 1).scale(1, 0.82, 1).translate(0, 6.4, 0), leaf);
-      const c2 = paint(new THREE.IcosahedronGeometry(2.0, 1).translate(1.5, 7.3, 0.6), leaf);
-      const c3 = paint(new THREE.IcosahedronGeometry(1.7, 1).translate(-1.3, 7.2, -0.7), leaf);
-      g = mergeGeoms(mergeGeoms(trunk, c1), mergeGeoms(c2, c3));
+      // a branching trunk and an asymmetric multi-lobe crown —
+      // branch-level variation, not one blob
+      const trunk = paint(new THREE.CylinderGeometry(0.38, 0.66, 4.8, 5).translate(0, 2.4, 0), bark);
+      const leader = paint(new THREE.CylinderGeometry(0.16, 0.3, 3.4, 4).rotateZ(0.14).translate(0.4, 5.4, 0), bark);
+      const lobes = ([[3.0, 0, 6.9, 0, 0.80], [2.2, 1.9, 7.5, 0.6, 0.78], [1.9, -1.7, 7.3, -0.7, 0.72],
+        [1.6, 0.5, 8.7, -0.9, 0.66], [1.3, -0.9, 5.9, 1.0, 0.62]] as const).map(([r, lx, ly, lz, sy], i) =>
+        paint(WorldView.joggle(new THREE.IcosahedronGeometry(r, 1).scale(1, sy, 1).translate(lx, ly, lz), 0.4, 0xb0 + i), leaf));
+      g = merge(trunk, leader, ...lobes);
     } else if (kind === 'palm') {
       // a leaning trunk with a fan of drooping blades
       const trunk = paint(new THREE.CylinderGeometry(0.22, 0.42, 7.5, 5).rotateZ(0.12).translate(0.4, 3.7, 0), '#8a7350');
       const frond = '#3e7a3a';
       let crown: THREE.BufferGeometry | null = null;
-      for (let i = 0; i < 6; i++) {
-        const f = new THREE.ConeGeometry(0.42, 3.6, 4).scale(1, 1, 0.22);
-        f.translate(0, 1.7, 0).rotateX(-0.9 - (i % 3) * 0.22).rotateY(i * 1.05);
+      for (let i = 0; i < 8; i++) {
+        const f = new THREE.ConeGeometry(0.42, 3.4 + (i % 3) * 0.5, 4).scale(1, 1, 0.22);
+        f.translate(0, 1.7, 0).rotateX(-0.85 - (i % 4) * 0.2).rotateY(i * 0.79);
         f.translate(0.85, 7.4, 0);
         crown = crown ? mergeGeoms(crown, paint(f, frond)) : paint(f, frond);
       }
       g = mergeGeoms(trunk, crown!);
     } else if (kind === 'dead') {
-      // a stripped snag — trunk + bare branches, no crown
-      const trunk = paint(new THREE.CylinderGeometry(0.18, 0.5, 5.8, 5).translate(0, 2.9, 0), '#4a3c30');
-      const b1 = paint(new THREE.CylinderGeometry(0.08, 0.16, 2.6, 4).rotateZ(0.9).translate(0.9, 4.4, 0), '#4a3c30');
-      const b2 = paint(new THREE.CylinderGeometry(0.06, 0.14, 2.0, 4).rotateZ(-0.7).rotateY(1.9).translate(-0.6, 5.2, 0.3), '#41352b');
-      const b3 = paint(new THREE.CylinderGeometry(0.05, 0.1, 1.4, 4).rotateX(0.8).translate(0.1, 6.0, -0.4), '#41352b');
-      g = mergeGeoms(mergeGeoms(trunk, b1), mergeGeoms(b2, b3));
+      // a stripped snag — leaning trunk + bare branches, no crown
+      const trunk = paint(new THREE.CylinderGeometry(0.16, 0.52, 6.2, 5).rotateZ(0.07).translate(-0.2, 3.0, 0), '#4a3c30');
+      const branches = [
+        [0.08, 0.16, 2.6, 0.9, 0.9, 4.4, 0, 0],
+        [0.06, 0.14, 2.0, -0.7, 1.9, -0.6, 5.2, 0.3],
+        [0.05, 0.11, 1.4, 0.8, 0.4, 0.1, 6.0, -0.4],
+        [0.05, 0.12, 1.9, -0.5, 2.6, -0.5, 4.6, 0.5],
+        [0.04, 0.09, 1.2, 0.6, 3.4, 0.3, 5.5, -0.2],
+      ].map(([r1, r2, len, rz, ry, bx, by, bz], i) =>
+        paint(WorldView.joggle(new THREE.CylinderGeometry(r1, r2, len, 4).rotateZ(rz).rotateY(ry).translate(bx, by, bz), 0.08, 0xd0 + i), '#453a2e'));
+      g = merge(trunk, ...branches);
     } else if (kind === 'shrub') {
-      const c1 = paint(new THREE.IcosahedronGeometry(0.85, 1).scale(1.15, 0.62, 1.15).translate(0, 0.5, 0), '#46583a');
-      const c2 = paint(new THREE.IcosahedronGeometry(0.55, 1).scale(1, 0.6, 1).translate(0.5, 0.4, 0.3), '#3d4f33');
-      g = mergeGeoms(c1, c2);
+      const c1 = paint(WorldView.joggle(new THREE.IcosahedronGeometry(0.85, 1).scale(1.15, 0.62, 1.15).translate(0, 0.5, 0), 0.2, 0xe1), '#46583a');
+      const c2 = paint(WorldView.joggle(new THREE.IcosahedronGeometry(0.55, 1).scale(1, 0.6, 1).translate(0.5, 0.4, 0.3), 0.15, 0xe2), '#3d4f33');
+      const c3 = paint(WorldView.joggle(new THREE.IcosahedronGeometry(0.42, 1).scale(1, 0.7, 1).translate(-0.45, 0.35, -0.25), 0.13, 0xe3), '#42543a');
+      g = merge(c1, c2, c3);
+    } else if (kind === 'stone') {
+      // a craggy outcrop — joggled icosahedra, broad and low
+      const r1 = paint(WorldView.joggle(new THREE.IcosahedronGeometry(1.15, 1).scale(1.3, 0.72, 0.95).translate(0, 0.42, 0), 0.34, 0x51), '#7a756c');
+      const r2 = paint(WorldView.joggle(new THREE.IcosahedronGeometry(0.6, 1).scale(1.1, 0.65, 0.9).translate(0.95, 0.25, 0.45), 0.2, 0x52), '#6e6960');
+      g = merge(r1, r2);
+    } else if (kind === 'ruin') {
+      // a broken stub — crumbling wall remnant + a fallen slab
+      const wall = paint(WorldView.joggle(new THREE.BoxGeometry(2.4, 1.7, 0.45).translate(0, 0.85, 0), 0.45, 0x61, 1.1), '#8d857a');
+      const slab = paint(WorldView.joggle(new THREE.BoxGeometry(1.5, 0.9, 0.4).rotateZ(0.55).rotateY(0.6).translate(1.6, 0.3, 0.5), 0.15, 0x62), '#847d72');
+      const stub = paint(WorldView.joggle(new THREE.BoxGeometry(0.5, 1.1, 0.5).rotateY(0.3).translate(-1.1, 0.55, 0.7), 0.12, 0x63), '#8d857a');
+      g = merge(wall, slab, stub);
     } else {
-      // grass — two crossed blades quads, cheap enough for hundreds
+      // grass — three crossed blades quads, cheap enough for hundreds
       const p1 = paint(new THREE.PlaneGeometry(1.0, 0.6).translate(0, 0.28, 0), '#6a7f42');
       const p2 = paint(new THREE.PlaneGeometry(1.0, 0.6).rotateY(Math.PI / 2).translate(0, 0.28, 0), '#5f753c');
-      g = mergeGeoms(p1, p2);
+      const p3 = paint(new THREE.PlaneGeometry(0.7, 0.5).rotateY(Math.PI / 4).translate(0.1, 0.24, 0.1), '#66793f');
+      g = merge(p1, p2, p3);
     }
-    this.treeGeoCache.set(kind, g);
+    this.treeGeoCache.set(key, g);
     return g;
   }
 
@@ -1460,10 +1595,7 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     return m;
   }
 
-  private addVegetation(r: TileResult) {
-    const gen = this.world.generation!;
-    const spots = vegSpots(gen.spec!, gen.seed, this.world.laws ?? EARTH_LAWS,
-      this.world.deltas?.terrain ?? [], r.tile, r.moisture, r.biome);
+  private addVegetation(r: TileResult, spots: VegSpot[]) {
     if (!spots.length) return;
     const key = tileId(r.tile);
     const bySpecies = new Map<VegSpecies, typeof spots>();
@@ -1522,6 +1654,7 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     const gen = this.world.generation;
     this.settlementList = [];
     this.windowMat = null;
+    this.cityGlows = [];
     if (!gen?.spec?.settlements.length) { this.buildShade(); return; }
     const sea = this.world.laws?.seaLevel ?? 0;
     // layout samples the NATURAL field — the pads flatten heightAt,
@@ -1589,6 +1722,8 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
             const wx = b.x + lx * c - (b.d / 2 + 0.06) * s2;
             const wz = b.z + lx * s2 + (b.d / 2 + 0.06) * c;
             winP.push({ x: wx, y: y + 1.9 + fl * 2.8, z: wz, yaw: b.yaw });
+            // rear face too — a building glows from more than one side
+            winP.push({ x: b.x + lx * c + (b.d / 2 + 0.06) * s2, y: y + 1.9 + fl * 2.8, z: b.z + lx * s2 - (b.d / 2 + 0.06) * c, yaw: b.yaw + Math.PI });
           }
         }
       }
@@ -1701,6 +1836,19 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
         wMesh.setMatrixAt(i, m4);
       });
       this.structures.add(wMesh);
+    }
+    // skyglow domes — one additive billboard per settlement hovering
+    // just over the roofline; applyAtmosphere keys opacity + color to
+    // real darkness and the vibe's electric saturation
+    for (const st of sets) {
+      const spr = new THREE.Sprite(new THREE.SpriteMaterial({
+        map: this.glowTexture(), color: '#ffd489', transparent: true,
+        opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false,
+      }));
+      spr.position.set(st.x, this.groundAt(st.x, st.z) + Math.min(60, st.radius * 0.22 + 14), st.z);
+      spr.scale.set(st.radius * 2.3, st.radius * 1.15, 1);
+      this.structures.add(spr);
+      this.cityGlows.push(spr);
     }
     // roads — ribbons hugging the terrain
     if (roadVerts.length) {
@@ -1992,10 +2140,27 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     // S6 — lit windows read the real light level: warm glow after
     // dusk, dim glass by day. S7: real emissive — the bloom pass
     // catches them like any light source.
+    // vibe — the resolved vector shapes the air itself: horizon tone,
+    // fog reach, sun warmth and sun/shadow contrast all follow it.
+    // Identity vibe leaves every prior number untouched.
+    const vibe = vibeOf(this.world.generation?.spec ?? { vibe: undefined });
+    const lit = vis < 0.55;
+    // VIBE — saturated worlds push electric light: 'neon' (sat×1.5)
+    // doubles the glow and drags it from tungsten toward magenta/
+    // cyan, so a neon city reads lit, not just dark.
+    const vSat = Math.max(0, vibe.sat - 1);
+    const lampCol = lit && vSat > 0
+      ? new THREE.Color('#ffd489').lerp(new THREE.Color(vibe.warm < 0 ? '#7af0ff' : '#ff5fd0'), Math.min(0.75, vSat))
+      : new THREE.Color('#ffd489');
     if (this.windowMat) {
-      const lit = vis < 0.55;
-      this.windowMat.emissiveIntensity = lit ? 2.3 : 0;
+      this.windowMat.emissiveIntensity = lit ? 2.3 * (1 + vSat * 2) : 0;
       this.windowMat.color.set(lit ? '#3a3024' : '#2b3a48');
+      this.windowMat.emissive.copy(lampCol);
+    }
+    for (const g of this.cityGlows) {
+      const gm = g.material as THREE.SpriteMaterial;
+      gm.opacity = lit ? 0.2 * (0.7 + vSat * 1.2) : 0;
+      gm.color.copy(lampCol);
     }
     // cloud layer coverage follows the weather state — 'clouds' is
     // broken cover, storm/fog are near-solid, clear is wisps
@@ -2034,12 +2199,30 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
       mat.uniforms.horizon.value.lerp(new THREE.Color('#c9a06a'), 0.55);
       this.sun.color.lerp(new THREE.Color('#e8b87a'), 0.5);
     }
+    if (vibe.words.length) {
+      (mat.uniforms.horizon.value as THREE.Color).offsetHSL(vibe.warm * 0.02, (vibe.sat - 1) * 0.12, (vibe.val - 1) * 0.08);
+      (mat.uniforms.top.value as THREE.Color).offsetHSL(vibe.warm * 0.01, (vibe.sat - 1) * 0.08, 0);
+      if (vibe.warm) this.sun.color.offsetHSL(vibe.warm * 0.012, vibe.warm * 0.06, 0);
+      // sun-shadow contrast in daylight — a harsh world burns its
+      // shadows dark; a serene one keeps the fill generous
+      const dayness = Math.min(1, day * 2);
+      this.sun.intensity *= 1 + vibe.contrast * 0.28 * dayness;
+      this.hemi.intensity *= 1 - vibe.contrast * 0.16 * dayness;
+    }
     const fogColor = mat.uniforms.horizon.value as THREE.Color;
     if (this.scene.fog instanceof THREE.Fog) {
       this.scene.fog.color.copy(fogColor);
-      const density = weather?.state === 'fog' || weather?.state === 'storm' ? 0.45 : dusty ? 0.8 : 1;
-      this.scene.fog.near = this.bounds * 0.8 * density;
-      this.scene.fog.far = this.bounds * 2.8 * (weather?.state === 'storm' ? 0.7 : dusty ? 0.8 : 1);
+      const fd = vibe.fog;
+      const density = (weather?.state === 'fog' || weather?.state === 'storm' ? 0.45 : dusty ? 0.8 : 1) / fd;
+      this.scene.fog.near = Math.max(60, this.bounds * 0.8 * density);
+      this.scene.fog.far = Math.max(this.scene.fog.near + 150,
+        this.bounds * 2.8 * (weather?.state === 'storm' ? 0.7 : dusty ? 0.8 : 1) / Math.sqrt(fd));
+    }
+    if (this.terrainUniforms) {
+      const u = this.terrainUniforms as Record<string, { value: number }>;
+      u.uHaze.value = vibe.haze;
+      u.uHazeAlt.value = (w.laws?.seaLevel ?? 0) + 60 + vibe.haze * 140;
+      u.uMicro.value = 0.30 + Math.abs(vibe.rugged) * 0.24;
     }
     this.waterPlane.position.y = w.laws?.seaLevel ?? 0;
     const wMat = this.waterPlane.material as THREE.MeshStandardMaterial;

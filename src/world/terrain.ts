@@ -31,22 +31,41 @@ export const TERRAIN_PARAMS: Record<WorldSpec['terrain'], TerrainParams> = {
   mixed:              { base: 18,   amp: 160,  feature: 1500, sharp: 0.45, warp: 0.25 },
 };
 
+/** the spec's effective terrain params — the stated character
+    reshaped by the resolved vibe: `relief` scales amplitude,
+    `rugged` sharpens crests and feeds `micro`, the fine-octave
+    amplitude that gives ground real texture (~40 m wavelength).
+    Deterministic — a function of the spec, nothing else. */
+export function terrainParamsFor(spec: WorldSpec): TerrainParams & { micro: number } {
+  const p = TERRAIN_PARAMS[spec.terrain];
+  const v = spec.vibe;
+  const rugged = v?.rugged ?? 0;
+  const amp = p.amp * (v?.relief ?? 1);
+  const sharp = Math.min(0.95, Math.max(0.03, p.sharp + rugged * 0.22));
+  const micro = Math.min(6, Math.max(0.3, amp * 0.013 * (0.55 + Math.max(-0.4, rugged))));
+  return { base: p.base, amp, feature: p.feature, sharp, warp: p.warp, micro };
+}
+
 /** raw generated height — the untouched procedural base. */
 export function baseHeight(spec: WorldSpec, seed: number, x: number, z: number): number {
-  const p = TERRAIN_PARAMS[spec.terrain];
+  const p = terrainParamsFor(spec);
   const size = SCALE_METERS[spec.scale];
   const fx = x / p.feature, fz = z / p.feature;
   const [wx, wz] = warp(fx, fz, seed, p.warp);
   const broad = fbm(wx, wz, seed, 4);                          // continental
   const ridge = ridged(wx * 1.7, wz * 1.7, seed ^ 0xabc983, 5); // crests
   const h = broad * (1 - p.sharp) + (ridge * 2 - 0.6) * p.sharp;
+  // micro-relief — the same noise machinery at a fine octave so
+  // ground reads as rock/soil up close, not a smoothed blanket
+  const micro = fbm(x / 44, z / 44, seed ^ 0x6d696372, 2) * p.micro;
 
   if (spec.terrain === 'mesa' || spec.terrain === 'canyon') {
-    // terrace: quantize the high half of the field into shelves
+    // terrace: quantize the high half of the field into shelves —
+    // micro lands AFTER the quantize so ledges keep rough tops
     const t = h > 0 ? h : h * 0.35;
     const levels = 4;
     const q = Math.round(t * levels) / levels;
-    return p.base + (t * 0.35 + q * 0.65) * p.amp;
+    return p.base + (t * 0.35 + q * 0.65) * p.amp + micro;
   }
   if (spec.terrain === 'islands' || spec.terrain === 'floating-islands') {
     // separated masses; where the field is below threshold there is
@@ -54,15 +73,15 @@ export function baseHeight(spec: WorldSpec, seed: number, x: number, z: number):
     const d = fbm(wx * 1.3, wz * 1.3, seed ^ 0x5bd1e995, 3);
     if (spec.terrain === 'floating-islands') {
       const mass = Math.max(0, d - 0.02);
-      return mass <= 0 ? -80 : p.base + Math.pow(mass * 3, 1.3) * p.amp; // void −80; the cloud deck covers it
+      return mass <= 0 ? -80 : p.base + Math.pow(mass * 3, 1.3) * p.amp + micro; // void −80; the cloud deck covers it
     }
     const island = Math.max(0, d + 0.18);
-    return p.base + island * p.amp;
+    return p.base + island * p.amp + micro;
   }
   // fall to ocean floor beyond the world's edge so coasts close
   const edge = Math.max(Math.abs(x), Math.abs(z)) / (size * 0.5);
   const coast = spec.water.ocean ? Math.max(0, edge - 0.55) * -160 : 0;
-  return p.base + h * p.amp + coast;
+  return p.base + h * p.amp + coast + micro;
 }
 
 const FALLOFF = { smooth: 2, linear: 1, sharp: 4 } as const;
@@ -120,8 +139,10 @@ export function naturalHeight(spec: WorldSpec, seed: number, strokes: SculptStro
 // deterministic function of canonical state, memoized per spec.
 interface Pad { x: number; z: number; hw: number; hd: number; yaw: number; y: number }
 const padCache = new Map<string, Pad[]>();
+/** the vibe reshapes the field — every derived-placement cache keys on it */
+const vibeSig = (spec: WorldSpec) => JSON.stringify(spec.vibe ?? null);
 function padsFor(spec: WorldSpec, seed: number, regions?: Region[]): Pad[] {
-  const key = `${seed}|${JSON.stringify(spec.settlements)}|${JSON.stringify(regions ?? [])}|${spec.scale}|${spec.terrain}|${spec.water.seaLevel}`;
+  const key = `${seed}|${JSON.stringify(spec.settlements)}|${JSON.stringify(regions ?? [])}|${spec.scale}|${spec.terrain}|${spec.water.seaLevel}|${vibeSig(spec)}`;
   let pads = padCache.get(key);
   if (pads) return pads;
   if (padCache.size > 6) padCache.clear();
@@ -157,7 +178,7 @@ function applyPads(pads: Pad[], x: number, z: number, h: number): number {
 interface Relief { x: number; z: number; radius: number; height: number; crater: number }
 const reliefCache = new Map<string, Relief[]>();
 export function reliefFor(spec: WorldSpec, seed: number, regions?: Region[]): Relief[] {
-  const key = `${seed}|${JSON.stringify(spec.landmarks)}|${JSON.stringify(spec.settlements)}|${spec.scale}|${spec.terrain}|${spec.water.seaLevel}|${JSON.stringify(regions ?? [])}`;
+  const key = `${seed}|${JSON.stringify(spec.landmarks)}|${JSON.stringify(spec.settlements)}|${spec.scale}|${spec.terrain}|${spec.water.seaLevel}|${JSON.stringify(regions ?? [])}|${vibeSig(spec)}`;
   let rel = reliefCache.get(key);
   if (rel) return rel;
   if (reliefCache.size > 6) reliefCache.clear();

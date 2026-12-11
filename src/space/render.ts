@@ -486,7 +486,7 @@ function buildGeneratedRoom(T: THREE, r: RoomSpec, scene: InstanceType<THREE['Sc
           mat({ color: '#6b563d', roughness: 0.6, texture: 'wood' }));
         leaf.geometry.translate((along ? 1 : 0) * (o.width - 0.06) / 2, 0, (along ? 0 : 1) * (o.width - 0.06) / 2);
         leaf.position.set(hx, o.height / 2 - 0.02, hz);
-        leaf.rotation.y = (wl.out[0] !== 0 ? Math.PI / 2 : 0) + 0.5;
+        leaf.rotation.y = (wl.out[0] !== 0 ? Math.PI / 2 : 0) + 1.25;
         leaf.castShadow = true; scene.add(leaf);
         // jamb
         add(along ? 0.05 : 0.08, o.height, along ? 0.08 : 0.05, ...at(o0 + 0.025, o.height / 2), trimMat, false);
@@ -525,7 +525,7 @@ function buildGeneratedRoom(T: THREE, r: RoomSpec, scene: InstanceType<THREE['Sc
         mat({ color: '#6b563d', roughness: 0.6, texture: 'wood' }));
       leaf.geometry.translate(alongZ ? 0 : (o.width - 0.06) / 2, 0, alongZ ? (o.width - 0.06) / 2 : 0);
       leaf.position.set(alongZ ? p.at : o0 + 0.02, y0 + o.height / 2 - 0.02, alongZ ? o0 + 0.02 : p.at);
-      leaf.rotation.y = 0.55; leaf.castShadow = true; scene.add(leaf);
+      leaf.rotation.y = 1.25; leaf.castShadow = true; scene.add(leaf);
       u = Math.max(u, o1);
     }
     seg(u, p.to, y0, y1);

@@ -11,6 +11,8 @@
 //   tree     the family-tree walk — pedestal to pedestal
 //   unveil   the veil's lift + camera arc, then the naming card
 //   live     the scripted premiere — the environment counts down
+//   making   your studio — the universal input, a live materialize,
+//            one refinement, then the unveiling carries what you made
 //
 // DOM plates are positioned here each frame from world anchors —
 // the React layer renders them once and never re-renders for
@@ -22,12 +24,15 @@ import { buildWorld, type City, type AnchorCtx } from './world';
 import { PLACES, CLUSTERS, TREE, TREE_POS, MOMENTS, DRIFT_PATH, type PlaceId, type Anchor } from './map';
 import { createSoundscape } from './audio';
 
+export type MakingPhase = 'empty' | 'building' | 'refine' | 'ready' | 'done';
+
 export interface Ui {
   place(p: PlaceId): void;
   toast(msg: string): void;
   moment(m: { name: string; by: string; line: string } | null, idx: number, total: number): void;
   unveilCard(show: boolean): void;
   cabinPhase(p: 'build' | 'refine' | 'unveil' | 'done'): void;
+  makingPhase(p: MakingPhase): void;
   liveChip(on: boolean): void;
   hint(): void;
   stepIn(show: boolean): void;
@@ -42,6 +47,12 @@ export interface Stats {
 
 export interface Controller {
   go(p: PlaceId): void;
+  /** the studio's materialize — the utterance lands, pieces assemble */
+  make(): void;
+  /** "make the window bigger" — the refinement lands live */
+  refine(): void;
+  /** carry what you made to the unveiling */
+  makeUnveil(): void;
   enterDrift(): void;
   exitDrift(): void;
   driftStep(dir: number): void;
@@ -94,6 +105,9 @@ export async function createController(
   let cluster = -1;
   let unveilPhase: 'idle' | 'arc' | 'card' | 'send' | 'done' = 'idle';
   let cabinPhase: 'build' | 'refine' | 'unveil' | 'done' = 'build';
+  let makingPhase: MakingPhase = 'empty';
+  let unveilObj: 'vessel' | 'nook' = 'vessel';
+  let mkTimer: ReturnType<typeof setTimeout> | null = null;
   let liveOn = false, dusk = 0, duskTarget = 0;
   const pos = new T.Vector3(...PLACES.arrival.anchor.pos);
   const aim = new T.Vector3(...PLACES.arrival.anchor.tgt);
@@ -153,7 +167,7 @@ export async function createController(
   // ── anchors → DOM plates ──
   const plates = new Map<string, HTMLElement>();
   rootEl.querySelectorAll<HTMLElement>('[data-a]').forEach((el) => plates.set(el.dataset.a!, el));
-  const ctxOf = (): AnchorCtx => ({ place, cluster, unveil: unveilPhase, live: liveOn });
+  const ctxOf = (): AnchorCtx => ({ place, cluster, unveil: unveilPhase, live: liveOn, made: unveilObj === 'nook' });
   const platesVisible = () => mode === 'walk' || mode === 'glide' || mode === 'door' || mode === 'tree' || mode === 'arrive';
 
   const placeAnchors = () => {
@@ -204,10 +218,19 @@ export async function createController(
   const doorSeq = (id: string) => {
     sfx.ensure();
     if (id === 'mine') {
-      go({ pos: [40.6, 1.7, 16], tgt: [43.2, 1.6, 16], fov: 50 }, () => {
-        sfx.knock();
-        toasts('This one is yours alone — it stays shut for everyone else.');
-      });
+      // it's yours — it opens. past the shared garden, the room that waits.
+      doorsState.set('mine', 1);
+      startLegs([
+        leg({ pos: [40.9, 1.7, 16], tgt: [43.5, 1.6, 16], fov: 50 }),
+        leg({ pos: [44.9, 1.7, 16], tgt: [56, 1.5, 17], fov: 50 }, () => { city.openDoor('mine', 1); sfx.chime(); }),
+        leg({ pos: [66, 1.7, 17.5], tgt: [66, 1.5, 31], fov: 50 }),
+        leg({ pos: [66, 1.7, 31.8], tgt: [57.8, 1.4, 34.8], fov: 50 }),
+        leg({ pos: [57.8, 1.66, 35.8], tgt: [54, 1.15, 43.5], fov: 52 }),
+        leg(PLACES.making.anchor),
+      ], () => {
+        mode = 'walk'; setPlace('making'); ui.makingPhase(makingPhase);
+        if (makingPhase === 'empty') toasts('Your studio — quiet, warm. It has been waiting.');
+      }, 'door');
       return;
     }
     if (id === 'cabin') {
@@ -261,7 +284,7 @@ export async function createController(
     ], () => {
       setPlace('newtoday'); unveilPhase = 'done'; cabinPhase = 'done';
       sfx.applause(0.9); city.crowdPulse('applause');
-      toasts('Unveiled — it landed in New Today.');
+      toasts(unveilObj === 'nook' ? 'Your nook — unveiled, landed in New Today.' : 'Unveiled — it landed in New Today.');
       mode = 'walk';
     });
   };
@@ -407,8 +430,8 @@ export async function createController(
       if (mode === 'live' || liveOn) { endLive(); go(PLACES.center.anchor, () => { mode = 'walk'; setPlace('center'); }); return; }
       if (place === 'tree') { treeNext(-99); return; }
       if (unveilPhase === 'card') { notYet(); return; }
-      if (place === 'nowInside' || place === 'newtoday' || place === 'org' || place === 'lot' || place === 'mineDoor' || place === 'cabin' || place === 'unveil') {
-        go(place === 'cabin' || place === 'unveil' || place === 'org' || place === 'lot' || place === 'mineDoor' ? PLACES.hood.anchor : PLACES.now.anchor,
+      if (place === 'nowInside' || place === 'newtoday' || place === 'org' || place === 'lot' || place === 'mineDoor' || place === 'cabin' || place === 'unveil' || place === 'making') {
+        go(place === 'cabin' || place === 'unveil' || place === 'org' || place === 'lot' || place === 'mineDoor' || place === 'making' ? PLACES.hood.anchor : PLACES.now.anchor,
           () => { mode = 'walk'; setPlace(place === 'nowInside' ? 'now' : place === 'newtoday' ? 'newtoday' : 'hood'); });
         return;
       }
@@ -439,9 +462,16 @@ export async function createController(
   const t0 = performance.now();
   let ttff = -1;
   const dts: number[] = [];
-  const walkBounds: [number, number, number, number][] = [
-    // [x, halfW, z, halfD] — the facade wall blocks walking through
-    [43, 0.45, 5, 27],
+  // [center-x, halfW, center-z, halfD] — push out along the least-
+  // penetration axis; the facade's doorways stay open when swung
+  const walkBounds: { x: number; hw: number; z: number; hd: number; gaps?: [string, number, number][] }[] = [
+    { x: 43, hw: 0.45, z: 5, hd: 27, gaps: [['org', -8, 1.4], ['cabin', 8, 0.8], ['mine', 16, 0.6], ['new', 24, 0.6]] },
+    // your studio — four walls, the doorway stays open
+    { x: 46, hw: 0.45, z: 40.2, hd: 6 },
+    { x: 62, hw: 0.45, z: 40.2, hd: 6 },
+    { x: 54, hw: 8.2, z: 45.9, hd: 0.45 },
+    { x: 51.5, hw: 5.5, z: 34.5, hd: 0.45 },
+    { x: 60.3, hw: 1.7, z: 34.5, hd: 0.45 },
   ];
   const doorsState = new Map<string, number>();
 
@@ -458,15 +488,15 @@ export async function createController(
     // keep on the island
     const rad = Math.hypot(p.x, p.z);
     if (rad > 98) { p.x *= 98 / rad; p.z *= 98 / rad; }
-    // facade wall — block unless inside an open doorway
-    for (const [wx, hw, wz, hd] of walkBounds) {
-      const inX = Math.abs(p.x - wx) < hw, inZ = Math.abs(p.z - wz) < hd;
-      if (inX && inZ) {
-        // doorways: z near a door that's open (or the always-open 'new')
-        const gaps = [['org', -8, 1.4], ['cabin', 8, 0.8], ['mine', 16, 0.6], ['new', 24, 0.6]] as const;
-        const through = gaps.some(([id, gz, gw]) => Math.abs(p.z - gz) < gw && (id === 'new' || city.doorState(id) > 0.4));
-        if (!through) p.x = wx + (p.x > wx ? hw : -hw);
-      }
+    // walls — block unless inside an open doorway
+    for (const b of walkBounds) {
+      const inX = Math.abs(p.x - b.x) < b.hw, inZ = Math.abs(p.z - b.z) < b.hd;
+      if (!inX || !inZ) continue;
+      const through = b.gaps?.some(([id, gz, gw]) => Math.abs(p.z - gz) < gw && (id === 'new' || city.doorState(id) > 0.4));
+      if (through) continue;
+      const px = b.hw - Math.abs(p.x - b.x), pz = b.hd - Math.abs(p.z - b.z);
+      if (px < pz) p.x = b.x + (p.x > b.x ? b.hw : -b.hw);
+      else p.z = b.z + (p.z > b.z ? b.hd : -b.hd);
     }
     p.y = EYE;
     aim.set(p.x - Math.sin(yaw) * Math.cos(pitch), p.y + Math.sin(pitch), p.z - Math.cos(yaw) * Math.cos(pitch));
@@ -487,6 +517,12 @@ export async function createController(
       }
       if (p === 'tree') { startTree(); return; }
       if (p === 'cabin') { doorSeq('cabin'); return; }
+      if (p === 'making') {
+        if (place === 'making' || mode === 'door') return;
+        exitDriftIfNeeded();
+        if (!stepped) { stepped = true; ui.stepIn(false); sfx.arrival(); }
+        doorSeq('mine'); return;
+      }
       if (p === 'mineDoor') { doorSeq('mine'); return; }
       if (p === 'org') { doorSeq('org'); return; }
       if (p === 'lot') { doorSeq('new'); return; }
@@ -496,6 +532,36 @@ export async function createController(
       cluster = -1;
       setPlace(p);
       go(PLACES[p].anchor, () => { if (mode === 'glide') mode = 'walk'; });
+    },
+    make() {
+      if (place !== 'making' || makingPhase !== 'empty') return;
+      makingPhase = 'building'; ui.makingPhase('building');
+      sfx.ensure(); sfx.bloom();
+      const dur = city.materialize((i) => sfx.settle(i), rm);
+      if (mkTimer) clearTimeout(mkTimer);
+      mkTimer = setTimeout(() => {
+        makingPhase = 'refine'; ui.makingPhase('refine');
+        toasts('It is real — it answered you. One thing to refine?');
+      }, rm ? 90 : dur * 1000 + 250);
+    },
+    refine() {
+      if (place !== 'making' || (makingPhase !== 'refine' && makingPhase !== 'ready')) return;
+      city.growWindow(); sfx.chime();
+      if (makingPhase === 'refine') { makingPhase = 'ready'; ui.makingPhase('ready'); }
+      toasts('Bigger — the morning reaches further in.');
+    },
+    makeUnveil() {
+      if (place !== 'making' || makingPhase !== 'ready' || unveilPhase !== 'idle') return;
+      makingPhase = 'done'; ui.makingPhase('done');
+      unveilObj = 'nook'; city.setUnveilObject('nook');
+      // out of the studio, back through the garden, up to the pedestal —
+      // then the ordinary unveiling arc carries what you made
+      startLegs([
+        leg({ pos: [57.8, 1.7, 33.2], tgt: [57.8, 1.5, 35], fov: 50 }),
+        leg({ pos: [65.5, 1.7, 22], tgt: [58, 1.5, 16], fov: 50 }),
+        leg({ pos: [56.5, 1.7, 16.6], tgt: [52.6, 1.3, 13.4], fov: 46 }),
+      ], () => startUnveil(), 'door');
+      toasts('Time to share it — the city is waiting.');
     },
     enterDrift, exitDrift, driftStep,
     driftInside() {
@@ -531,6 +597,7 @@ export async function createController(
     },
     stats: () => ({ place, mode, fps, calls: draws, tris, ttff, gpu }),
     dispose() {
+      if (mkTimer) clearTimeout(mkTimer);
       stop(); stage.dispose(); city.dispose(); sfx.dispose();
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keyup', onKeyUp);

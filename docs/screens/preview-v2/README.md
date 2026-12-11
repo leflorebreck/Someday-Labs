@@ -1,6 +1,6 @@
 # Preview v2 — one-city Someday
 
-The `/preview` route is a single continuous Three.js city containing all ten
+The `/preview` route is a single continuous Three.js city containing all eleven
 places. Nothing page-loads; every move is a scripted camera leg (glide, drift,
 door pass, unveil reveal, live dusk, tree walk) or free WASD + mouse-look.
 
@@ -13,13 +13,15 @@ door pass, unveil reveal, live dusk, tree walk) or free WASD + mouse-look.
 | 03–05 | `03-now`, `04-now-inside`, `05-family-tree` | The Now — trend clusters, inside a cluster, the family tree (original → newest remix) |
 | 06 | `06-sound-home.png` | Sound's home |
 | 07–08 | `07-neighborhood`, `08-cabin` | Your neighborhood (doors you keep) + the Cabin (build together) |
-| 09–11 | `09-unveiling`, `10-vessel-flight`, `11-new-today` | The unveiling — cloth lift, vessel flight, landing in New today |
+| 18–20 | `18-making-empty`, `19-making-materialize`, `20-making-done` | Making — your studio: the empty room + universal input, the nook assembling live, the grown window after one refinement |
+| 09, 21, 10–11 | `09-unveiling`, `21-unveil-made`, `10-vessel-flight`, `11-new-today` | The unveiling — cloth lift, the made nook on the pedestal (continuity from Making), flight, landing in New Today |
 | 12–13 | `12-live-dusk`, `13-live-applause` | Live at the Center — dusk shift + applause |
 | 14 | `14-archive.png` | The archive |
 | 15–17 | `15-drift`, `16-drift-next`, `17-step-inside` | The Drift — floating moment cards, next, step inside |
 
-`journey.webm` (~2 min) is one uninterrupted Playwright `recordVideo` capture of
-the whole traverse, driven by `scripts/tmp/pv2.mts` (gitignored probe).
+`journey.webm` (~2.5 min) is one uninterrupted Playwright `recordVideo` capture of
+the whole traverse — including the Making arc — driven by `scripts/tmp/pv3.mts`
+(gitignored probe).
 
 ## Perf (real WebGL, not SwiftShader)
 
@@ -51,6 +53,20 @@ resolution tier downgrade triggered on this hardware.
   scene — the card contents are the same geometries seen up close.
 - **The unveil cloth is a skinned-vertex approximation** (vertex-displaced
   plane animated up and off), not a cloth sim.
+- **Making is scripted mockery, not generation.** The input is real and takes
+  focus, but it auto-types a fixed utterance as a demo affordance and any text
+  builds the same reading nook. "Make the window bigger" is a preset growth
+  ramp on the room's window (frame, shaft, floor pool, point light), not an
+  interpreter result. Pieces arrive by spring-eased scale + drop (back-ease,
+  staggered delays); reduced motion snaps them to final.
+- **The unveiled object is a maquette.** When you arrive at the unveiling from
+  Making, a miniature of the nook (walnut shelf, glowing window, chair, lamp)
+  swaps in under the cloth — legible continuity, not the literal creation —
+  and that same maquette flies to New Today.
+- **Your studio sits behind the private door** ("Your studio — only you") on
+  the facade; the door chain crosses the shared garden's corner to a bare room
+  north of the new-space lot. The room is mock geometry: no ceiling, a light-
+  panel "window" with mullions rather than a real opening.
 - **DOM anchors are projected each frame** from world anchors in `map.ts`;
   plates fade by camera distance — a chip is a caption, not a clickable 3D
   object (dock buttons are the real controls).

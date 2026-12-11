@@ -18,6 +18,10 @@ export interface Soundscape {
   chime(): void;
   /** a low knock — a door that stays shut */
   knock(): void;
+  /** one piece of a creation settling into place — pitch rises per piece */
+  settle(step?: number): void;
+  /** the materialize begins — a low warm bloom */
+  bloom(): void;
   /** continuous near-silent air — starts after first gesture */
   ambience(): void;
   dispose(): void;
@@ -131,6 +135,20 @@ export function createSoundscape(): Soundscape {
       const t = ctx.currentTime + 0.02;
       tone(96, t, 0.12, 0.12, 'sine');
       tone(72, t + 0.16, 0.14, 0.1, 'sine');
+    },
+    settle(step = 0) {
+      ensure(); if (!ctx) return;
+      const t = ctx.currentTime + 0.02;
+      // a soft landing thud + a little daylight ping, pitched up per piece
+      tone(150 + step * 22, t, 0.22, 0.055, 'sine');
+      tone(880 + step * 70, t + 0.04, 0.4, 0.018);
+    },
+    bloom() {
+      ensure(); if (!ctx) return;
+      const t = ctx.currentTime + 0.02;
+      swell(t, 1.6, 560, 0.05);
+      tone(392, t, 1.3, 0.02);
+      tone(523.25, t + 0.3, 1.3, 0.018);
     },
     ambience() {
       if (ambOn) return;

@@ -1,9 +1,10 @@
 // PREVIEW WORLD — the whole city in one Three.js scene. Every one
-// of the ten places is a region of the same island: the arrival
+// of the eleven places is a region of the same island: the arrival
 // terrace on the south rim over the cloud sea, the Center at the
 // origin, the Now's trend clusters west, the archive colonnade
 // north, the sound pavilion southeast, the street of doors east —
-// and the cabin courtyard behind the shared door.
+// the cabin courtyard behind the shared door, and your studio at
+// the back where Making happens.
 //
 // Reuses the intro's real pieces: the scattering sky (lookdev/sky),
 // the cloud sea, aerial fog, and the stone/brushed PBR maps. Day is
@@ -39,6 +40,8 @@ export interface AnchorCtx {
   cluster: number;
   unveil: string;
   live: boolean;
+  /** the pedestal object is the nook you just made */
+  made: boolean;
 }
 
 export interface City {
@@ -56,6 +59,12 @@ export interface City {
   setVeil(k: number): void;
   /** vessel flight pedestal → New Today; driven 0..1 by the controller */
   setFlight(k: number): void;
+  /** the studio's materialize — pieces ease in staggered; returns total seconds */
+  materialize(onPiece?: (i: number) => void, instant?: boolean): number;
+  /** "make the window bigger" — the studio window responds live */
+  growWindow(): void;
+  /** what waits under the veil — the vessel, or the nook you just made */
+  setUnveilObject(kind: 'vessel' | 'nook'): void;
   unveilDone(): void;
   dispose(): void;
 }
@@ -659,7 +668,125 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
     scene.add(g);
   }
 
-  // ── the cabin courtyard — building together ──
+  // ══════════ YOUR STUDIO — where Making happens ══════════
+  // a private room behind the facade, past the shared garden:
+  // bare warm floor, one window of morning light, quiet.
+  const woodFloor = mat(new T.MeshStandardMaterial({ color: '#a08159', roughness: 0.9 }));
+  const walnut = mat(new T.MeshStandardMaterial({ color: '#6b4c30', roughness: 0.78 }));
+  const weave = mat(new T.MeshStandardMaterial({ color: '#d9c9a4', roughness: 1 }));
+  const cushionMat = mat(new T.MeshStandardMaterial({ color: '#e5d7b8', roughness: 0.9 }));
+  {
+    const g = new T.Group();
+    const fl = box(16.4, 0.1, 11.4, woodFloor, 54, 0.05, 40.2, g);
+    fl.userData.hit = 'walk'; hits.push(fl);
+    // walls — open ceiling, the sky lights the room
+    box(0.4, 3.4, 11.4, wallMat, 46, 1.7, 40.2, g);
+    box(0.4, 3.4, 11.4, wallMat, 62, 1.7, 40.2, g);
+    box(16.4, 3.4, 0.4, wallMat, 54, 1.7, 45.9, g);
+    // south wall with an open doorway at x 57.0–58.6
+    box(11, 3.4, 0.4, wallMat, 51.5, 1.7, 34.5, g);
+    box(3.4, 3.4, 0.4, wallMat, 60.3, 1.7, 34.5, g);
+    box(1.9, 1.1, 0.4, wallMat, 57.8, 2.85, 34.5, g);
+    cyl(0.1, 0.11, 2.3, 10, ivory, 57.0, 1.15, 34.3, g);
+    cyl(0.1, 0.11, 2.3, 10, ivory, 58.6, 1.15, 34.3, g);
+    // a quiet stone walk up to the door — expected, not processed
+    const walk = box(1.6, 0.04, 4.2, stone, 57.8, 0.03, 32.4, g);
+    walk.castShadow = false; walk.userData.hit = 'walk'; hits.push(walk);
+    scene.add(g);
+  }
+
+  // the one window — a warm slot of morning on the far wall.
+  // "make the window bigger" widens all of this live.
+  const winG = new T.Group();
+  const winGlowMat = mat(new T.MeshStandardMaterial({ color: '#f6e8c4', emissive: '#f0d9a0', emissiveIntensity: 1.35, roughness: 0.4 }));
+  {
+    winG.position.set(53.5, 0, 45.62);
+    const glass = box(1.5, 1.4, 0.05, winGlowMat, 0, 1.8, 0, winG);
+    glass.castShadow = false;
+    // frame + mullions
+    box(1.66, 0.07, 0.08, walnut, 0, 2.54, 0.01, winG).castShadow = false;
+    box(1.66, 0.07, 0.08, walnut, 0, 1.06, 0.01, winG).castShadow = false;
+    box(0.07, 1.55, 0.08, walnut, -0.79, 1.8, 0.01, winG).castShadow = false;
+    box(0.07, 1.55, 0.08, walnut, 0.79, 1.8, 0.01, winG).castShadow = false;
+    box(0.045, 1.4, 0.05, walnut, 0, 1.8, 0.02, winG).castShadow = false;
+    box(1.5, 0.045, 0.05, walnut, 0, 1.8, 0.02, winG).castShadow = false;
+    box(1.8, 0.06, 0.16, walnut, 0, 1.02, 0.06, winG).castShadow = false;   // sill
+    scene.add(winG);
+  }
+  // the light it pours — a slanted shaft and a warm pool on the boards
+  const shaftMat = mat(new T.MeshBasicMaterial({ color: '#f4dfa8', transparent: true, opacity: 0.07, side: T.DoubleSide, depthWrite: false }));
+  const shaft = new T.Mesh(geo(new T.PlaneGeometry(1.6, 5.4)), shaftMat);
+  shaft.position.set(53.5, 1.7, 43.4); shaft.rotation.x = -1.18;
+  scene.add(shaft);
+  const patchMat = mat(new T.MeshBasicMaterial({ color: '#f4dfa8', transparent: true, opacity: 0.16, depthWrite: false }));
+  const patch = new T.Mesh(geo(new T.CircleGeometry(0.9, 36)), patchMat);
+  patch.rotation.x = -Math.PI / 2; patch.scale.set(1, 1.6, 1);
+  patch.position.set(53.5, 0.115, 42.4);
+  scene.add(patch);
+  const winLight = new T.PointLight(0xf2d9a4, 9, 13, 1.8);
+  winLight.position.set(53.5, 2.1, 44.4);
+  scene.add(winLight);
+  let winK = 0, winTarget = 0;
+
+  // ── the reading nook — pieces that materialize in front of you ──
+  // each is a group rooted at the floor: arrival = spring scale-up +
+  // a small drop, staggered so it reads as building, not popping.
+  interface Piece { g: Group; baseY: number; d0: number; started: boolean }
+  const pieces: Piece[] = [];
+  const piece = (g: Group, d0: number) => {
+    g.scale.setScalar(0.001);
+    pieces.push({ g, baseY: g.position.y, d0, started: false });
+  };
+  {
+    const rug = new T.Group(); rug.position.set(54.4, 0.115, 41.9);
+    box(3.4, 0.03, 2.6, weave, 0, 0, 0, rug).castShadow = false;
+    piece(rug, 0); scene.add(rug);
+
+    const shelf = new T.Group(); shelf.position.set(56.4, 0.1, 45.45);
+    box(1.6, 2.0, 0.34, walnut, 0, 1.0, 0, shelf);                       // body on the far wall
+    box(1.5, 0.05, 0.28, woodDark, 0, 0.55, -0.12, shelf).castShadow = false;
+    box(1.5, 0.05, 0.28, woodDark, 0, 1.12, -0.12, shelf).castShadow = false;
+    box(1.5, 0.05, 0.28, woodDark, 0, 1.68, -0.12, shelf).castShadow = false;
+    piece(shelf, 0.32); scene.add(shelf);
+
+    const books = new T.Group(); books.position.set(56.4, 0.1, 45.4);
+    const bookMats = [ivoryWarm, sage, woodDark, winGlowMat];
+    [[-0.45, 0.75, -0.16], [-0.28, 0.75, -0.16], [0.3, 0.75, -0.16],
+     [-0.3, 1.32, -0.16], [0.42, 1.32, -0.16], [-0.1, 1.88, -0.16]].forEach(([x, y, z], i) => {
+      box(0.14, 0.3 + (i % 3) * 0.06, 0.2, bookMats[i % bookMats.length]!, x!, y!, z!, books);
+    });
+    piece(books, 0.66); scene.add(books);
+
+    const chair = new T.Group(); chair.position.set(54.6, 0.1, 41.4);
+    box(0.56, 0.09, 0.54, walnut, 0, 0.45, 0, chair);
+    box(0.56, 0.62, 0.08, walnut, 0, 0.9, -0.26, chair);
+    box(0.5, 0.06, 0.46, cushionMat, 0, 0.53, 0, chair).castShadow = false;
+    for (const [lx, lz] of [[-0.23, -0.22], [0.23, -0.22], [-0.23, 0.22], [0.23, 0.22]] as [number, number][])
+      cyl(0.028, 0.028, 0.44, 8, woodDark, lx, 0.22, lz, chair);
+    piece(chair, 0.95); scene.add(chair);
+
+    const table = new T.Group(); table.position.set(52.3, 0.1, 41.5);
+    cyl(0.3, 0.3, 0.05, 20, walnut, 0, 0.56, 0, table);
+    cyl(0.04, 0.05, 0.54, 10, woodDark, 0, 0.28, 0, table);
+    cyl(0.18, 0.2, 0.04, 16, woodDark, 0, 0.02, 0, table);
+    cyl(0.05, 0.04, 0.09, 12, glowWarm, 0.08, 0.63, 0.05, table).castShadow = false;
+    piece(table, 1.24); scene.add(table);
+
+    const lamp = new T.Group(); lamp.position.set(57.4, 0.1, 42.8);
+    cyl(0.17, 0.2, 0.05, 16, woodDark, 0, 0.025, 0, lamp);
+    cyl(0.025, 0.03, 1.55, 8, woodDark, 0, 0.8, 0, lamp);
+    const lampHead = new T.Mesh(geo(new T.SphereGeometry(0.11, 14, 10)), glowWarm);
+    lampHead.position.y = 1.62; lamp.add(lampHead);
+    const lampLight = new T.PointLight(0xf0d9a8, 0, 7, 1.8);
+    lampLight.position.y = 1.66; lamp.add(lampLight);
+    piece(lamp, 1.5); scene.add(lamp);
+    lamp.userData.light = lampLight;
+  }
+  const MAT_DUR = 0.9;
+  const MAT_TOTAL = 0.32 * 5 + MAT_DUR;
+  let matT = -1;                              // <0 idle
+  let matCb: ((i: number) => void) | undefined;
+  const backOut = (s: number) => { const c = 1.70158, u = s - 1; return 1 + (c + 1) * u * u * u + c * u * u; };
   const cabinG = new T.Group();
   {
     // courtyard ground — garden, not paving
@@ -763,12 +890,32 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
   const veilBase = 1.46;
   veil.position.y = veilBase; veil.castShadow = true;
   unveilPed.add(veil);
+  // the maquette of what you made — when the unveiling carries your own
+  // creation, this is what waits under the cloth instead of the vessel
+  const nookMini = new T.Group();
+  nookMini.visible = false;
+  {
+    cyl(0.4, 0.44, 0.05, 32, stone, 0, 0.925, 0, nookMini);
+    box(0.1, 0.42, 0.34, walnut, 0.14, 1.16, -0.12, nookMini);          // the walnut shelf
+    box(0.3, 0.3, 0.03, winGlowMat, -0.1, 1.15, -0.19, nookMini);      // the window, still glowing
+    box(0.16, 0.05, 0.16, walnut, -0.04, 1.0, 0.1, nookMini);          // the chair
+    box(0.16, 0.18, 0.04, walnut, -0.04, 1.09, 0.03, nookMini);
+    cyl(0.012, 0.012, 0.3, 6, woodDark, 0.2, 1.1, 0.13, nookMini);     // the lamp
+    const mh = new T.Mesh(geo(new T.SphereGeometry(0.035, 10, 8)), glowWarm);
+    mh.position.set(0.2, 1.28, 0.13); nookMini.add(mh);
+  }
+  unveilPed.add(nookMini);
+  let flyObj: THREE_NS.Object3D = vessel;
   unveilPed.userData.hit = 'act:unveil';
   hits.push(unveilPed);
   scene.add(unveilPed);
   anchors.push({
     id: 'veil', p: new T.Vector3(52.6, 1.85, 13.4), dist: 7,
     when: (c) => c.place === 'cabin' && c.unveil === 'idle',
+  });
+  anchors.push({
+    id: 'made', p: new T.Vector3(-25, 1.9, -36), dist: 10,
+    when: (c) => c.place === 'newtoday' && c.made,
   });
   // a key light arrives when the unveiling begins
   const unveilKey = new T.SpotLight(0xfff0d8, 0, 18, 0.7, 0.9, 1.4);
@@ -829,6 +976,19 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
     doorState(id) { return doors.get(id)?.openK ?? 0; },
     setVeil(k) { veilK = k; },
     setFlight(k) { flightK = k; },
+    materialize(onPiece, instant) {
+      matCb = onPiece;
+      for (const p of pieces) { p.started = false; p.g.scale.setScalar(0.001); p.g.position.y = p.baseY + 0.5; }
+      matT = instant ? 99 : 0;
+      return MAT_TOTAL;
+    },
+    growWindow() { winTarget = Math.min(1, winTarget + 0.5); },
+    setUnveilObject(kind) {
+      const nook = kind === 'nook';
+      vessel.visible = !nook;
+      nookMini.visible = nook;
+      flyObj = nook ? nookMini : vessel;
+    },
     unveilDone() { /* the vessel rests in New Today; the cabin pedestal stays bare */ },
 
     update(t, dt, cam) {
@@ -911,6 +1071,33 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
         d.group.rotation.y = d.openK * 1.35;
       }
 
+      // the materialize — pieces ease in staggered, spring-settled
+      if (matT >= 0) {
+        matT += dt;
+        pieces.forEach((p, i) => {
+          const s = Math.min(1, Math.max(0, (matT - p.d0) / MAT_DUR));
+          if (s > 0 && !p.started) { p.started = true; matCb?.(i); }
+          const e = backOut(s);
+          p.g.scale.setScalar(Math.max(0.001, e));
+          p.g.position.y = p.baseY + (1 - e) * 0.5;
+          const li = p.g.userData.light as THREE_NS.PointLight | undefined;
+          if (li) li.intensity = 5 * s;
+          if (s >= 1) { p.g.scale.setScalar(1); p.g.position.y = p.baseY; }
+        });
+        if (matT > MAT_TOTAL + 1) matT = -1;
+      }
+
+      // the window grows when asked — glass, frame, shaft, pool, light
+      winK += (winTarget - winK) * Math.min(1, dt * 3.2);
+      if (winK > 0.001) {
+        winG.scale.x = 1 + winK * 0.8;
+        shaft.scale.x = 1 + winK * 0.8;
+        shaftMat.opacity = 0.07 + winK * 0.07;
+        patch.scale.x = 1 + winK * 1.1;
+        patchMat.opacity = 0.16 + winK * 0.08;
+        winLight.intensity = 9 + winK * 9;
+      }
+
       // the veil lifts
       veil.position.y = veilBase + veilK * 2.6;
       veil.rotation.y = veilK * 0.9;
@@ -919,18 +1106,18 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
       veil.visible = veilK < 1;
       unveilKey.intensity = veilK > 0.02 ? 55 : 0;
 
-      // the vessel's flight to New Today
+      // the flight to New Today — the vessel, or the nook you just made
       if (flightK >= 0) {
         const k = flightK;
         vel.copy(flightFrom).lerp(flightTo, k);
         vel.y = flightFrom.y + (flightTo.y - flightFrom.y) * k + Math.sin(k * Math.PI) * 6;
-        vessel.position.set(vel.x - unveilPed.position.x, vel.y - unveilPed.position.y, vel.z - unveilPed.position.z);
-        vessel.rotation.y = k * 6;
+        flyObj.position.set(vel.x - unveilPed.position.x, vel.y - unveilPed.position.y, vel.z - unveilPed.position.z);
+        flyObj.rotation.y = k * 6;
         if (k >= 1) {
           // land it on the shelf — re-parent at the world spot
-          scene.attach(vessel);
-          vessel.position.copy(flightTo);
-          vessel.rotation.set(0, 0.6, 0);
+          scene.attach(flyObj);
+          flyObj.position.copy(flightTo);
+          flyObj.rotation.set(0, 0.6, 0);
           flightK = -1;
         }
       }

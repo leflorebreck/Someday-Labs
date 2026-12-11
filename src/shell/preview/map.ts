@@ -1,4 +1,4 @@
-// PREVIEW MAP — one city, ten places. Every place is a named
+// PREVIEW MAP — one city, eleven places. Every place is a named
 // camera anchor in the same world; navigation is always a glide
 // or a walk, never a load. Copy lives here too so world.ts stays
 // geometry and Preview.tsx stays chrome.
@@ -8,7 +8,7 @@
 
 export type PlaceId =
   | 'arrival' | 'center' | 'now' | 'drift' | 'sound'
-  | 'hood' | 'cabin' | 'unveil' | 'live' | 'archive'
+  | 'hood' | 'making' | 'cabin' | 'unveil' | 'live' | 'archive'
   // sub-places — reached by walking, not on the dots
   | 'nowInside' | 'tree' | 'newtoday' | 'org' | 'lot' | 'mineDoor';
 
@@ -54,6 +54,11 @@ export const PLACES: Record<PlaceId, Place> = {
   hood: {
     id: 'hood', name: 'Your neighborhood', sub: 'the street you keep', dot: true,
     anchor: { pos: [30.5, 2.0, 14.5], tgt: [43.5, 1.8, 2], fov: 54 },
+  },
+  making: {
+    id: 'making', name: 'Making', sub: 'the room that was waiting', dot: true,
+    // inside your studio — reached through the private door on the street
+    anchor: { pos: [57.6, 1.62, 37.0], tgt: [54, 1.15, 43.8], fov: 52 },
   },
   cabin: {
     id: 'cabin', name: 'The Cabin', sub: 'building together', dot: true,
@@ -177,7 +182,7 @@ export interface Door {
 export const DOORS: Door[] = [
   { id: 'org', name: 'Atelier North', sub: 'an organization', kind: 'org', z: -8 },
   { id: 'cabin', name: 'The Cabin', sub: 'shared with Mom', kind: 'shared', z: 8, presence: 'Mom is inside' },
-  { id: 'mine', name: 'Mine', sub: 'only you', kind: 'private', z: 16 },
+  { id: 'mine', name: 'Your studio', sub: 'only you', kind: 'private', z: 16 },
   { id: 'new', name: 'A new space', sub: 'begins here', kind: 'new', z: 24 },
 ];
 export const FACADE_X = 43;
@@ -187,6 +192,22 @@ export const UNVEIL = {
   credited: 'you · June',
   lands: 'New Today',
 };
+
+// ── Making — your studio, the universal input ─────────────────
+// the room: x 46–62, z 34.5–45.9, doorway on the south face at x 57.8
+export const STUDIO = { cx: 54, cz: 40.2, doorX: 57.8, doorW: 1.6, z0: 34.5, z1: 45.9 };
+export const MAKE_UTTERANCE = 'a reading nook with a walnut shelf and a window';
+export const REFINE_UTTERANCE = 'make the window bigger';
+export const MAKE_PROMPT = 'what do you want to make?';
+// materialize arrivals — order + stagger read as building, not popping
+export const MAKE_PIECES = [
+  { id: 'rug', label: 'the rug' },
+  { id: 'shelf', label: 'the walnut shelf' },
+  { id: 'books', label: 'the books' },
+  { id: 'chair', label: 'the chair' },
+  { id: 'table', label: 'the side table' },
+  { id: 'lamp', label: 'the lamp' },
+] as const;
 
 // ── Drift — the Moments that come to you ──────────────────────
 export interface DriftMoment {

@@ -1,17 +1,18 @@
-// THE PREVIEW — /preview. One continuous city, ten places, a
+// THE PREVIEW — /preview. One continuous city, eleven places, a
 // single camera that never cuts: arrival on the terrace over the
 // cloud sea, a glide into the Center, and from there everywhere
 // is a walk or a glide. This file is the chrome — dock, dots,
 // plates, cards — over controller.ts's world.
 
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import './preview.css';
-import { loadThree } from './gl';
-import { createController, type Controller } from './controller';
-import { PLACES, FEATURED, CLUSTERS, TREE, SOUND_HOME, DOORS, ARCHIVE, ON_THIS_DAY, MOMENTS, DOCK, WALK_HINT, type PlaceId } from './map';
+import { loadThree, reducedMotion } from './gl';
+import { createController, type Controller, type MakingPhase } from './controller';
+import { PLACES, FEATURED, CLUSTERS, TREE, SOUND_HOME, DOORS, ARCHIVE, ON_THIS_DAY, MOMENTS, DOCK, WALK_HINT, MAKE_UTTERANCE, REFINE_UTTERANCE, MAKE_PROMPT, type PlaceId } from './map';
 
 const DOTS = (Object.keys(PLACES) as PlaceId[]).filter((p) => PLACES[p].dot);
 const CABIN_LABEL: Record<string, string> = { build: 'Build', refine: 'Refine', unveil: 'Unveil', done: 'Refine' };
+const MAKE_LABEL: Record<MakingPhase, string> = { empty: 'Make it', building: 'making…', refine: 'Refine it', ready: 'Unveil', done: '' };
 
 export function PreviewPage() {
   const rootRef = useRef<HTMLDivElement>(null);
@@ -24,6 +25,11 @@ export function PreviewPage() {
   const [momentIx, setMomentIx] = useState(0);
   const [card, setCard] = useState(false);
   const [cabinPhase, setCabinPhase] = useState<'build' | 'refine' | 'unveil' | 'done'>('build');
+  const [mkPhase, setMkPhase] = useState<MakingPhase>('empty');
+  const [mkText, setMkText] = useState('');
+  const mkInput = useRef<HTMLInputElement>(null);
+  const mkTyped = useRef(false);           // a real person took over — stop the auto-typing
+  const mkTypeT = useRef<ReturnType<typeof setInterval> | null>(null);
   const [live, setLive] = useState(false);
   const [muted, setMuted] = useState(false);
   const [hint, setHint] = useState(false);
@@ -48,6 +54,7 @@ export function PreviewPage() {
         moment: (m, i) => { setMoment(m); setMomentIx(i); },
         unveilCard: (s) => setCard(s),
         cabinPhase: (p) => setCabinPhase(p),
+        makingPhase: (p) => setMkPhase(p),
         liveChip: (b) => setLive(b),
         hint: () => setHint(true),
         stepIn: (s) => setStepIn(s),
@@ -56,11 +63,36 @@ export function PreviewPage() {
       if (!alive || !ctl) { ctl?.dispose(); if (alive) setNogl(true); return; }
       ctlRef.current = ctl;
     })();
-    return () => { alive = false; ctl?.dispose(); if (toastT.current) clearTimeout(toastT.current); };
+    return () => { alive = false; ctl?.dispose(); if (toastT.current) clearTimeout(toastT.current); if (mkTypeT.current) clearInterval(mkTypeT.current); };
   }, []);
+
+  // the demo affordance — the input writes itself, but any real
+  // keystroke takes over; reduced motion just fills it
+  useEffect(() => { mkTyped.current = false; }, [mkPhase]);
+  useEffect(() => {
+    if (place !== 'making' || mkPhase === 'building' || mkPhase === 'done' || mkTyped.current) return;
+    const demo = mkPhase === 'empty' ? MAKE_UTTERANCE : mkPhase === 'refine' ? REFINE_UTTERANCE : '';
+    if (!demo) return;
+    mkInput.current?.focus();
+    const start = setTimeout(() => {
+      if (reducedMotion()) { setMkText(demo); return; }
+      let i = 0;
+      mkTypeT.current = setInterval(() => {
+        i++; setMkText(demo.slice(0, i));
+        if (i >= demo.length && mkTypeT.current) { clearInterval(mkTypeT.current); mkTypeT.current = null; }
+      }, 34);
+    }, mkPhase === 'empty' ? 1200 : 700);
+    return () => clearTimeout(start);
+  }, [place, mkPhase]);
 
   const go = useCallback((p: PlaceId) => ctlRef.current?.go(p), []);
   const act = useCallback((a: Parameters<Controller['act']>[0]) => ctlRef.current?.act(a), []);
+  const mkSubmit = useCallback((e: FormEvent) => {
+    e.preventDefault();
+    if (mkPhase === 'empty' && mkText.trim()) ctlRef.current?.make();
+    else if (mkPhase === 'refine') ctlRef.current?.refine();
+    else if (mkPhase === 'ready') ctlRef.current?.makeUnveil();
+  }, [mkPhase, mkText]);
   const cur = PLACES[place];
 
   return (
@@ -135,6 +167,7 @@ export function PreviewPage() {
       <div className="pv-note" data-a="note"><p>“a deeper porch —<br />one more metre?”</p><span>Mom</span></div>
       <div className="pv-chip" data-a="veil"><p>the creation waits under cloth</p></div>
       <div className="pv-chip" data-a="newtoday"><p className="pv-chip-name">New Today</p><p className="pv-chip-sub">landed this morning</p></div>
+      <div className="pv-chip" data-a="made"><p className="pv-chip-name">the reading nook</p><p className="pv-chip-sub">yours — just unveiled</p></div>
 
       {/* ── Drift — the Moment that comes to you ── */}
       {moment && (
@@ -193,10 +226,36 @@ export function PreviewPage() {
         </div>
       )}
 
+      {/* ── Making — the universal input, the room's only prompt ── */}
+      {place === 'making' && mkPhase !== 'done' && (
+        <form className="pv-making" data-ui onSubmit={mkSubmit} aria-label="Make something">
+          {mkPhase === 'empty' && <p className="pv-making-q">{MAKE_PROMPT}</p>}
+          <div className="pv-making-row">
+            <input
+              ref={mkInput}
+              value={mkText}
+              aria-label={mkPhase === 'empty' ? MAKE_PROMPT : 'refine it'}
+              placeholder={mkPhase === 'empty' ? MAKE_PROMPT : 'say it differently'}
+              disabled={mkPhase === 'building'}
+              onChange={(e) => {
+                mkTyped.current = true;
+                if (mkTypeT.current) { clearInterval(mkTypeT.current); mkTypeT.current = null; }
+                setMkText(e.target.value);
+              }}
+            />
+            <button
+              type="submit"
+              className={mkPhase === 'ready' ? 'btn commitment pv-lead' : 'btn primary pv-lead'}
+              disabled={mkPhase === 'building' || (mkPhase !== 'ready' && !mkText.trim())}
+            >{MAKE_LABEL[mkPhase]}</button>
+          </div>
+        </form>
+      )}
+
       {/* ── the receding dock ── */}
       <nav className="pv-dock" aria-label="Where to" data-ui>
         {DOCK.map((d) => d.id === 'ask'
-          ? <button key="ask" className="pv-dock-ask" onClick={() => ctlRef.current?.act('remix')}>{d.label}</button>
+          ? <button key="ask" className="pv-dock-ask" onClick={() => go('making')}>{d.label}</button>
           : place === d.id
             ? <span key={d.id} className="pv-dock-here">{d.label}</span>
             : <button key={d.id} className="pv-dock-item" onClick={() => go(d.id as PlaceId)}>{d.label}</button>)}

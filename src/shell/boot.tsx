@@ -16,6 +16,7 @@ const JourneyPage = lazy(() => import('./JourneyPage').then((m) => ({ default: m
 // the old intro is parked at /intro-legacy — lazy so its code stays
 // out of the entry chunk
 const Intro = lazy(() => import('./Intro').then((m) => ({ default: m.Intro })));
+const PreviewPage = lazy(() => import('./preview/Preview').then((m) => ({ default: m.PreviewPage })));
 
 function LegacyIntroPage() {
   const { navigate } = useRoute();
@@ -40,6 +41,8 @@ function Root() {
     page = <Suspense fallback={null}><JourneyPage /></Suspense>;
   } else if (route.name === 'intro-legacy') {
     page = <LegacyIntroPage />;
+  } else if (route.name === 'preview') {
+    page = <Suspense fallback={null}><PreviewPage /></Suspense>;
   } else if (route.name === 'perf') {
     page = <div className="perf-standalone" />; // the overlay carries the page
   } else if (route.name === 'home' && introShouldPlay()) {

@@ -16,7 +16,8 @@ export type Route =
   | { name: 'legacy' }
   | { name: 'lookdev' }
   | { name: 'journey' }
-  | { name: 'intro-legacy' };
+  | { name: 'intro-legacy' }
+  | { name: 'preview' };
 
 // /accuracy is a dev/QA route — unreachable in production builds unless
 // flagged on for a QA build (VITE_IMAGINE_ACCURACY=1 or the global).
@@ -42,6 +43,8 @@ export function matchRoute(path: string): Route {
   // /intro-legacy — the pre-I2 intro, parked. Unlinked from the
   // shipping path; kept for reference captures only.
   if (path === '/intro-legacy') return { name: 'intro-legacy' };
+  // /preview — the design-preview screens; self-contained under shell/preview/
+  if (path === '/preview') return { name: 'preview' };
   if (path === '/accuracy') return ACCURACY_ROUTE ? { name: 'accuracy' } : { name: 'home' };
   const play = path.match(/^\/play(?:\/([^/?#]+))?\/?$/);
   if (play) return { name: 'play', projectId: play[1] };

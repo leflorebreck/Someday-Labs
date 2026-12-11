@@ -30,6 +30,9 @@ import { settlementSites } from '../world/settlements';
 import { naturalHeight } from '../world/terrain';
 import { challengeVerdict } from '../core/challenge';
 import { transportKind, setPresence, identity } from '../collab/session';
+import { driveSpecFromParams } from '../world/drive';
+import { effectiveParams } from '../sim/run';
+import type { WorldState } from '../core/types';
 import { loadIdea } from '../state/ideas';
 import { headOf } from '../idea/apply';
 import { RealizePanel } from './RealizePanel';
@@ -46,6 +49,26 @@ const frac = (e: { clientX: number; clientY: number }, el: HTMLElement) => {
   const r = el.getBoundingClientRect();
   return { fx: (e.clientX - r.left) / r.width, fy: (e.clientY - r.top) / r.height };
 };
+
+// ── Phase 12 — drive. A placement counts as drivable when its root
+//    reads like a vehicle; "drive it" in a generated world takes the
+//    wheel instead of running a lap — the drive lands canonical as
+//    ONE drive-record commit when you stop. ──
+const CAR_NAME_RE = /car|coupe|sedan|roadster|vehicle|automobile|racer|kart|truck|jeep|buggy|pickup|van|atv/i;
+const DRIVE_WORLD_RE = /^(?:drive|drive it|drive (?:the |a |my )?.+|take (?:it|the .+|me) for a (?:drive|spin|ride)|go for a (?:drive|spin|ride)|get in(?: the .+)?|take the wheel)\s*[.!]*$/i;
+const STOP_DRIVE_RE = /^(?:stop|park|park it|get out|step out|leave (?:the )?(?:car|vehicle)|exit (?:the )?(?:car|vehicle))\s*[.!]*$/i;
+function drivableRoot(w: WorldState | null | undefined): string | null {
+  if (!w?.placements) return null;
+  for (const id of Object.keys(w.placements)) {
+    const name = id === w.subjectId ? w.subject : w.objects.find((o) => o.id === id)?.name;
+    if (name && CAR_NAME_RE.test(name)) return id;
+  }
+  return null;
+}
+function hasVehicle(w: WorldState | null | undefined): boolean {
+  if (!w) return false;
+  return CAR_NAME_RE.test(w.subject ?? '') || w.objects.some((o) => CAR_NAME_RE.test(o.name ?? ''));
+}
 
 const MATS = [
   { id: 'walnut', label: 'Walnut', css: '#6b4a2e' },
@@ -82,6 +105,8 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const [together, setTogether] = useState(false);
   const [realize, setRealize] = useState(false);
   const [be, setBe] = useState(false);               // M6 — inside the world at human scale
+  const [driving, setDriving] = useState(false);     // P12 — at the wheel of a placed vehicle
+  const [driveHud, setDriveHud] = useState<{ kmh: number; dist: number; t: number; beached: boolean; contact: number; inputs: number; rootId: string } | null>(null);
   const [walkMode, setWalkMode] = useState(false);   // Phase 5b — inside a built room
   const [places, setPlaces] = useState(false);
   const [comfort, setComfort] = useState<ComfortPrefs>(loadComfort);
@@ -215,6 +240,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const worldView = () => (viewKind.current === 'world' ? viewRef.current as WorldView : null);
   const spatialView = () => (viewKind.current === 'spatial' ? viewRef.current as SpatialView : null);
   const beRef = useRef(false);
+  const driveRef = useRef(false);
   const walkRef = useRef(false);
 
   // ── M6 Be ↔ Build. Entering reads the canonical avatar (or the
@@ -231,9 +257,39 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   };
   const leaveWorld = () => {
     const wv = worldView();
+    // P12 — leaving the world while driving ends the drive; the
+    // recorded inputs still land as their own commit
+    const log = wv?.isDriving?.() ? wv.leaveDrive() : null;
     const a = wv?.leave() ?? null;
     beRef.current = false; setBe(false); setAvatarHud(null);
+    driveRef.current = false; setDriving(false); setDriveHud(null);
+    if (log) bus.apply({ kind: 'drive-record', drive: log }, 'drove it');
     if (a) bus.apply({ kind: 'set-avatar', avatar: a }, 'left the world');
+  };
+
+  // ── Phase 12 — take the wheel. A view transition like entering
+  //    the world; the recorded inputs land as ONE drive-record commit
+  //    when you stop (the reducer replays and re-parks the car). ──
+  const startDrive = async () => {
+    const wv = worldView(); const w = worldRef.current;
+    if (!w?.generation) return;
+    if (!wv) { toast('the world is still forming — try again in a moment'); return; }
+    const root = drivableRoot(w);
+    if (!root) { sayResult("nothing to drive is planted here — say 'put the car here' first", false, 5200); return; }
+    await wv.placedReady();
+    // the car's tune is the canonical resolved params — the same set
+    // a "more downforce" utterance writes through simParams → rerun
+    if (!wv.enterDrive(root, driveSpecFromParams(effectiveParams(w)))) {
+      sayResult("couldn't take the wheel — the vehicle isn't planted", false, 4200);
+      return;
+    }
+    driveRef.current = true; setDriving(true); setTool('select'); setPlaces(false);
+    sayResult('driving — W/↑ go · S/↓ brake · A/D steer · Esc stops and records', false, 5200);
+  };
+  const stopDrive = () => {
+    const log = worldView()?.leaveDrive?.() ?? null;
+    driveRef.current = false; setDriving(false); setDriveHud(null);
+    if (log) bus.apply({ kind: 'drive-record', drive: log }, 'drove it');
   };
 
   // ── Phase 5b — the room walkthrough. A built shell opens to a
@@ -266,6 +322,8 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       if (e.key === 'Tab') { e.preventDefault(); setChrome((c) => !c); }
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === 'z') { e.preventDefault(); engine.undo(); }
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); engine.redo(); }
+      // Drive mode owns WASD/arrows — only Esc (stop+record) and Tab reach the shell
+      if (driveRef.current) { if (e.key === 'Escape') { stopDrive(); sayResult('drive recorded — the run replays your hands', true, 4200); } return; }
       // Be mode owns WASD/space/F — only Esc (leave) and Tab reach the shell
       if (beRef.current) { if (e.key === 'Escape') leaveWorld(); return; }
       // the room walkthrough owns the keyboard too — the view's own
@@ -379,6 +437,20 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   }, [be, isHome, navigate]);
   // a renderer swap (world → object scene) ends Be mode
   useEffect(() => { if (!isWorld && beRef.current) { beRef.current = false; setBe(false); } }, [isWorld]);
+
+  // P12 — drive HUD polls the view's derived read-out (speed,
+  // distance, recorded-input count). A null read-out means the
+  // drive ended outside our knowledge — settle honestly.
+  useEffect(() => {
+    if (!driving) return;
+    const t = setInterval(() => {
+      const h = worldView()?.driveHud?.() ?? null;
+      if (!h) { driveRef.current = false; setDriving(false); setDriveHud(null); return; }
+      setDriveHud(h);
+    }, 200);
+    return () => clearInterval(t);
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- worldView is a stable accessor
+  }, [driving]);
 
   const BRUSH_TOOLS = ['raise', 'lower', 'lake', 'region'] as const;
   const BRUSH_RADIUS = 30;
@@ -507,6 +579,21 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       // Be/Build are view transitions, not state — handled here, honestly
       if (ENTER_WORLD_RE.test(text.trim())) { enterWorld(); sayResult('inside the world', false, 3000); return; }
       if (LEAVE_WORLD_RE.test(text.trim())) { leaveWorld(); sayResult('back to build', false, 3000); return; }
+      // P12 — "drive" takes the wheel of a placed vehicle on real
+      // terrain; the recorded inputs land as ONE drive-record commit
+      // when you stop. While driving, utterances still route below —
+      // create-from-the-seat works (at = look target ahead).
+      if (driveRef.current && STOP_DRIVE_RE.test(text.trim())) {
+        stopDrive(); sayResult('drive recorded — the run replays your hands', true, 4200); return;
+      }
+      if (!driveRef.current && DRIVE_WORLD_RE.test(text.trim())) {
+        if (drivableRoot(before)) { void startDrive(); return; }
+        if (hasVehicle(before)) {
+          sayResult("the vehicle isn't planted — say 'put the car here' first, then drive", false, 5200); return;
+        }
+        // no vehicle in the world — fall through; a lap or a design
+        // ask may still be what they meant
+      }
       // M10 — "launch it" runs the recorded solver on the placed
       // assembly and plays the run back in-world (the pose lifts the
       // group by real meters); same path Dock's Launch uses
@@ -534,9 +621,9 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         });
         return;
       }
-      // "here" = the terrain under the crosshair; in Be mode the
-      // avatar is the pointer — look target first, then underfoot
-      const at = beRef.current
+      // "here" = the terrain under the crosshair; in Be/Drive mode the
+      // camera is the pointer — look target first, then underfoot
+      const at = beRef.current || driveRef.current
         ? (worldView()?.lookTarget() ?? (() => { const a = worldView()?.avatar(); return a ? [a.position[0], a.position[2]] as [number, number] : null; })())
         : lastHit.current;
       // Phase 9 — two asks route around the world-command lane:
@@ -636,8 +723,11 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const [spaceLink, setSpaceLink] = useState<string | null>(null);
   useEffect(() => { if (snap?.collab) setSpaceLink((l) => l ?? engine.spaceUrl()); }, [snap?.collab, engine]);
   const invite = () => {
+    // P12 — the shared-world gate: a live space needs the founder's
+    // safeguard approval; the read-only copy link stays open
+    if (snap?.sharedGate && !snap.sharedGate.open) { toast(snap.sharedGate.reason ?? 'shared spaces are gated', { tone: 'warn' }); return; }
     const url = engine.shareSpace();
-    if (!url) { toast("This browser can't host a shared space", { tone: 'warn' }); return; }
+    if (!url) { toast(snap?.sharedGate?.reason ?? "This browser can't host a shared space", { tone: 'warn' }); return; }
     setSpaceLink(url);
   };
 
@@ -817,7 +907,9 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
               </div>
             )}
             {snap.collabSupported
-              ? <div className="sharepop-link">
+              ? snap.sharedGate && !snap.sharedGate.open && !snap.collab
+                ? <p className="sharepop-note">{snap.sharedGate.reason} — one shared world opens once they're approved.</p>
+                : <div className="sharepop-link">
                   {spaceLink
                     ? <><input readOnly value={spaceLink} onFocus={(e) => e.target.select()} aria-label="Invite link" />
                         <Btn variant="primary" onClick={() => void navigator.clipboard?.writeText(spaceLink).then(() => toast('Invite copied'), () => toast('Select and copy the link above', { tone: 'warn' }))}>Copy</Btn></>
@@ -837,11 +929,15 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         {/* world bar — real ops on a generated world */}
         {world?.generation && !world?.space?.shell && <WorldBar world={world} bus={bus} onPhoto={() => void takePhoto()} />}
 
-        {/* M6 — Build ↔ Be. One world, two ways to stand in it. */}
+        {/* M6 — Build ↔ Be. One world, two ways to stand in it.
+            P12 — a placed vehicle adds Drive. */}
         {isWorld && (
-          <div className="glass modeswitch" role="tablist" aria-label="Build or Be">
-            <button role="tab" aria-selected={!be} className={!be ? 'on' : ''} onClick={() => be && leaveWorld()}>Build</button>
-            <button role="tab" aria-selected={be} className={be ? 'on' : ''} onClick={() => !be && enterWorld()}>Be</button>
+          <div className="glass modeswitch" role="tablist" aria-label="Build, Be or Drive">
+            <button role="tab" aria-selected={!be && !driving} className={!be && !driving ? 'on' : ''} onClick={() => (be || driving) && leaveWorld()}>Build</button>
+            <button role="tab" aria-selected={be && !driving} className={be && !driving ? 'on' : ''} onClick={() => { if (driving) stopDrive(); if (!be) enterWorld(); }}>Be</button>
+            {drivableRoot(world) && (
+              <button role="tab" aria-selected={driving} className={driving ? 'on' : ''} onClick={() => !driving && void startDrive()}>Drive</button>
+            )}
           </div>
         )}
 
@@ -862,7 +958,18 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
             </div>
           </div>
         )}
-        {be && (
+        {driving && (
+          <div className="glass behud" role="status" aria-label="Driving">
+            <span className="behud-mode">drive</span>
+            <span className="behud-pos mono">{driveHud ? `${driveHud.kmh.toFixed(0)} km/h · ${driveHud.dist.toFixed(0)} m · ${driveHud.t.toFixed(0)} s` : '…'}</span>
+            {driveHud?.beached && <span className="behud-pos">beached — no traction</span>}
+            <span className="behud-keys">W/↑ go · S/↓ brake · A/D steer · Esc stops & records</span>
+            <div className="behud-actions">
+              <Btn variant="primary" onClick={() => { stopDrive(); sayResult('drive recorded — the run replays your hands', true, 4200); }} aria="Stop and record the drive">Stop</Btn>
+            </div>
+          </div>
+        )}
+        {be && !driving && (
           <div className="glass behud" role="status" aria-label="Inside the world">
             <span className="behud-mode">{avatarHud?.mode ?? 'walk'}</span>
             <span className="behud-pos mono">{avatarHud ? `${avatarHud.x.toFixed(0)}, ${avatarHud.z.toFixed(0)} · ${avatarHud.y.toFixed(1)} m` : '…'}</span>

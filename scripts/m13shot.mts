@@ -5,6 +5,9 @@ const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'], ...(existsSync(chrome) ? { executablePath: chrome } : {}) });
 const errs: string[] = [];
 const ctx = await browser.newContext({ viewport: { width: 1200, height: 800 } });
+// P12 — the shared-world gate is founder-owned; the probe stands in
+// for an approved build so the collab journey still exercises
+await ctx.addInitScript(() => { (globalThis as { __IMAGINE_SHARED_WORLD?: boolean }).__IMAGINE_SHARED_WORLD = true; });
 await ctx.route(/\/api\/imagine\/|pollinations\.ai|googleapis\.com/, (r) => r.fulfill({ status: 503, contentType: 'application/json', body: '{}' }));
 const mk = async () => {
   const page = await ctx.newPage();   // one context — BroadcastChannel spans its pages

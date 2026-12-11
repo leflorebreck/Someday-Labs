@@ -263,6 +263,7 @@ export interface Simulation {
     vx?: number; vz?: number;          // planar velocity (m/s)
     sp?: number; roll?: number;        // speed + accumulated roll angle (rad)
     sx?: number; sv?: number; sa?: number;  // slider position/velocity/acceleration — mechanism kinematics (m, m/s, m/s²)
+    yaw?: number;              // heading (rad, rotateY convention) — drive runs
   }[];
   events?: { t: number; kind: string; detail: string }[];  // located events (burnout, separation, apogee, impact)
   warnings?: string[];               // model-limitation notices carried on the result
@@ -275,6 +276,9 @@ export interface Simulation {
                                      // resolved params + transform fields of the entities
                                      // the model covers. Stale iff it differs from the
                                      // current design's signature; unrelated edits don't match.
+  drive?: import('./worldmodel').DriveLog;  // the recorded input log this drive run replayed —
+                                     // the record is self-contained: same hands, replayable
+                                     // under any tune (Phase 12)
   vs?: SimComparison;                // deltas against the previous run of this model
 
   // ── optimization candidacy — every evaluated candidate keeps
@@ -440,6 +444,11 @@ export interface ImaginationState {
   /** built objects planted in the world — rootId (entity or subjectId)
       → spot on the terrain. Canonical, world-space meters. */
   placements?: Record<string, { x: number; z: number; yaw?: number }>;
+  /** the drive you took — recorded driver inputs on a placed vehicle
+      (Phase 12). Canonical + hashed: a rerun replays THIS log through
+      the solver under the current tune and terrain — same hands,
+      measured difference. Written only by a `drive-record` intent. */
+  drive?: import('./worldmodel').DriveLog;
   /** a declared goal ("reach 30 km") evaluated against recorded runs */
   challenge?: import('./worldmodel').WorldChallenge;
   /** a validated space program — the room the subject IS (spaces.md S1).
@@ -583,6 +592,9 @@ export type Intent =
   | { type: 'set-reality'; settings: Partial<import('./worldmodel').RealitySettings> }
   | { type: 'set-challenge'; challenge: import('./worldmodel').WorldChallenge | null }
   | { type: 'world-restore'; sections: Partial<Pick<ImaginationState, 'generation' | 'deltas' | 'laws' | 'time' | 'weather' | 'spawn' | 'avatar' | 'reality'>> }
+  | { type: 'drive-record'; drive: import('./worldmodel').DriveLog }  // "we drove it" — the recorded
+      // input log lands canonical; the reducer replays it through the drive solver,
+      // files the run, and parks the vehicle where the drive ended
   | { type: 'save'; name?: string }
   | { type: 'load'; name?: string }
   | { type: 'clear' };

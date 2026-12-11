@@ -28,6 +28,10 @@ const fakeCtx = new Proxy({}, {
 };
 (globalThis as any).window = globalThis;
 globalThis.fetch = async () => new Response('{}', { status: 403, headers: { 'content-type': 'application/json' } });
+// Phase 12 — the live-collab journey below exercises an APPROVED
+// shared world (the founder flag); the gate itself is asserted
+// blocked-by-default in scripts/phase12-tests.mts.
+(globalThis as any).__IMAGINE_SHARED_WORLD = true;
 
 const { interpret } = await import('../src/core/interpreter');
 const { applyIntents, emptyWorld, findEntity, cloneWorld } = await import('../src/core/world');

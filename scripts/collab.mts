@@ -7,6 +7,9 @@ const URL = process.env.IMAGINE_URL ?? 'http://localhost:4173'
 const chrome = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome'
 const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'], ...(existsSync(chrome) ? { executablePath: chrome } : {}) })
 const ctx = await browser.newContext({ viewport: { width: 1440, height: 900 } })
+// P12 — the shared-world gate is founder-owned; the probe stands in
+// for an approved build so the collab journey still exercises
+await ctx.addInitScript(() => { (globalThis as { __IMAGINE_SHARED_WORLD?: boolean }).__IMAGINE_SHARED_WORLD = true })
 const errors: string[] = []
 const mk = async () => {
   const p = await ctx.newPage()

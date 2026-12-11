@@ -24,8 +24,9 @@ import { bakeTerrainAO, shadePatches, bounceFor } from './lightmap';
 import { presetForTier, qualityCeiling, adaptTier, type WorldQualityPreset } from './quality';
 import { vegMaterialParams, shellMaterialParams, WATER_MATERIAL } from './materials';
 import type { PostHandle } from '../space/post';
-import type { AvatarState } from '../core/worldmodel';
+import type { AvatarState, DriveLog } from '../core/worldmodel';
 import { bodyFrom, stepAvatar, toState, EYE_HEIGHT, WALK_SPEED, type AvatarBody, type ColliderSeg } from '../avatar/controller';
+import { stepDrive, DriveRecorder, type DriveSpec, type DriveEnv, type DriveState } from './drive';
 
 /** merge two indexed BufferGeometries (position/normal only) —
     enough for the two-primitive tree; no three/examples dep. */
@@ -67,6 +68,7 @@ const CODE_COLOR: Record<number, string> = {
 };
 const BIOME_FALLBACK = '#5a6b42';
 
+const UP = new THREE.Vector3(0, 1, 0);
 const SKY_TOP = new THREE.Color('#1b2f52');
 const SKY_HORIZON = new THREE.Color('#9fb8cf');
 const NIGHT_TOP = new THREE.Color('#04070f');
@@ -172,8 +174,29 @@ export class WorldView {
   private look = { yaw: Math.PI * 0.75, pitch: -0.35 };
   private editing = false;   // a brush tool is active — drag edits terrain, not the camera
   // ── Be mode — the camera rides a kinematic avatar on the terrain ──
-  private mode: 'build' | 'be' = 'build';
+  private mode: 'build' | 'be' | 'drive' = 'build';
   private body: AvatarBody | null = null;
+  // ── P12 drive mode — you drive a placed vehicle on the real
+  //    heightfield. Same solver, same 60 Hz step, same inputs the
+  //    canonical replay uses — the record reproduces this drive. ──
+  private drive: {
+    rootId: string;
+    group: THREE.Group;
+    /** footprint center + box-min in group-local space — the group's
+        origin isn't its ground point (buildPlaced seats the box), so
+        the per-frame pose maps through these instead of re-boxing */
+    centerLocal: THREE.Vector3;
+    seatMinY: number;
+    start: { x: number; z: number; yaw: number };
+    state: DriveState;
+    spec: DriveSpec;
+    env: DriveEnv;
+    recorder: DriveRecorder;
+    acc: number;             // fixed-step accumulator — live == replay
+    steer: number;           // eased wheel input, recorded quantized
+    dist: number;
+    prevMode: 'build' | 'be';
+  } | null = null;
   private jumpLatch = false;
   private flyLatch = false;
   private buildCam: { position: THREE.Vector3; look: { yaw: number; pitch: number } } | null = null;
@@ -390,15 +413,51 @@ export class WorldView {
   setSelected(): void {}
   /** playback pose → placed assemblies. A rocket pose carries h in
       REAL meters — the planted group flies its recorded altitude;
-      separated stages hide, burning engines glow. Presentation only:
-      playback never writes canonical state. */
+      separated stages hide, burning engines glow. A drive pose
+      carries x/z/h/yaw in real meters — the driven group rides the
+      recorded trajectory with the same seat math the live drive
+      used. Presentation only: playback never writes canonical state. */
   setPose(p: import('../space/render').Pose | null): void {
     const rp = p && 'climb' in p ? p : null;   // RocketPose shape
+    const dp = p && 'drive' in p ? p : null;   // DrivePose shape
     for (const group of this.placedGroups.values()) {
+      const isDriven = !!dp && group.userData.rootId === dp.drive;
+      // a live drive owns the group's pose — playback never fights it
+      if (this.drive && group.userData.rootId === this.drive.rootId) continue;
+      if (isDriven && dp) {
+        if (group.userData.dSeatY === undefined) {
+          // measure the local footprint once — same seat math as
+          // enterDrive, cached on the group
+          const kp = group.position.clone(), ky = group.rotation.y;
+          group.position.set(0, 0, 0); group.rotation.y = 0; group.updateMatrixWorld(true);
+          const b = new THREE.Box3().setFromObject(group);
+          group.userData.dCenter = b.getCenter(new THREE.Vector3());
+          group.userData.dSeatY = b.min.y;
+          group.position.copy(kp); group.rotation.y = ky; group.updateMatrixWorld(true);
+        }
+        group.userData.drove = true;
+        group.traverse((o) => { o.visible = true; });
+        const c = (group.userData.dCenter as THREE.Vector3).clone().applyAxisAngle(UP, dp.yaw);
+        group.rotation.y = dp.yaw;
+        group.position.set(dp.at[0] - c.x, dp.at[1] - (group.userData.dSeatY as number), dp.at[2] - c.z);
+        continue;
+      }
       if (!rp) {
         group.traverse((o) => { o.visible = true; });
         if (group.userData.seatY !== undefined && !group.userData.physBody)
           group.position.y = group.userData.seatY;
+        if (group.userData.drove) {
+          // the drive pose released — the canonical placement
+          // re-seats the group where the record (or an earlier op)
+          // last parked it
+          const spot = this.world.placements?.[group.userData.rootId as string];
+          if (spot) {
+            group.rotation.y = spot.yaw ?? 0;
+            const c = (group.userData.dCenter as THREE.Vector3 | undefined)?.clone().applyAxisAngle(UP, group.rotation.y);
+            group.position.set(spot.x - (c?.x ?? 0), this.groundAt(spot.x, spot.z) - (group.userData.dSeatY ?? 0), spot.z - (c?.z ?? 0));
+          }
+          delete group.userData.drove;
+        }
         continue;
       }
       group.traverse((o) => {
@@ -495,6 +554,7 @@ export class WorldView {
       The entrance glides from the build camera down to the eyes in
       ~1.1 s — any input skips it; reduced motion skips entirely. */
   enter(at: AvatarState) {
+    this.leaveDrive();   // stepping out of the vehicle first
     if (this.mode === 'build') this.buildCam = { position: this.camera.position.clone(), look: { ...this.look } };
     // S6 — a real point of first contact: the [0,0,0] sentinel or a
     // drowned spawn relocates to the entry vantage (dry, walkable,
@@ -523,6 +583,8 @@ export class WorldView {
   /** back to the build camera; returns the avatar's canonical slice
       so the caller can persist where you were standing. */
   leave(): AvatarState | null {
+    this.leaveDrive();   // a drive ends when you leave — the caller
+                         // should leaveDrive() first to keep the log
     const out = this.body ? toState(this.body) : null;
     this.mode = 'build';
     this.body = null;
@@ -530,6 +592,97 @@ export class WorldView {
     if (this.hand) this.hand.visible = false;
     if (this.buildCam) { this.camera.position.copy(this.buildCam.position); this.look = { ...this.buildCam.look }; }
     return out;
+  }
+
+  // ── P12 drive mode — the wheel of a placed vehicle ──────────
+  /** take the wheel. `spec` is the car's resolved tune (the caller
+      derives it from canonical params — the view never guesses).
+      False when the placement's group isn't built yet — await
+      placedReady() and retry. Inputs record as change-events;
+      leaveDrive() returns the log for a `drive-record` commit. */
+  enterDrive(rootId: string, spec: DriveSpec): boolean {
+    const group = this.placedGroups.get(rootId);
+    const spot = this.world.placements?.[rootId];
+    if (!group || !spot || !this.world.generation?.spec || this.drive) return false;
+    // a Rapier drop session on the same group would fight the drive
+    // pose — the drop ends honestly
+    if (group.userData.physBody) this.resetPhysics();
+    // measure the footprint in local space once — the per-frame pose
+    // is then two vector ops, not a bounding-box walk
+    const keepPos = group.position.clone(), keepYaw = group.rotation.y;
+    group.position.set(0, 0, 0); group.rotation.y = 0; group.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(group);
+    const centerLocal = box.getCenter(new THREE.Vector3());
+    const seatMinY = box.min.y;
+    group.position.copy(keepPos); group.rotation.y = keepYaw; group.updateMatrixWorld(true);
+    if (this.mode === 'build' && !this.buildCam)
+      this.buildCam = { position: this.camera.position.clone(), look: { ...this.look } };
+    this.drive = {
+      rootId, group, centerLocal, seatMinY,
+      start: { x: spot.x, z: spot.z, yaw: spot.yaw ?? 0 },
+      state: { t: 0, x: spot.x, z: spot.z, yaw: spot.yaw ?? 0, v: 0, beached: false, contact: 1 },
+      spec,
+      env: { sea: this.world.laws?.seaLevel ?? -Infinity, gravity: this.world.laws?.gravity ?? 9.81, bounds: this.bounds },
+      recorder: new DriveRecorder(),
+      acc: 0, steer: 0, dist: 0,
+      prevMode: this.mode === 'be' ? 'be' : 'build',
+    };
+    this.mode = 'drive';
+    this.arriveT = 1;
+    if (this.hand) this.hand.visible = false;
+    this.setEditing(false);
+    return true;
+  }
+
+  /** step out. Returns the recorded input log — the caller commits
+      it as a `drive-record` op (the reducer replays it through the
+      same solver and parks the vehicle where the drive ended).
+      Entered from Be mode → you're standing beside where the car
+      stopped; from Build → back to the build camera. The placed
+      group stays at the drive's end pose until the commit lands —
+      same solver, same end point, no visible jump. */
+  leaveDrive(): DriveLog | null {
+    const d = this.drive;
+    if (!d) return null;
+    this.drive = null;
+    d.recorder.finish(d.state.t);
+    const log: DriveLog | null = d.recorder.inputs.length
+      ? { rootId: d.rootId, start: { ...d.start }, inputs: d.recorder.inputs.slice() }
+      : null;
+    if (d.prevMode === 'be' && this.body) {
+      const fx = Math.cos(d.state.yaw), fz = -Math.sin(d.state.yaw);
+      const bx = d.state.x - fz * 2.6, bz = d.state.z + fx * 2.6;   // the driver's side
+      this.body.position = [bx, this.groundAt(bx, bz), bz];
+      this.body.velocity = [0, 0, 0];
+      this.body.heading = d.state.yaw - Math.PI / 2;              // avatar yaw convention (-z at 0)
+      this.mode = 'be';
+      this.look = { yaw: this.body.heading, pitch: -0.1 };
+      if (this.hand) this.hand.visible = true;
+    } else {
+      this.mode = 'build';
+      if (this.buildCam) { this.camera.position.copy(this.buildCam.position); this.look = { ...this.buildCam.look }; }
+    }
+    return log;
+  }
+
+  isDriving() { return !!this.drive; }
+  driveRootId() { return this.drive?.rootId ?? null; }
+  /** placed groups land async — drive entry waits on this. */
+  placedReady() { return this.placedBuilding ?? Promise.resolve(); }
+
+  /** live read-out for the shell's HUD — derived, never canonical. */
+  driveHud(): { kmh: number; dist: number; t: number; beached: boolean; contact: number; inputs: number; rootId: string } | null {
+    const d = this.drive;
+    if (!d) return null;
+    return {
+      kmh: Math.abs(d.state.v) * 3.6,
+      dist: d.dist,
+      t: d.state.t,
+      beached: d.state.beached,
+      contact: d.state.contact,
+      inputs: d.recorder.inputs.length,
+      rootId: d.rootId,
+    };
   }
 
   // ── comfort + self-presence (M6) ────────────────────────────
@@ -1939,7 +2092,54 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     const f = new THREE.Vector3(-Math.sin(this.look.yaw) * Math.cos(this.look.pitch), Math.sin(this.look.pitch), -Math.cos(this.look.yaw) * Math.cos(this.look.pitch));
     const k = this.keys;
     const axis = (neg: string[], pos: string[]) => (pos.some((x) => k.has(x)) ? 1 : 0) - (neg.some((x) => k.has(x)) ? 1 : 0);
-    if (this.mode === 'be' && this.body) {
+    if (this.mode === 'drive' && this.drive) {
+      // P12 — the wheel. W/↑ throttle · S/↓ brake · A/D steer.
+      // The SOLVER sees the recorded (quantized) input — live ==
+      // replay bit-for-bit, so the committed run is this drive.
+      const d = this.drive;
+      const steerTarget = axis(['d', 'arrowright'], ['a', 'arrowleft']);   // a/← = +steer (left)
+      d.steer += (steerTarget - d.steer) * Math.min(1, frameDt * 6);
+      const input = {
+        t: 0,   // filled per step below — recorder + solver share the frame
+        throttle: (k.has('w') || k.has('arrowup')) ? 1 : 0,
+        brake: (k.has('s') || k.has('arrowdown')) ? 1 : 0,
+        steer: Math.round(d.steer * 50) / 50,
+      };
+      d.acc += frameDt;
+      let steps = 0;
+      while (d.acc >= 1 / 60 && steps++ < 8) {
+        input.t = d.state.t;
+        d.recorder.push(d.state.t, input);
+        const px = d.state.x, pz = d.state.z;
+        d.state = stepDrive(d.state, input, d.spec, 1 / 60, this.groundAt, d.env);
+        d.dist += Math.hypot(d.state.x - px, d.state.z - pz);
+        d.acc -= 1 / 60;
+      }
+      if (d.acc > 1 / 60) d.acc = 0;    // a long frame — don't spiral
+      // the placed group rides the solver state — the same seat math
+      // buildPlaced uses (yaw about the local origin, footprint
+      // center on the drive point, box-min on the terrain)
+      if (d.group.parent !== this.placedRoot)
+        d.group = this.placedGroups.get(d.rootId) ?? d.group;   // a world edit rebuilt the groups mid-drive
+      const c = d.centerLocal.clone().applyAxisAngle(UP, d.state.yaw);
+      d.group.rotation.y = d.state.yaw;
+      d.group.position.set(d.state.x - c.x, this.groundAt(d.state.x, d.state.z) - d.seatMinY, d.state.z - c.z);
+      // chase camera — behind + above the car, opening with speed;
+      // `look` is written so the shared lookAt + streamer lead stay true
+      const fx = Math.cos(d.state.yaw), fz = -Math.sin(d.state.yaw);
+      const back = 8 + Math.abs(d.state.v) * 0.35, up = 3.2 + Math.abs(d.state.v) * 0.06;
+      const gy = this.groundAt(d.state.x, d.state.z);
+      const cx = d.state.x - fx * back, cz = d.state.z - fz * back;
+      this.camera.position.set(cx, Math.max(this.groundAt(cx, cz) + 1.4, gy + up), cz);
+      const ax = d.state.x + fx * 10, az = d.state.z + fz * 10;
+      const tx = ax - this.camera.position.x,
+        ty = this.groundAt(ax, az) + 1.2 - this.camera.position.y,
+        tz = az - this.camera.position.z;
+      this.look.yaw = Math.atan2(-tx, -tz);
+      this.look.pitch = Math.atan2(ty, Math.hypot(tx, tz));
+      // smoothed speed → the vignette input
+      this.speedNorm += (Math.min(1, Math.abs(d.state.v) / 30) - this.speedNorm) * Math.min(1, frameDt * 5);
+    } else if (this.mode === 'be' && this.body) {
       // Be — the controller owns position; the camera rides the eyes
       const jump = k.has(' ') && !this.jumpLatch; this.jumpLatch = k.has(' ');
       const toggleFly = k.has('f') && !this.flyLatch; this.flyLatch = k.has('f');
@@ -1992,8 +2192,9 @@ reflectedLight.directSpecular += wGlint * uSunCol * 1.4;`);
     // stream around the camera — lead the anchor along the look /
     // velocity direction so Be-mode walking never hits a pop-in wall
     if (this.world.generation) {
-      const hSpeed = this.body ? Math.hypot(this.body.velocity[0], this.body.velocity[2]) : 0;
-      const lead = this.mode === 'be' ? Math.min(220, 60 + hSpeed * 12) : 140;
+      const hSpeed = Math.max(this.body ? Math.hypot(this.body.velocity[0], this.body.velocity[2]) : 0,
+        this.drive ? Math.abs(this.drive.state.v) : 0);              // a car outruns a walker — lead further
+      const lead = (this.mode === 'be' || this.mode === 'drive') ? Math.min(420, 60 + hSpeed * 12) : 140;
       const hl = Math.hypot(f.x, f.z) || 1;
       this.streamer.update(this.reqBase(), this.camera.position.x + (f.x / hl) * lead, this.camera.position.z + (f.z / hl) * lead, this.bounds);
     }

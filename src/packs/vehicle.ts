@@ -34,6 +34,7 @@ export const vehiclePack: OperationPack = {
     { key: 'grip', label: 'tire grip', unit: 'μ', min: 0.5, max: 1.8, step: 0.05, words: /grip|tires?|tyres?|slicks?/i },
     { key: 'downforce', label: 'downforce @ 50 m/s', unit: 'N', min: 0, max: 9000, step: 100, words: /downforce|wing|aero|spoiler/i },
     { key: 'drag', label: 'drag area', unit: 'CdA m²', min: 0.4, max: 1.6, step: 0.02, words: /drag|slipperier|streamline/i },
+    { key: 'suspension', label: 'suspension travel', unit: 'm', min: 0.02, max: 0.5, step: 0.02, words: /suspension|travel|damping|soft|stiff|softer|stiffer/i },
   ],
   environments: [
     { id: 'circuit', label: 'test circuit', location: 'racetrack' },

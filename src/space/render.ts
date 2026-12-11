@@ -1301,7 +1301,8 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       lapFramed = !!lapPose;
       const dropPose = pose && 'banana' in pose ? pose : null;
       const kinPose = pose && 'kin' in pose ? pose : null;
-      const flyPose = pose && !('spin' in pose) && !('ball' in pose) && !('vehicle' in pose) && !('banana' in pose) && !('kin' in pose) ? pose : null;
+      const drvPose = pose && 'drive' in pose ? pose : null;   // world-scale — nothing to pose on the object stage
+      const flyPose = pose && !('spin' in pose) && !('ball' in pose) && !('vehicle' in pose) && !('banana' in pose) && !('kin' in pose) && !('drive' in pose) ? pose : null;
       // authored/procedural motion — MotionSpec by entity id, looked
       // up once per frame from the canonical world
       const motionOf = (id: string) => latest.objects.find((o) => o.id === id)?.motion;
@@ -1313,7 +1314,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
           pivot = new T.Vector3((box.min.x + box.max.x) / 2, box.min.y, spinPose.edge === 'rear' ? box.min.z : box.max.z);
       }
       for (const [id, g] of groups) {
-        const inPose = !!pose && (spinPose ? spinPose.spin.includes(id) : kinPose ? id in kinPose.kin : ballPose ? id === ballPose.ball : lapPose ? id === lapPose.vehicle : dropPose ? id === dropPose.banana : flyPose!.lift.includes(id));
+        const inPose = !!pose && (spinPose ? spinPose.spin.includes(id) : kinPose ? id in kinPose.kin : ballPose ? id === ballPose.ball : lapPose ? id === lapPose.vehicle : dropPose ? id === dropPose.banana : drvPose ? false : flyPose!.lift.includes(id));
         if (inPose && kinPose) {
           // recorded kinematics — the delta rides on the assembled
           // transform: crank parts spin about their own axis, the
@@ -1448,7 +1449,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     };
     const ensureGhosts = () => {
       const p = latestGhost;
-      const ids = p ? ('spin' in p ? p.spin : 'kin' in p ? Object.keys(p.kin) : 'ball' in p ? [p.ball] : 'vehicle' in p ? [p.vehicle] : 'banana' in p ? [p.banana] : p.lift) : [];
+      const ids = p ? ('spin' in p ? p.spin : 'kin' in p ? Object.keys(p.kin) : 'ball' in p ? [p.ball] : 'vehicle' in p ? [p.vehicle] : 'banana' in p ? [p.banana] : 'drive' in p ? [] : p.lift) : [];
       const key = ids.join('|');
       if (key === ghostKey) return;
       clearGhosts();
@@ -1513,6 +1514,8 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
           g.position.set(bp[0] + mv.d[0], bp[1] + mv.d[1], bp[2] + mv.d[2]);
           g.rotation.z = (baseRotZ.get(id) ?? 0) + mv.rz;
         }
+      } else if ('drive' in p) {
+        // a drive pose is world-scale — nothing on the object stage
       } else {
         for (const id of p.lift) {
           const g = ghosts.get(id); const by = baseY.get(id);

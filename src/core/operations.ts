@@ -75,9 +75,10 @@ export function operationOf(i: Intent): OperationKind {
     case 'rename-branch': case 'undo': case 'redo': case 'rewind': case 'world-restore':
     case 'world-variant':
       return 'branch';
-    // simulate — every sim op + rehearsal
+    // simulate — every sim op + rehearsal + the recorded drive
     case 'sim-run': case 'sim-solve': case 'sim-analyze': case 'sim-optimize':
     case 'sim-restore': case 'sim-reset': case 'sim-assume': case 'rehearse':
+    case 'drive-record':
       return 'simulate';
     // export — the artifact leaves the session (save/share/invite/load-in)
     case 'save': case 'invite': case 'load':

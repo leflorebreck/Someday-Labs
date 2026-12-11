@@ -14,6 +14,9 @@ const errs: string[] = [];
 // two separate contexts — nothing local can bridge them
 const ctx1 = await browser.newContext({ viewport: { width: 900, height: 600 } });
 const ctx2 = await browser.newContext({ viewport: { width: 900, height: 600 } });
+// P12 — the shared-world gate is founder-owned; the probe stands in
+// for an approved build so the LAN journey still exercises
+for (const c of [ctx1, ctx2]) await c.addInitScript(() => { (globalThis as { __IMAGINE_SHARED_WORLD?: boolean }).__IMAGINE_SHARED_WORLD = true; });
 const p1 = await ctx1.newPage();
 const p2 = await ctx2.newPage();
 for (const p of [p1, p2]) p.on('pageerror', (e) => errs.push(e.message));

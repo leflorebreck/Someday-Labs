@@ -58,6 +58,7 @@ const GRANDFATHERED: [string, string][] = [
   ['core/world.ts', 'sim'],
   ['core/world.ts', 'state'],
   ['sim/run.ts', 'state'],
+  ['sim/run.ts', 'world'],   // Phase 12: the drive solver lives in world/ so the live view and the rerun share it — ADR 0004 note
   ['construct/chairAssembly.ts', 'sim'],
   ['construct/domains.ts', 'sim'],
   ['construct/launcherAssembly.ts', 'sim'],

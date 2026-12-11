@@ -48,7 +48,8 @@ export type Op =
   | { kind: 'set-avatar'; avatar: Partial<import('./worldmodel').AvatarState> }
   | { kind: 'set-reality'; settings: Partial<import('./worldmodel').RealitySettings> }
   | { kind: 'set-challenge'; challenge: import('./worldmodel').WorldChallenge | null }
-  | { kind: 'world-restore'; sections: Partial<Pick<WorldState, 'generation' | 'deltas' | 'laws' | 'time' | 'weather' | 'spawn' | 'avatar' | 'reality'>> };
+  | { kind: 'world-restore'; sections: Partial<Pick<WorldState, 'generation' | 'deltas' | 'laws' | 'time' | 'weather' | 'spawn' | 'avatar' | 'reality'>> }
+  | { kind: 'drive-record'; drive: import('./worldmodel').DriveLog };  // a drive's recorded inputs — Phase 12
 
 export interface DiffEntry {
   entity?: string;
@@ -147,6 +148,7 @@ export function opIntents(op: Op, world: WorldState): Intent[] {
     case 'set-reality': return [{ type: 'set-reality', settings: op.settings }];
     case 'set-challenge': return [{ type: 'set-challenge', challenge: op.challenge }];
     case 'world-restore': return [{ type: 'world-restore', sections: op.sections }];
+    case 'drive-record': return [{ type: 'drive-record', drive: op.drive }];
   }
 }
 
@@ -206,7 +208,7 @@ export function diffWorlds(a: WorldState, b: WorldState): DiffEntry[] {
     out.push({ field: 'world.weather', before: a.weather, after: b.weather });
   // avatar/spawn/reality are canonical state too — the bus drops ops
   // whose diff is empty, so these must be visible
-  for (const f of ['avatar', 'spawn', 'reality', 'placements', 'challenge', 'grounding', 'space'] as const) {
+  for (const f of ['avatar', 'spawn', 'reality', 'placements', 'challenge', 'grounding', 'space', 'drive'] as const) {
     if (JSON.stringify(a[f] ?? null) !== JSON.stringify(b[f] ?? null))
       out.push({ field: `world.${f}`, before: a[f] ? 'set' : null, after: b[f] ? 'set' : null });
   }
@@ -315,7 +317,7 @@ export function invertOp(world: WorldState, op: Op): Op[] {
     case 'set-challenge':
       return [{ kind: 'set-challenge', challenge: world.challenge ?? null }];
     case 'remove-delta': case 'regen-region': case 'set-avatar': case 'set-reality':
-    case 'spec-update': case 'world-restore':
+    case 'spec-update': case 'world-restore': case 'drive-record':
       return []; // undo via history — these don't have cheap inverses
   }
 }

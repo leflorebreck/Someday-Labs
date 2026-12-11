@@ -59,6 +59,10 @@ const fakeCtx = new Proxy({}, {
 };
 (globalThis as any).window = globalThis;
 globalThis.fetch = async () => new Response('{}', { status: 403, headers: { 'content-type': 'application/json' } });
+// Phase 12 — this suite exercises an APPROVED shared world (the
+// founder flag); the gate blocked-by-default is asserted in
+// scripts/phase12-tests.mts.
+(globalThis as any).__IMAGINE_SHARED_WORLD = true;
 
 // ── the mock wire: BroadcastChannel with a manual pump ───────
 interface WireMsg { to: MockBC; data: unknown }

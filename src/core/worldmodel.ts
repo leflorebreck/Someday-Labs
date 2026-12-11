@@ -198,6 +198,26 @@ export interface WorldChallenge {
   label?: string;
 }
 
+// ── drive log (Master Phase 12) — a drive in the world is canonical
+//    INPUT: the driver inputs you actually made, recorded as
+//    change-events (zero-order hold). Param edits replay THIS log
+//    through the solver — same hands, new tune; the comparison
+//    measures the car, not invented driving. Plain JSON. ──
+export interface DriveInputFrame {
+  t: number;                    // seconds into the drive
+  throttle: number;             // 0..1
+  brake: number;                // 0..1
+  steer: number;                // −1 left … +1 right
+}
+export interface DriveLog {
+  /** placements key of the vehicle driven — the placed assembly's root id */
+  rootId: string;
+  /** where the drive began — world meters + heading (rotateY convention) */
+  start: { x: number; z: number; yaw: number };
+  /** input change-events in record order — replay truth, never rewritten */
+  inputs: DriveInputFrame[];
+}
+
 // ── validation — a malformed or oversized spec is rejected,
 // never partially applied (§4.2, §14) ──
 export interface SpecIssue { field: string; detail: string }

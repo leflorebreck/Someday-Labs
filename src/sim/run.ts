@@ -15,6 +15,7 @@ import { genericModelFor } from './generic';
 import { businessModel, COST_WORDS } from './business';
 import { garmentModel } from './garment';
 import { simulateLap, VEHICLE_WARNINGS } from './vehicle';
+import { runDrive, groundFor, driveSpecFromParams } from '../world/drive';
 import { simulateDrop } from './banana';
 import { simulateRocket, ROCKET_DEFAULTS } from './rocket';
 import { simulateFlight, TWO_STAGE_30KM } from './rocket2';
@@ -706,6 +707,71 @@ const vehicleModel: FeasModel = {
   nextTest: () => 'Tune it and lap again — downforce buys corner speed, power buys the straights; the comparison table measures the trade.',
 };
 
+// ── drive — Phase 12: a vehicle on the real heightfield ────────
+// The live drive records the driver's inputs; a run replays THAT
+// log through the solver — same hands, current tune, current
+// terrain. world/drive.ts owns the physics (sim may read it —
+// ADR-0004 note); the params are the vehicle pack's tunables.
+const driveModel: FeasModel = {
+  id: 'drive',
+  match: (w) => !!w.generation?.spec && !!w.drive && !!w.placements?.[w.drive.rootId],
+  fidelity: 'exploratory kinematic drive on real terrain — recorded inputs replayed; not vehicle dynamics',
+  uncertainty: 'No suspension dynamics, weight transfer, slip angle, gearing or collisions. Grade, roughness, aero load and water are real; the rest is declared outside.',
+  variables: [
+    { key: 'power', label: 'power', unit: 'kW', infer: (w) => qty(ideaText(w), /(\d+(?:\.\d+)?)\s*(?:kw|hp|bhp)/) ? qty(ideaText(w), /(\d+(?:\.\d+)?)\s*kw/) ?? +(qty(ideaText(w), /(\d+(?:\.\d+)?)\s*(?:hp|bhp)/)! * 0.7457).toFixed(1) : /electric|tesla|ferrari|lamborghini|formula|race/.test(ideaText(w)) ? 450 : 220, wasStated: (w) => /\d+\s*(?:kw|hp|bhp)/.test(ideaText(w)) || w.simParams?.power !== undefined },
+    { key: 'mass', label: 'mass', unit: 'kg', infer: (w) => qty(ideaText(w), /(\d[\d,]*)\s*kg/) ?? (/lightweight|caterham|kart|formula/.test(ideaText(w)) ? 800 : 1400), wasStated: (w) => /\d[\d,]*\s*kg/.test(ideaText(w)) },
+    { key: 'grip', label: 'tire grip', unit: 'μ', infer: (w) => qty(ideaText(w), /(?:grip|tires?|tyres?)\s*(?:of|at|=)?\s*(\d+(?:\.\d+)?)\s*(?:μ|g\b|coefficient)?/) ?? (/slick|race|track/.test(ideaText(w)) ? 1.25 : 0.95), wasStated: (w) => /slick|street tire|track tire|grip/.test(ideaText(w)) },
+    { key: 'downforce', label: 'downforce @ 50 m/s', unit: 'N', infer: (w) => qty(ideaText(w), /downforce\s*(?:of|at|=)?\s*(\d[\d,]*)/) ?? (/wing|aero|formula|gt3|race/.test(ideaText(w)) ? 2200 : 400), wasStated: (w) => /downforce|wing|aero/.test(ideaText(w)) },
+    { key: 'drag', label: 'drag area', unit: 'CdA m²', infer: (w) => qty(ideaText(w), /(?:cda|drag)\s*(?:of|at|=)?\s*(\d+(?:\.\d+)?)/) ?? (/wing|formula|open.?wheel/.test(ideaText(w)) ? 1.15 : 0.72) },
+    { key: 'suspension', label: 'suspension travel', unit: 'm', infer: (w) => qty(ideaText(w), /(?:suspension|travel|damping)\s*(?:of|at|=)?\s*(\d+(?:\.\d+)?)\s*(?:m|cm)?/) ?? (/rally|off[\s-]?road|dirt|baja/.test(ideaText(w)) ? 0.28 : /race|formula|track|gt3/.test(ideaText(w)) ? 0.06 : 0.12), wasStated: (w) => /suspension|damping|travel|rally|off[\s-]?road/.test(ideaText(w)) },
+  ],
+  // the run consumes the recorded input log AND the terrain it was
+  // driven on — a re-drive or a resculpted hill stales the record
+  depExtra: (w) => ({ seed: w.generation?.seed, terrain: w.deltas?.terrain, drive: w.drive }),
+  requirements: () => [],
+  evaluate: (p, _missing, w) => {
+    const d = w?.drive;
+    const ground = w ? groundFor(w) : null;
+    if (!d || !ground || !w?.generation?.spec)
+      return { metric: 0, metricLabel: 'unresolved', outcomes: [{ label: 'issue', value: 'no recorded drive in this world — drive the vehicle first', kind: 'estimate' as const }], status: 'failed', warnings: DRIVE_WARNINGS_LIKE, solver: 'drive — no log', configSnapshot: { ...p } };
+    const res = runDrive(driveSpecFromParams(p), d, ground, {
+      sea: w.laws?.seaLevel ?? -Infinity,
+      gravity: w.laws?.gravity ?? 9.81,
+      bounds: w.generation.extents?.sizeMeters ?? 2048,
+    });
+    if (!res.ok) return { metric: 0, metricLabel: 'unresolved', outcomes: res.issues.map((i) => ({ label: 'issue', value: i, kind: 'estimate' as const })), status: 'failed', warnings: res.warnings, solver: res.solver, modelVersion: res.modelVersion, configSnapshot: { ...p } };
+    const m = res.metrics;
+    const outcomes: SimOutcome[] = [
+      { label: 'the drive', value: `${num(m.distance as number, 0)} m in ${num(m.duration as number, 1)} s`, kind: 'derived' },
+      { label: 'top speed', value: `${num(m.vmax as number, 1)} km/h`, kind: 'derived' },
+      { label: 'average speed', value: `${num(m.vavg as number, 1)} km/h`, kind: 'derived' },
+      { label: 'car', value: `${num(p.power ?? 0, 0)} kW · ${num(p.mass ?? 0, 0)} kg · μ ${num(p.grip ?? 0, 2)} · ${num(p.downforce ?? 0, 0)} N downforce · ${num(p.suspension ?? 0, 2)} m travel`, kind: 'derived' },
+      { label: 'inputs', value: `${num(m.inputs as number, 0)} recorded change-events replayed verbatim`, kind: 'known' },
+    ];
+    return {
+      metric: m.distance as number, metricLabel: 'distance covered', metricUnit: 'm',
+      outcomes,
+      trajectory: res.points,
+      metrics: m,
+      solver: res.solver,
+      modelVersion: res.modelVersion,
+      status: 'completed',
+      events: res.events,
+      warnings: res.warnings,
+      configSnapshot: { ...p },
+    };
+  },
+  nextTest: () => 'Change the tune and drive again — downforce buys corner speed on the fast sections, travel holds the rough ones; the comparison table measures the trade on the same hands.',
+};
+
+// warnings shared by the failed path — declared once so the
+// honest-failure record carries the same limits as a real run
+const DRIVE_WARNINGS_LIKE = [
+  'kinematic point-mass — no suspension dynamics, weight transfer, slip angle or gearing',
+  'terrain heightfield is the only collider — structures, trees and water edges are not avoided',
+  'driver inputs replay verbatim — a rerun measures the tune, not new driving',
+];
+
 // ── banana — Phase B pack: ripen it, peel it, drop it ──────────
 // The physics is a ballistic drop; the rest is stateful material
 // truth — ripeness and peeled live in simParams like every other
@@ -807,7 +873,7 @@ const mechanismModel: FeasModel = {
   nextTest: () => 'State the working load — motion is solved; whether the slider can push what it must is the next model.',
 };
 
-const MODELS: FeasModel[] = [businessModel, garmentModel, rocketModel, chairTipModel, marbleModel, towerModel, launcherModel, vehicleModel, bananaModel, mechanismModel, droneModel, vesselModel, hotelModel, restaurantModel, beverageModel];
+const MODELS: FeasModel[] = [businessModel, garmentModel, rocketModel, chairTipModel, marbleModel, towerModel, launcherModel, driveModel, vehicleModel, bananaModel, mechanismModel, droneModel, vesselModel, hotelModel, restaurantModel, beverageModel];
 
 // capabilities — what kind of analysis each registered model
 // provides; providers register by capability (Master Directive §6)
@@ -818,6 +884,7 @@ export const SIM_CAPABILITIES: Record<string, string[]> = {
   tower: ['topple', 'rigid-body'],
   launcher: ['projectile'],
   vehicle: ['lap', 'point-mass'],
+  drive: ['terrain-drive', 'kinematic-replay'],
   banana: ['drop', 'ballistic'],
   mechanism: ['kinematics', 'rotation-to-translation'],
   drone: ['energy-endurance'],
@@ -902,7 +969,7 @@ export function activeModelId(w: WorldState): string | null { return pickModel(w
     whose stated-param edits auto-rerun through the batch pipeline */
 export function isMotionModel(w: WorldState): boolean {
   const id = activeModelId(w);
-  return id === 'rocket' || id === 'chair' || id === 'marble' || id === 'tower' || id === 'launcher' || id === 'vehicle' || id === 'banana' || id === 'mechanism';
+  return id === 'rocket' || id === 'chair' || id === 'marble' || id === 'tower' || id === 'launcher' || id === 'vehicle' || id === 'drive' || id === 'banana' || id === 'mechanism';
 }
 
 /** stated params are canonical overrides that rerun immediately —
@@ -1013,6 +1080,7 @@ const PARAM_ALIAS: [RegExp, string[]][] = [
   [/tire grip|tyre grip|\bgrip\b|tires?|tyres?|slicks?/, ['grip', 'mu']],
   [/downforce|aero load|\bwing\b|spoiler/, ['downforce']],
   [/drag area|\bcda\b/, ['drag']],
+  [/suspension|wheel travel|damping|ride (?:soft|stiff)ness/, ['suspension']],
   [/ripeness|ripen|unripe|overripe|ripe\b/, ['ripeness']],
   [/peeled|\bpeel\b/, ['peeled']],
   [/drop height|release height|drop it from/, ['height']],
@@ -1374,6 +1442,9 @@ export function runScenario(w: WorldState, stated: AssumptionSpec[] = [], name?:
   // marble layout lives in transforms, not params — the run records
   // them so "keep that version" restores the actual arrangement,
   // not just the physics knobs
+  // drive runs stay self-contained — the input log the run replayed
+  // rides on the record, so a pose/comparison never reads live state
+  if (model.id === 'drive' && w?.drive) sim.drive = JSON.parse(JSON.stringify(w.drive));
   if (model.id === 'marble' || model.id === 'tower' || model.id === 'launcher') {
     sim.entitySnapshot = {};
     for (const o of w.objects) {

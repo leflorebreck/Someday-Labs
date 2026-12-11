@@ -1415,6 +1415,39 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
         for (const [k, v] of Object.entries(i.sections)) rw[k] = v;
         break;
       }
+      case 'drive-record': {
+        // a drive's recorded inputs land canonical (Phase 12) — the
+        // reducer replays them through the heightfield solver, files
+        // the run like every other recorded result, and parks the
+        // vehicle where the drive actually ended.
+        const d = i.drive;
+        const spot = d?.rootId ? w.placements?.[d.rootId] : undefined;
+        if (!w.generation?.spec || !spot) { w.narrative.events.push('drive — the vehicle isn\'t planted in this world'); break; }
+        if (!d.inputs?.length || !d.inputs.every((f) => [f.t, f.throttle, f.brake, f.steer].every(Number.isFinite))
+          || ![d.start?.x, d.start?.z, d.start?.yaw].every(Number.isFinite)) {
+          w.narrative.events.push('drive — the recorded inputs are malformed; nothing landed'); break;
+        }
+        w.drive = {
+          rootId: d.rootId,
+          start: { x: d.start.x, z: d.start.z, yaw: d.start.yaw },
+          inputs: d.inputs.slice(0, 20000).map((f) => ({
+            t: +f.t.toFixed(3), throttle: +f.throttle.toFixed(3), brake: +f.brake.toFixed(3), steer: +f.steer.toFixed(3),
+          })),
+        };
+        const carName = (d.rootId === w.subjectId ? w.subject : w.objects.find((o) => o.id === d.rootId)?.name) ?? 'the vehicle';
+        recordSim(w, runScenario(w, persistedParamSpecs(w), `a drive — ${carName}`));
+        const run = w.simulations!.at(-1)!;
+        run.drive = JSON.parse(JSON.stringify(w.drive));   // the record is self-contained
+        // park it — the placement moves to where the recorded drive
+        // ended; undoing restores both the log and the parking spot
+        const end = run.trajectory?.at(-1);
+        if (run.status === 'completed' && end?.x !== undefined && end?.z !== undefined)
+          w.placements![d.rootId] = { x: +end.x.toFixed(2), z: +end.z.toFixed(2), yaw: end.yaw ?? spot.yaw ?? 0 };
+        w.narrative.events.push(run.status === 'completed'
+          ? `recorded a drive — ${carName} parked where it stopped`
+          : `recorded the drive log — the replay came back ${run.status ?? 'empty'}`);
+        break;
+      }
       // interaction intents are handled by the engine (history, save, explain…)
       case 'rewind': case 'alternate': case 'save': case 'load': case 'clear':
       case 'undo': case 'redo': case 'explain': case 'clarify':
@@ -1429,7 +1462,7 @@ export function applyIntents(world: WorldState, intents: Intent[], protectedFace
   // behind (e.g. a spec that preceded the subject it describes)
   // and rerun once so the consequence is immediately visible.
   const modelId = activeModelId(w);
-  if (modelId === 'rocket' || modelId === 'chair' || modelId === 'marble' || modelId === 'tower' || modelId === 'launcher' || modelId === 'vehicle' || modelId === 'banana' || modelId === 'mechanism' || modelId === 'business' || modelId === 'garment') {
+  if (modelId === 'rocket' || modelId === 'chair' || modelId === 'marble' || modelId === 'tower' || modelId === 'launcher' || modelId === 'vehicle' || modelId === 'drive' || modelId === 'banana' || modelId === 'mechanism' || modelId === 'business' || modelId === 'garment') {
     const specs = (w.simDraft ?? []).map((d) => parseAssumption(d.text ?? '')).filter((x): x is NonNullable<typeof x> => !!x);
     for (const s of specs) {
       const r = applyParamOverride(w, s);

@@ -49,7 +49,7 @@ import { selectProvider, registry as visualRegistry } from '../generation';
 import { paintWorld } from '../generation/procedural';
 import { representationChannel, type Channel } from '../space/strategy';
 import { ImageJobQueue, type ImageJob, type JobResult } from './jobs';
-import { hybridEnabled, hybridSettleMs } from './flags';
+import { hybridEnabled, hybridSettleMs, sharedWorldApproved } from './flags';
 import { appearanceHash } from '../core/hash';
 import { createPlayback } from '../motion/playback';
 import { poseFor, type Pose } from '../motion/pose';
@@ -116,6 +116,8 @@ export interface Snapshot {
   spaceId: string | null;
   collab: boolean;
   collabSupported: boolean;
+  /** Phase 12 — whether a live shared space may exist (founder gate). */
+  sharedGate: { open: boolean; reason: string | null };
   me: { id: string; name: string };
   presence: PresenceInfo[];          // who else is here right now
   /** live edit locks — a claimed selection or facet. `mine` marks
@@ -426,6 +428,7 @@ export class ImagineEngine {
       spaceId: this.session?.space ?? spaceId(),
       collab: !!this.session,
       collabSupported: collabSupported(),
+      sharedGate: this.sharedGate(),
       me: this.session?.me ?? { id: 'you', name: 'You' },
       presence: this.presence,
       locks: [
@@ -2329,9 +2332,23 @@ export class ImagineEngine {
     this.notify();
   }
 
+  /** Phase 12 — the shared-world gate. A live shared space exists
+      only after the safety / moderation / age safeguards pass the
+      founder's review; the flag is typed and default-OFF. The
+      read-only share copy is unaffected — this gates only the live
+      space. */
+  sharedGate(): { open: boolean; reason: string | null } {
+    if (sharedWorldApproved()) return { open: true, reason: null };
+    return {
+      open: false,
+      reason: 'shared spaces stay closed — safety, moderation and age safeguards are pending founder approval (the read-only share copy still works)',
+    };
+  }
+
   /** Create/join a shared space. Returns the link to hand someone. */
   shareSpace(): string | null {
     if (!collabSupported()) return null;
+    if (!sharedWorldApproved()) { this.trace('gate', 'share blocked — shared-world safeguards pending approval'); return null; }
     if (this.session) return spaceUrl(this.session.space);
     const id = ensureSpace();
     this.shareWith(id);
@@ -2624,12 +2641,17 @@ export class ImagineEngine {
 
   /** Join a space someone else created — used on ?space= links. */
   joinSpace(id: string) {
+    if (!sharedWorldApproved()) {
+      this.trace('gate', `join ${id} blocked — shared-world safeguards pending approval`);
+      this.flashHint('shared worlds are gated — safety, moderation and age safeguards are pending founder approval', 5200);
+      return;
+    }
     try { localStorage.setItem('imagine.space', id); } catch { /* fine */ }
     this.shareWith(id);
   }
 
   private shareWith(space: string) {
-    if (!collabSupported() || this.session) return;
+    if (!collabSupported() || !sharedWorldApproved() || this.session) return;
     this.session = new CollabSession(space, this.sessionHandlers());
     this.lastHeadSent = null;
     // resume the persisted log for this space — a reload catches up

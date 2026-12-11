@@ -547,7 +547,9 @@ function TogetherSheet({ snap, subject, onClose, onShare, onInvite, onLeave, onR
         <small>{p.viewing ? `looking at ${p.viewing}` : 'here'}</small></div>)}
       {!snap.presence.length && snap.collab && <p className="quiet">Just you, for now. The link brings someone in.</p>}
     </div>
-    {snap.collabSupported ? <div className="invite">
+    {snap.collabSupported ? (snap.sharedGate && !snap.sharedGate.open && !snap.collab)
+      ? <p className="quiet">{snap.sharedGate.reason} — one shared world opens once they're approved. A written copy still works.</p>
+      : <div className="invite">
       {link
         ? <><input className="invite-link" readOnly value={link} onFocus={(e) => e.currentTarget.select()} />
             <button className="inline-action" onClick={copy}>{copied ? 'Copied' : 'Copy the link ↗'}</button></>

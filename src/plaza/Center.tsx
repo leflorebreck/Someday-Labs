@@ -18,6 +18,7 @@ import { storeFor, type SnapshotMeta } from '../share/store';
 import { posterUrlFor } from '../share/resolve';
 import { listProjects } from '../state/projects';
 import { placeSnapshots, anchorFor, type PlazaSpot } from './placement';
+import { demoSeeded, seedDemoPlaza, clearDemoPlaza } from './demoSeed';
 import { routeInput, type PlazaDoor, type PlazaContext } from './intent';
 import { PlazaView } from './view';
 import { PlazaDock } from './dock';
@@ -30,6 +31,9 @@ export function Center() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<PlazaView | null>(null);
   const [metas, setMetas] = useState<SnapshotMeta[]>([]);
+  const [loaded, setLoaded] = useState(false);
+  const [demo, setDemo] = useState(demoSeeded);
+  const [seeding, setSeeding] = useState(false);
   const [near, setNear] = useState<PlazaSpot | null>(null);
   const [receded, setReceded] = useState(false);
   const [peek, setPeek] = useState(false);
@@ -39,9 +43,24 @@ export function Center() {
   // or remote, storeFor() answers honestly either way.
   useEffect(() => {
     let dead = false;
-    void storeFor().feed({ limit: 200 }).then((ms) => { if (!dead) setMetas(ms); });
+    void storeFor().feed({ limit: 200 }).then((ms) => { if (!dead) { setMetas(ms); setLoaded(true); } });
     return () => { dead = true; };
   }, []);
+
+  // an empty Center is a dead end — "see it alive" fills it with
+  // demo creations through the real publish path so the place reads
+  // the way it will on a real day. One gesture clears them.
+  const seeAlive = async () => {
+    setSeeding(true);
+    await seedDemoPlaza();
+    const ms = await storeFor().feed({ limit: 200 });
+    setMetas(ms); setDemo(true); setSeeding(false);
+  };
+  const clearDemo = async () => {
+    clearDemoPlaza();
+    const ms = await storeFor().feed({ limit: 200 });
+    setMetas(ms); setDemo(false);
+  };
 
   // Your Spaces — a street of doors: private drafts veiled,
   // published/shared ones glowing
@@ -139,6 +158,20 @@ export function Center() {
           </div>
         )}
       </div>
+
+      {/* the empty plaza gets one honest next step, not a dead end */}
+      {loaded && metas.length === 0 && (
+        <div className="plaza-empty" role="status">
+          <p>Nothing unveiled yet — the Center is quiet.</p>
+          <button className="plaza-empty-btn" onClick={() => void seeAlive()} disabled={seeding}>
+            {seeding ? 'Filling the plaza…' : 'See it alive'}
+          </button>
+        </div>
+      )}
+      {demo && metas.length > 0 && (
+        <button className="plaza-demo-clear" onClick={() => void clearDemo()}
+          aria-label="Remove the demo creations">demo — clear</button>
+      )}
 
       <p className="plaza-keys">WASD walk · drag to look · a door up close opens it · Esc returns</p>
 

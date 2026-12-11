@@ -820,6 +820,31 @@
 .plaza-label-text span { font: 400 var(--t-11)/1.4 var(--font-ui); color: var(--pz-ink-2); }
 .plaza-label-text em { font: 400 var(--t-11)/1.4 var(--font-ui); color: var(--pz-ink-dim); font-style: normal; }
 
+/* the empty plaza — one honest next step, not a dead end */
+.plaza-empty {
+  position: absolute; left: 50%; top: 58%; transform: translateX(-50%); z-index: 3;
+  display: flex; flex-direction: column; align-items: center; gap: var(--s-3);
+  text-align: center;
+}
+.plaza-empty p {
+  margin: 0; font: 400 var(--t-13)/1.5 var(--font-ui); color: var(--pz-ink-2);
+}
+.plaza-empty-btn {
+  font: 500 var(--t-13)/1 var(--font-ui); color: var(--pz-ink);
+  background: var(--pz-glass); backdrop-filter: var(--glass-blur); -webkit-backdrop-filter: var(--glass-blur);
+  border: 1px solid var(--pz-hair); border-radius: 999px;
+  padding: var(--s-3) var(--s-6); cursor: pointer;
+  transition: background var(--dur-1) var(--ease), transform var(--dur-1) var(--ease);
+}
+.plaza-empty-btn:hover { transform: translateY(-1px); }
+.plaza-empty-btn:disabled { opacity: .6; cursor: default; transform: none; }
+.plaza-demo-clear {
+  position: absolute; right: var(--s-5); top: var(--s-5); z-index: 3;
+  font: 400 var(--t-11)/1 var(--font-ui); color: var(--pz-ink-dim);
+  background: transparent; border: 0; cursor: pointer; letter-spacing: .04em;
+}
+.plaza-demo-clear:hover { color: var(--pz-ink-2); }
+
 /* ── the dock — receding, glass, three quiet things ── */
 .plaza-dockwrap {
   position: absolute; left: 50%; bottom: var(--s-5); transform: translateX(-50%); z-index: 4;

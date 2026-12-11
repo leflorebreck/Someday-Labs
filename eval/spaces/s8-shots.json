@@ -1,0 +1,1532 @@
+{
+  "perf": [
+    {
+      "id": 1,
+      "dir": "Warm and low",
+      "renderMs": 1214
+    },
+    {
+      "id": 1,
+      "dir": "Bright and open",
+      "renderMs": 80
+    },
+    {
+      "id": 1,
+      "dir": "Dark and dense",
+      "renderMs": 49
+    },
+    {
+      "id": 1,
+      "dir": "Pared back",
+      "renderMs": 175
+    },
+    {
+      "id": 2,
+      "dir": "Warm and low",
+      "renderMs": 212
+    },
+    {
+      "id": 2,
+      "dir": "Bright and open",
+      "renderMs": 205
+    },
+    {
+      "id": 2,
+      "dir": "Dark and dense",
+      "renderMs": 90
+    },
+    {
+      "id": 2,
+      "dir": "Pared back",
+      "renderMs": 51
+    },
+    {
+      "id": 3,
+      "dir": "Warm and low",
+      "renderMs": 230
+    },
+    {
+      "id": 3,
+      "dir": "Bright and open",
+      "renderMs": 54
+    },
+    {
+      "id": 3,
+      "dir": "Dark and dense",
+      "renderMs": 231
+    },
+    {
+      "id": 3,
+      "dir": "Pared back",
+      "renderMs": 246
+    },
+    {
+      "id": 4,
+      "dir": "Warm and low",
+      "renderMs": 63
+    },
+    {
+      "id": 4,
+      "dir": "Bright and open",
+      "renderMs": 61
+    },
+    {
+      "id": 4,
+      "dir": "Dark and dense",
+      "renderMs": 38
+    },
+    {
+      "id": 4,
+      "dir": "Pared back",
+      "renderMs": 50
+    },
+    {
+      "id": 5,
+      "dir": "Warm and low",
+      "renderMs": 60
+    },
+    {
+      "id": 5,
+      "dir": "Bright and open",
+      "renderMs": 132
+    },
+    {
+      "id": 5,
+      "dir": "Dark and dense",
+      "renderMs": 52
+    },
+    {
+      "id": 5,
+      "dir": "Pared back",
+      "renderMs": 96
+    },
+    {
+      "id": 6,
+      "dir": "Warm and low",
+      "renderMs": 80
+    },
+    {
+      "id": 6,
+      "dir": "Bright and open",
+      "renderMs": 57
+    },
+    {
+      "id": 6,
+      "dir": "Dark and dense",
+      "renderMs": 70
+    },
+    {
+      "id": 6,
+      "dir": "Pared back",
+      "renderMs": 64
+    },
+    {
+      "id": 7,
+      "dir": "Warm and low",
+      "renderMs": 90
+    },
+    {
+      "id": 7,
+      "dir": "Bright and open",
+      "renderMs": 84
+    },
+    {
+      "id": 7,
+      "dir": "Dark and dense",
+      "renderMs": 75
+    },
+    {
+      "id": 7,
+      "dir": "Pared back",
+      "renderMs": 74
+    },
+    {
+      "id": 8,
+      "dir": "Warm and low",
+      "renderMs": 187
+    },
+    {
+      "id": 8,
+      "dir": "Bright and open",
+      "renderMs": 89
+    },
+    {
+      "id": 8,
+      "dir": "Dark and dense",
+      "renderMs": 57
+    },
+    {
+      "id": 8,
+      "dir": "Pared back",
+      "renderMs": 52
+    },
+    {
+      "id": 9,
+      "dir": "Warm and low",
+      "renderMs": 82
+    },
+    {
+      "id": 9,
+      "dir": "Bright and open",
+      "renderMs": 52
+    },
+    {
+      "id": 9,
+      "dir": "Dark and dense",
+      "renderMs": 56
+    },
+    {
+      "id": 9,
+      "dir": "Pared back",
+      "renderMs": 39
+    },
+    {
+      "id": 10,
+      "dir": "Warm and low",
+      "renderMs": 49
+    },
+    {
+      "id": 10,
+      "dir": "Bright and open",
+      "renderMs": 60
+    },
+    {
+      "id": 10,
+      "dir": "Dark and dense",
+      "renderMs": 47
+    },
+    {
+      "id": 10,
+      "dir": "Pared back",
+      "renderMs": 54
+    },
+    {
+      "id": 11,
+      "dir": "Warm and low",
+      "renderMs": 53
+    },
+    {
+      "id": 11,
+      "dir": "Bright and open",
+      "renderMs": 52
+    },
+    {
+      "id": 11,
+      "dir": "Dark and dense",
+      "renderMs": 47
+    },
+    {
+      "id": 11,
+      "dir": "Pared back",
+      "renderMs": 56
+    },
+    {
+      "id": 12,
+      "dir": "Warm and low",
+      "renderMs": 80
+    },
+    {
+      "id": 12,
+      "dir": "Bright and open",
+      "renderMs": 67
+    },
+    {
+      "id": 12,
+      "dir": "Dark and dense",
+      "renderMs": 67
+    },
+    {
+      "id": 12,
+      "dir": "Pared back",
+      "renderMs": 68
+    },
+    {
+      "id": 13,
+      "dir": "Warm and low",
+      "renderMs": 65
+    },
+    {
+      "id": 13,
+      "dir": "Bright and open",
+      "renderMs": 53
+    },
+    {
+      "id": 13,
+      "dir": "Dark and dense",
+      "renderMs": 52
+    },
+    {
+      "id": 13,
+      "dir": "Pared back",
+      "renderMs": 61
+    },
+    {
+      "id": 14,
+      "dir": "Warm and low",
+      "renderMs": 58
+    },
+    {
+      "id": 14,
+      "dir": "Bright and open",
+      "renderMs": 69
+    },
+    {
+      "id": 14,
+      "dir": "Dark and dense",
+      "renderMs": 59
+    },
+    {
+      "id": 14,
+      "dir": "Pared back",
+      "renderMs": 59
+    },
+    {
+      "id": 15,
+      "dir": "Warm and low",
+      "renderMs": 49
+    },
+    {
+      "id": 15,
+      "dir": "Bright and open",
+      "renderMs": 51
+    },
+    {
+      "id": 15,
+      "dir": "Dark and dense",
+      "renderMs": 50
+    },
+    {
+      "id": 15,
+      "dir": "Pared back",
+      "renderMs": 36
+    },
+    {
+      "id": 16,
+      "dir": "Warm and low",
+      "renderMs": 277
+    },
+    {
+      "id": 16,
+      "dir": "Bright and open",
+      "renderMs": 233
+    },
+    {
+      "id": 16,
+      "dir": "Dark and dense",
+      "renderMs": 146
+    },
+    {
+      "id": 16,
+      "dir": "Pared back",
+      "renderMs": 114
+    },
+    {
+      "id": 17,
+      "dir": "Warm and low",
+      "renderMs": 526
+    },
+    {
+      "id": 17,
+      "dir": "Bright and open",
+      "renderMs": 317
+    },
+    {
+      "id": 17,
+      "dir": "Dark and dense",
+      "renderMs": 432
+    },
+    {
+      "id": 17,
+      "dir": "Pared back",
+      "renderMs": 207
+    },
+    {
+      "id": 18,
+      "dir": "Warm and low",
+      "renderMs": 179
+    },
+    {
+      "id": 18,
+      "dir": "Bright and open",
+      "renderMs": 3345
+    },
+    {
+      "id": 18,
+      "dir": "Dark and dense",
+      "renderMs": 85
+    },
+    {
+      "id": 18,
+      "dir": "Pared back",
+      "renderMs": 50
+    },
+    {
+      "id": 19,
+      "dir": "Warm and low",
+      "renderMs": 73
+    },
+    {
+      "id": 19,
+      "dir": "Bright and open",
+      "renderMs": 396
+    },
+    {
+      "id": 19,
+      "dir": "Dark and dense",
+      "renderMs": 63
+    },
+    {
+      "id": 19,
+      "dir": "Pared back",
+      "renderMs": 60
+    },
+    {
+      "id": 20,
+      "dir": "Warm and low",
+      "renderMs": 2776
+    },
+    {
+      "id": 20,
+      "dir": "Bright and open",
+      "renderMs": 64
+    },
+    {
+      "id": 20,
+      "dir": "Dark and dense",
+      "renderMs": 57
+    },
+    {
+      "id": 20,
+      "dir": "Pared back",
+      "renderMs": 48
+    },
+    {
+      "id": 21,
+      "dir": "Warm and low",
+      "renderMs": 161
+    },
+    {
+      "id": 21,
+      "dir": "Bright and open",
+      "renderMs": 46
+    },
+    {
+      "id": 21,
+      "dir": "Dark and dense",
+      "renderMs": 52
+    },
+    {
+      "id": 21,
+      "dir": "Pared back",
+      "renderMs": 48
+    },
+    {
+      "id": 22,
+      "dir": "Warm and low",
+      "renderMs": 168
+    },
+    {
+      "id": 22,
+      "dir": "Bright and open",
+      "renderMs": 425
+    },
+    {
+      "id": 22,
+      "dir": "Dark and dense",
+      "renderMs": 57
+    },
+    {
+      "id": 22,
+      "dir": "Pared back",
+      "renderMs": 53
+    },
+    {
+      "id": 23,
+      "dir": "Warm and low",
+      "renderMs": 951
+    },
+    {
+      "id": 23,
+      "dir": "Bright and open",
+      "renderMs": 11238
+    },
+    {
+      "id": 23,
+      "dir": "Dark and dense",
+      "renderMs": 18002
+    },
+    {
+      "id": 23,
+      "dir": "Pared back",
+      "renderMs": 682
+    },
+    {
+      "id": 24,
+      "seed": 1,
+      "specMs": 195,
+      "firstViewMs": 631,
+      "fps": 42,
+      "tiles": 60
+    },
+    {
+      "id": 24,
+      "seed": 7,
+      "specMs": 127,
+      "firstViewMs": 920,
+      "fps": 43,
+      "tiles": 60
+    },
+    {
+      "id": 24,
+      "seed": 13,
+      "specMs": 149,
+      "firstViewMs": 1160,
+      "fps": 42,
+      "tiles": 60
+    },
+    {
+      "id": 24,
+      "seed": 19,
+      "specMs": 151,
+      "firstViewMs": 927,
+      "fps": 44,
+      "tiles": 57
+    },
+    {
+      "id": 25,
+      "seed": 1,
+      "specMs": 107,
+      "firstViewMs": 836,
+      "fps": 43,
+      "tiles": 60
+    },
+    {
+      "id": 25,
+      "seed": 7,
+      "specMs": 197,
+      "firstViewMs": 1284,
+      "fps": 42,
+      "tiles": 60
+    },
+    {
+      "id": 25,
+      "seed": 13,
+      "specMs": 120,
+      "firstViewMs": 903,
+      "fps": 43,
+      "tiles": 57
+    },
+    {
+      "id": 25,
+      "seed": 19,
+      "specMs": 119,
+      "firstViewMs": 873,
+      "fps": 42,
+      "tiles": 60
+    },
+    {
+      "id": 26,
+      "seed": 1,
+      "specMs": 118,
+      "firstViewMs": 783,
+      "fps": 39,
+      "tiles": 57
+    },
+    {
+      "id": 26,
+      "seed": 7,
+      "specMs": 121,
+      "firstViewMs": 760,
+      "fps": 41,
+      "tiles": 57
+    },
+    {
+      "id": 26,
+      "seed": 13,
+      "specMs": 108,
+      "firstViewMs": 902,
+      "fps": 39,
+      "tiles": 57
+    },
+    {
+      "id": 26,
+      "seed": 19,
+      "specMs": 116,
+      "firstViewMs": 788,
+      "fps": 42,
+      "tiles": 57
+    },
+    {
+      "id": 27,
+      "seed": 1,
+      "specMs": 118,
+      "firstViewMs": 917,
+      "fps": 36,
+      "tiles": 57
+    },
+    {
+      "id": 27,
+      "seed": 7,
+      "specMs": 140,
+      "firstViewMs": 897,
+      "fps": 41,
+      "tiles": 57
+    },
+    {
+      "id": 27,
+      "seed": 13,
+      "specMs": 146,
+      "firstViewMs": 970,
+      "fps": 40,
+      "tiles": 60
+    },
+    {
+      "id": 27,
+      "seed": 19,
+      "specMs": 123,
+      "firstViewMs": 888,
+      "fps": 40,
+      "tiles": 57
+    },
+    {
+      "id": 28,
+      "seed": 1,
+      "specMs": 126,
+      "firstViewMs": 1080,
+      "fps": 39,
+      "tiles": 60
+    },
+    {
+      "id": 28,
+      "seed": 7,
+      "specMs": 137,
+      "firstViewMs": 1330,
+      "fps": 41,
+      "tiles": 60
+    },
+    {
+      "id": 28,
+      "seed": 13,
+      "specMs": 121,
+      "firstViewMs": 867,
+      "fps": 40,
+      "tiles": 57
+    },
+    {
+      "id": 28,
+      "seed": 19,
+      "specMs": 118,
+      "firstViewMs": 848,
+      "fps": 40,
+      "tiles": 60
+    },
+    {
+      "id": 29,
+      "seed": 1,
+      "specMs": 181,
+      "firstViewMs": 750,
+      "fps": 40,
+      "tiles": 60
+    },
+    {
+      "id": 29,
+      "seed": 7,
+      "specMs": 167,
+      "firstViewMs": 677,
+      "fps": 47,
+      "tiles": 60
+    },
+    {
+      "id": 29,
+      "seed": 13,
+      "specMs": 201,
+      "firstViewMs": "~800 (see note)",
+      "fps": 41,
+      "tiles": 57
+    },
+    {
+      "id": 29,
+      "seed": 19,
+      "specMs": 210,
+      "firstViewMs": "~800 (see note)",
+      "fps": 46,
+      "tiles": 60
+    },
+    {
+      "id": 30,
+      "seed": 1,
+      "specMs": 131,
+      "firstViewMs": 997,
+      "fps": 48,
+      "tiles": 60
+    },
+    {
+      "id": 30,
+      "seed": 7,
+      "specMs": 134,
+      "firstViewMs": 933,
+      "fps": 46,
+      "tiles": 60
+    },
+    {
+      "id": 30,
+      "seed": 13,
+      "specMs": 132,
+      "firstViewMs": 1323,
+      "fps": 45,
+      "tiles": 60
+    },
+    {
+      "id": 30,
+      "seed": 19,
+      "specMs": 141,
+      "firstViewMs": 984,
+      "fps": 44,
+      "tiles": 60
+    }
+  ],
+  "cells": [
+    {
+      "id": 1,
+      "category": "single-room",
+      "text": "A cozy reading room with a fireplace.",
+      "dir": "Warm and low",
+      "file": "01-a-cozy-reading-room-with-a-firepla-d0.jpg"
+    },
+    {
+      "id": 1,
+      "category": "single-room",
+      "text": "A cozy reading room with a fireplace.",
+      "dir": "Bright and open",
+      "file": "01-a-cozy-reading-room-with-a-firepla-d1.jpg"
+    },
+    {
+      "id": 1,
+      "category": "single-room",
+      "text": "A cozy reading room with a fireplace.",
+      "dir": "Dark and dense",
+      "file": "01-a-cozy-reading-room-with-a-firepla-d2.jpg"
+    },
+    {
+      "id": 1,
+      "category": "single-room",
+      "text": "A cozy reading room with a fireplace.",
+      "dir": "Pared back",
+      "file": "01-a-cozy-reading-room-with-a-firepla-d3.jpg"
+    },
+    {
+      "id": 2,
+      "category": "single-room",
+      "text": "A speakeasy bar for 30 people.",
+      "dir": "Warm and low",
+      "file": "02-a-speakeasy-bar-for-30-people-d0.jpg"
+    },
+    {
+      "id": 2,
+      "category": "single-room",
+      "text": "A speakeasy bar for 30 people.",
+      "dir": "Bright and open",
+      "file": "02-a-speakeasy-bar-for-30-people-d1.jpg"
+    },
+    {
+      "id": 2,
+      "category": "single-room",
+      "text": "A speakeasy bar for 30 people.",
+      "dir": "Dark and dense",
+      "file": "02-a-speakeasy-bar-for-30-people-d2.jpg"
+    },
+    {
+      "id": 2,
+      "category": "single-room",
+      "text": "A speakeasy bar for 30 people.",
+      "dir": "Pared back",
+      "file": "02-a-speakeasy-bar-for-30-people-d3.jpg"
+    },
+    {
+      "id": 3,
+      "category": "single-room",
+      "text": "A Scandinavian bedroom with morning light.",
+      "dir": "Warm and low",
+      "file": "03-a-scandinavian-bedroom-with-mornin-d0.jpg"
+    },
+    {
+      "id": 3,
+      "category": "single-room",
+      "text": "A Scandinavian bedroom with morning light.",
+      "dir": "Bright and open",
+      "file": "03-a-scandinavian-bedroom-with-mornin-d1.jpg"
+    },
+    {
+      "id": 3,
+      "category": "single-room",
+      "text": "A Scandinavian bedroom with morning light.",
+      "dir": "Dark and dense",
+      "file": "03-a-scandinavian-bedroom-with-mornin-d2.jpg"
+    },
+    {
+      "id": 3,
+      "category": "single-room",
+      "text": "A Scandinavian bedroom with morning light.",
+      "dir": "Pared back",
+      "file": "03-a-scandinavian-bedroom-with-mornin-d3.jpg"
+    },
+    {
+      "id": 4,
+      "category": "single-room",
+      "text": "A chef's kitchen with an island.",
+      "dir": "Warm and low",
+      "file": "04-a-chef-s-kitchen-with-an-island-d0.jpg"
+    },
+    {
+      "id": 4,
+      "category": "single-room",
+      "text": "A chef's kitchen with an island.",
+      "dir": "Bright and open",
+      "file": "04-a-chef-s-kitchen-with-an-island-d1.jpg"
+    },
+    {
+      "id": 4,
+      "category": "single-room",
+      "text": "A chef's kitchen with an island.",
+      "dir": "Dark and dense",
+      "file": "04-a-chef-s-kitchen-with-an-island-d2.jpg"
+    },
+    {
+      "id": 4,
+      "category": "single-room",
+      "text": "A chef's kitchen with an island.",
+      "dir": "Pared back",
+      "file": "04-a-chef-s-kitchen-with-an-island-d3.jpg"
+    },
+    {
+      "id": 5,
+      "category": "single-room",
+      "text": "A spa treatment room.",
+      "dir": "Warm and low",
+      "file": "05-a-spa-treatment-room-d0.jpg"
+    },
+    {
+      "id": 5,
+      "category": "single-room",
+      "text": "A spa treatment room.",
+      "dir": "Bright and open",
+      "file": "05-a-spa-treatment-room-d1.jpg"
+    },
+    {
+      "id": 5,
+      "category": "single-room",
+      "text": "A spa treatment room.",
+      "dir": "Dark and dense",
+      "file": "05-a-spa-treatment-room-d2.jpg"
+    },
+    {
+      "id": 5,
+      "category": "single-room",
+      "text": "A spa treatment room.",
+      "dir": "Pared back",
+      "file": "05-a-spa-treatment-room-d3.jpg"
+    },
+    {
+      "id": 6,
+      "category": "single-room",
+      "text": "A minimalist home office.",
+      "dir": "Warm and low",
+      "file": "06-a-minimalist-home-office-d0.jpg"
+    },
+    {
+      "id": 6,
+      "category": "single-room",
+      "text": "A minimalist home office.",
+      "dir": "Bright and open",
+      "file": "06-a-minimalist-home-office-d1.jpg"
+    },
+    {
+      "id": 6,
+      "category": "single-room",
+      "text": "A minimalist home office.",
+      "dir": "Dark and dense",
+      "file": "06-a-minimalist-home-office-d2.jpg"
+    },
+    {
+      "id": 6,
+      "category": "single-room",
+      "text": "A minimalist home office.",
+      "dir": "Pared back",
+      "file": "06-a-minimalist-home-office-d3.jpg"
+    },
+    {
+      "id": 7,
+      "category": "single-room",
+      "text": "A 1970s conversation pit.",
+      "dir": "Warm and low",
+      "file": "07-a-1970s-conversation-pit-d0.jpg"
+    },
+    {
+      "id": 7,
+      "category": "single-room",
+      "text": "A 1970s conversation pit.",
+      "dir": "Bright and open",
+      "file": "07-a-1970s-conversation-pit-d1.jpg"
+    },
+    {
+      "id": 7,
+      "category": "single-room",
+      "text": "A 1970s conversation pit.",
+      "dir": "Dark and dense",
+      "file": "07-a-1970s-conversation-pit-d2.jpg"
+    },
+    {
+      "id": 7,
+      "category": "single-room",
+      "text": "A 1970s conversation pit.",
+      "dir": "Pared back",
+      "file": "07-a-1970s-conversation-pit-d3.jpg"
+    },
+    {
+      "id": 8,
+      "category": "single-room",
+      "text": "A Kyoto tea room.",
+      "dir": "Warm and low",
+      "file": "08-a-kyoto-tea-room-d0.jpg"
+    },
+    {
+      "id": 8,
+      "category": "single-room",
+      "text": "A Kyoto tea room.",
+      "dir": "Bright and open",
+      "file": "08-a-kyoto-tea-room-d1.jpg"
+    },
+    {
+      "id": 8,
+      "category": "single-room",
+      "text": "A Kyoto tea room.",
+      "dir": "Dark and dense",
+      "file": "08-a-kyoto-tea-room-d2.jpg"
+    },
+    {
+      "id": 8,
+      "category": "single-room",
+      "text": "A Kyoto tea room.",
+      "dir": "Pared back",
+      "file": "08-a-kyoto-tea-room-d3.jpg"
+    },
+    {
+      "id": 9,
+      "category": "single-room",
+      "text": "A luxury hotel bathroom with a soaking tub.",
+      "dir": "Warm and low",
+      "file": "09-a-luxury-hotel-bathroom-with-a-soa-d0.jpg"
+    },
+    {
+      "id": 9,
+      "category": "single-room",
+      "text": "A luxury hotel bathroom with a soaking tub.",
+      "dir": "Bright and open",
+      "file": "09-a-luxury-hotel-bathroom-with-a-soa-d1.jpg"
+    },
+    {
+      "id": 9,
+      "category": "single-room",
+      "text": "A luxury hotel bathroom with a soaking tub.",
+      "dir": "Dark and dense",
+      "file": "09-a-luxury-hotel-bathroom-with-a-soa-d2.jpg"
+    },
+    {
+      "id": 9,
+      "category": "single-room",
+      "text": "A luxury hotel bathroom with a soaking tub.",
+      "dir": "Pared back",
+      "file": "09-a-luxury-hotel-bathroom-with-a-soa-d3.jpg"
+    },
+    {
+      "id": 10,
+      "category": "single-room",
+      "text": "A record shop.",
+      "dir": "Warm and low",
+      "file": "10-a-record-shop-d0.jpg"
+    },
+    {
+      "id": 10,
+      "category": "single-room",
+      "text": "A record shop.",
+      "dir": "Bright and open",
+      "file": "10-a-record-shop-d1.jpg"
+    },
+    {
+      "id": 10,
+      "category": "single-room",
+      "text": "A record shop.",
+      "dir": "Dark and dense",
+      "file": "10-a-record-shop-d2.jpg"
+    },
+    {
+      "id": 10,
+      "category": "single-room",
+      "text": "A record shop.",
+      "dir": "Pared back",
+      "file": "10-a-record-shop-d3.jpg"
+    },
+    {
+      "id": 11,
+      "category": "vibe-only",
+      "text": "Moody, warm, expensive.",
+      "dir": "Warm and low",
+      "file": "11-moody-warm-expensive-d0.jpg"
+    },
+    {
+      "id": 11,
+      "category": "vibe-only",
+      "text": "Moody, warm, expensive.",
+      "dir": "Bright and open",
+      "file": "11-moody-warm-expensive-d1.jpg"
+    },
+    {
+      "id": 11,
+      "category": "vibe-only",
+      "text": "Moody, warm, expensive.",
+      "dir": "Dark and dense",
+      "file": "11-moody-warm-expensive-d2.jpg"
+    },
+    {
+      "id": 11,
+      "category": "vibe-only",
+      "text": "Moody, warm, expensive.",
+      "dir": "Pared back",
+      "file": "11-moody-warm-expensive-d3.jpg"
+    },
+    {
+      "id": 12,
+      "category": "vibe-only",
+      "text": "Bright, calm, coastal.",
+      "dir": "Warm and low",
+      "file": "12-bright-calm-coastal-d0.jpg"
+    },
+    {
+      "id": 12,
+      "category": "vibe-only",
+      "text": "Bright, calm, coastal.",
+      "dir": "Bright and open",
+      "file": "12-bright-calm-coastal-d1.jpg"
+    },
+    {
+      "id": 12,
+      "category": "vibe-only",
+      "text": "Bright, calm, coastal.",
+      "dir": "Dark and dense",
+      "file": "12-bright-calm-coastal-d2.jpg"
+    },
+    {
+      "id": 12,
+      "category": "vibe-only",
+      "text": "Bright, calm, coastal.",
+      "dir": "Pared back",
+      "file": "12-bright-calm-coastal-d3.jpg"
+    },
+    {
+      "id": 13,
+      "category": "vibe-only",
+      "text": "Brutalist but soft.",
+      "dir": "Warm and low",
+      "file": "13-brutalist-but-soft-d0.jpg"
+    },
+    {
+      "id": 13,
+      "category": "vibe-only",
+      "text": "Brutalist but soft.",
+      "dir": "Bright and open",
+      "file": "13-brutalist-but-soft-d1.jpg"
+    },
+    {
+      "id": 13,
+      "category": "vibe-only",
+      "text": "Brutalist but soft.",
+      "dir": "Dark and dense",
+      "file": "13-brutalist-but-soft-d2.jpg"
+    },
+    {
+      "id": 13,
+      "category": "vibe-only",
+      "text": "Brutalist but soft.",
+      "dir": "Pared back",
+      "file": "13-brutalist-but-soft-d3.jpg"
+    },
+    {
+      "id": 14,
+      "category": "vibe-only",
+      "text": "Like a ski lodge at midnight.",
+      "dir": "Warm and low",
+      "file": "14-like-a-ski-lodge-at-midnight-d0.jpg"
+    },
+    {
+      "id": 14,
+      "category": "vibe-only",
+      "text": "Like a ski lodge at midnight.",
+      "dir": "Bright and open",
+      "file": "14-like-a-ski-lodge-at-midnight-d1.jpg"
+    },
+    {
+      "id": 14,
+      "category": "vibe-only",
+      "text": "Like a ski lodge at midnight.",
+      "dir": "Dark and dense",
+      "file": "14-like-a-ski-lodge-at-midnight-d2.jpg"
+    },
+    {
+      "id": 14,
+      "category": "vibe-only",
+      "text": "Like a ski lodge at midnight.",
+      "dir": "Pared back",
+      "file": "14-like-a-ski-lodge-at-midnight-d3.jpg"
+    },
+    {
+      "id": 15,
+      "category": "vibe-only",
+      "text": "Japandi with a little speakeasy.",
+      "dir": "Warm and low",
+      "file": "15-japandi-with-a-little-speakeasy-d0.jpg"
+    },
+    {
+      "id": 15,
+      "category": "vibe-only",
+      "text": "Japandi with a little speakeasy.",
+      "dir": "Bright and open",
+      "file": "15-japandi-with-a-little-speakeasy-d1.jpg"
+    },
+    {
+      "id": 15,
+      "category": "vibe-only",
+      "text": "Japandi with a little speakeasy.",
+      "dir": "Dark and dense",
+      "file": "15-japandi-with-a-little-speakeasy-d2.jpg"
+    },
+    {
+      "id": 15,
+      "category": "vibe-only",
+      "text": "Japandi with a little speakeasy.",
+      "dir": "Pared back",
+      "file": "15-japandi-with-a-little-speakeasy-d3.jpg"
+    },
+    {
+      "id": 16,
+      "category": "multi-room",
+      "text": "A two-bedroom apartment with an open kitchen.",
+      "dir": "Warm and low",
+      "file": "16-a-two-bedroom-apartment-with-an-op-d0.jpg"
+    },
+    {
+      "id": 16,
+      "category": "multi-room",
+      "text": "A two-bedroom apartment with an open kitchen.",
+      "dir": "Bright and open",
+      "file": "16-a-two-bedroom-apartment-with-an-op-d1.jpg"
+    },
+    {
+      "id": 16,
+      "category": "multi-room",
+      "text": "A two-bedroom apartment with an open kitchen.",
+      "dir": "Dark and dense",
+      "file": "16-a-two-bedroom-apartment-with-an-op-d2.jpg"
+    },
+    {
+      "id": 16,
+      "category": "multi-room",
+      "text": "A two-bedroom apartment with an open kitchen.",
+      "dir": "Pared back",
+      "file": "16-a-two-bedroom-apartment-with-an-op-d3.jpg"
+    },
+    {
+      "id": 17,
+      "category": "multi-room",
+      "text": "A boutique hotel lobby with a bar and a library.",
+      "dir": "Warm and low",
+      "file": "17-a-boutique-hotel-lobby-with-a-bar--d0.jpg"
+    },
+    {
+      "id": 17,
+      "category": "multi-room",
+      "text": "A boutique hotel lobby with a bar and a library.",
+      "dir": "Bright and open",
+      "file": "17-a-boutique-hotel-lobby-with-a-bar--d1.jpg"
+    },
+    {
+      "id": 17,
+      "category": "multi-room",
+      "text": "A boutique hotel lobby with a bar and a library.",
+      "dir": "Dark and dense",
+      "file": "17-a-boutique-hotel-lobby-with-a-bar--d2.jpg"
+    },
+    {
+      "id": 17,
+      "category": "multi-room",
+      "text": "A boutique hotel lobby with a bar and a library.",
+      "dir": "Pared back",
+      "file": "17-a-boutique-hotel-lobby-with-a-bar--d3.jpg"
+    },
+    {
+      "id": 18,
+      "category": "multi-room",
+      "text": "A caf\u00e9 with a back patio.",
+      "dir": "Warm and low",
+      "file": "18-a-caf-with-a-back-patio-d0.jpg"
+    },
+    {
+      "id": 18,
+      "category": "multi-room",
+      "text": "A caf\u00e9 with a back patio.",
+      "dir": "Bright and open",
+      "file": "18-a-caf-with-a-back-patio-d1.jpg"
+    },
+    {
+      "id": 18,
+      "category": "multi-room",
+      "text": "A caf\u00e9 with a back patio.",
+      "dir": "Dark and dense",
+      "file": "18-a-caf-with-a-back-patio-d2.jpg"
+    },
+    {
+      "id": 18,
+      "category": "multi-room",
+      "text": "A caf\u00e9 with a back patio.",
+      "dir": "Pared back",
+      "file": "18-a-caf-with-a-back-patio-d3.jpg"
+    },
+    {
+      "id": 19,
+      "category": "multi-room",
+      "text": "A mountain cabin with a loft.",
+      "dir": "Warm and low",
+      "file": "19-a-mountain-cabin-with-a-loft-d0.jpg"
+    },
+    {
+      "id": 19,
+      "category": "multi-room",
+      "text": "A mountain cabin with a loft.",
+      "dir": "Bright and open",
+      "file": "19-a-mountain-cabin-with-a-loft-d1.jpg"
+    },
+    {
+      "id": 19,
+      "category": "multi-room",
+      "text": "A mountain cabin with a loft.",
+      "dir": "Dark and dense",
+      "file": "19-a-mountain-cabin-with-a-loft-d2.jpg"
+    },
+    {
+      "id": 19,
+      "category": "multi-room",
+      "text": "A mountain cabin with a loft.",
+      "dir": "Pared back",
+      "file": "19-a-mountain-cabin-with-a-loft-d3.jpg"
+    },
+    {
+      "id": 20,
+      "category": "multi-room",
+      "text": "A gallery with three connected rooms.",
+      "dir": "Warm and low",
+      "file": "20-a-gallery-with-three-connected-roo-d0.jpg"
+    },
+    {
+      "id": 20,
+      "category": "multi-room",
+      "text": "A gallery with three connected rooms.",
+      "dir": "Bright and open",
+      "file": "20-a-gallery-with-three-connected-roo-d1.jpg"
+    },
+    {
+      "id": 20,
+      "category": "multi-room",
+      "text": "A gallery with three connected rooms.",
+      "dir": "Dark and dense",
+      "file": "20-a-gallery-with-three-connected-roo-d2.jpg"
+    },
+    {
+      "id": 20,
+      "category": "multi-room",
+      "text": "A gallery with three connected rooms.",
+      "dir": "Pared back",
+      "file": "20-a-gallery-with-three-connected-roo-d3.jpg"
+    },
+    {
+      "id": 21,
+      "category": "multi-room",
+      "text": "A small restaurant with an open kitchen.",
+      "dir": "Warm and low",
+      "file": "21-a-small-restaurant-with-an-open-ki-d0.jpg"
+    },
+    {
+      "id": 21,
+      "category": "multi-room",
+      "text": "A small restaurant with an open kitchen.",
+      "dir": "Bright and open",
+      "file": "21-a-small-restaurant-with-an-open-ki-d1.jpg"
+    },
+    {
+      "id": 21,
+      "category": "multi-room",
+      "text": "A small restaurant with an open kitchen.",
+      "dir": "Dark and dense",
+      "file": "21-a-small-restaurant-with-an-open-ki-d2.jpg"
+    },
+    {
+      "id": 21,
+      "category": "multi-room",
+      "text": "A small restaurant with an open kitchen.",
+      "dir": "Pared back",
+      "file": "21-a-small-restaurant-with-an-open-ki-d3.jpg"
+    },
+    {
+      "id": 22,
+      "category": "multi-room",
+      "text": "A glass house on a cliff, facing east.",
+      "dir": "Warm and low",
+      "file": "22-a-glass-house-on-a-cliff-facing-ea-d0.jpg"
+    },
+    {
+      "id": 22,
+      "category": "multi-room",
+      "text": "A glass house on a cliff, facing east.",
+      "dir": "Bright and open",
+      "file": "22-a-glass-house-on-a-cliff-facing-ea-d1.jpg"
+    },
+    {
+      "id": 22,
+      "category": "multi-room",
+      "text": "A glass house on a cliff, facing east.",
+      "dir": "Dark and dense",
+      "file": "22-a-glass-house-on-a-cliff-facing-ea-d2.jpg"
+    },
+    {
+      "id": 22,
+      "category": "multi-room",
+      "text": "A glass house on a cliff, facing east.",
+      "dir": "Pared back",
+      "file": "22-a-glass-house-on-a-cliff-facing-ea-d3.jpg"
+    },
+    {
+      "id": 23,
+      "category": "multi-room",
+      "text": "A ski lodge with a lobby, a bar and ten rooms.",
+      "dir": "Warm and low",
+      "file": "23-a-ski-lodge-with-a-lobby-a-bar-and-d0.jpg"
+    },
+    {
+      "id": 23,
+      "category": "multi-room",
+      "text": "A ski lodge with a lobby, a bar and ten rooms.",
+      "dir": "Bright and open",
+      "file": "23-a-ski-lodge-with-a-lobby-a-bar-and-d1.jpg"
+    },
+    {
+      "id": 23,
+      "category": "multi-room",
+      "text": "A ski lodge with a lobby, a bar and ten rooms.",
+      "dir": "Dark and dense",
+      "file": "23-a-ski-lodge-with-a-lobby-a-bar-and-d2.jpg"
+    },
+    {
+      "id": 23,
+      "category": "multi-room",
+      "text": "A ski lodge with a lobby, a bar and ten rooms.",
+      "dir": "Pared back",
+      "file": "23-a-ski-lodge-with-a-lobby-a-bar-and-d3.jpg"
+    },
+    {
+      "id": 24,
+      "category": "worlds",
+      "text": "A mountain village at night in the snow.",
+      "dir": "seed 1",
+      "file": "24-a-mountain-village-at-night-in-the-d0-seed1.png"
+    },
+    {
+      "id": 24,
+      "category": "worlds",
+      "text": "A mountain village at night in the snow.",
+      "dir": "seed 7",
+      "file": "24-a-mountain-village-at-night-in-the-d1-seed7.png"
+    },
+    {
+      "id": 24,
+      "category": "worlds",
+      "text": "A mountain village at night in the snow.",
+      "dir": "seed 13",
+      "file": "24-a-mountain-village-at-night-in-the-d2-seed13.png"
+    },
+    {
+      "id": 24,
+      "category": "worlds",
+      "text": "A mountain village at night in the snow.",
+      "dir": "seed 19",
+      "file": "24-a-mountain-village-at-night-in-the-d3-seed19.png"
+    },
+    {
+      "id": 25,
+      "category": "worlds",
+      "text": "A desert oasis town.",
+      "dir": "seed 1",
+      "file": "25-a-desert-oasis-town-d0-seed1.png"
+    },
+    {
+      "id": 25,
+      "category": "worlds",
+      "text": "A desert oasis town.",
+      "dir": "seed 7",
+      "file": "25-a-desert-oasis-town-d1-seed7.png"
+    },
+    {
+      "id": 25,
+      "category": "worlds",
+      "text": "A desert oasis town.",
+      "dir": "seed 13",
+      "file": "25-a-desert-oasis-town-d2-seed13.png"
+    },
+    {
+      "id": 25,
+      "category": "worlds",
+      "text": "A desert oasis town.",
+      "dir": "seed 19",
+      "file": "25-a-desert-oasis-town-d3-seed19.png"
+    },
+    {
+      "id": 26,
+      "category": "worlds",
+      "text": "A floating archipelago at sunrise.",
+      "dir": "seed 1",
+      "file": "26-a-floating-archipelago-at-sunrise-d0-seed1.png"
+    },
+    {
+      "id": 26,
+      "category": "worlds",
+      "text": "A floating archipelago at sunrise.",
+      "dir": "seed 7",
+      "file": "26-a-floating-archipelago-at-sunrise-d1-seed7.png"
+    },
+    {
+      "id": 26,
+      "category": "worlds",
+      "text": "A floating archipelago at sunrise.",
+      "dir": "seed 13",
+      "file": "26-a-floating-archipelago-at-sunrise-d2-seed13.png"
+    },
+    {
+      "id": 26,
+      "category": "worlds",
+      "text": "A floating archipelago at sunrise.",
+      "dir": "seed 19",
+      "file": "26-a-floating-archipelago-at-sunrise-d3-seed19.png"
+    },
+    {
+      "id": 27,
+      "category": "worlds",
+      "text": "A coastal town on cliffs.",
+      "dir": "seed 1",
+      "file": "27-a-coastal-town-on-cliffs-d0-seed1.png"
+    },
+    {
+      "id": 27,
+      "category": "worlds",
+      "text": "A coastal town on cliffs.",
+      "dir": "seed 7",
+      "file": "27-a-coastal-town-on-cliffs-d1-seed7.png"
+    },
+    {
+      "id": 27,
+      "category": "worlds",
+      "text": "A coastal town on cliffs.",
+      "dir": "seed 13",
+      "file": "27-a-coastal-town-on-cliffs-d2-seed13.png"
+    },
+    {
+      "id": 27,
+      "category": "worlds",
+      "text": "A coastal town on cliffs.",
+      "dir": "seed 19",
+      "file": "27-a-coastal-town-on-cliffs-d3-seed19.png"
+    },
+    {
+      "id": 28,
+      "category": "worlds",
+      "text": "A forest with a hidden tea house.",
+      "dir": "seed 1",
+      "file": "28-a-forest-with-a-hidden-tea-house-d0-seed1.png"
+    },
+    {
+      "id": 28,
+      "category": "worlds",
+      "text": "A forest with a hidden tea house.",
+      "dir": "seed 7",
+      "file": "28-a-forest-with-a-hidden-tea-house-d1-seed7.png"
+    },
+    {
+      "id": 28,
+      "category": "worlds",
+      "text": "A forest with a hidden tea house.",
+      "dir": "seed 13",
+      "file": "28-a-forest-with-a-hidden-tea-house-d2-seed13.png"
+    },
+    {
+      "id": 28,
+      "category": "worlds",
+      "text": "A forest with a hidden tea house.",
+      "dir": "seed 19",
+      "file": "28-a-forest-with-a-hidden-tea-house-d3-seed19.png"
+    },
+    {
+      "id": 29,
+      "category": "worlds",
+      "text": "A future city with gardens on every roof.",
+      "dir": "seed 1",
+      "file": "29-a-future-city-with-gardens-on-ever-d0-seed1.png"
+    },
+    {
+      "id": 29,
+      "category": "worlds",
+      "text": "A future city with gardens on every roof.",
+      "dir": "seed 7",
+      "file": "29-a-future-city-with-gardens-on-ever-d1-seed7.png"
+    },
+    {
+      "id": 29,
+      "category": "worlds",
+      "text": "A future city with gardens on every roof.",
+      "dir": "seed 13",
+      "file": "29-a-future-city-with-gardens-on-ever-d2-seed13.png"
+    },
+    {
+      "id": 29,
+      "category": "worlds",
+      "text": "A future city with gardens on every roof.",
+      "dir": "seed 19",
+      "file": "29-a-future-city-with-gardens-on-ever-d3-seed19.png"
+    },
+    {
+      "id": 30,
+      "category": "worlds",
+      "text": "Telluride's box canyon with a new hotel on the ridge.",
+      "dir": "seed 1",
+      "file": "30-telluride-s-box-canyon-with-a-new--d0-seed1.png"
+    },
+    {
+      "id": 30,
+      "category": "worlds",
+      "text": "Telluride's box canyon with a new hotel on the ridge.",
+      "dir": "seed 7",
+      "file": "30-telluride-s-box-canyon-with-a-new--d1-seed7.png"
+    },
+    {
+      "id": 30,
+      "category": "worlds",
+      "text": "Telluride's box canyon with a new hotel on the ridge.",
+      "dir": "seed 13",
+      "file": "30-telluride-s-box-canyon-with-a-new--d2-seed13.png"
+    },
+    {
+      "id": 30,
+      "category": "worlds",
+      "text": "Telluride's box canyon with a new hotel on the ridge.",
+      "dir": "seed 19",
+      "file": "30-telluride-s-box-canyon-with-a-new--d3-seed19.png"
+    }
+  ],
+  "errors": [],
+  "note": "#29 firstViewMs in the first run read ~30s because the harness waited engine.materializing (a failed image-render retry, providers mocked 503) before sampling tiles; a dedicated probe measured first tile at ~0.7s. materializing stayed true >30s on #29 \u2014 the world rendered procedurally regardless."
+}

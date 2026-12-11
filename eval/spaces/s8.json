@@ -1,0 +1,1524 @@
+{
+  "generated": "2026-12-11T01:11:33.052Z",
+  "checks": [
+    {
+      "label": "prompts 1–23 all land the space lane, built/approximation",
+      "pass": true
+    },
+    {
+      "label": "prompts 24–30 all land the world lane",
+      "pass": true
+    },
+    {
+      "label": "zero legacy-room results",
+      "pass": true
+    },
+    {
+      "label": "all 30 deterministic (same seed → same bytes)",
+      "pass": true
+    },
+    {
+      "label": "all 23 space signatures distinct",
+      "pass": true
+    },
+    {
+      "label": "plausibility asserts pass on every built spec",
+      "pass": true
+    },
+    {
+      "label": "\"a chrome espresso machine\" → object lane (subject \"chrome espresso machine\", no space/world)",
+      "pass": true
+    },
+    {
+      "label": "\"a mountain bike\" → object lane (subject \"mountain bike\", no space/world)",
+      "pass": true
+    },
+    {
+      "label": "#1 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#2 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#3 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#4 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#5 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#6 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#7 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#8 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#9 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#10 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#11 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#12 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#13 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#14 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#15 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#16 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#17 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#18 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#19 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#20 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#21 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#22 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#23 four directions — 4 distinct specs, DNA and layouts",
+      "pass": true
+    },
+    {
+      "label": "#24 \"give me four directions\" emits alternate ×4",
+      "pass": true
+    },
+    {
+      "label": "#24 four directions produce FOUR DIFFERENT WORLDS",
+      "pass": true
+    },
+    {
+      "label": "#25 \"give me four directions\" emits alternate ×4",
+      "pass": true
+    },
+    {
+      "label": "#25 four directions produce FOUR DIFFERENT WORLDS",
+      "pass": true
+    },
+    {
+      "label": "#26 \"give me four directions\" emits alternate ×4",
+      "pass": true
+    },
+    {
+      "label": "#26 four directions produce FOUR DIFFERENT WORLDS",
+      "pass": true
+    },
+    {
+      "label": "#27 \"give me four directions\" emits alternate ×4",
+      "pass": true
+    },
+    {
+      "label": "#27 four directions produce FOUR DIFFERENT WORLDS",
+      "pass": true
+    },
+    {
+      "label": "#28 \"give me four directions\" emits alternate ×4",
+      "pass": true
+    },
+    {
+      "label": "#28 four directions produce FOUR DIFFERENT WORLDS",
+      "pass": true
+    },
+    {
+      "label": "#29 \"give me four directions\" emits alternate ×4",
+      "pass": true
+    },
+    {
+      "label": "#29 four directions produce FOUR DIFFERENT WORLDS",
+      "pass": true
+    },
+    {
+      "label": "#30 \"give me four directions\" emits alternate ×4",
+      "pass": true
+    },
+    {
+      "label": "#30 four directions produce FOUR DIFFERENT WORLDS",
+      "pass": true
+    },
+    {
+      "label": "all 23 space prompts produce four real directions",
+      "pass": true
+    },
+    {
+      "label": "all 7 world prompts produce four real directions",
+      "pass": true
+    },
+    {
+      "label": "single-room interpret+build p50 ≤ 10000ms",
+      "pass": true
+    },
+    {
+      "label": "multi-room interpret+build p50 ≤ 20000ms",
+      "pass": true
+    },
+    {
+      "label": "world spec p50 ≤ 15000ms (streaming continues after)",
+      "pass": true
+    },
+    {
+      "label": "edit \"make the ceiling taller\" 6.1ms ≤ 1000ms",
+      "pass": true
+    },
+    {
+      "label": "edit \"swap the oak floor for walnut\" 4.9ms ≤ 1000ms",
+      "pass": true
+    },
+    {
+      "label": "edit \"add a window facing east\" 1.6ms ≤ 1000ms",
+      "pass": true
+    },
+    {
+      "label": "edit \"wider\" 1.3ms ≤ 1000ms",
+      "pass": true
+    },
+    {
+      "label": "edit \"the walls are sage\" 1.6ms ≤ 1000ms",
+      "pass": true
+    },
+    {
+      "label": "#1 walk — spawn inside + clear, 3s walk, 37 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#2 walk — spawn inside + clear, 3s walk, 73 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#3 walk — spawn inside + clear, 3s walk, 33 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#4 walk — spawn inside + clear, 3s walk, 37 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#5 walk — spawn inside + clear, 3s walk, 33 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#6 walk — spawn inside + clear, 3s walk, 29 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#7 walk — spawn inside + clear, 3s walk, 49 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#8 walk — spawn inside + clear, 3s walk, 25 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#9 walk — spawn inside + clear, 3s walk, 21 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#10 walk — spawn inside + clear, 3s walk, 41 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#11 walk — spawn inside + clear, 3s walk, 25 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#12 walk — spawn inside + clear, 3s walk, 25 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#13 walk — spawn inside + clear, 3s walk, 25 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#14 walk — spawn inside + clear, 3s walk, 25 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#15 walk — spawn inside + clear, 3s walk, 25 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#16 walk — spawn inside + clear, 3s walk, 172 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#17 walk — spawn inside + clear, 3s walk, 174 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#18 walk — spawn inside + clear, 3s walk, 110 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#19 walk — spawn inside + clear, 3s walk, 39 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#20 walk — spawn inside + clear, 3s walk, 69 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#21 walk — spawn inside + clear, 3s walk, 103 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#22 walk — spawn inside + clear, 3s walk, 67 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#23 walk — spawn inside + clear, 3s walk, 149 colliders, 0 clips",
+      "pass": true
+    },
+    {
+      "label": "#24 entry spot dry + walkable at 280m (sea -300)",
+      "pass": true
+    },
+    {
+      "label": "#25 entry spot dry + walkable at 35m (sea -300)",
+      "pass": true
+    },
+    {
+      "label": "#26 entry spot dry + walkable at -80m (sea -500)",
+      "pass": true
+    },
+    {
+      "label": "#27 entry spot dry + walkable at 46m (sea 0)",
+      "pass": true
+    },
+    {
+      "label": "#28 entry spot dry + walkable at 46m (sea -300)",
+      "pass": true
+    },
+    {
+      "label": "#29 entry spot dry + walkable at 66m (sea -300)",
+      "pass": true
+    },
+    {
+      "label": "#30 entry spot dry + walkable at 125m (sea -300)",
+      "pass": true
+    }
+  ],
+  "failures": 0,
+  "benchmark": [
+    {
+      "id": 1,
+      "category": "single-room",
+      "text": "A cozy reading room with a fireplace.",
+      "lane": "space",
+      "intents": [
+        "imagine",
+        "set-scale",
+        "describe",
+        "set-atmosphere",
+        "add-object"
+      ],
+      "buildState": "approximation",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 45.9,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":2400,\"contr",
+      "nodes": 11
+    },
+    {
+      "id": 2,
+      "category": "single-room",
+      "text": "A speakeasy bar for 30 people.",
+      "lane": "space",
+      "intents": [
+        "imagine"
+      ],
+      "buildState": "built",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 1.6,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":2200,\"contras",
+      "nodes": 24
+    },
+    {
+      "id": 3,
+      "category": "single-room",
+      "text": "A Scandinavian bedroom with morning light.",
+      "lane": "space",
+      "intents": [
+        "imagine",
+        "set-time",
+        "describe"
+      ],
+      "buildState": "built",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 2.1,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":5393,\"contras",
+      "nodes": 11
+    },
+    {
+      "id": 4,
+      "category": "single-room",
+      "text": "A chef's kitchen with an island.",
+      "lane": "space",
+      "intents": [
+        "imagine",
+        "add-object"
+      ],
+      "buildState": "built",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 4,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4300,\"contras",
+      "nodes": 10
+    },
+    {
+      "id": 5,
+      "category": "single-room",
+      "text": "A spa treatment room.",
+      "lane": "space",
+      "intents": [
+        "imagine"
+      ],
+      "buildState": "built",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 0.7,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":3200,\"contras",
+      "nodes": 10
+    },
+    {
+      "id": 6,
+      "category": "single-room",
+      "text": "A minimalist home office.",
+      "lane": "space",
+      "intents": [
+        "imagine",
+        "describe"
+      ],
+      "buildState": "built",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 0.8,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4500,\"contras",
+      "nodes": 7
+    },
+    {
+      "id": 7,
+      "category": "single-room",
+      "text": "A 1970s conversation pit.",
+      "lane": "space",
+      "intents": [
+        "imagine",
+        "set-era"
+      ],
+      "buildState": "approximation",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 0.8,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":2830,\"contras",
+      "nodes": 13
+    },
+    {
+      "id": 8,
+      "category": "single-room",
+      "text": "A Kyoto tea room.",
+      "lane": "space",
+      "intents": [
+        "imagine"
+      ],
+      "buildState": "approximation",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 0.7,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":3400,\"contras",
+      "nodes": 10
+    },
+    {
+      "id": 9,
+      "category": "single-room",
+      "text": "A luxury hotel bathroom with a soaking tub.",
+      "lane": "space",
+      "intents": [
+        "imagine",
+        "describe"
+      ],
+      "buildState": "approximation",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 0.6,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"coffered\",\"colorTempK\":2978,\"con",
+      "nodes": 9
+    },
+    {
+      "id": 10,
+      "category": "single-room",
+      "text": "A record shop.",
+      "lane": "space",
+      "intents": [
+        "imagine",
+        "add-object"
+      ],
+      "buildState": "built",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 1,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4300,\"contras",
+      "nodes": 14
+    },
+    {
+      "id": 11,
+      "category": "vibe-only",
+      "text": "Moody, warm, expensive.",
+      "lane": "space",
+      "intents": [
+        "imagine",
+        "describe"
+      ],
+      "buildState": "approximation",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 2.3,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":2948,\"contras",
+      "nodes": 6
+    },
+    {
+      "id": 12,
+      "category": "vibe-only",
+      "text": "Bright, calm, coastal.",
+      "lane": "space",
+      "intents": [
+        "imagine",
+        "describe"
+      ],
+      "buildState": "approximation",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 0.7,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":5393,\"contras",
+      "nodes": 6
+    },
+    {
+      "id": 13,
+      "category": "vibe-only",
+      "text": "Brutalist but soft.",
+      "lane": "space",
+      "intents": [
+        "imagine",
+        "describe"
+      ],
+      "buildState": "approximation",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 0.5,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4417,\"contras",
+      "nodes": 6
+    },
+    {
+      "id": 14,
+      "category": "vibe-only",
+      "text": "Like a ski lodge at midnight.",
+      "lane": "space",
+      "intents": [
+        "imagine",
+        "set-time"
+      ],
+      "buildState": "approximation",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 1.2,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":2757,\"contras",
+      "nodes": 6
+    },
+    {
+      "id": 15,
+      "category": "vibe-only",
+      "text": "Japandi with a little speakeasy.",
+      "lane": "space",
+      "intents": [
+        "imagine",
+        "set-scale"
+      ],
+      "buildState": "approximation",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 0.5,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":3559,\"contras",
+      "nodes": 6
+    },
+    {
+      "id": 16,
+      "category": "multi-room",
+      "text": "A two-bedroom apartment with an open kitchen.",
+      "lane": "space",
+      "intents": [
+        "imagine",
+        "add-object"
+      ],
+      "buildState": "built",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 5.1,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4800,\"contras",
+      "nodes": 56
+    },
+    {
+      "id": 17,
+      "category": "multi-room",
+      "text": "A boutique hotel lobby with a bar and a library.",
+      "lane": "space",
+      "intents": [
+        "imagine",
+        "add-object"
+      ],
+      "buildState": "built",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 3.2,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"coffered\",\"colorTempK\":2900,\"con",
+      "nodes": 96
+    },
+    {
+      "id": 18,
+      "category": "multi-room",
+      "text": "A café with a back patio.",
+      "lane": "space",
+      "intents": [
+        "imagine",
+        "add-object"
+      ],
+      "buildState": "built",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 1.3,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":2400,\"contr",
+      "nodes": 33
+    },
+    {
+      "id": 19,
+      "category": "multi-room",
+      "text": "A mountain cabin with a loft.",
+      "lane": "space",
+      "intents": [
+        "imagine"
+      ],
+      "buildState": "built",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 1,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":2600,\"contr",
+      "nodes": 19
+    },
+    {
+      "id": 20,
+      "category": "multi-room",
+      "text": "A gallery with three connected rooms.",
+      "lane": "space",
+      "intents": [
+        "imagine"
+      ],
+      "buildState": "built",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 0.7,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":5000,\"contras",
+      "nodes": 27
+    },
+    {
+      "id": 21,
+      "category": "multi-room",
+      "text": "A small restaurant with an open kitchen.",
+      "lane": "space",
+      "intents": [
+        "imagine",
+        "set-scale",
+        "add-object"
+      ],
+      "buildState": "built",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 1.4,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":2400,\"contr",
+      "nodes": 32
+    },
+    {
+      "id": 22,
+      "category": "multi-room",
+      "text": "A glass house on a cliff, facing east.",
+      "lane": "space",
+      "intents": [
+        "imagine"
+      ],
+      "buildState": "built",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 1.3,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":5096,\"contras",
+      "nodes": 22
+    },
+    {
+      "id": 23,
+      "category": "multi-room",
+      "text": "A ski lodge with a lobby, a bar and ten rooms.",
+      "lane": "space",
+      "intents": [
+        "imagine"
+      ],
+      "buildState": "built",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 3.6,
+      "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":2678,\"contr",
+      "nodes": 160
+    },
+    {
+      "id": 24,
+      "category": "worlds",
+      "text": "A mountain village at night in the snow.",
+      "lane": "world",
+      "intents": [
+        "imagine",
+        "world-generate",
+        "set-time",
+        "set-weather"
+      ],
+      "buildState": "world",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 1.9,
+      "nodes": 4
+    },
+    {
+      "id": 25,
+      "category": "worlds",
+      "text": "A desert oasis town.",
+      "lane": "world",
+      "intents": [
+        "imagine",
+        "world-generate"
+      ],
+      "buildState": "world",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 0.7,
+      "nodes": 4
+    },
+    {
+      "id": 26,
+      "category": "worlds",
+      "text": "A floating archipelago at sunrise.",
+      "lane": "world",
+      "intents": [
+        "imagine",
+        "world-generate",
+        "set-time"
+      ],
+      "buildState": "world",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 0.4,
+      "nodes": 4
+    },
+    {
+      "id": 27,
+      "category": "worlds",
+      "text": "A coastal town on cliffs.",
+      "lane": "world",
+      "intents": [
+        "imagine",
+        "world-generate"
+      ],
+      "buildState": "world",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 0.3,
+      "nodes": 4
+    },
+    {
+      "id": 28,
+      "category": "worlds",
+      "text": "A forest with a hidden tea house.",
+      "lane": "world",
+      "intents": [
+        "imagine",
+        "world-generate"
+      ],
+      "buildState": "world",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 0.3,
+      "nodes": 4
+    },
+    {
+      "id": 29,
+      "category": "worlds",
+      "text": "A future city with gardens on every roof.",
+      "lane": "world",
+      "intents": [
+        "imagine",
+        "world-generate",
+        "scenario",
+        "set-era"
+      ],
+      "buildState": "world",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 0.5,
+      "nodes": 4
+    },
+    {
+      "id": 30,
+      "category": "worlds",
+      "text": "Telluride's box canyon with a new hotel on the ridge.",
+      "lane": "world",
+      "intents": [
+        "imagine",
+        "world-generate",
+        "add-character"
+      ],
+      "buildState": "world",
+      "problems": [],
+      "deterministic": true,
+      "sayMs": 0.5,
+      "nodes": 5
+    }
+  ],
+  "directions": [
+    {
+      "id": 1,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 2,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 3,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 4,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 5,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 6,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 7,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 8,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 9,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 10,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 11,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 12,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 13,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 14,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 15,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 16,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 17,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 18,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 19,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 20,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 21,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 22,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 23,
+      "kind": "space",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "problems": []
+    },
+    {
+      "id": 24,
+      "kind": "world",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "identicalWorld": false,
+      "redrawsDistinct": true
+    },
+    {
+      "id": 25,
+      "kind": "world",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "identicalWorld": false,
+      "redrawsDistinct": true
+    },
+    {
+      "id": 26,
+      "kind": "world",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "identicalWorld": false,
+      "redrawsDistinct": true
+    },
+    {
+      "id": 27,
+      "kind": "world",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "identicalWorld": false,
+      "redrawsDistinct": true
+    },
+    {
+      "id": 28,
+      "kind": "world",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "identicalWorld": false,
+      "redrawsDistinct": true
+    },
+    {
+      "id": 29,
+      "kind": "world",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "identicalWorld": false,
+      "redrawsDistinct": true
+    },
+    {
+      "id": 30,
+      "kind": "world",
+      "names": [
+        "Warm and low",
+        "Bright and open",
+        "Dark and dense",
+        "Pared back"
+      ],
+      "identicalWorld": false,
+      "redrawsDistinct": true
+    }
+  ],
+  "speed": {
+    "singleMs": 0.8,
+    "multiMs": 1.4,
+    "worldMs": 0.5,
+    "editMs": [
+      {
+        "t": "make the ceiling taller",
+        "ms": 6.1
+      },
+      {
+        "t": "swap the oak floor for walnut",
+        "ms": 4.9
+      },
+      {
+        "t": "add a window facing east",
+        "ms": 1.6
+      },
+      {
+        "t": "wider",
+        "ms": 1.3
+      },
+      {
+        "t": "the walls are sage",
+        "ms": 1.6
+      }
+    ],
+    "editP95": 6.1
+  },
+  "walk": [
+    {
+      "id": 1,
+      "spawn": [
+        -1,
+        0,
+        0.93
+      ],
+      "colliders": 37,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 2,
+      "spawn": [
+        -0.9,
+        0,
+        1.53
+      ],
+      "colliders": 73,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 3,
+      "spawn": [
+        -0.9,
+        0,
+        0.93
+      ],
+      "colliders": 33,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 4,
+      "spawn": [
+        -0.65,
+        0,
+        0.78
+      ],
+      "colliders": 37,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 5,
+      "spawn": [
+        0.4,
+        0,
+        0.88
+      ],
+      "colliders": 33,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 6,
+      "spawn": [
+        -0.1,
+        0,
+        0.68
+      ],
+      "colliders": 29,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 7,
+      "spawn": [
+        -0.5,
+        0,
+        1.13
+      ],
+      "colliders": 49,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 8,
+      "spawn": [
+        0.25,
+        0,
+        0.68
+      ],
+      "colliders": 25,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 9,
+      "spawn": [
+        0.75,
+        0,
+        0.68
+      ],
+      "colliders": 21,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 10,
+      "spawn": [
+        -0.55,
+        0,
+        1.23
+      ],
+      "colliders": 41,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 11,
+      "spawn": [
+        0.75,
+        0,
+        1.03
+      ],
+      "colliders": 25,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 12,
+      "spawn": [
+        0.6,
+        0,
+        0.98
+      ],
+      "colliders": 25,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 13,
+      "spawn": [
+        0.75,
+        0,
+        0.98
+      ],
+      "colliders": 25,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 14,
+      "spawn": [
+        -0.2,
+        0,
+        1.03
+      ],
+      "colliders": 25,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 15,
+      "spawn": [
+        -0.75,
+        0,
+        0.98
+      ],
+      "colliders": 25,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 16,
+      "spawn": [
+        2.29,
+        0,
+        -2.88
+      ],
+      "colliders": 172,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 17,
+      "spawn": [
+        7.58,
+        0,
+        0.04
+      ],
+      "colliders": 174,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 18,
+      "spawn": [
+        0.06,
+        0,
+        1.63
+      ],
+      "colliders": 110,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 19,
+      "spawn": [
+        1.43,
+        0,
+        -1.34
+      ],
+      "colliders": 39,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 20,
+      "spawn": [
+        -7.12,
+        0,
+        1.48
+      ],
+      "colliders": 69,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 21,
+      "spawn": [
+        -0.3,
+        0,
+        -3.28
+      ],
+      "colliders": 103,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 22,
+      "spawn": [
+        -0.15,
+        0,
+        -2.58
+      ],
+      "colliders": 67,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 23,
+      "spawn": [
+        1.79,
+        0,
+        -3.93
+      ],
+      "colliders": 149,
+      "clips": 0,
+      "problems": []
+    },
+    {
+      "id": 24,
+      "entry": [
+        -85.4,
+        280.5,
+        -392.1
+      ],
+      "sea": -300,
+      "settlements": 1,
+      "dry": true
+    },
+    {
+      "id": 25,
+      "entry": [
+        291.8,
+        34.8,
+        -287.2
+      ],
+      "sea": -300,
+      "settlements": 1,
+      "dry": true
+    },
+    {
+      "id": 26,
+      "entry": [
+        249.4,
+        -80,
+        103.3
+      ],
+      "sea": -500,
+      "settlements": 0,
+      "dry": true
+    },
+    {
+      "id": 27,
+      "entry": [
+        460.8,
+        46.1,
+        491.2
+      ],
+      "sea": 0,
+      "settlements": 1,
+      "dry": true
+    },
+    {
+      "id": 28,
+      "entry": [
+        185.9,
+        45.6,
+        -657.8
+      ],
+      "sea": -300,
+      "settlements": 1,
+      "dry": true
+    },
+    {
+      "id": 29,
+      "entry": [
+        -166.4,
+        66.5,
+        620
+      ],
+      "sea": -300,
+      "settlements": 1,
+      "dry": true
+    },
+    {
+      "id": 30,
+      "entry": [
+        -506.1,
+        125.2,
+        -129.3
+      ],
+      "sea": -300,
+      "settlements": 1,
+      "dry": true
+    }
+  ]
+}

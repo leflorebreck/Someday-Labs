@@ -10,6 +10,8 @@
 //            come to it; scroll/arrows advance
 //   tree     the family-tree walk — pedestal to pedestal
 //   unveil   the veil's lift + camera arc, then the naming card
+//   program  ?program — the unveiling hour: five cloths, five lifts,
+//            five flights to New Today, the camera in a seat
 //   live     the scripted premiere — the environment counts down
 //   making   your studio — the universal input, a live materialize,
 //            one refinement, then the unveiling carries what you made
@@ -21,7 +23,7 @@
 import type * as THREE_NS from 'three';
 import { createStage, loop, anchor as project, smooth, reducedMotion, type T } from './gl';
 import { buildWorld, type City, type AnchorCtx } from './world';
-import { PLACES, CLUSTERS, TREE, TREE_POS, MOMENTS, DRIFT_PATH, type PlaceId, type Anchor } from './map';
+import { PLACES, CLUSTERS, TREE, TREE_POS, MOMENTS, DRIFT_PATH, PROGRAM, type PlaceId, type Anchor } from './map';
 import { createSoundscape } from './audio';
 
 export type MakingPhase = 'empty' | 'building' | 'refine' | 'ready' | 'done';
@@ -64,7 +66,7 @@ export interface Controller {
   dispose(): void;
 }
 
-type Mode = 'arrive' | 'walk' | 'glide' | 'door' | 'drift' | 'tree' | 'unveil' | 'live';
+type Mode = 'arrive' | 'walk' | 'glide' | 'door' | 'drift' | 'tree' | 'unveil' | 'live' | 'program';
 
 const ease = (s: number) => s < 0.5 ? 4 * s * s * s : 1 - Math.pow(-2 * s + 2, 3) / 2;
 const EYE = 1.62;
@@ -93,6 +95,8 @@ export async function createController(
   if (!stage) return null;
   const { camera, renderer } = stage;
   const rm = reducedMotion();
+  // ?program — the unveiling hour: five creations back to back
+  const program = /program/.test(location.search);
   const sfx = createSoundscape();
   const city: City = buildWorld(T, renderer);
   const scene = city.scene;              // the city's own scene — its sky/env/fog apply
@@ -157,6 +161,14 @@ export async function createController(
   // applause fired as the veil clears — once per unveiling
   let unveiled = false;
 
+  // the program — five lifts back to back. progI is the pedestal on
+  // deck; the phase machine runs whether or not you're in the seat
+  let progPhase: 'idle' | 'run' | 'done' = 'idle';
+  let progI = -1, progT = 0, progLanded = 0;
+  let progStep: 'hold' | 'lift' | 'reveal' | 'fly' = 'hold';
+  let progTimer: ReturnType<typeof setTimeout> | null = null;
+  const seatPos = new T.Vector3(), seatAim = new T.Vector3();
+
   // arrive clock
   let arriveT = 0;
   let stepped = false;
@@ -171,7 +183,12 @@ export async function createController(
   // ── anchors → DOM plates ──
   const plates = new Map<string, HTMLElement>();
   rootEl.querySelectorAll<HTMLElement>('[data-a]').forEach((el) => plates.set(el.dataset.a!, el));
-  const ctxOf = (): AnchorCtx => ({ place, cluster, unveil: unveilPhase, live: liveOn, made: unveilObj === 'nook' });
+  const ctxOf = (): AnchorCtx => ({
+    place, cluster, unveil: unveilPhase, live: liveOn,
+    made: unveilObj === 'nook',
+    prog: !program ? 'off' : progPhase === 'run' ? 'run' : progPhase === 'done' ? 'done' : 'idle',
+    progLanded,
+  });
   const platesVisible = () => mode === 'walk' || mode === 'glide' || mode === 'door' || mode === 'tree' || mode === 'arrive';
 
   const placeAnchors = () => {
@@ -314,6 +331,25 @@ export async function createController(
     toasts('Not yet — it waits under the cloth.');
   };
 
+  // the seat — a vantage that frames the dais, the five cloths, and
+  // the gathered ring. You can walk out of it any time; the program
+  // plays on without you.
+  const SEAT: Anchor = { pos: [-1.0, 2.4, 12.2], tgt: [0, 1.45, 0.6], fov: 50 };
+  const takeSeat = (then: (() => void) | null) => {
+    const seat = leg(SEAT);
+    seatPos.copy(seat.pos); seatAim.copy(seat.tgt);
+    startLegs([leg({ pos: [0.2, 2.6, 13.8], tgt: [0, 1.3, 1.4], fov: 54 }), seat], then, 'program');
+  };
+  const startProgram = () => {
+    if (!program || progPhase !== 'idle') return;
+    sfx.ensure(); sfx.ambience();
+    progPhase = 'run';
+    unveilGatherTarget = 1.04;       // the ring leans in and holds
+    setPlace('unveil');
+    takeSeat(() => { progI = 0; progStep = 'hold'; progT = 0; });
+    toasts('The unveiling hour — five creations, one stage.');
+  };
+
   const startLive = () => {
     if (liveOn) return;
     sfx.ensure();
@@ -354,7 +390,7 @@ export async function createController(
   };
 
   const onHit = (id: string, point?: THREE_NS.Vector3) => {
-    if (mode !== 'walk' && mode !== 'glide' && mode !== 'door') return;
+    if (mode !== 'walk' && mode !== 'glide' && mode !== 'door' && mode !== 'program') return;
     if (id === 'walk' && point) {
       // click-to-glide across the ground
       const dir = new T.Vector3(); camera.getWorldDirection(dir); dir.y = 0; dir.normalize();
@@ -364,6 +400,21 @@ export async function createController(
       return;
     }
     const [kind, arg] = id.split(':') as [string, string];
+    if (kind === 'progview') {
+      // a program creation — landed ones let you step up close
+      const i = +arg;
+      if (progPhase === 'idle') { startProgram(); return; }
+      if (i < progLanded) {
+        const p = PROGRAM[i]!;
+        const nook = i === 0 && unveilObj === 'nook';
+        const sx = -25 + [-3.4, -1.7, 0, 1.7, 3.4][i]!;
+        go({ pos: [sx + 0.9, 1.65, -35.05 + 2.3], tgt: [sx, 1.3, -35.05], fov: 46 });
+        toasts(nook ? 'the reading nook — yours, first on the bill' : `${p.name} — by ${p.by} · ${p.line}`);
+      } else {
+        toasts(progPhase === 'run' ? 'Still under cloth — its turn is coming.' : 'The hour is over.');
+      }
+      return;
+    }
     if (kind === 'go' || kind === 'view' || kind === 'cluster' || kind === 'door' || kind === 'act') sfx.ensure();
     switch (`${kind}:${arg}`) {
       case 'go:now': setPlace('now'); go(PLACES.now.anchor); break;
@@ -380,7 +431,14 @@ export async function createController(
       case 'act:use-sound':
         sfx.chime(); toasts('The kettle whistle is yours — it will be waiting when you make.');
         break;
-      case 'act:unveil': startUnveil(); break;
+      case 'act:unveil':
+        if (program) {
+          if (progPhase === 'idle') startProgram();
+          else toasts(progPhase === 'run'
+            ? 'The program is underway — stay, or walk on.'
+            : 'The hour is over — five are new today.');
+        } else startUnveil();
+        break;
       case 'act:otd': toasts('On this day, one year ago — someone remixed it for the first time.'); break;
       case 'door:cabin': doorSeq('cabin'); break;
       case 'door:org': doorSeq('org'); break;
@@ -459,6 +517,16 @@ export async function createController(
       }
       return;
     }
+    // seated for the program — stand up and keep walking; the bill
+    // plays on without you
+    if (mode === 'program' && !legs.length
+      && (k === 'w' || k === 'a' || k === 's' || k === 'd'
+        || k === 'arrowup' || k === 'arrowdown' || k === 'arrowleft' || k === 'arrowright')) {
+      mode = 'walk'; syncYawPitch();
+      if (place === 'unveil') setPlace('center');
+      keys.add(k);
+      return;
+    }
     if (mode === 'drift' && (k === 'arrowright' || k === 'arrowdown' || k === ' ')) { e.preventDefault(); driftStep(1); return; }
     if (mode === 'drift' && (k === 'arrowleft' || k === 'arrowup')) { e.preventDefault(); driftStep(-1); return; }
     if (place === 'tree' && (k === 'arrowright' || k === 'arrowdown')) { e.preventDefault(); treeNext(1); return; }
@@ -532,6 +600,20 @@ export async function createController(
       if (p === 'unveil') {
         // the unveiling lives at the Center now — arrive there, see
         // the veiled thing on the stage, then the arc begins
+        if (program) {
+          if (progPhase === 'idle') {
+            if (place !== 'center' && place !== 'unveil') {
+              setPlace('center'); startLegs([leg(PLACES.center.anchor)], () => { mode = 'walk'; startProgram(); });
+            } else startProgram();
+            return;
+          }
+          if (progPhase === 'run') {
+            // take the seat back — the program plays on regardless
+            setPlace('unveil'); takeSeat(null); return;
+          }
+          // the hour is over — the five rest in New Today
+          setPlace('newtoday'); go(PLACES.newtoday.anchor); return;
+        }
         if (place !== 'center') { setPlace('center'); startLegs([leg(PLACES.center.anchor)], () => { mode = 'walk'; startUnveil(); }); return; }
         startUnveil(); return;
       }
@@ -576,17 +658,19 @@ export async function createController(
     },
     makeUnveil() {
       if (place !== 'making' || makingPhase !== 'ready' || unveilPhase !== 'idle') return;
+      if (program && progPhase !== 'idle') { toasts('The hour already played — your nook stays with you.'); return; }
       makingPhase = 'done'; ui.makingPhase('done');
       unveilObj = 'nook'; city.setUnveilObject('nook');
-      unveilGatherTarget = 1;        // the crowd is already gathering
+      unveilGatherTarget = program ? 1.04 : 1;   // the crowd is already gathering
       // out of the studio, around the lot, down the street to the
       // plaza — then the ordinary unveiling arc carries what you made
+      // (in the program, your creation goes first on the bill)
       startLegs([
         leg({ pos: [57.8, 1.7, 32.9], tgt: [50, 1.5, 30], fov: 50 }),
         leg({ pos: [43.5, 1.9, 32.6], tgt: [38, 1.5, 12], fov: 52 }),
         leg({ pos: [37.5, 2.0, 9.5], tgt: [12, 1.4, 2.5], fov: 52 }),
         leg({ pos: [9.5, 2.2, 6.2], tgt: [0, 1.4, 2.4], fov: 50 }),
-      ], () => startUnveil(), 'door');
+      ], () => (program ? startProgram() : startUnveil()), 'door');
       toasts('Time to share it — the city is waiting.');
     },
     enterDrift, exitDrift, driftStep,
@@ -606,7 +690,7 @@ export async function createController(
         case 'primary':
           if (cabinPhase === 'build') { cabinPhase = 'refine'; ui.cabinPhase('refine'); sfx.chime(); toasts('The walls stand — now the roof.'); }
           else if (cabinPhase === 'refine') { cabinPhase = 'unveil'; ui.cabinPhase('unveil'); toasts('The roof sits right. It is ready.'); }
-          else if (cabinPhase === 'unveil') startUnveil();
+          else if (cabinPhase === 'unveil') { if (program) startProgram(); else startUnveil(); }
           break;
         case 'confirm-unveil': confirmUnveil(); break;
         case 'notyet': notYet(); break;
@@ -619,11 +703,19 @@ export async function createController(
       stepped = true;
       sfx.arrival();
       ui.stepIn(false);
-      go(PLACES.center.anchor, () => { mode = 'walk'; setPlace('center'); if (!hinted) { hinted = true; ui.hint(); } });
+      go(PLACES.center.anchor, () => {
+        mode = 'walk'; setPlace('center'); if (!hinted) { hinted = true; ui.hint(); }
+        // ?program — the hour begins once you've arrived, unless you
+        // wander off first (the cloths stay clickable either way)
+        if (program) progTimer = setTimeout(() => {
+          if (progPhase === 'idle' && mode === 'walk' && place === 'center') startProgram();
+        }, rm ? 500 : 2000);
+      });
     },
     stats: () => ({ place, mode, fps, calls: draws, tris, ttff, gpu }),
     dispose() {
       if (mkTimer) clearTimeout(mkTimer);
+      if (progTimer) clearTimeout(progTimer);
       stop(); stage.dispose(); city.dispose(); sfx.dispose();
       window.removeEventListener('keydown', onKey);
       window.removeEventListener('keyup', onKeyUp);
@@ -671,7 +763,7 @@ export async function createController(
     }
 
     // glides + door chains
-    if (mode === 'glide' || mode === 'door' || (mode === 'unveil' && legs.length)) {
+    if (mode === 'glide' || mode === 'door' || (mode === 'unveil' && legs.length) || (mode === 'program' && legs.length)) {
       legT += dt;
       const s = Math.min(1, legT / legDur);
       const k = ease(s);
@@ -713,6 +805,50 @@ export async function createController(
       unveilT += dt;
       const k = smooth(0.2, 4.4, unveilT);
       city.setFlight(k);
+    }
+
+    // THE PROGRAM — hold → lift → reveal → fly, five times through.
+    // The world paces it: the key light sleeps between lifts and the
+    // gathered ring creeps a step closer; nothing counts down on screen.
+    if (progPhase === 'run' && progI >= 0 && progI < PROGRAM.length) {
+      progT += dt;
+      const i = progI;
+      const dHold = rm ? 0.7 : 2.6, dLift = rm ? 0.12 : 4.0, dReveal = rm ? 0.4 : 1.7, dFly = rm ? 0.12 : 4.4;
+      if (progStep === 'hold' && progT >= dHold) {
+        progStep = 'lift'; progT = 0;
+        unveilGatherTarget = 1.0; sfx.bloom();
+      } else if (progStep === 'lift') {
+        city.setProgVeil(i, smooth(0, dLift, progT));
+        if (progT >= dLift) {
+          progStep = 'reveal'; progT = 0;
+          city.crowdPulse('applause'); sfx.applause(0.85);
+          toasts(i === 0 && unveilObj === 'nook' ? '“the reading nook” — yours' : `“${PROGRAM[i]!.name}” — ${PROGRAM[i]!.by}`);
+        }
+      } else if (progStep === 'reveal' && progT >= dReveal) {
+        progStep = 'fly'; progT = 0;
+      } else if (progStep === 'fly') {
+        city.setProgFlight(i, smooth(0, dFly, progT));
+        if (progT >= dFly) {
+          progLanded = i + 1; sfx.settle(i);
+          progI++; progStep = 'hold'; progT = 0;
+          unveilGatherTarget = 1.04;                    // lean back in for the next
+          if (progI >= PROGRAM.length) {
+            progPhase = 'done'; unveilGatherTarget = 0.55;   // the ring relaxes
+            toasts('Five unveiled — all landed in New Today.');
+          }
+        }
+      }
+    }
+
+    // the seat — a held vantage over the dais + crowd, breathing slightly
+    if (mode === 'program' && !legs.length) {
+      if (!rm) {
+        camera.position.x = seatPos.x + Math.sin(t * 0.24) * 0.05;
+        camera.position.y = seatPos.y + Math.sin(t * 0.19) * 0.03;
+        camera.position.z = seatPos.z + Math.sin(t * 0.15) * 0.04;
+      }
+      aim.lerp(seatAim, Math.min(1, dt * 3));
+      camera.lookAt(aim);
     }
 
     // drift — the camera rides the loop while Moments come to it

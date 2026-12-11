@@ -8,7 +8,7 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import './preview.css';
 import { loadThree, reducedMotion } from './gl';
 import { createController, type Controller, type MakingPhase } from './controller';
-import { PLACES, FEATURED, CLUSTERS, TREE, SOUND_HOME, DOORS, ARCHIVE, ON_THIS_DAY, MOMENTS, DOCK, WALK_HINT, MAKE_UTTERANCE, REFINE_UTTERANCE, MAKE_PROMPT, type PlaceId } from './map';
+import { PLACES, FEATURED, CLUSTERS, TREE, SOUND_HOME, DOORS, ARCHIVE, ON_THIS_DAY, MOMENTS, DOCK, WALK_HINT, MAKE_UTTERANCE, REFINE_UTTERANCE, MAKE_PROMPT, PROGRAM, type PlaceId } from './map';
 
 const DOTS = (Object.keys(PLACES) as PlaceId[]).filter((p) => PLACES[p].dot);
 const CABIN_LABEL: Record<string, string> = { build: 'Build', refine: 'Refine', unveil: 'Unveil', done: 'Refine' };
@@ -166,6 +166,15 @@ export function PreviewPage() {
       <div className="pv-tag" data-a="mom"><span className="pv-tag-dot" />Mom is editing</div>
       <div className="pv-note" data-a="note"><p>“a deeper porch —<br />one more metre?”</p><span>Mom</span></div>
       <div className="pv-chip" data-a="veil"><p>the creation waits under cloth</p></div>
+      {/* ?program — the bill on the dais, then each landed name */}
+      <div className="pv-chip" data-a="progveil"><p>five creations wait under cloth</p></div>
+      <div className="pv-chip" data-a="progdone"><p>the hour is over — five are new today</p></div>
+      {PROGRAM.map((p, i) => (
+        <div className="pv-chip" key={p.name} data-a={`prog-${i}`}>
+          <p className="pv-chip-name">{p.name}</p>
+          <p className="pv-chip-sub">{p.by} — {p.line}</p>
+        </div>
+      ))}
       <div className="pv-chip" data-a="newtoday"><p className="pv-chip-name">New Today</p><p className="pv-chip-sub">landed this morning</p></div>
       <div className="pv-chip" data-a="made"><p className="pv-chip-name">the reading nook</p><p className="pv-chip-sub">yours — just unveiled</p></div>
 

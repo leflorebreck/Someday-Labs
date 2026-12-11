@@ -193,6 +193,22 @@ export const UNVEIL = {
   lands: 'New Today',
 };
 
+// ── The Program — ?program: five unveiled back to back ────────
+// an unveiling hour on the Main Stage: five cloths on the dais,
+// each lifted in turn, each creation flying to its own plinth in
+// New Today. Distinct archetypes so each reads as different work.
+export const PROGRAM: { name: string; by: string; line: string }[] = [
+  { name: 'Morning Vessel', by: 'June', line: 'it holds the first light' },
+  { name: 'Overhand Knot', by: 'Pip', line: 'two gestures, one shape' },
+  { name: 'Cloud Tower', by: 'Sena', line: 'a city for a mantle' },
+  { name: 'Ring, twice', by: 'Iris', line: 'worn by the table, not the hand' },
+  { name: 'Form Study no. 5', by: 'Theo', line: 'the cone that leans' },
+];
+// landing plinths on the New Today shelf — local x, z (front row)
+export const PROG_SLOTS: [number, number][] = [
+  [-3.4, 0.95], [-1.7, 0.95], [0, 0.95], [1.7, 0.95], [3.4, 0.95],
+];
+
 // ── Making — your studio, the universal input ─────────────────
 // the room: x 46–62, z 34.5–45.9, doorway on the south face at x 57.8
 export const STUDIO = { cx: 54, cz: 40.2, doorX: 57.8, doorW: 1.6, z0: 34.5, z1: 45.9 };

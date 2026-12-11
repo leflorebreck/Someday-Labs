@@ -22,7 +22,7 @@ import { createAerial } from '../lookdev/aerial';
 import { createCloudSea, type CloudSeaHandle } from '../lookdev/clouds';
 import { stoneDeck, brushed } from '../lookdev/textures';
 import type { THREE } from '../../space/render';
-import { CLUSTERS, TREE_POS, DOORS, FACADE_X, ARCHIVE_X } from './map';
+import { CLUSTERS, TREE_POS, DOORS, FACADE_X, ARCHIVE_X, PROG_SLOTS } from './map';
 
 type V3 = THREE_NS.Vector3;
 type Mesh = THREE_NS.Mesh;
@@ -42,6 +42,10 @@ export interface AnchorCtx {
   live: boolean;
   /** the pedestal object is the nook you just made */
   made: boolean;
+  /** the program's state — 'off' without the ?program flag */
+  prog: 'off' | 'idle' | 'run' | 'done';
+  /** how many program creations have landed in New Today */
+  progLanded: number;
 }
 
 export interface City {
@@ -59,6 +63,10 @@ export interface City {
   setVeil(k: number): void;
   /** vessel flight pedestal → New Today; driven 0..1 by the controller */
   setFlight(k: number): void;
+  /** the program — lift slot i's cloth (0..1); no-op without ?program */
+  setProgVeil(i: number, k: number): void;
+  /** the program — fly slot i's creation to New Today (0..1) */
+  setProgFlight(i: number, k: number): void;
   /** the studio's materialize — pieces ease in staggered; returns total seconds */
   materialize(onPiece?: (i: number) => void, instant?: boolean): number;
   /** "make the window bigger" — the studio window responds live */
@@ -382,6 +390,8 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
 
   // ── the crowd — the luminous figures, kept from the first cut ──
   const packed = /packed/.test(location.search);
+  // ?program — the dais carries five cloths instead of one
+  const program = /program/.test(location.search);
   const N = packed ? 420 : 84;
   const figureGeo = geo(new T.CapsuleGeometry(0.14, 0.8, 4, 10));
   const figureMat = mat(new T.MeshStandardMaterial({
@@ -958,15 +968,17 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
   unveilPed.add(nookMini);
   let flyObj: THREE_NS.Object3D = vessel;
   unveilPed.userData.hit = 'act:unveil';
-  hits.push(unveilPed);
+  if (!program) hits.push(unveilPed);
+  if (program) unveilPed.visible = false;
   scene.add(unveilPed);
   anchors.push({
     id: 'veil', p: new T.Vector3(0, 2.7, 2.4), dist: 9,
-    when: (c) => (c.place === 'center' || c.place === 'unveil') && c.unveil === 'idle',
+    when: (c) => (c.place === 'center' || c.place === 'unveil') && c.unveil === 'idle' && c.prog === 'off',
   });
   anchors.push({
-    id: 'made', p: new T.Vector3(-25, 1.9, -36), dist: 10,
-    when: (c) => c.place === 'newtoday' && c.made,
+    // in program mode the nook rides slot 0 — its chip sits on that plinth
+    id: 'made', p: program ? new T.Vector3(-25 + PROG_SLOTS[0]![0], 1.9, -36 + PROG_SLOTS[0]![1]) : new T.Vector3(-25, 1.9, -36), dist: 10,
+    when: (c) => c.place === 'newtoday' && c.made && (c.prog === 'off' || c.progLanded > 0),
   });
   // a key light arrives when the unveiling begins
   const unveilKey = new T.SpotLight(0xfff0d8, 0, 18, 0.7, 0.9, 1.4);
@@ -974,6 +986,115 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
   unveilKey.target.position.set(0, 1.3, 2.4);
   unveilKey.castShadow = false;
   scene.add(unveilKey, unveilKey.target);
+
+  // ── the program — five cloths on the dais (?program) ──
+  // the same unveiling, staged as a bill: a shallow arc of small
+  // pedestals along the dais's audience edge. Each waits under its
+  // own cloth, lifts in turn, and flies to a plinth in New Today —
+  // the environment paces it (key light, crowd lean), no count UI.
+  interface ProgSlot {
+    g: Group; obj: THREE_NS.Object3D;
+    veil: Mesh; veilMat: THREE_NS.MeshStandardMaterial; veilBase: number;
+    veilK: number; flightK: number; from: V3; to: V3; landed: boolean;
+  }
+  const progSlots: ProgSlot[] = [];
+  if (program) {
+    // five plinths wait on the New Today shelf — the front row,
+    // clear of yesterday's piece and the landing ring behind it
+    PROG_SLOTS.forEach(([sx, sz]) => {
+      cyl(0.3, 0.36, 0.7, 24, ivory, sx, 0.53 + 0.35, sz, newToday);
+    });
+    const progBrass = mat(new T.MeshStandardMaterial({ color: '#d9b57e', metalness: 0.75, roughness: 0.28, emissive: '#a97f3f', emissiveIntensity: 0.22 }));
+    const progCopper = mat(new T.MeshStandardMaterial({ color: '#c9885c', metalness: 0.8, roughness: 0.32, emissive: '#8a4b28', emissiveIntensity: 0.2 }));
+    const progSage = mat(new T.MeshStandardMaterial({ color: '#8a9a7b', roughness: 0.8 }));
+    const progPedMat = mat(new T.MeshStandardMaterial({ color: '#cfc7b4', roughness: 0.6 }));
+    // one cloth shape, jittered the same way as the single veil's
+    const progVeilGeo = geo(new T.ConeGeometry(0.52, 1.1, 56, 8, true));
+    {
+      const vp = progVeilGeo.attributes.position!;
+      for (let i = 0; i < vp.count; i++) {
+        const vy = vp.getY(i);
+        const w = 1 - (vy + 0.55) / 1.1;
+        vp.setX(i, vp.getX(i)! + Math.sin(vy * 9 + i * 1.7) * 0.03 * w);
+        vp.setZ(i, vp.getZ(i)! + Math.cos(vy * 7 + i * 2.3) * 0.03 * w);
+      }
+      progVeilGeo.computeVertexNormals();
+    }
+    // the five creations — distinct silhouettes + palettes so each
+    // reads as different work on the bill
+    const mkObj: (() => THREE_NS.Object3D)[] = [
+      () => {  // Morning Vessel — the lathe, ivory
+        const m = new T.Mesh(geo(new T.LatheGeometry(profile.map(([x, y]) => new T.Vector2(x, y)), 44)), vesselMat);
+        m.castShadow = true; return m;
+      },
+      () => {  // Overhand Knot — brass
+        const m = new T.Mesh(geo(new T.TorusKnotGeometry(0.19, 0.065, 100, 14)), progBrass);
+        m.castShadow = true; return m;
+      },
+      () => {  // Cloud Tower — stacked titanium + a warm tip
+        const g = new T.Group();
+        box(0.44, 0.3, 0.44, ti, 0, 0.15, 0, g);
+        box(0.3, 0.34, 0.3, ti, 0, 0.47, 0, g);
+        box(0.18, 0.5, 0.18, ti, 0, 0.88, 0, g);
+        const tip = new T.Mesh(geo(new T.SphereGeometry(0.09, 12, 8)), glowWarm);
+        tip.position.y = 1.2; g.add(tip);
+        return g;
+      },
+      () => {  // Ring, twice — two interlocked copper rings
+        const g = new T.Group();
+        const rg = geo(new T.TorusGeometry(0.22, 0.065, 14, 48));
+        const a = new T.Mesh(rg, progCopper); a.position.set(-0.11, 0.3, 0); a.rotation.y = 0.5;
+        const b = new T.Mesh(rg, progCopper); b.position.set(0.13, 0.34, 0); b.rotation.y = -0.55; b.rotation.z = 0.35;
+        a.castShadow = b.castShadow = true;
+        g.add(a, b); return g;
+      },
+      () => {  // Form Study no. 5 — the cone that leans, sage
+        const m = new T.Mesh(geo(new T.ConeGeometry(0.34, 0.74, 4)), progSage);
+        m.rotation.y = Math.PI / 4; m.rotation.z = 0.12;
+        m.castShadow = true; return m;
+      },
+    ];
+    const restY = [0.93, 1.17, 0.9, 0.9, 1.27];
+    for (let i = 0; i < PROG_SLOTS.length; i++) {
+      const th = Math.PI / 2 + (i - 2) * 0.62;      // arc bulging toward the crowd
+      const px = Math.cos(th) * 2.7, pz = Math.sin(th) * 2.7;
+      const g = new T.Group(); g.position.set(px, 0.56, pz);
+      cyl(0.42, 0.5, 0.9, 36, progPedMat, 0, 0.45, 0, g);
+      cyl(0.56, 0.62, 0.07, 36, stone, 0, 0.035, 0, g);
+      const obj = mkObj[i]!();
+      obj.position.y = restY[i]!;
+      obj.userData.hit = `progview:${i}`;
+      g.add(obj);
+      const vm = mat(new T.MeshStandardMaterial({
+        color: '#e9e4d8', roughness: 0.92, side: T.DoubleSide, transparent: true, opacity: 0.72, depthWrite: false,
+      }));
+      const v = new T.Mesh(progVeilGeo, vm);
+      const veilBase = 1.45;
+      v.position.y = veilBase; v.castShadow = true;
+      g.add(v);
+      g.userData.hit = 'act:unveil';
+      scene.add(g);
+      hits.push(g, obj);
+      progSlots.push({
+        g, obj, veil: v, veilMat: vm, veilBase,
+        veilK: 0, flightK: -1, landed: false,
+        from: new T.Vector3(), to: new T.Vector3(),
+      });
+      // the name chip waits at its landing plinth until it lands
+      anchors.push({
+        id: `prog-${i}`, p: new T.Vector3(-25 + PROG_SLOTS[i]![0], 1.8, -36 + PROG_SLOTS[i]![1]), dist: 12,
+        when: (c) => c.place === 'newtoday' && c.progLanded > i && !(i === 0 && c.made),
+      });
+    }
+    anchors.push({
+      id: 'progveil', p: new T.Vector3(0, 2.75, 1.4), dist: 10,
+      when: (c) => (c.place === 'center' || c.place === 'unveil') && c.prog === 'idle',
+    });
+    anchors.push({
+      id: 'progdone', p: new T.Vector3(0, 2.4, 0.6), dist: 10,
+      when: (c) => (c.place === 'center' || c.place === 'unveil') && c.prog === 'done',
+    });
+  }
 
   // ══════════ THE ARCHIVE — a colonnade timeline ══════════
   {
@@ -1027,6 +1148,18 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
     doorState(id) { return doors.get(id)?.openK ?? 0; },
     setVeil(k) { veilK = k; },
     setFlight(k) { flightK = k; },
+    setProgVeil(i, k) { const s = progSlots[i]; if (s) s.veilK = k; },
+    setProgFlight(i, k) {
+      const s = progSlots[i];
+      if (!s || s.landed) return;
+      if (s.flightK < 0) {
+        // freeze the span at launch: pedestal top → its own plinth
+        // in New Today, keeping the same sit the cloth covered
+        s.from.copy(s.g.position).add(s.obj.position);
+        s.to.set(-25 + PROG_SLOTS[i]![0], 1.23 + s.obj.position.y - 0.9, -36 + PROG_SLOTS[i]![1]);
+      }
+      s.flightK = k;
+    },
     materialize(onPiece, instant) {
       matCb = onPiece;
       for (const p of pieces) { p.started = false; p.g.scale.setScalar(0.001); p.g.position.y = p.baseY + 0.5; }
@@ -1036,6 +1169,21 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
     growWindow() { winTarget = Math.min(1, winTarget + 0.5); },
     setUnveilObject(kind) {
       const nook = kind === 'nook';
+      if (program && progSlots.length) {
+        // in the program your creation goes first — slot 0's cloth
+        // covers the nook maquette instead of the vessel
+        if (nook) {
+          const s0 = progSlots[0]!;
+          s0.obj.visible = false;
+          nookMini.position.y = 0;
+          s0.g.add(nookMini);
+          nookMini.visible = true;
+          nookMini.userData.hit = 'progview:0';
+          hits.push(nookMini);
+          s0.obj = nookMini;
+        }
+        return;
+      }
       vessel.visible = !nook;
       nookMini.visible = nook;
       flyObj = nook ? nookMini : vessel;
@@ -1155,7 +1303,35 @@ export function buildWorld(T: T, renderer: THREE_NS.WebGLRenderer): City {
       veil.scale.x = veil.scale.z = 1 + veilK * 0.12;
       veilMat.opacity = 0.72 * (1 - veilK);
       veil.visible = veilK < 1;
-      unveilKey.intensity = veilK > 0.02 ? 55 : 0;
+
+      // the program — per-cloth lift, per-creation flight; the key
+      // light follows whichever pedestal is mid-reveal so the quiet
+      // hold between lifts reads as a held breath, not dead time
+      let progActive: ProgSlot | null = null;
+      for (const s of progSlots) {
+        s.veil.position.y = s.veilBase + s.veilK * 2.2;
+        s.veil.rotation.y = s.veilK * 0.9;
+        s.veil.scale.x = s.veil.scale.z = 1 + s.veilK * 0.12;
+        s.veilMat.opacity = 0.72 * (1 - s.veilK);
+        s.veil.visible = s.veilK < 1;
+        if (s.veilK > 0.02 && !s.landed) progActive = s;
+        if (s.flightK >= 0) {
+          const k = s.flightK;
+          vel.copy(s.from).lerp(s.to, k);
+          vel.y = s.from.y + (s.to.y - s.from.y) * k + Math.sin(k * Math.PI) * 5.2;
+          s.obj.position.set(vel.x - s.g.position.x, vel.y - s.g.position.y, vel.z - s.g.position.z);
+          s.obj.rotation.y = k * 6;
+          if (k >= 1) {
+            // land it on its own plinth — re-parent at the world spot
+            scene.attach(s.obj);
+            s.obj.position.copy(s.to);
+            s.obj.rotation.set(0, 0.6, 0);
+            s.flightK = -1; s.landed = true;
+          }
+        }
+      }
+      if (progActive) unveilKey.target.position.set(progActive.g.position.x, 1.3, progActive.g.position.z);
+      unveilKey.intensity = veilK > 0.02 || progActive ? 55 : 0;
 
       // the flight to New Today — the vessel, or the nook you just made
       if (flightK >= 0) {

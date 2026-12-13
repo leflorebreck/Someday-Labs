@@ -14,9 +14,9 @@ import * as THREE from 'three';
 import { bodyFrom, stepAvatar, type AvatarBody, type AvatarInput } from '../core/avatar';
 import { EARTH_LAWS } from '../core/worldmodel';
 import { readLocalBlob } from '../share/store';
-import { buildPlazaScene, type PlazaSceneHandle } from './scene';
+import { buildPlazaScene, buildPremiere, type PlazaSceneHandle, type PremiereHandle } from './scene';
 import {
-  SPAWN, PLAZA_EDGE_R, REVEAL_DIST, ENTER_DIST, anchorFor,
+  SPAWN, STAGE_PED, PLAZA_EDGE_R, REVEAL_DIST, ENTER_DIST, PREMIERE_DIST, anchorFor,
   type GlideAnchor, type PlazaLayout, type PlazaSpot,
 } from './placement';
 
@@ -33,7 +33,21 @@ export interface PlazaViewOpts {
   onNear?: (spot: PlazaSpot | null) => void;
   onEnter?: (spot: PlazaSpot) => void;
   onMove?: (moving: boolean) => void;
+  /** the stage ceremony — 'reveal' when the cloth is off,
+      'done' when the card has flown to its marker */
+  onPremiere?: (ev: { spot: PlazaSpot; phase: 'reveal' | 'done' }) => void;
 }
+
+type PremierePhase = 'queued' | 'lifting' | 'revealed' | 'departing';
+interface Premiere {
+  spot: PlazaSpot;
+  handle: PremiereHandle;
+  phase: PremierePhase;
+  t: number;
+  fx: number; fz: number;      // flight from
+  tx: number; tz: number;      // flight to — its marker on the ring
+}
+const LIFT_S = 2.6, HOLD_S = 2.0, DEPART_S = 2.4, QUEUE_GAP_S = 1.5;
 
 interface Glide {
   fx: number; fz: number; fy: number;
@@ -83,6 +97,9 @@ export class PlazaView {
   private built: PlazaSceneHandle | null = null;
   private layout: PlazaLayout = { spots: [], districts: [] };
   private revealed: string | null = null;
+  private bill: PlazaSpot[] = [];
+  private premiere: Premiere | null = null;
+  private hourRunning = false;
   private moving = false;
   private raf = 0;
   private last = performance.now();
@@ -162,6 +179,8 @@ export class PlazaView {
     if (this.built) { this.scene.remove(this.built.group); this.built.dispose(); }
     this.built = buildPlazaScene(layout);
     this.scene.add(this.built.group);
+    // a live premiere's colliders ride the rebuilt array
+    if (this.premiere) this.built.colliders.push(...this.premiere.handle.colliders);
     // posters ride in asynchronously — a marker is itself before
     // it carries an image
     for (const s of layout.spots) {
@@ -175,6 +194,111 @@ export class PlazaView {
         m.map = tex; m.color.set('#ffffff'); m.needsUpdate = true;
         face.visible = true;
       });
+    }
+  }
+
+  // ── the stage premiere — an unveiling waits under its cloth ──
+  /** the bill: spots whose unveilings haven't been seen here,
+      newest first. One approach lifts them all, back to back. */
+  setPremiereQueue(spots: PlazaSpot[]) {
+    this.bill = spots;
+    if (!this.premiere) this.spawnPremiere();
+  }
+
+  private spawnPremiere() {
+    const spot = this.bill[0];
+    if (!spot || this.premiere) return;
+    const handle = buildPremiere(spot);
+    this.scene.add(handle.group);
+    this.built?.colliders.push(...handle.colliders);
+    const src = posterSrc(spot.meta.posterUrl);
+    if (src) this.loader.load(src, (tex) => {
+      if (this.disposed) { tex.dispose(); return; }
+      tex.colorSpace = THREE.SRGBColorSpace;
+      const m = handle.face.material as THREE.MeshStandardMaterial;
+      m.map = tex; m.color.set('#ffffff'); m.needsUpdate = true;
+    });
+    this.premiere = {
+      spot, handle, phase: 'queued', t: 0,
+      fx: STAGE_PED.x, fz: STAGE_PED.z, tx: spot.x, tz: spot.z,
+    };
+  }
+
+  private beginLift() {
+    if (this.premiere?.phase !== 'queued') return;
+    this.premiere.phase = 'lifting';
+    this.premiere.t = 0;
+    this.hourRunning = true;
+  }
+
+  private stepPremiere(dt: number) {
+    const p = this.premiere;
+    if (!p) return;
+    const h = p.handle;
+    p.t += dt;
+    const snap = this.opts.reduced;
+    switch (p.phase) {
+      case 'queued': {
+        // the first of a visit waits for you to come see it; the
+        // rest of a running hour follows on its own beat
+        const [x, , z] = this.body.position;
+        const near = Math.hypot(x - STAGE_PED.x, z - STAGE_PED.z) < PREMIERE_DIST;
+        if (near || (this.hourRunning && p.t > QUEUE_GAP_S)) this.beginLift();
+        break;
+      }
+      case 'lifting': {
+        const k = snap ? 1 : Math.min(1, p.t / LIFT_S);
+        const e = smooth(k);
+        h.veil.position.y = h.veilBase + e * 2.4;
+        h.veil.rotation.y = e * 0.9;
+        h.veil.scale.x = h.veil.scale.z = 1 + e * 0.14;
+        h.veilMat.opacity = 1 - e;
+        h.key.intensity = e * 55;
+        if (k >= 1) {
+          h.veil.visible = false;
+          p.phase = 'revealed'; p.t = 0;
+          this.opts.onPremiere?.({ spot: p.spot, phase: 'reveal' });
+        }
+        break;
+      }
+      case 'revealed': {
+        h.key.intensity = 55;
+        if (p.t >= (snap ? 0.6 : HOLD_S)) { p.phase = 'departing'; p.t = 0; }
+        break;
+      }
+      case 'departing': {
+        const k = snap ? 1 : Math.min(1, p.t / DEPART_S);
+        const e = smooth(k);
+        // the pedestal dissolves where it stands; the card itself
+        // arcs to the marker where the creation already lives
+        const lx = p.tx - p.fx, lz = p.tz - p.fz;
+        const ly = 1.05 + Math.sin(e * Math.PI) * 2.0;
+        h.face.position.set(lx * e, 1.32 + (ly - 1.32) * e, 0.1 + (lz - 0.1) * e);
+        h.face.rotation.y = e * 0.4;
+        h.backing!.position.set(lx * e, 1.3 + (ly - 1.3) * e, 0.055 + (lz - 0.055) * e);
+        h.backing!.rotation.y = e * 0.4;
+        const s = 1 - e * 0.4;
+        h.face.scale.setScalar(s); h.backing!.scale.setScalar(s);
+        for (const m of h.fadeMats) (m as THREE.MeshStandardMaterial).opacity = m === h.face.material || m === h.backing!.material
+          ? Math.max(0, 1 - Math.max(0, e - 0.72) / 0.28)
+          : 1 - Math.min(1, e * 2.4);
+        h.key.intensity = 55 * (1 - e);
+        if (k >= 1) {
+          if (this.built) {
+            for (const c of h.colliders) {
+              const i = this.built.colliders.indexOf(c);
+              if (i >= 0) this.built.colliders.splice(i, 1);
+            }
+          }
+          this.scene.remove(h.group);
+          h.dispose();
+          this.bill = this.bill.filter((s) => s.slug !== p.spot.slug);
+          this.opts.onPremiere?.({ spot: p.spot, phase: 'done' });
+          this.premiere = null;
+          this.spawnPremiere();
+        }
+        break;
+      }
     }
   }
 
@@ -268,6 +392,12 @@ export class PlazaView {
     const r = this.canvas.getBoundingClientRect();
     this.ray.setFromCamera(new THREE.Vector2(
       ((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera);
+    // a click on the waiting cloth is an invitation to lift it
+    if (this.premiere?.phase === 'queued'
+      && this.ray.intersectObject(this.premiere.handle.group, true).length) {
+      this.beginLift();
+      return;
+    }
     const hit = this.ray.intersectObjects(this.built.hitTargets(), false)[0];
     const slug = hit ? this.built.spotOf(hit) : null;
     const spot = slug && this.layout.spots.find((s) => s.slug === slug);
@@ -330,6 +460,8 @@ export class PlazaView {
     }
     if (this.moving !== wasMoving) this.opts.onMove?.(this.moving);
 
+    this.stepPremiere(dt);
+
     // the approach read — nearest marker inside the reveal ring
     const near = this.nearest(REVEAL_DIST);
     const slug = near?.slug ?? null;
@@ -362,6 +494,10 @@ export class PlazaView {
       },
       enterNearest: () => this.enterNearest(),
       anchor: (t: string) => anchorFor(t, this.layout),
+      premiere: () => this.premiere
+        ? { slug: this.premiere.spot.slug, phase: this.premiere.phase, bill: this.bill.length }
+        : { slug: null, phase: 'none', bill: this.bill.length },
+      lift: () => this.beginLift(),
       stats: () => this.stats(),
       reduced: () => this.opts.reduced,
       savePose: () => this.savePose(),
@@ -374,6 +510,7 @@ export class PlazaView {
     cancelAnimationFrame(this.raf);
     this.savePose();
     for (const d of this.disposers) d();
+    if (this.premiere) { this.scene.remove(this.premiere.handle.group); this.premiere.handle.dispose(); this.premiere = null; }
     this.built?.dispose();
     this.renderer.dispose();
     if ((window as unknown as { __plaza?: unknown }).__plaza) {

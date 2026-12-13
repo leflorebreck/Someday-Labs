@@ -13,7 +13,7 @@
 import { chromium, type Browser, type Page } from '@playwright/test';
 import { existsSync, mkdirSync } from 'node:fs';
 import { encodeShare } from '../src/shell/share';
-import { placeSnapshots, anchorFor, NEW_TODAY_R, RIM_R, type PlazaSpot } from '../src/plaza/placement';
+import { placeSnapshots, anchorFor, premiereQueue, NEW_TODAY_R, RIM_R, PREMIERE_CAP, type PlazaSpot } from '../src/plaza/placement';
 import { routeInput, type PlazaContext } from '../src/plaza/intent';
 import { SCHEMA_VERSION } from '../src/core/worldmodel';
 import type { SnapshotMeta } from '../src/share/store';
@@ -101,6 +101,16 @@ console.log('═══ PLACEMENT (node, DOM-free) ═══');
   ok('every glide anchor resolves', anchors.every((an) => an && Number.isFinite(an.x) && Number.isFinite(an.z)));
   const stage = anchorFor('stage', a)!;
   ok('the stage anchor faces the glow', Math.hypot(stage.x, stage.z - 8.5) < 1 && stage.yaw === 0);
+
+  // the premiere bill — newest unseen fresh first, honestly
+  const q0 = premiereQueue(SEED, new Set(), NOW);
+  ok('the bill holds the fresh three, newest first', q0.length === 3 && q0[0]!.slug === 'plaza-01');
+  ok('stale work never premieres', q0.every((m) => NOW - m.createdAt < 36 * 60 * 60 * 1000));
+  const q1 = premiereQueue(SEED, new Set(['plaza-01', 'plaza-02']), NOW);
+  ok('seen unveilings do not re-premiere', q1.length === 1 && q1[0]!.slug === 'plaza-03');
+  const many = [...SEED];
+  for (let i = 20; i < 30; i++) many.push(meta(i, { createdAt: NOW - i * 60_000 }));
+  ok('the bill caps at a hour', premiereQueue(many, new Set(), NOW).length === PREMIERE_CAP);
 }
 
 // ── NODE — the routing table, four classes ────────────────────
@@ -291,6 +301,53 @@ console.log('\n═══ THE CENTER (browser) ═══');
   ok('existing routes are intact', await page.locator('body').isVisible() && !page.url().includes('/center'));
   ok('zero page errors through the journey', errs.length === 0, errs[0] ?? '');
   await ctx0.close();
+}
+
+// ── BROWSER — the stage premiere ──────────────────────────────
+// the freshest unseen unveiling waits under its cloth on the
+// Main Stage; approach lifts it; it flies to its marker.
+console.log('\n═══ THE STAGE PREMIERE (browser) ═══');
+{
+  const ctxP = await browser.newContext({ viewport: { width: 1440, height: 900 } });
+  const page = await ctxP.newPage();
+  wire(page);
+  await page.addInitScript(seedJS(SEED));
+  await page.goto(`${BASE}/center`);
+  await page.waitForFunction('!!window.__plaza', undefined, { timeout: 20000 });
+  await page.waitForTimeout(1200);
+
+  type Premiere = { slug: string | null; phase: string; bill: number };
+  const prem = () => page.evaluate('window.__plaza.premiere()') as Promise<Premiere>;
+  const p0 = await prem();
+  ok('the newest unveiling waits veiled on the stage', p0.slug === 'plaza-01' && p0.phase === 'queued', JSON.stringify(p0));
+  ok('the bill holds the fresh three', p0.bill === 3, `${p0.bill}`);
+  await page.screenshot({ path: `${SHOTS}/premiere-veiled.png` });
+
+  // walk up — the cloth lifts on its own
+  await page.evaluate('window.__plaza.teleport(0, 8.5, 0)');
+  await page.waitForFunction('window.__plaza.premiere().phase !== "queued"', undefined, { timeout: 8000 });
+  ok('approaching the stage starts the lift', true);
+  await page.waitForFunction('window.__plaza.premiere().phase === "revealed" || window.__plaza.premiere().phase === "departing"', undefined, { timeout: 8000 });
+  ok('the cloth comes all the way off', true);
+  ok('the reveal names the work', await page.locator('.plaza-premiere.on').isVisible());
+  await page.screenshot({ path: `${SHOTS}/premiere-revealed.png` });
+
+  // it flies to its marker; the next of the hour takes the stage
+  await page.waitForFunction('window.__plaza.premiere().slug !== "plaza-01"', undefined, { timeout: 12000 });
+  const p1 = await prem();
+  ok('the next unveiling takes the stage', p1.slug === 'plaza-02', JSON.stringify(p1));
+  const seen = await page.evaluate('JSON.parse(localStorage.getItem("someday.plaza.premiered") ?? "[]")') as string[];
+  ok('a watched premiere is remembered', seen.includes('plaza-01'), JSON.stringify(seen));
+
+  // let the rest of the bill play out, then reload — seen stays seen
+  await page.waitForFunction('window.__plaza.premiere().slug === null', undefined, { timeout: 30000 });
+  await page.reload();
+  await page.waitForFunction('!!window.__plaza', undefined, { timeout: 20000 });
+  await page.waitForTimeout(1000);
+  const p2 = await prem();
+  ok('the stage rests once the hour is over', p2.slug === null && p2.bill === 0, JSON.stringify(p2));
+  ok('zero page errors through the premiere', errs.length === 0, errs[0] ?? '');
+  await ctxP.close();
 }
 
 // ── BROWSER — reduced motion ──────────────────────────────────

@@ -17,7 +17,7 @@ import { toast } from '../shell/toast';
 import { storeFor, type SnapshotMeta } from '../share/store';
 import { posterUrlFor } from '../share/resolve';
 import { listProjects } from '../state/projects';
-import { placeSnapshots, anchorFor, type PlazaSpot } from './placement';
+import { placeSnapshots, anchorFor, premiereQueue, type PlazaSpot } from './placement';
 import { demoSeeded, seedDemoPlaza, clearDemoPlaza } from './demoSeed';
 import { routeInput, type PlazaDoor, type PlazaContext } from './intent';
 import { PlazaView } from './view';
@@ -25,6 +25,18 @@ import { PlazaDock } from './dock';
 
 const reducedMotion = () =>
   typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+
+// the unveilings this device has already watched lift — a
+// premiere is a first time, once
+const PREMIERED_KEY = 'someday.plaza.premiered';
+const readPremiered = (): Set<string> => {
+  try { return new Set(JSON.parse(localStorage.getItem(PREMIERED_KEY) ?? '[]')); }
+  catch { return new Set(); }
+};
+const writePremiered = (s: Set<string>) => {
+  try { localStorage.setItem(PREMIERED_KEY, JSON.stringify([...s].slice(-200))); }
+  catch { /* private mode */ }
+};
 
 export function Center() {
   const { navigate } = useRoute();
@@ -37,7 +49,16 @@ export function Center() {
   const [near, setNear] = useState<PlazaSpot | null>(null);
   const [receded, setReceded] = useState(false);
   const [peek, setPeek] = useState(false);
+  const [seen, setSeen] = useState<Set<string>>(readPremiered);
+  const [lifted, setLifted] = useState<PlazaSpot | null>(null);
   const layout = useMemo(() => placeSnapshots(metas), [metas]);
+
+  // the bill — freshest unseen unveilings first; your own just-
+  // unveiled work is automatically tonight's premiere
+  const bill = useMemo(() => {
+    const queue = premiereQueue(metas, seen);
+    return queue.map((m) => layout.spots.find((s) => s.slug === m.slug)).filter((s): s is PlazaSpot => !!s);
+  }, [metas, seen, layout]);
 
   // the feed — every published creation this store knows. Local
   // or remote, storeFor() answers honestly either way.
@@ -79,12 +100,24 @@ export function Center() {
       onNear: setNear,
       onEnter: (spot) => navigate(`/c/${spot.slug}`),
       onMove: setReceded,
+      onPremiere: ({ spot, phase }) => {
+        if (phase === 'reveal') setLifted(spot);
+        else {
+          setLifted((cur) => (cur?.slug === spot.slug ? null : cur));
+          setSeen((prev) => {
+            const next = new Set(prev); next.add(spot.slug);
+            writePremiered(next);
+            return next;
+          });
+        }
+      },
     });
     viewRef.current = v;
     return () => { viewRef.current = null; v.dispose(); };
   }, [navigate]);
 
   useEffect(() => { viewRef.current?.setLayout(layout); }, [layout]);
+  useEffect(() => { viewRef.current?.setPremiereQueue(bill); }, [bill]);
 
   // the quiet gesture back — Esc or tapping the wordmark-less
   // stage itself is a return to the Center, always
@@ -154,6 +187,20 @@ export function Center() {
               <strong>{near.meta.title || 'untitled'}</strong>
               <span>{[near.meta.line, `by ${near.meta.creator}`].filter(Boolean).join(' · ')}</span>
               <em>Enter ↵ to step inside</em>
+            </div>
+          </div>
+        )}
+      </div>
+
+      {/* the premiere card — what just lifted on the stage, where
+          it landed. The marker itself is where it always was. */}
+      <div className={`plaza-label plaza-premiere${lifted ? ' on' : ''}`} aria-live="polite">
+        {lifted && (
+          <div className="plaza-label-card">
+            <div className="plaza-label-text">
+              <strong>{lifted.meta.title || 'untitled'}</strong>
+              <span>{[lifted.meta.line, `by ${lifted.meta.creator}`].filter(Boolean).join(' · ')}</span>
+              <em>unveiled — it stands in New Today</em>
             </div>
           </div>
         )}

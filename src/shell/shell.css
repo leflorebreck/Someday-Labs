@@ -820,6 +820,11 @@
 .plaza-label-text span { font: 400 var(--t-11)/1.4 var(--font-ui); color: var(--pz-ink-2); }
 .plaza-label-text em { font: 400 var(--t-11)/1.4 var(--font-ui); color: var(--pz-ink-dim); font-style: normal; }
 
+/* the premiere card — same grammar, centered under the stage */
+.plaza-premiere { left: 50%; transform: translate(-50%, 6px); }
+.plaza-premiere.on { transform: translate(-50%, 0); }
+.plaza-premiere .plaza-label-text em { color: var(--pz-glow-deep, #a8824a); }
+
 /* the empty plaza — one honest next step, not a dead end */
 .plaza-empty {
   position: absolute; left: 50%; top: 58%; transform: translateX(-50%); z-index: 3;

@@ -15,8 +15,8 @@ import * as THREE from 'three';
 import type { ColliderSeg } from '../core/avatar';
 import { boxSegs } from '../space/walk';
 import {
-  STAGE, NEW_TODAY_R, COLONNADE_R, RIM_R, GATE_R,
-  districtAngle, type PlazaLayout,
+  STAGE, STAGE_PED, NEW_TODAY_R, COLONNADE_R, RIM_R, GATE_R,
+  districtAngle, type PlazaLayout, type PlazaSpot,
 } from './placement';
 
 // ── palette — the shell tokens as daylight ───────────────────
@@ -243,5 +243,108 @@ export function buildPlazaScene(layout: PlazaLayout): PlazaSceneHandle {
       for (const d of disposables) d.dispose();
       frames.dispose(); peds.dispose(); slabs.dispose();
     },
+  };
+}
+
+// ── the premiere — a creation waiting under its cloth ─────────
+// A small pedestal on the dais's south edge carrying the work's
+// face — the same poster its door-marker wears — under an opaque
+// cloth. The view lifts the cloth, holds the reveal, then flies
+// the card to the marker where the creation already stands.
+export interface PremiereHandle {
+  group: THREE.Group;
+  /** the cloth — rises, spins, fades as the lift runs */
+  veil: THREE.Mesh;
+  veilMat: THREE.MeshStandardMaterial;
+  /** rest height of the cloth */
+  veilBase: number;
+  /** the creation's face — the poster texture lands here */
+  face: THREE.Mesh;
+  /** the card's backing — flies with it */
+  backing: THREE.Mesh;
+  /** materials faded out during the departure flight */
+  fadeMats: THREE.Material[];
+  /** a key light that blooms while the veil lifts */
+  key: THREE.SpotLight;
+  colliders: ColliderSeg[];
+  dispose(): void;
+}
+
+export function buildPremiere(spot: PlazaSpot): PremiereHandle {
+  const group = new THREE.Group();
+  group.name = 'premiere';
+  group.position.set(STAGE_PED.x, 0.35, STAGE_PED.z);
+  group.userData.premiere = spot.slug;
+  const disposables: { dispose(): void }[] = [];
+  const track = <T extends { geometry?: THREE.BufferGeometry; material?: THREE.Material | THREE.Material[] }>(m: T): T => {
+    if (m.geometry) disposables.push(m.geometry);
+    const mats = Array.isArray(m.material) ? m.material : m.material ? [m.material] : [];
+    for (const x of mats) disposables.push(x);
+    return m;
+  };
+
+  // dedicated materials — the flight fades them, and nothing that
+  // shares the plaza's palette may fade with it
+  const pedMat = new THREE.MeshStandardMaterial({ color: STONE_DEEP, roughness: 0.9, transparent: true });
+  const footMat = new THREE.MeshStandardMaterial({ color: COLUMN, roughness: 0.85, transparent: true });
+  const slabMat = new THREE.MeshStandardMaterial({ color: '#ece7da', roughness: 0.7, transparent: true });
+  const standMat = new THREE.MeshStandardMaterial({ color: '#ece7da', roughness: 0.7, transparent: true });
+  const cardMat = new THREE.MeshStandardMaterial({ color: '#f3efe5', roughness: 0.6, transparent: true });
+  disposables.push(pedMat, footMat, slabMat, standMat, cardMat);
+
+  // the pedestal — the plaza's pedestal grammar at stage scale
+  const ped = track(new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.5, 0.9, 36), pedMat));
+  ped.position.y = 0.45;
+  const foot = track(new THREE.Mesh(new THREE.CylinderGeometry(0.56, 0.62, 0.07, 36), footMat));
+  foot.position.y = 0.035;
+  group.add(ped, foot);
+
+  // the work's face — a card standing on the pedestal. The view
+  // fills its texture; till then it's a quiet blank.
+  const face = track(new THREE.Mesh(new THREE.PlaneGeometry(0.55, 0.72), cardMat));
+  face.position.set(0, 1.32, 0.1);
+  face.rotation.x = -0.06;
+  const backing = track(new THREE.Mesh(new THREE.BoxGeometry(0.6, 0.78, 0.05), slabMat));
+  backing.position.set(0, 1.3, 0.055);
+  const stand = track(new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.34, 0.1), standMat));
+  stand.position.set(0, 1.06, 0.02);
+  group.add(face, backing, stand);
+
+  // the cloth — opaque, jittered like a thrown dropcloth, draped
+  // past the pedestal's rim so nothing underneath shows
+  const veilGeo = new THREE.ConeGeometry(0.66, 1.6, 48, 8, true);
+  disposables.push(veilGeo);
+  {
+    const vp = veilGeo.attributes.position;
+    for (let i = 0; i < vp.count; i++) {
+      const vy = vp.getY(i);
+      const w = 1 - (vy + 0.8) / 1.6;
+      vp.setX(i, vp.getX(i) + Math.sin(vy * 9 + i * 1.7) * 0.03 * w);
+      vp.setZ(i, vp.getZ(i) + Math.cos(vy * 7 + i * 2.3) * 0.03 * w);
+    }
+    veilGeo.computeVertexNormals();
+  }
+  const veilMat = new THREE.MeshStandardMaterial({
+    color: '#e9e4d8', roughness: 0.92, side: THREE.DoubleSide, transparent: true, opacity: 1, depthWrite: false,
+  });
+  disposables.push(veilMat);
+  const veil = track(new THREE.Mesh(veilGeo, veilMat));
+  const veilBase = 1.6;
+  veil.position.y = veilBase;
+  group.add(veil);
+
+  // a key light that sleeps until the lift — same gesture as the
+  // stage's own light, tighter
+  const key = new THREE.SpotLight(0xfff0d8, 0, 14, 0.6, 0.9, 1.4);
+  key.position.set(1.8, 4.4, 3.4);
+  key.target.position.set(0, 1.2, 0);
+  group.add(key, key.target);
+
+  const fadeMats = [cardMat, slabMat, standMat, pedMat, footMat];
+
+  const colliders = SEG4(STAGE_PED.x, STAGE_PED.z, 0.55, 0.55, 0, 0, 2.6);
+  return {
+    group, veil, veilMat, veilBase, face, backing, fadeMats, key, colliders,
+    dispose: () => { for (const d of disposables) d.dispose(); },
   };
 }

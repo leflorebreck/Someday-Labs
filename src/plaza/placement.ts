@@ -45,6 +45,22 @@ export const REVEAL_DIST = 5.2;                      // poster/name fades in ins
 export const ENTER_DIST = 3.4;                       // close enough to step inside
 export const FRESH_WINDOW_MS = 36 * 60 * 60 * 1000;  // "New Today" is honest recency
 
+// ── the stage premiere — an unveiling waits on the dais ───────
+export const STAGE_PED = { x: 0, z: 2.4 };           // the premiere pedestal, dais south edge
+export const PREMIERE_DIST = 8;                      // this near the stage, the veil lifts
+export const PREMIERE_CAP = 5;                       // at most an hour's bill per visit
+
+/** the unveiling hour, honestly: the newest fresh creations this
+    device hasn't seen unveiled, newest first, capped at a bill.
+    Recency comes from the record's own createdAt — a premiere is
+    never claimed for a stale work. */
+export function premiereQueue(metas: SnapshotMeta[], seen: ReadonlySet<string>, now = Date.now(), cap = PREMIERE_CAP): SnapshotMeta[] {
+  return metas
+    .filter((m) => now - m.createdAt < FRESH_WINDOW_MS && !seen.has(m.slug))
+    .sort((a, b) => b.createdAt - a.createdAt || a.slug.localeCompare(b.slug))
+    .slice(0, cap);
+}
+
 /** the fixed rim order — sectors never move, so a spot can't drift
     when a sibling district fills up. Extra districts (a remote
     store could add one) slot in after, alphabetically. */

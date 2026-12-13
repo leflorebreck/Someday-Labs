@@ -51,7 +51,7 @@ ok('unrecognized input surfaces a hint', await page.locator('.toast').count() > 
 // surprise me lands on a generated world — not the alternates no-op
 await page.goto('http://localhost:5199/');
 await page.waitForTimeout(800);
-await page.locator('.chip.spark').click();
+await page.locator('.chip.spark', { hasText: 'Surprise' }).click();
 await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 15000 });
 await page.waitForFunction(`(window.__imagine.engine["working"].generation?.seed ?? null) !== null`, undefined, { timeout: 20000 });
 const wSeed = await page.evaluate('window.__imagine.engine["working"].generation?.spec?.setting');
@@ -291,9 +291,18 @@ ok('the stock shot is scored honestly', shot?.metrics?.outcome === 'scored', Str
 ok('launcher playback drives the pose', errs.length === 0, errs[0] ?? '');
 
 console.log('\n═══ PERSISTENCE — versions, share, save/open ═══');
-// save → the project lands in the on-device library
-await page.locator('button[aria-label="Save"]').click();
+// save → the project lands in the on-device library (Unveil saves
+// the draft first, then opens the ceremony — dismiss it to continue)
+await page.locator('button[aria-label="Unveil"]').click();
 await page.waitForTimeout(800);
+if (await page.locator('.unveil').isVisible()) {
+  await page.keyboard.press('Escape'); // arc → card
+  await page.waitForTimeout(300);
+  if (await page.locator('.unveil').isVisible()) {
+    await page.keyboard.press('Escape'); // card → close
+    await page.waitForTimeout(300);
+  }
+}
 ok('save reports a local write', await page.locator('.save-status').textContent().then((t) => t?.includes('Saved') ?? false));
 
 // versions — the details drawer lists the version graph; restoring

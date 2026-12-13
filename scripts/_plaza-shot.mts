@@ -1,0 +1,10 @@
+import { chromium } from '@playwright/test';
+import { existsSync, mkdirSync } from 'node:fs';
+const chrome = process.env.CHROME_PATH ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const browser = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'], ...(existsSync(chrome) ? { executablePath: chrome } : {}) });
+const page = await (await browser.newContext({ viewport: { width: 1280, height: 800 } })).newPage();
+await page.goto('http://localhost:5199/center');
+await page.waitForTimeout(6000);
+mkdirSync('/tmp/vibe-probe', { recursive: true });
+await page.screenshot({ path: '/tmp/vibe-probe/center.png' });
+await browser.close();

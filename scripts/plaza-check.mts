@@ -427,7 +427,7 @@ await browser.close();
 console.log('\n──────────────────────────────────────────');
 if (fails.length || errs.length) {
   for (const f of fails) console.log('FAIL: ' + f);
-  for (const e of errs.slice(0, 6)) console.log('ERR: ' + e);
+  for (const e of errs.slice(0, 6)) console.log('ERR: ' + JSON.stringify(e));
   console.log(`${fails.length} failure(s), ${errs.length} page error(s)`);
   process.exit(1);
 }

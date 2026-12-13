@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-11T04:01:01.364Z",
+  "generated": "2026-12-11T05:29:02.197Z",
   "checks": [
     {
       "label": "prompts 1–23 all land the space lane, built/approximation",
@@ -202,23 +202,23 @@
       "pass": true
     },
     {
-      "label": "edit \"make the ceiling taller\" 7.8ms ≤ 1000ms",
+      "label": "edit \"make the ceiling taller\" 14.3ms ≤ 1000ms",
       "pass": true
     },
     {
-      "label": "edit \"swap the oak floor for walnut\" 6.8ms ≤ 1000ms",
+      "label": "edit \"swap the oak floor for walnut\" 10.4ms ≤ 1000ms",
       "pass": true
     },
     {
-      "label": "edit \"add a window facing east\" 2.5ms ≤ 1000ms",
+      "label": "edit \"add a window facing east\" 3.7ms ≤ 1000ms",
       "pass": true
     },
     {
-      "label": "edit \"wider\" 1.9ms ≤ 1000ms",
+      "label": "edit \"wider\" 2.9ms ≤ 1000ms",
       "pass": true
     },
     {
-      "label": "edit \"the walls are sage\" 2.1ms ≤ 1000ms",
+      "label": "edit \"the walls are sage\" 3.2ms ≤ 1000ms",
       "pass": true
     },
     {
@@ -359,7 +359,7 @@
       "buildState": "approximation",
       "problems": [],
       "deterministic": true,
-      "sayMs": 54.3,
+      "sayMs": 131.4,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":2400,\"contr",
       "nodes": 11
     },
@@ -374,7 +374,7 @@
       "buildState": "built",
       "problems": [],
       "deterministic": true,
-      "sayMs": 2.4,
+      "sayMs": 5.2,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":2200,\"contras",
       "nodes": 24
     },
@@ -391,7 +391,7 @@
       "buildState": "built",
       "problems": [],
       "deterministic": true,
-      "sayMs": 2.4,
+      "sayMs": 4.9,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":5393,\"contras",
       "nodes": 11
     },
@@ -407,7 +407,7 @@
       "buildState": "built",
       "problems": [],
       "deterministic": true,
-      "sayMs": 6.1,
+      "sayMs": 14.7,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4300,\"contras",
       "nodes": 10
     },
@@ -422,7 +422,7 @@
       "buildState": "built",
       "problems": [],
       "deterministic": true,
-      "sayMs": 1,
+      "sayMs": 2.7,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":3200,\"contras",
       "nodes": 10
     },
@@ -438,7 +438,7 @@
       "buildState": "built",
       "problems": [],
       "deterministic": true,
-      "sayMs": 1.4,
+      "sayMs": 1.9,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4500,\"contras",
       "nodes": 7
     },
@@ -454,7 +454,7 @@
       "buildState": "approximation",
       "problems": [],
       "deterministic": true,
-      "sayMs": 1.4,
+      "sayMs": 2.2,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":2830,\"contras",
       "nodes": 13
     },
@@ -469,7 +469,7 @@
       "buildState": "approximation",
       "problems": [],
       "deterministic": true,
-      "sayMs": 1.5,
+      "sayMs": 2.6,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":3400,\"contras",
       "nodes": 10
     },
@@ -501,7 +501,7 @@
       "buildState": "built",
       "problems": [],
       "deterministic": true,
-      "sayMs": 2.5,
+      "sayMs": 2.8,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4300,\"contras",
       "nodes": 14
     },
@@ -517,7 +517,7 @@
       "buildState": "approximation",
       "problems": [],
       "deterministic": true,
-      "sayMs": 6.3,
+      "sayMs": 6.6,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":2948,\"contras",
       "nodes": 6
     },
@@ -533,7 +533,7 @@
       "buildState": "approximation",
       "problems": [],
       "deterministic": true,
-      "sayMs": 1.3,
+      "sayMs": 1.7,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":5393,\"contras",
       "nodes": 6
     },
@@ -549,7 +549,7 @@
       "buildState": "approximation",
       "problems": [],
       "deterministic": true,
-      "sayMs": 1.2,
+      "sayMs": 1.7,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4417,\"contras",
       "nodes": 6
     },
@@ -565,7 +565,7 @@
       "buildState": "approximation",
       "problems": [],
       "deterministic": true,
-      "sayMs": 2.4,
+      "sayMs": 3.3,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":2757,\"contras",
       "nodes": 6
     },
@@ -581,7 +581,7 @@
       "buildState": "approximation",
       "problems": [],
       "deterministic": true,
-      "sayMs": 0.9,
+      "sayMs": 1.4,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":3559,\"contras",
       "nodes": 6
     },
@@ -597,7 +597,7 @@
       "buildState": "built",
       "problems": [],
       "deterministic": true,
-      "sayMs": 17.7,
+      "sayMs": 13.7,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":4800,\"contras",
       "nodes": 56
     },
@@ -613,7 +613,7 @@
       "buildState": "built",
       "problems": [],
       "deterministic": true,
-      "sayMs": 5,
+      "sayMs": 10.3,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"coffered\",\"colorTempK\":2900,\"con",
       "nodes": 96
     },
@@ -629,7 +629,7 @@
       "buildState": "built",
       "problems": [],
       "deterministic": true,
-      "sayMs": 5.3,
+      "sayMs": 4.8,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":2400,\"contr",
       "nodes": 33
     },
@@ -644,7 +644,7 @@
       "buildState": "built",
       "problems": [],
       "deterministic": true,
-      "sayMs": 2.1,
+      "sayMs": 3.8,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":2600,\"contr",
       "nodes": 19
     },
@@ -659,7 +659,7 @@
       "buildState": "built",
       "problems": [],
       "deterministic": true,
-      "sayMs": 2.3,
+      "sayMs": 2.4,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":5000,\"contras",
       "nodes": 27
     },
@@ -676,7 +676,7 @@
       "buildState": "built",
       "problems": [],
       "deterministic": true,
-      "sayMs": 3.3,
+      "sayMs": 4.4,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":2400,\"contr",
       "nodes": 32
     },
@@ -691,7 +691,7 @@
       "buildState": "built",
       "problems": [],
       "deterministic": true,
-      "sayMs": 2.7,
+      "sayMs": 3.6,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"flat\",\"colorTempK\":5096,\"contras",
       "nodes": 22
     },
@@ -706,7 +706,7 @@
       "buildState": "built",
       "problems": [],
       "deterministic": true,
-      "sayMs": 11.1,
+      "sayMs": 9.8,
       "signature": "{\"dna\":{\"ceilingCharacter\":\"beamed\",\"colorTempK\":2678,\"contr",
       "nodes": 160
     },
@@ -724,7 +724,7 @@
       "buildState": "world",
       "problems": [],
       "deterministic": true,
-      "sayMs": 2.8,
+      "sayMs": 3.3,
       "nodes": 4
     },
     {
@@ -739,7 +739,7 @@
       "buildState": "world",
       "problems": [],
       "deterministic": true,
-      "sayMs": 1.8,
+      "sayMs": 2.3,
       "nodes": 4
     },
     {
@@ -755,7 +755,7 @@
       "buildState": "world",
       "problems": [],
       "deterministic": true,
-      "sayMs": 1.8,
+      "sayMs": 1.1,
       "nodes": 4
     },
     {
@@ -770,7 +770,7 @@
       "buildState": "world",
       "problems": [],
       "deterministic": true,
-      "sayMs": 0.4,
+      "sayMs": 0.8,
       "nodes": 4
     },
     {
@@ -785,7 +785,7 @@
       "buildState": "world",
       "problems": [],
       "deterministic": true,
-      "sayMs": 1.3,
+      "sayMs": 0.8,
       "nodes": 4
     },
     {
@@ -802,7 +802,7 @@
       "buildState": "world",
       "problems": [],
       "deterministic": true,
-      "sayMs": 0.6,
+      "sayMs": 1,
       "nodes": 4
     },
     {
@@ -818,7 +818,7 @@
       "buildState": "world",
       "problems": [],
       "deterministic": true,
-      "sayMs": 0.7,
+      "sayMs": 1.7,
       "nodes": 5
     }
   ],
@@ -1162,32 +1162,32 @@
     }
   ],
   "speed": {
-    "singleMs": 2,
-    "multiMs": 5,
-    "worldMs": 1.3,
+    "singleMs": 2.7,
+    "multiMs": 4.8,
+    "worldMs": 1.1,
     "editMs": [
       {
         "t": "make the ceiling taller",
-        "ms": 7.8
+        "ms": 14.3
       },
       {
         "t": "swap the oak floor for walnut",
-        "ms": 6.8
+        "ms": 10.4
       },
       {
         "t": "add a window facing east",
-        "ms": 2.5
+        "ms": 3.7
       },
       {
         "t": "wider",
-        "ms": 1.9
+        "ms": 2.9
       },
       {
         "t": "the walls are sage",
-        "ms": 2.1
+        "ms": 3.2
       }
     ],
-    "editP95": 7.8
+    "editP95": 14.3
   },
   "walk": [
     {

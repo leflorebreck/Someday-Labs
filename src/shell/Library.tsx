@@ -8,6 +8,8 @@ import { Link } from './router';
 import { useRoute } from './route';
 import { toast } from './toast';
 import { Btn, Empty } from './kit';
+import { AppDock } from './AppDock';
+import { routeUniversal } from './input';
 import * as I from './icons';
 
 export function Library() {
@@ -97,6 +99,19 @@ export function Library() {
           </div>
         </div>
       )}
+
+      {/* the one dock — yours is lit here. A name opens its
+          project; an idea goes to make; a space goes there. */}
+      <AppDock space="yours" label="Someday spaces"
+        placeholder="Open a project, or say what to make…"
+        onSubmit={(t) => {
+          const a = routeUniversal(t);
+          if (a.kind === 'space') { navigate(a.to); return; }
+          const q = a.kind === 'build' ? a.idea : t;
+          const hit = projects.find((p) => p.name.toLowerCase().includes(q.toLowerCase()));
+          if (hit && a.kind === 'local') navigate(`/play/${hit.id}`);
+          else navigate(`/play?idea=${encodeURIComponent(q)}`);
+        }} />
     </div>
   );
 }

@@ -18,6 +18,8 @@ import { useRoute } from './route';
 import { toast } from './toast';
 import { Btn, Chip, Drawer, Slider, Scrubber } from './kit';
 import { Dock } from './Dock';
+import { AppDock } from './AppDock';
+import { routeUniversal } from './input';
 import { GroundingPanel } from './GroundingPanel';
 import { BusinessPanel } from './BusinessPanel';
 import { WorldBar } from './WorldBar';
@@ -1253,16 +1255,22 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
               ))}
             </div>
           )}
-          <div className="glass command-inner">
-            <I.ICommand />
-            <input ref={cmdRef} placeholder="Tell Someday what to change…" aria-label="Command"
-              onKeyDown={(e) => { if (e.key === 'Enter') { runCommand((e.target as HTMLInputElement).value); (e.target as HTMLInputElement).value = ''; } }} />
-            {snap?.micSupported && (
-              <Btn variant="icon" tip={snap.listening ? 'Stop listening' : 'Speak — voice command'} active={snap.listening}
-                onClick={() => engine.toggleMic()} aria={snap.listening ? 'Stop listening' : 'Voice input'}><I.IMic /></Btn>
-            )}
-            <span className="command-hint">/ or ⌘K</span>
-          </div>
+          <AppDock space="create" label="Someday spaces — command"
+            wrapClass="command-dock" dockClass="command-inner" formClass="command-form"
+            inputRef={cmdRef} placeholder="Tell Someday what to change…"
+            before={<I.ICommand />}
+            onSubmit={(t) => {
+              const a = routeUniversal(t);
+              if (a.kind === 'space') navigate(a.to);
+              else runCommand(t);   // create is already where building happens
+            }}
+            trailing={<>
+              {snap?.micSupported && (
+                <Btn variant="icon" tip={snap.listening ? 'Stop listening' : 'Speak — voice command'} active={snap.listening}
+                  onClick={() => engine.toggleMic()} aria={snap.listening ? 'Stop listening' : 'Voice input'}><I.IMic /></Btn>
+              )}
+              <span className="command-hint">/ or ⌘K</span>
+            </>} />
         </div>
 
         {/* playback dock — the physics runtime chrome */}

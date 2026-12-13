@@ -1,14 +1,12 @@
 // ─────────────────────────────────────────────────────────────
-// PLAZA DOCK — the Center's one piece of chrome. It recedes while
-// you walk and returns on pointer intent near the bottom edge.
-// Three quiet things: Center (the gesture home), Your Spaces (a
-// street of doors — private veiled, shared glowing), and the
-// universal input — "What do you want to make?"
-//
-// Glass and hairlines — the shell's own grammar, nothing louder.
+// PLAZA DOCK — the Center's chrome, now the universal dock with
+// the plaza's own context inside it: the Center dot (the gesture
+// home), Your Spaces (a street of doors), the space chips, and
+// the universal input. Same pill, same recede, same selectors —
+// it's the AppDock, specialized, not a second component.
 // ─────────────────────────────────────────────────────────────
 
-import { useState, type FormEvent } from 'react';
+import { AppDock } from '../shell/AppDock';
 import type { PlazaDoor } from './intent';
 
 export interface PlazaDockProps {
@@ -21,18 +19,18 @@ export interface PlazaDockProps {
 }
 
 export function PlazaDock({ receded, peek, doors, onCenter, onDoor, onSubmit }: PlazaDockProps) {
-  const [text, setText] = useState('');
   const hidden = receded && !peek;
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    const t = text.trim();
-    if (!t) return;
-    setText('');
-    onSubmit(t);
-  };
   return (
-    <div className={`plaza-dockwrap${hidden ? ' receded' : ''}`} data-testid="plaza-dock">
-      <div className="plaza-dock" role="group" aria-label="Center navigation">
+    <AppDock
+      space="gather"
+      onSubmit={onSubmit}
+      receded={hidden}
+      wrapClass="plaza-dockwrap"
+      dockClass="plaza-dock"
+      formClass="plaza-input"
+      testid="plaza-dock"
+      label="Center navigation"
+      before={<>
         <button className="plaza-home" onClick={onCenter} aria-label="Return to the Center" title="Center">
           <span className="plaza-home-dot" aria-hidden="true" />
         </button>
@@ -47,11 +45,7 @@ export function PlazaDock({ receded, peek, doors, onCenter, onDoor, onSubmit }: 
             ))}
           </div>
         )}
-        <form className="plaza-input" onSubmit={submit}>
-          <input value={text} onChange={(e) => setText(e.target.value)}
-            placeholder="What do you want to make?" aria-label="What do you want to make?" />
-        </form>
-      </div>
-    </div>
+      </>}
+    />
   );
 }

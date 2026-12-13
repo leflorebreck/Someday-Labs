@@ -10,6 +10,8 @@ import { WORLD_PRESETS } from '../world/presets';
 import { listProjects, projectToHistory, saveProject } from '../state/projects';
 import { STARTING_POINTS, STARTING_POINT_DOMAINS } from '../data/starting-points';
 import { toast } from './toast';
+import { AppDock } from './AppDock';
+import { routeUniversal } from './input';
 
 const PROMPTS = [
   'a coastal mountain valley at golden hour',
@@ -189,6 +191,15 @@ export function Home() {
           ))}
         </div>
       </div>
+
+      {/* the one dock — three spaces, one input. Here a bare
+          utterance is always an idea: home's whole job is making. */}
+      <AppDock space="create" label="Someday spaces"
+        onSubmit={(t) => {
+          const a = routeUniversal(t);
+          if (a.kind === 'space') navigate(a.to);
+          else go(a.kind === 'build' ? a.idea : t);
+        }} />
     </div>
   );
 }

@@ -23,7 +23,7 @@ import { routeUniversal } from './input';
 import { GroundingPanel } from './GroundingPanel';
 import { BusinessPanel } from './BusinessPanel';
 import { WorldBar } from './WorldBar';
-import { presetById } from '../world/presets';
+import { presetById, WORLD_PRESETS } from '../world/presets';
 import { defaultSpec } from '../core/worldmodel';
 import { interpretWorldCommand } from '../core/commands';
 import { ENTER_WORLD_RE, LEAVE_WORLD_RE, ENTER_ROOM_RE, ENTER_ROOM_BLOCK_RE } from './enterPhrases';
@@ -86,6 +86,11 @@ const MATS = [
 ];
 
 
+
+// the empty stage's one-tap doors — short, evocative, each runs
+// the real type() pipeline in place (the retired home gallery's
+// whole catalog lives in YOURS now)
+const STARTERS = ['a marble run', 'a chair I can knock over', 'a floating city'];
 
 export function Workspace({ projectId, readOnly }: { projectId?: string; readOnly?: boolean }) {
   const { navigate } = useRoute();
@@ -662,6 +667,13 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         return;
       }
     }
+    // "surprise me" is one action away everywhere — the world lane
+    // only opened on generated canvases, so it used to die on an
+    // empty or object stage. It stands on its own now.
+    if (!before?.generation && /\bsurprise\b|random world|something else|new world/i.test(text.trim())) {
+      const wc = before ? interpretWorldCommand(text, before, lastHit.current ?? undefined) : null;
+      if (wc?.ops.length) { const r = bus.apply(wc.ops, wc.caption); sayResult(r.caption, r.changed, 5200); return; }
+    }
     engine.type(text);
     // interpretation is queued async — watch for the first snapshot
     // whose world differs, instead of guessing at a fixed delay
@@ -681,6 +693,14 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   // The Unveiling rides on save: the local write lands first (the
   // library entry, unchanged), then the creation is offered an
   // address — arc, card, /c/{slug}. Dismissed, it stays private.
+  // canvas-first: an empty stage offers Surprise me one tap away —
+  // a real preset world through the same gesture the ?world= param uses
+  const surprise = () => {
+    const p = WORLD_PRESETS[Math.floor(Math.random() * WORLD_PRESETS.length)];
+    engine.startFresh();
+    engine.gesture([{ type: 'world-generate', spec: p.spec, seed: Math.floor(Math.random() * 1e9) }], `imagined ${p.label.toLowerCase()}`);
+  };
+
   const save = () => {
     setSaveState('saving');
     engine.saveCurrent(title || undefined);
@@ -855,10 +875,18 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
           </div>
         )}
         {snap && !snap.hasWorld && !snap.materializing && (
-          <button className="empty-invite" onClick={() => cmdRef.current?.focus()}>
-            <em>Nothing here yet.</em>
-            <span>Describe an idea below — “a marble run”, “a chair I can knock over”, “a floating city”.</span>
-          </button>
+          <div className="empty-stage">
+            <button className="empty-invite" onClick={() => cmdRef.current?.focus()}>
+              <em>Nothing here yet.</em>
+              <span>Describe an idea below — “a marble run”, “a chair I can knock over”, “a floating city”.</span>
+            </button>
+            <div className="empty-starters" role="group" aria-label="Starting points">
+              <button className="chip actionable spark" onClick={surprise}>Surprise me</button>
+              {STARTERS.map((s) => (
+                <button key={s} className="chip actionable" onClick={() => { engine.startFresh(); engine.type(s); }}>{s}</button>
+              ))}
+            </div>
+          </div>
         )}
       </div>
 

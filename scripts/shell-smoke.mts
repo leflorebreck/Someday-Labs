@@ -49,9 +49,13 @@ await page.waitForTimeout(1200);
 ok('unrecognized input surfaces a hint', await page.locator('.toast').count() > 0);
 
 // surprise me lands on a generated world — not the alternates no-op
+// (one action away everywhere: a chip on the empty stage, the same
+// words in the bar once a canvas stands)
 await page.goto('http://localhost:5199/');
+await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 15000 });
 await page.waitForTimeout(800);
-await page.locator('.chip.spark', { hasText: 'Surprise' }).click();
+await page.locator('.command input').fill('surprise me');
+await page.locator('.command input').press('Enter');
 await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 15000 });
 await page.waitForFunction(`(window.__imagine.engine["working"].generation?.seed ?? null) !== null`, undefined, { timeout: 20000 });
 const wSeed = await page.evaluate('window.__imagine.engine["working"].generation?.spec?.setting');

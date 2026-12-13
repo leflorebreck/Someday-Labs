@@ -6,7 +6,6 @@
 import { lazy, Suspense } from 'react';
 import { useRoute } from './route';
 import { Link } from './router';
-import { Home } from './Home';
 import { ToastHost } from './kit';
 
 const Workspace = lazy(() => import('./Workspace').then((m) => ({ default: m.Workspace })));
@@ -22,7 +21,9 @@ const Center = lazy(() => import('../plaza/Center').then((m) => ({ default: m.Ce
 function Routes() {
   const { route } = useRoute();
   switch (route.name) {
-    case 'home': return <Home />;
+    // '/' opens straight into the canvas — the gallery retired into
+    // YOURS; the intro's doorway hands its prompt to this same stage
+    case 'home': return <Suspense fallback={null}><Workspace /></Suspense>;
     case 'play':
       return <Suspense fallback={null}><Workspace projectId={route.projectId} /></Suspense>;
     case 'library':

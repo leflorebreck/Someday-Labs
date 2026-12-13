@@ -2,13 +2,14 @@
 
 import { useRef, useState } from 'react';
 import { adapter, type StoredProject } from '../state/storage';
-import { decodeProjectFile } from '../state/projects';
+import { decodeProjectFile, saveProject, projectToHistory } from '../state/projects';
 import { knownSpaces } from '../collab/session';
 import { Link } from './router';
 import { useRoute } from './route';
 import { toast } from './toast';
 import { Btn, Empty } from './kit';
 import { AppDock } from './AppDock';
+import { CatalogLanes } from './Catalog';
 import { routeUniversal } from './input';
 import * as I from './icons';
 
@@ -74,6 +75,12 @@ export function Library() {
                 )}
                 <div style={{ display: 'flex', gap: 4 }} onClick={(e) => e.stopPropagation()}>
                   <Btn variant="icon" tip="Open" onClick={() => navigate(`/play/${p.id}`)} aria={`Open ${p.name}`}><I.IPlay /></Btn>
+                  <Btn variant="icon" tip="Branch into a copy" aria={`Branch ${p.name} into a copy`}
+                    onClick={() => {
+                      const copy = saveProject(`${p.name} — branch`, projectToHistory(p.project), p.project.world);
+                      if (copy) { toast(`Branched “${p.name}”`); navigate(`/play/${copy.id}`); }
+                      else toast('Could not branch — storage may be full', { tone: 'warn' });
+                    }}><I.IBranch /></Btn>
                   <Btn variant="icon" tip="Delete" onClick={() => del(p)} aria={`Delete ${p.name}`}><I.IDelete /></Btn>
                 </div>
               </div>
@@ -99,6 +106,10 @@ export function Library() {
           </div>
         </div>
       )}
+
+      {/* the starting points — every card still runs the real
+          pipeline; the gallery retired here, not deleted */}
+      <CatalogLanes />
 
       {/* the one dock — yours is lit here. A name opens its
           project; an idea goes to make; a space goes there. */}

@@ -67,6 +67,7 @@ export function Home() {
     <div className="home gallery someday-entry">
       <Link to="/" className="wordmark home-brand" aria-label="Someday">someday<span className="wordmark-dot">.</span></Link>
       <div className="home-links">
+        <Link to="/center" className="home-legacy">the Center</Link>
         <Link to="/library" className="home-legacy">library</Link>
         <Link to="/legacy" className="home-legacy">classic view →</Link>
       </div>

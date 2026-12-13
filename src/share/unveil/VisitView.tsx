@@ -204,7 +204,7 @@ export function VisitView({ slug }: { slug: string }) {
             <Btn variant="primary" onClick={buildOn} aria="Build on this — a private draft, credit kept">Build on this</Btn>
             <Btn variant="secondary" onClick={copyLink} aria="Copy link">Copy link</Btn>
             <Btn variant="ghost" onClick={() => setReportOpen((o) => !o)} aria="Report">Report</Btn>
-            <Btn variant="ghost" onClick={() => navigate('/')} aria="Leave">Leave</Btn>
+            <Btn variant="ghost" onClick={() => navigate('/center')} aria="Leave — back out to the Center">Leave</Btn>
           </div>
           {reportOpen && (
             <div className="visit-report" role="group" aria-label="Report this creation">

@@ -157,6 +157,7 @@ export function Unveil({ world, initialTitle, creator, parentSlug, lineage, doc,
           <div className="unveil-actions">
             <button className="btn commitment" onClick={copyLink}>Copy link</button>
             <Btn variant="secondary" onClick={() => navigate(`/c/${published.snap.slug}`)} aria="Visit it">Visit</Btn>
+            <Btn variant="secondary" onClick={() => navigate('/center')} aria="See it standing at the Center">the Center</Btn>
             <Btn variant="ghost" onClick={onClose} aria="Done">Done</Btn>
           </div>
           {storeFor().kind === 'local' && (

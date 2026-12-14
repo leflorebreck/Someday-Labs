@@ -181,6 +181,15 @@
 .chrome { position: absolute; z-index: 20; display: flex; gap: var(--s-2); align-items: center; }
 .chrome-tl { top: var(--s-3); left: var(--s-3); }
 .chrome-tr { top: var(--s-3); right: var(--s-3); }
+/* progressive quiet — the chrome recedes until you reach for it;
+   touch screens keep it full (no hover to return on) */
+@media (hover: hover) {
+  .chrome { opacity: .72; transition: opacity var(--dur-2) var(--ease); }
+  .chrome:hover, .chrome:focus-within { opacity: 1; }
+}
+/* the loop's tools, grouped — hairline-separated, named for SR */
+.chrome-grp { display: flex; align-items: center; gap: 2px; }
+.chrome-grp + .chrome-grp { border-left: 1px solid var(--hairline); margin-left: 4px; padding-left: 8px; }
 .glass { background: var(--surface-1); border: 1px solid var(--hairline); backdrop-filter: var(--glass-blur); border-radius: var(--r-12); }
 .chrome .glass { display: flex; align-items: center; gap: 2px; padding: 4px; }
 .title-chip { padding: 4px 4px 4px 10px; }

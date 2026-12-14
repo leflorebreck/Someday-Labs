@@ -903,18 +903,27 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
           </div>
         </div>
 
-        {/* top-right: history + save + details */}
+        {/* top-right: the loop's tools, grouped by what they do —
+            history · work with it · send it out · the view */}
         <div className="chrome chrome-tr">
           <div className="glass">
-            <Btn variant="icon" tip="Undo" kbd="⌘Z" disabled={!snap?.canUndo} onClick={() => engine.undo()} aria="Undo"><I.IUndo /></Btn>
-            <Btn variant="icon" tip="Redo" kbd="⇧⌘Z" disabled={!snap?.canRedo} onClick={() => engine.redo()} aria="Redo"><I.IRedo /></Btn>
-            <Btn variant="icon" tip="Library" onClick={() => navigate('/library')} aria="Library"><I.ILibrary /></Btn>
-            <Btn variant="primary" tip="Save a draft and unveil it" onClick={save} aria="Unveil">Unveil</Btn>
-            <Btn variant="icon" tip="Photo → twin — drop a photo or pick one" onClick={() => photoFileRef.current?.click()} aria="Photo to twin"><I.ICamera /></Btn>
-            <Btn variant="icon" tip="Share & export" active={!!shareLink} onClick={() => shareLink ? setShareLink(null) : share()} aria="Share and export"><I.IShare /></Btn>
-            <Btn variant="icon" tip="Together" active={together || !!snap?.collab} onClick={() => setTogether((t) => !t)} aria="Together"><I.IPeers /></Btn>
-            <Btn variant="icon" tip="Details" active={details} onClick={() => setDetails((d) => !d)} aria="Details"><I.IDetails /></Btn>
-            <Btn variant="icon" tip="Present — hides the interface" kbd="Tab" onClick={() => setChrome(false)} aria="Present"><I.IFrame /></Btn>
+            <span className="chrome-grp" role="group" aria-label="History">
+              <Btn variant="icon" tip="Undo" kbd="⌘Z" disabled={!snap?.canUndo} onClick={() => engine.undo()} aria="Undo"><I.IUndo /></Btn>
+              <Btn variant="icon" tip="Redo" kbd="⇧⌘Z" disabled={!snap?.canRedo} onClick={() => engine.redo()} aria="Redo"><I.IRedo /></Btn>
+            </span>
+            <span className="chrome-grp" role="group" aria-label="Work with it">
+              <Btn variant="icon" tip="Library" onClick={() => navigate('/library')} aria="Library"><I.ILibrary /></Btn>
+              <Btn variant="icon" tip="Photo → twin — drop a photo or pick one" onClick={() => photoFileRef.current?.click()} aria="Photo to twin"><I.ICamera /></Btn>
+              <Btn variant="icon" tip="Together" active={together || !!snap?.collab} onClick={() => setTogether((t) => !t)} aria="Together"><I.IPeers /></Btn>
+              <Btn variant="icon" tip="Details" active={details} onClick={() => setDetails((d) => !d)} aria="Details"><I.IDetails /></Btn>
+            </span>
+            <span className="chrome-grp" role="group" aria-label="Send it out">
+              <Btn variant="icon" tip="Share & export" active={!!shareLink} onClick={() => shareLink ? setShareLink(null) : share()} aria="Share and export"><I.IShare /></Btn>
+              <Btn variant="primary" tip="Save a draft and unveil it" onClick={save} aria="Unveil">Unveil</Btn>
+            </span>
+            <span className="chrome-grp" role="group" aria-label="The view">
+              <Btn variant="icon" tip="Present — hides the interface" kbd="Tab" onClick={() => setChrome(false)} aria="Present"><I.IFrame /></Btn>
+            </span>
           </div>
           {shareLink && <div className="glass sharepop" role="dialog" aria-label="Share and export">
             <div className="sharepop-head"><strong>Share a copy</strong>

@@ -44,7 +44,7 @@
   --fg-0: var(--night);
   --fg-1: #3C3E43;
   --fg-2: #5F6268;   /* titanium darkened to hold 4.5:1 on Ivory */
-  --fg-dim: #9A9DA4;
+  --fg-dim: #71747B; /* dimmest ink that still holds 3:1 on Ivory */
 
   /* hover wash — ink, not light, in the day theme */
   --hover: rgba(11, 11, 13, .06);

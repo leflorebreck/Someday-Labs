@@ -1,0 +1,10 @@
+import { chromium } from 'playwright';
+import { existsSync } from 'node:fs';
+const chrome = '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+const b = await chromium.launch({ headless: true, args: ['--enable-unsafe-swiftshader'], ...(existsSync(chrome) ? { executablePath: chrome } : {}) });
+const p = await b.newPage({ viewport: { width: 1440, height: 900 } });
+await p.goto('http://localhost:5199/');
+await p.waitForTimeout(2500);
+await p.screenshot({ path: 'docs/screens/rebuild/create-empty.png' });
+await b.close();
+console.log('done');

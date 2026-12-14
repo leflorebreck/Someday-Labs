@@ -1,4 +1,7 @@
-// LIBRARY — your saved worlds, honestly local.
+// YOURS — your saved worlds, honestly local. Private work first,
+// shared-with-you second, then the settings that are yours (the
+// same stores the workspace reads — two doors, one truth), then
+// the starting points the old home page used to carry.
 
 import { useRef, useState } from 'react';
 import { adapter, type StoredProject } from '../state/storage';
@@ -7,10 +10,12 @@ import { knownSpaces } from '../collab/session';
 import { Link } from './router';
 import { useRoute } from './route';
 import { toast } from './toast';
-import { Btn, Empty } from './kit';
+import { Btn, Empty, Slider, Toggle } from './kit';
 import { AppDock } from './AppDock';
 import { CatalogLanes } from './Catalog';
 import { routeUniversal } from './input';
+import { loadComfort, saveComfort, COMFORT_PRESET } from './prefs';
+import { ambience } from './ambience';
 import * as I from './icons';
 
 export function Library() {
@@ -22,6 +27,8 @@ export function Library() {
   const spaces = knownSpaces().sort((a, b) => b.lastSeen - a.lastSeen);
   const projects = adapter().list().sort((a, b) => b.updatedAt - a.updatedAt);
   const filtered = projects.filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()));
+  const [comfort, setComfort] = useState(loadComfort);
+  const setC = (c: typeof comfort) => { setComfort(c); saveComfort(c); };
 
   const del = (p: StoredProject) => {
     adapter().remove(p.id);
@@ -39,11 +46,11 @@ export function Library() {
   };
 
   return (
-    <div className="home" style={{ padding: '80px 5vw' }}>
+    <div className="home" style={{ padding: '80px 5vw 120px' }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 24 }}>
         <div>
           <Link to="/" className="wordmark">someday<span className="wordmark-dot">.</span></Link>
-          <h1 style={{ margin: '8px 0 0', fontSize: 28, fontWeight: 600 }}>Library</h1>
+          <h1 style={{ margin: '8px 0 0', fontSize: 28, fontWeight: 600 }}>Yours</h1>
           <p style={{ color: 'var(--fg-2)', margin: '4px 0 0', fontSize: 13 }}>Stored on this device · no cloud sync</p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
@@ -54,45 +61,55 @@ export function Library() {
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void importFile(f); }} />
         </div>
       </div>
-      {filtered.length
-        ? <div className="card-grid">
-            {filtered.map((p) => (
-              <div key={p.id} className="card" role="button" tabIndex={0} style={{ cursor: 'pointer' }}
-                onClick={() => navigate(`/play/${p.id}`)}
-                onKeyDown={(e) => e.key === 'Enter' && navigate(`/play/${p.id}`)}>
-                <div className="thumb">{p.frame ? <img src={p.frame} alt="" /> : <span>◌</span>}</div>
-                <strong>{p.name}</strong>
-                <small>{p.mode} · {new Date(p.updatedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</small>
-                {p.project.world?.remix && (
-                  <span className="chip" title={`Remixed from ${p.project.world.remix.label ?? 'a shared idea'}${p.project.world.remix.by ? ` — credit: ${p.project.world.remix.by}` : ''}`}>
-                    remix{p.project.world.remix.by ? ` of ${p.project.world.remix.by}` : ''}
-                  </span>
-                )}
-                {p.project.world?.twin && (
-                  <span className="chip" title={p.project.world.twin.photo ? 'Built from a photo — silhouette-verified when the gate passed' : 'Built from an extraction'}>
-                    photo twin
-                  </span>
-                )}
-                <div style={{ display: 'flex', gap: 4 }} onClick={(e) => e.stopPropagation()}>
-                  <Btn variant="icon" tip="Open" onClick={() => navigate(`/play/${p.id}`)} aria={`Open ${p.name}`}><I.IPlay /></Btn>
-                  <Btn variant="icon" tip="Branch into a copy" aria={`Branch ${p.name} into a copy`}
-                    onClick={() => {
-                      const copy = saveProject(`${p.name} — branch`, projectToHistory(p.project), p.project.world);
-                      if (copy) { toast(`Branched “${p.name}”`); navigate(`/play/${copy.id}`); }
-                      else toast('Could not branch — storage may be full', { tone: 'warn' });
-                    }}><I.IBranch /></Btn>
-                  <Btn variant="icon" tip="Delete" onClick={() => del(p)} aria={`Delete ${p.name}`}><I.IDelete /></Btn>
+
+      <section aria-label="Your work">
+        <h2 className="lane-title">Your work</h2>
+        {filtered.length
+          ? <div className="card-grid">
+              {filtered.map((p) => (
+                <div key={p.id} className="card" role="button" tabIndex={0} style={{ cursor: 'pointer' }}
+                  onClick={() => navigate(`/play/${p.id}`)}
+                  onKeyDown={(e) => e.key === 'Enter' && navigate(`/play/${p.id}`)}>
+                  <div className="thumb">{p.frame ? <img src={p.frame} alt="" /> : <span>◌</span>}</div>
+                  <strong>{p.name}</strong>
+                  <small>{p.mode} · {p.project.nodes.length} {p.project.nodes.length === 1 ? 'version' : 'versions'} · {new Date(p.updatedAt).toLocaleString(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' })}</small>
+                  {p.project.world?.remix && (
+                    <span className="chip" title={`Remixed from ${p.project.world.remix.label ?? 'a shared idea'}${p.project.world.remix.by ? ` — credit: ${p.project.world.remix.by}` : ''}`}>
+                      remix{p.project.world.remix.by ? ` of ${p.project.world.remix.by}` : ''}
+                    </span>
+                  )}
+                  {p.project.world?.twin && (
+                    <span className="chip" title={p.project.world.twin.photo ? 'Built from a photo — silhouette-verified when the gate passed' : 'Built from an extraction'}>
+                      photo twin
+                    </span>
+                  )}
+                  {p.project.world?.business && (
+                    <span className="chip" title="A business model world — tiers, costs and the ledger travel with it">
+                      business
+                    </span>
+                  )}
+                  <div style={{ display: 'flex', gap: 4 }} onClick={(e) => e.stopPropagation()}>
+                    <Btn variant="icon" tip="Open" onClick={() => navigate(`/play/${p.id}`)} aria={`Open ${p.name}`}><I.IPlay /></Btn>
+                    <Btn variant="icon" tip="Branch into a copy" aria={`Branch ${p.name} into a copy`}
+                      onClick={() => {
+                        const copy = saveProject(`${p.name} — branch`, projectToHistory(p.project), p.project.world);
+                        if (copy) { toast(`Branched “${p.name}”`); navigate(`/play/${copy.id}`); }
+                        else toast('Could not branch — storage may be full', { tone: 'warn' });
+                      }}><I.IBranch /></Btn>
+                    <Btn variant="icon" tip="Delete" onClick={() => del(p)} aria={`Delete ${p.name}`}><I.IDelete /></Btn>
+                  </div>
                 </div>
-              </div>
-            ))}
-          </div>
-        : <Empty title={q ? 'Nothing matches' : 'No saved worlds yet'}
-            hint={q ? 'try another name' : 'Create something, then save it — it lands here.'}
-            action={<Btn variant="primary" onClick={() => navigate('/')}>Imagine something</Btn>} />}
-      {!q && spaces.length > 0 && (
-        <div style={{ marginTop: 40 }}>
-          <h2 style={{ fontSize: 18, fontWeight: 600, margin: '0 0 4px' }}>Commons</h2>
-          <p style={{ color: 'var(--fg-2)', margin: '0 0 16px', fontSize: 13 }}>Shared spaces this device has joined — a space is live while a peer keeps it open.</p>
+              ))}
+            </div>
+          : <Empty title={q ? 'Nothing matches' : 'No saved worlds yet'}
+              hint={q ? 'try another name' : 'Create something, then unveil it — it lands here.'}
+              action={<Btn variant="primary" onClick={() => navigate('/')}>Imagine something</Btn>} />}
+      </section>
+
+      {spaces.length > 0 && (
+        <section aria-label="Shared with you">
+          <h2 className="lane-title">Shared with you</h2>
+          <p style={{ color: 'var(--fg-2)', margin: '0 0 16px', fontSize: 13 }}>Spaces this device has joined — a space is live while a peer keeps it open.</p>
           <div className="card-grid">
             {spaces.map((s) => (
               <div key={s.id} className="card" role="button" tabIndex={0} style={{ cursor: 'pointer' }}
@@ -104,12 +121,28 @@ export function Library() {
               </div>
             ))}
           </div>
-        </div>
+        </section>
       )}
 
-      {/* the starting points — every card still runs the real
-          pipeline; the gallery retired here, not deleted */}
-      <CatalogLanes />
+      <section aria-label="Settings">
+        <h2 className="lane-title">Settings</h2>
+        <div className="glass" style={{ maxWidth: 420, padding: 'var(--s-4)', display: 'flex', flexDirection: 'column', gap: 'var(--s-3)' }}>
+          <Slider label="field of view" min={45} max={90} digits={0} value={comfort.fov}
+            onChange={(v) => setC({ ...comfort, fov: Math.round(v) })} />
+          <Toggle checked={comfort.bob} onChange={(v) => setC({ ...comfort, bob: v })} label="head bob — off unless you ask for it" />
+          <Toggle checked={comfort.vignette} onChange={(v) => setC({ ...comfort, vignette: v })} label="motion vignette — dims the edges while you move" />
+          <Toggle checked={!ambience.state.muted} onChange={(v) => { if (v) ambience.ensure(); ambience.setMuted(!v); setTick((t) => t + 1); }} label="sound — the world's quiet score" />
+          {!ambience.state.muted && (
+            <Slider label="volume" min={0} max={1} step={0.05} value={ambience.state.volume}
+              onChange={(v) => ambience.setVolume(v)} />
+          )}
+          <Btn variant="secondary" onClick={() => setC({ ...COMFORT_PRESET })}>motion-comfort preset</Btn>
+        </div>
+      </section>
+
+      <section aria-label="Starting points">
+        <CatalogLanes />
+      </section>
 
       {/* the one dock — yours is lit here. A name opens its
           project; an idea goes to make; a space goes there. */}
@@ -118,10 +151,10 @@ export function Library() {
         onSubmit={(t) => {
           const a = routeUniversal(t);
           if (a.kind === 'space') { navigate(a.to); return; }
-          const q = a.kind === 'build' ? a.idea : t;
-          const hit = projects.find((p) => p.name.toLowerCase().includes(q.toLowerCase()));
+          const qq = a.kind === 'build' ? a.idea : t;
+          const hit = projects.find((p) => p.name.toLowerCase().includes(qq.toLowerCase()));
           if (hit && a.kind === 'local') navigate(`/play/${hit.id}`);
-          else navigate(`/play?idea=${encodeURIComponent(q)}`);
+          else navigate(`/play?idea=${encodeURIComponent(qq)}`);
         }} />
     </div>
   );

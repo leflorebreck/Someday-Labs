@@ -79,6 +79,7 @@ export function ShareView({ payload }: { payload: string }) {
         Open keeps the world as shared. Remix forks it — your copy is fully editable
         and keeps a credit link back to the original{data.by ? ` (${data.by})` : ''}.
       </p>
+      <Link to="/center" style={{ color: 'var(--fg-2)', fontSize: 13 }}>walk the Center →</Link>
     </div>
   );
 }

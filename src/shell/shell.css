@@ -838,6 +838,19 @@
 .plaza-premiere.on { transform: translate(-50%, 0); }
 .plaza-premiere .plaza-label-text em { color: var(--pz-glow-deep, #a8824a); }
 
+/* tonight — discovery is a whisper, not a banner: the count of
+   premieres still waiting on the stage, quiet until you go to them */
+.plaza-tonight {
+  position: absolute; left: 50%; top: var(--s-5); transform: translateX(-50%); z-index: 3;
+  background: var(--pz-glass);
+  border: 1px solid var(--pz-hair); border-radius: var(--r-pill);
+  padding: 8px 16px; pointer-events: none;
+  font: 500 var(--t-12)/1 var(--font-ui); color: var(--pz-ink-2); letter-spacing: .04em;
+  transition: opacity var(--dur-2) var(--ease);
+}
+.plaza-tonight.receded { opacity: .3; }
+@media (prefers-reduced-motion: reduce) { .plaza-tonight { transition: none; } }
+
 /* the empty plaza — one honest next step, not a dead end */
 .plaza-empty {
   position: absolute; left: 50%; top: 58%; transform: translateX(-50%); z-index: 3;

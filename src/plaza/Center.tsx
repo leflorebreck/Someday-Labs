@@ -206,6 +206,15 @@ export function Center() {
         )}
       </div>
 
+      {/* tonight — the count of unveilings still waiting on the
+          stage; it quiets while you move and goes once you've
+          watched them all */}
+      {bill.length > 0 && !lifted && (
+        <div className={`plaza-tonight${receded ? ' receded' : ''}`} role="status">
+          tonight · {bill.length === 1 ? 'an unveiling waits' : `${bill.length} unveilings wait`} on the stage
+        </div>
+      )}
+
       {/* the empty plaza gets one honest next step, not a dead end */}
       {loaded && metas.length === 0 && (
         <div className="plaza-empty" role="status">

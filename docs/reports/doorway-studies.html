@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Someday | Three static design studies</title>
+<style>
+*{box-sizing:border-box}
+body{margin:0;font:17px -apple-system,BlinkMacSystemFont,"Helvetica Neue",sans-serif;letter-spacing:-.025em;color:#232729;background:#252525}
+section{height:900px;width:1440px;position:relative;isolation:isolate;overflow:hidden;background:linear-gradient(#afc2d1,#f6dac4 21%,#edeae5 40%,#edeae5 75%,#dedbd6);margin:0 auto 24px}
+.table,.plaza{position:absolute;inset:0;z-index:-1;background:url(../screens/before/workspace-marble-1440.png) 50% 54%/151% auto no-repeat;mask-image:linear-gradient(transparent 10%,black 26%,black 74%,transparent 89%)}
+header,nav,.pill,.action,.input,.row,.brand,.title,.item{display:flex;align-items:center;gap:12px}
+header{position:absolute;inset:28px 34px auto;justify-content:space-between}
+.pill,.input,.action,.item{border-radius:24px;background:#fffcf6f5;padding:0 19px;height:50px;box-shadow:0 1px 2px #40312216,0 6px 20px #483a2410;font-weight:550}
+.brand{font-size:25px;font-weight:650;letter-spacing:-1.7px;margin-right:14px}
+.brand i{margin-left:-12px;color:#844119}
+svg{width:21px;height:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linecap:round;stroke-linejoin:round}
+.small{font-size:14px;color:#505358;letter-spacing:-.01em;font-weight:450}
+.line{height:21px;width:1px;background:#0002;margin:0 5px}
+.bottom{position:absolute;bottom:34px;left:50%;transform:translateX(-50%);display:grid;justify-items:center;gap:18px}
+.input{width:652px;height:70px;border-radius:35px;padding:0 14px 0 25px;gap:17px;box-shadow:0 14px 38px #49372321,0 2px 4px #49372313,inset 0 0 0 1px white}
+.hint{flex:1;color:#565958;font-weight:400;font-size:19px}
+.action,.dark{background:#242728;color:white}
+.action{height:58px;border-radius:30px;padding:0 26px;gap:14px;font-size:19px;box-shadow:0 8px 19px #3d322d30}
+.dot{width:11px;height:11px;background:#ffd596;border-radius:50%;box-shadow:0 0 12px #ffc87c66}
+.round{border-radius:50%;width:44px;height:44px;display:grid;place-items:center;background:#eae9e4}
+.item{position:absolute;bottom:44px;left:34px}
+.shelf{position:absolute;top:97px;left:34px;width:560px;background:#fffdf9;border-radius:28px;padding:28px;box-shadow:0 24px 85px #3d322d28,0 2px 6px #0001}
+.shelf .row{justify-content:space-between}
+h1,h2,p{margin:0}
+h1{font-size:35px;letter-spacing:-1.5px;font-weight:600}
+h2{font-size:20px;letter-spacing:-.6px;font-weight:550}
+p{margin-top:6px}
+.search{background:#efeee9;border-radius:14px;padding:15px 17px;color:#555954;margin:21px 0;display:flex;align-items:center;gap:12px}
+.entry{padding:11px;display:flex;gap:19px;align-items:center;border-radius:17px}
+.entry svg{margin-left:auto}
+.thumb{height:78px;width:116px;border-radius:10px;background:#edeae5 url(../screens/before/workspace-marble-1440.png) center/185%}
+.nook{background-image:url(../screens/rebuild/create-empty.png);background-position:50% 69%;background-size:256%}
+.mountain{background-image:url(../screens/rebuild/create-world.png);background-size:190%}
+.foot{border-top:1px solid #0002;margin-top:14px;padding-top:21px;font-weight:500}
+#yours .table{transform:translateX(250px);mask-image:linear-gradient(transparent 11%,black 30%,black 72%,transparent 87%)}
+#yours .bottom{left:70%}
+#yours .input{width:580px}
+#gather{background:linear-gradient(#809db0,#efcfb3 45%,#c9b9a3 70%,#b4a38f)}
+.plaza{background-image:url(../screens/plaza/main-stage.png);background-position:50% 51%;background-size:110%;mask-image:linear-gradient(transparent,black 12%,black 77%,transparent 92%)}
+.poster{position:absolute;left:50%;top:46%;transform:translate(-50%,-50%);width:272px;height:186px;background:#eee url(../screens/before/workspace-marble-1440.png) center/208%;box-shadow:0 0 55px #fff4cd,0 10px 18px #45311766;border:5px solid #fff9eb;border-radius:9px}
+.caption{position:absolute;top:68%;left:50%;transform:translateX(-50%);text-align:center}
+.caption h1{font-size:38px;margin-top:5px}
+.caption span{font-weight:500;font-size:16px}
+</style>
+<body>
+<script>
+const icons={
+  more:'M6 9l6 6 6-6',plus:'M12 4v16M4 12h16',undo:'M9 5l-6 6 6 6M3 11h11q7 0 7 8',
+  redo:'M15 5l6 6-6 6M21 11h-11q-7 0-7 8',invite:'M9 3a4 4 0 1 1 0 8 4 4 0 1 1 0-8M2 21a7 7 0 0 1 14 0M19 8v6m-3-3h6',
+  share:'M12 15V2m-5 5 5-5 5 5M6 10H4v11h16V10h-2',
+  tools:'M3 7h5m4 0h9M3 17h10m4 0h4M8 4v6h4V4zM13 14v6h4v-6z',
+  mic:'M9 5a3 3 0 0 1 6 0v6a3 3 0 0 1-6 0zM5 11a7 7 0 0 0 14 0m-7 7v4',
+  arch:'M2 20v-7a10 10 0 0 1 20 0v7M7 20v-7a5 5 0 0 1 10 0v7',
+  find:'M10 3a7 7 0 1 1 0 14 7 7 0 1 1 0-14M15 15l6 6',
+  next:'M9 6l6 6-6 6',back:'M20 12H4m7 7-7-7 7-7',check:'M4 12l5 5L20 6',
+  list:'M4 6h16M4 12h16M4 18h16'
+}
+const icon=k=>`<svg viewBox="0 0 24 24"><path d="${icons[k]}"/></svg>`
+const pill=(k,t,c='')=>`<div class="pill ${c}">${icon(k)}${t}</div>`
+const brand='<div class="brand">someday<i>.</i></div>'
+const project=`<div class="pill">Marble run ${icon('more')}<b class="line"></b><span class="small">Saved on this device</span></div>`
+const shelf=`<div class="shelf"><div class="row"><h1>Pick up where you left off.</h1>${icon('more')}</div>
+<div class="search">${icon('find')} Find a project</div>
+<div class="row" style="margin-bottom:12px">${pill('plus','New project','dark')}Starting points ${icon('next')}</div>
+${[['','Marble run','Current project'],['mountain','High country','Open world'],['nook','Corner cafe','Open scene']].map(([c,n,d],i)=>`<div class="entry" style="background:${i?'transparent':'#f4f1eb'}"><div class="thumb ${c}"></div><div><h2>${n}</h2><p class="small">${d}</p></div>${icon(i?'next':'check')}</div>`).join('')}
+<div class="row foot"><span>Shared with you</span><span>Versions</span><span>Settings</span></div></div>`
+for(const id of ['create','yours','gather']){
+ const g=id==='gather', y=id==='yours'
+ document.body.insertAdjacentHTML('beforeend',`<section id="${id}">
+ <div class="${g?'plaza':'table'}"></div>
+ <header><nav>${brand}${g?pill('back','Back to Marble run'):project+(y?'':pill('plus','New'))}</nav>
+ <nav>${g?pill('list','Browse creations'):`<div class="pill">${icon('undo')}<b class="line"></b>${icon('redo')}</div>${pill('invite','Invite')}${pill('share','Share')}`}</nav></header>
+ ${g?`<div class="poster"></div><div class="caption"><span>Gather &nbsp; / &nbsp; On this device</span><h1>Marble run</h1></div>`:y?shelf:''}
+ <div class="bottom"><div class="action"><i class="dot"></i>${g?'Try this marble run':'Release the marble'}</div>
+ <div class="input">${icon(g?'find':'tools')}${g?'Find':'Tools'}<b class="line"></b><span class="hint">${g?'Find a creation or a place':'What would you like to change?'}</span><span class="small">&#8984; K</span><div class="round">${icon('mic')}</div></div></div>
+ <div class="item">${icon('arch')}${g?'Return to center':'Go to Gather'}</div>
+ </section>`)
+}
+</script>
+</body></html>

@@ -38,6 +38,10 @@ await page.waitForTimeout(4000);
 await audit('intro journey act5');
 
 await page.goto('http://localhost:5199/play?idea=' + encodeURIComponent('a marble run'));
+await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 20000 });
+await page.waitForTimeout(2500);
+await page.locator('button.find-tools').click();
+await page.locator('.studio-row', { hasText: 'Objects' }).click();
 await page.waitForSelector('.outline-row', { timeout: 20000 });
 await page.waitForTimeout(2200);
 await audit('workspace');

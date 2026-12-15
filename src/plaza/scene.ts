@@ -24,8 +24,8 @@ const STONE = new THREE.Color('#d9d2c4');        // warm ivory paving
 const STONE_DEEP = new THREE.Color('#c7bfae');   // tread / dais
 const COLUMN = new THREE.Color('#e4ded1');
 const GLOW = new THREE.Color('#f2e3c2');         // the stage's warm light (not First Light — that's UI)
-const SKY_TOP = new THREE.Color('#a9bfce');
-const SKY_HORIZON = new THREE.Color('#f2ecdf');
+const SKY_TOP = new THREE.Color('#6694bc');
+const SKY_HORIZON = new THREE.Color('#ffe9ce');
 
 export interface PlazaSceneHandle {
   group: THREE.Group;
@@ -55,11 +55,47 @@ function skyDome(): THREE.Mesh {
     uniforms: { top: { value: SKY_TOP }, horizon: { value: SKY_HORIZON } },
     vertexShader: `varying vec3 vP; void main(){ vP = position; gl_Position = projectionMatrix*modelViewMatrix*vec4(position,1.); }`,
     fragmentShader: `uniform vec3 top, horizon; varying vec3 vP;
-      void main(){ float t = clamp(normalize(vP).y*1.6+.12, 0., 1.); gl_FragColor = vec4(mix(horizon, top, t), 1.); }`,
+      void main(){
+        vec3 ray = normalize(vP);
+        float t = 1. - exp(-3.5 * max(0., ray.y));
+        float alignment = max(0., dot(ray, normalize(vec3(-.85,.58,-.68))));
+        vec3 sky = mix(horizon, top, t);
+        sky += vec3(1.,.74,.42) * (.45 * pow(alignment, 9.) + 1.3 * pow(alignment, 210.));
+        gl_FragColor = vec4(sky, 1.);
+        #include <colorspace_fragment>
+      }`,
   });
   const dome = new THREE.Mesh(g, m);
   dome.name = 'sky';
   return dome;
+}
+
+// A repeatable two-metre limestone module. One texture and one draw for the
+// entire court, including the cut joints and the small variations between slabs.
+function paving() {
+  const size = 512;
+  const data = new Uint8Array(size * size * 4);
+  let seed = 41;
+  const noise = () => (seed = seed * 16807 % 2147483647) / 2147483647;
+  for (let y = 0; y < size; y++) for (let x = 0; x < size; x++) {
+    const u = (x + (y % 256 < 128 ? 128 : 0)) % size;
+    const tile = Math.floor(u / 256) + 2 * Math.floor(y / 128);
+    const joint = u % 256 === 0 || y % 128 === 0;
+    const vein = Math.sin(x * Math.PI / 64 + 2 * Math.sin(y * Math.PI / 128));
+    const tone = 237 + Math.sin(tile * 17) * 5 + vein * 2 + (noise() - 0.5) * 12 - (joint ? 48 : 0);
+    const i = 4 * (y * size + x);
+    data[i] = data[i + 1] = data[i + 2] = tone;
+    data[i + 3] = 255;
+  }
+  const texture = new THREE.DataTexture(data, size, size);
+  texture.wrapS = texture.wrapT = THREE.RepeatWrapping;
+  texture.repeat.set(190 / 4, 190 / 4);
+  texture.generateMipmaps = true;
+  texture.minFilter = THREE.LinearMipmapLinearFilter;
+  texture.magFilter = THREE.LinearFilter;
+  texture.anisotropy = 4;
+  texture.needsUpdate = true;
+  return texture;
 }
 
 function ring(r0: number, r1: number, y: number, color = GLOW, opacity = 0.5): THREE.Mesh {
@@ -110,13 +146,25 @@ export function buildPlazaScene(layout: PlazaLayout): PlazaSceneHandle {
   };
 
   // ── light — a late-afternoon sun, honest and warm ──
-  const hemi = new THREE.HemisphereLight(0xfdf4e2, 0xa89e8c, 1.05);
-  const sun = new THREE.DirectionalLight(0xfff0d8, 1.5);
-  sun.position.set(36, 52, 18);
+  const hemi = new THREE.HemisphereLight(0xd6e7ff, 0xc3a889, 1.35);
+  const sun = new THREE.DirectionalLight(0xffe3ba, 2.65);
+  sun.position.set(-85, 58, -68);
+  sun.castShadow = true;
+  sun.shadow.mapSize.set(2048, 2048);
+  Object.assign(sun.shadow.camera, { left: -72, right: 72, top: 72, bottom: -72, near: 8, far: 220 });
+  sun.shadow.camera.updateProjectionMatrix();
+  sun.shadow.normalBias = 0.035;
+  sun.shadow.bias = -0.00018;
+  sun.shadow.radius = 2;
+  disposables.push(sun.shadow);
   group.add(hemi, sun, track(skyDome()));
 
   // ── ground + inlay rings ──
-  const ground = track(new THREE.Mesh(new THREE.CircleGeometry(95, 96), mat.stone));
+  const limestone = mat.stone.clone();
+  limestone.map = paving();
+  disposables.push(limestone.map);
+  const ground = track(new THREE.Mesh(new THREE.CircleGeometry(95, 96), limestone));
+  ground.receiveShadow = true;
   ground.rotation.x = -Math.PI / 2;
   group.add(ground);
   group.add(track(ring(NEW_TODAY_R - 0.5, NEW_TODAY_R + 0.5, 0.02, GLOW, 0.28)));
@@ -142,7 +190,7 @@ export function buildPlazaScene(layout: PlazaLayout): PlazaSceneHandle {
 
   // ── the colonnade — instanced columns + arch lintels ──
   const COLS = 28;
-  const colGeom = new THREE.CylinderGeometry(0.3, 0.36, 6.4, 12);
+  const colGeom = new THREE.CylinderGeometry(0.3, 0.36, 6.4, 24);
   const capGeom = new THREE.BoxGeometry(0.9, 0.28, 0.9);
   const columns = new THREE.InstancedMesh(colGeom, mat.column, COLS);
   const caps = new THREE.InstancedMesh(capGeom, mat.column, COLS);
@@ -150,13 +198,14 @@ export function buildPlazaScene(layout: PlazaLayout): PlazaSceneHandle {
   const lintels = new THREE.InstancedMesh(lintelGeom, mat.column, COLS);
   const M = new THREE.Matrix4(), Q = new THREE.Quaternion(), S = new THREE.Vector3(1, 1, 1), P = new THREE.Vector3();
   for (let i = 0; i < COLS; i++) {
-    const a = (i / COLS) * Math.PI * 2;
+    // Center the south arrival walk under an arch rather than on a column.
+    const a = ((i + 0.5) / COLS) * Math.PI * 2;
     const x = COLONNADE_R * Math.sin(a), z = -COLONNADE_R * Math.cos(a);
     M.compose(P.set(x, 3.2, z), Q.identity(), S); columns.setMatrixAt(i, M);
     M.compose(P.set(x, 6.55, z), Q, S); caps.setMatrixAt(i, M);
     // lintel arcs to the next column — chord along the tangent at
     // the midpoint angle: rotateY = −a2 turns local +x tangential
-    const a2 = ((i + 0.5) / COLS) * Math.PI * 2;
+    const a2 = ((i + 1) / COLS) * Math.PI * 2;
     const mx = COLONNADE_R * Math.sin(a2), mz = -COLONNADE_R * Math.cos(a2);
     Q.setFromAxisAngle(new THREE.Vector3(0, 1, 0), -a2);
     M.compose(P.set(mx, 6.4, mz), Q, S); lintels.setMatrixAt(i, M);
@@ -229,6 +278,12 @@ export function buildPlazaScene(layout: PlazaLayout): PlazaSceneHandle {
     colliders.push(...SEG4(s.x, s.z, 0.62 * scale, 0.3, s.yaw, 0, 2.4));
   });
   group.add(peds, slabs, frames);
+  group.traverse(object => {
+    if (object instanceof THREE.Mesh && object.material instanceof THREE.MeshStandardMaterial) {
+      object.receiveShadow = true;
+      object.castShadow = object !== ground && !(object.geometry instanceof THREE.CircleGeometry);
+    }
+  });
   disposables.push(pedGeom, slabGeom, frameGeom, posterGeom, glowMat);
   peds.count = slabs.count = frames.count = spots.length;
 
@@ -242,6 +297,7 @@ export function buildPlazaScene(layout: PlazaLayout): PlazaSceneHandle {
     dispose: () => {
       for (const d of disposables) d.dispose();
       frames.dispose(); peds.dispose(); slabs.dispose();
+      columns.dispose(); caps.dispose(); lintels.dispose();
     },
   };
 }

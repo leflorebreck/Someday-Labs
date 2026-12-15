@@ -133,7 +133,22 @@ function surfaceTex(T: THREE, kind: NonNullable<MaterialSpec['texture']> | 'smud
       const jx = ((y / ph) % 2 ? S * 0.35 : S * 0.72) + (rnd() - 0.5) * 20;
       ctx.fillRect(jx, y, 1.5, ph);
     }
-  } else if (kind === 'brushed' || kind === 'grain' || kind === 'fabric' || kind === 'leather') {
+  } else if (kind === 'grain') {
+    // Continuous growth rings. Periodic warping keeps the grain joined across UV repeats.
+    const tau = 2 * Math.PI;
+    for (let i = 0; i < S * 2; i++) {
+      const y = i / 2;
+      const tone = Math.sin(tau * y / 32) * 0.026 + Math.sin(tau * y / 8) * 0.015;
+      ctx.strokeStyle = shade(tone + (rnd() - 0.5) * 0.07);
+      ctx.lineWidth = 0.9;
+      ctx.beginPath();
+      for (let x = 0; x <= S; x += 4) {
+        const phase = tau * x / S;
+        ctx.lineTo(x, y + Math.sin(tau * y / S) * (6 * Math.sin(phase) + 2 * Math.sin(phase * 3 + y / 22)));
+      }
+      ctx.stroke();
+    }
+  } else if (kind === 'brushed' || kind === 'fabric' || kind === 'leather') {
     for (let i = 0; i < 2400; i++) {
       const x = rnd() * S, y = rnd() * S;
       const alpha = kind === 'brushed' ? 0.035 : 0.08;
@@ -141,7 +156,6 @@ function surfaceTex(T: THREE, kind: NonNullable<MaterialSpec['texture']> | 'smud
       ctx.lineWidth = kind === 'leather' ? 0.6 : 0.35;
       ctx.beginPath(); ctx.moveTo(x, y);
       if (kind === 'brushed') ctx.lineTo(x + 30 + rnd() * 100, y);
-      else if (kind === 'grain') ctx.bezierCurveTo(x + 50, y - 2, x + 90, y + 3, x + 140, y + 1);
       else if (kind === 'fabric') { ctx.moveTo(Math.floor(x / 3) * 3, 0); ctx.lineTo(Math.floor(x / 3) * 3, S); ctx.moveTo(0, Math.floor(y / 3) * 3); ctx.lineTo(S, Math.floor(y / 3) * 3); }
       else ctx.arc(x, y, 1 + rnd() * 2, 0, Math.PI * 1.4);
       ctx.stroke();
@@ -201,7 +215,7 @@ function makeMaterial(T: THREE, m: MaterialSpec, texRepeat = 1, texVertical = fa
     clearcoatRoughness: m.clearcoatRoughness ?? 0.3,
     // metals live on the environment map — flat light kills them;
     // dielectrics take a gentle reflection so nothing floats glossy
-    envMapIntensity: 0.55 + (m.metalness ?? 0) * 0.9,
+    envMapIntensity: m.texture === 'brushed' ? 0.48 : 0.55 + (m.metalness ?? 0) * 0.65,
   });
   if (m.attenuationColor) { mat.attenuationColor = new T.Color(m.attenuationColor); mat.attenuationDistance = m.attenuationDistance ?? 0.5; }
   if (m.emissive) { mat.emissive = new T.Color(m.emissive); mat.emissiveIntensity = m.emissiveIntensity ?? 0.4; }
@@ -317,7 +331,8 @@ export function geometryOf(T: THREE, p: Part): import('three').BufferGeometry {
       const [bw, bh, bd] = p.size ?? [0.5, 0.5, 0.5];
       // soft edges — a manufactured object is never razor-sharp
       const r = p.bevel ?? Math.min(bw, bh, bd) * 0.1;
-      g = r > 0.004 ? new T.RoundedBoxGeometry(bw, bh, bd, 3, r) : new T.BoxGeometry(bw, bh, bd);
+      g = r > 0.004 || (r > 0 && p.material?.texture === 'brushed')
+        ? new T.RoundedBoxGeometry(bw, bh, bd, 3, r) : new T.BoxGeometry(bw, bh, bd);
     }
   }
   return g;
@@ -875,7 +890,10 @@ function applyLights(T: THREE, spec: SceneSpec, scene: InstanceType<THREE['Scene
           d.shadow.camera.left = d.shadow.camera.bottom = -r;
           d.shadow.camera.right = d.shadow.camera.top = r;
         }
-        d.shadow.bias = lab ? -0.00008 : -0.0006; d.shadow.normalBias = lab ? 0.002 : 0.025; d.shadow.radius = 6;
+        const precision = lab || !!spec.framing;
+        d.shadow.bias = precision ? -0.00008 : -0.0006;
+        d.shadow.normalBias = precision ? 0.002 : 0.025;
+        d.shadow.radius = precision ? 3 : 6;
       }
       d.name = name; scene.add(d);
     }
@@ -927,7 +945,7 @@ export async function nodeGroup(T: THREE, n: SceneSpec['nodes'][number], spec: S
     const box = new T.Box3().setFromObject(group);
     const span = Math.max(box.max.x - box.min.x, box.max.z - box.min.z);
     const worldMinY = n.position[1] + box.min.y * n.scale * n.heightScale;
-    if (Number.isFinite(span) && span > 0.01 && (n.resting || worldMinY <= 0.1)) {
+    if (Number.isFinite(span) && span > 0.01 && (n.resting || Math.abs(worldMinY) <= 0.015)) {
       const disc = contactShadow(T, span * 1.12);
       disc.position.set((box.max.x + box.min.x) / 2, box.min.y + 0.006, (box.max.z + box.min.z) / 2);
       group.add(disc);
@@ -953,7 +971,7 @@ function applyAtmosphere(T: THREE, spec: SceneSpec, scene: InstanceType<THREE['S
   // the room environment is the dominant illuminant — mood means
   // nothing unless it dims too ("make it nighttime" must read)
   scene.environmentIntensity =
-    night ? 0.16 : spec.mood === 'golden' ? 0.75 : spec.mood === 'overcast' ? 0.7 : spec.ground === 'lab' ? 0.5 : 1.0;
+    night ? 0.16 : spec.mood === 'golden' ? 0.75 : spec.mood === 'overcast' ? 0.7 : spec.ground === 'lab' ? 0.5 : spec.ground === 'studio' ? 0.45 : 1.0;
 }
 
 // full scene build — camera plus the entity-id → object map the
@@ -1559,7 +1577,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
     // S7 — bloom on >1.6 radiance only: lit fixtures, emissives and
     // true glints. Same adaptive contract as GTAO — the walkthrough
     // fps budget wins over the look.
-    const bloom = new UnrealBloomPass(new T.Vector2(canvas.clientWidth || 800, canvas.clientHeight || 450), 0.22, 0.4, 1.6);
+    const bloom = new UnrealBloomPass(new T.Vector2(canvas.clientWidth || 800, canvas.clientHeight || 450), 0.14, 0.36, 2.2);
     composer.addPass(bloom);
     composer.addPass(new OutputPass());
     // quality tier — AO is the first thing to yield when the frame rate
@@ -1919,7 +1937,9 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       if (!w || !h) return;
       renderer.setSize(w, h, false);
       composer.setSize(w, h);
-      cam.aspect = w / h; cam.updateProjectionMatrix();
+      cam.aspect = w / h;
+      cam.zoom = spec.framing ? Math.min(1, cam.aspect) : 1;
+      cam.updateProjectionMatrix();
     };
     const ro = new ResizeObserver(resize); ro.observe(canvas);
 
@@ -2003,9 +2023,9 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       obj.traverse((m) => {
         const mm = m as InstanceType<THREE['Mesh']>;
         if (!mm.isMesh || !mm.material || Array.isArray(mm.material)) return;
-        const mat = mm.material as Mat, target = mat.opacity;
+        const mat = mm.material as Mat, target = mat.opacity, transparent = mat.transparent;
         mat.transparent = true; mat.opacity = 0;
-        add(dur, (t) => { mat.opacity = target * t; }, () => { mat.transparent = target < 1 || mat.transmission > 0; });
+        add(dur, (t) => { mat.opacity = target * t; }, () => { mat.transparent = transparent; });
       });
     const morph = (group: InstanceType<THREE['Object3D']>, old: InstanceType<THREE['Object3D']>) => {
       group.traverse((m) => {
@@ -2091,6 +2111,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
           && spec.nodes.some((n) => n.name === 'stage-1' && next.objects.some((o) => o.id === n.id))
           && JSON.stringify(spec.camera) === JSON.stringify(nextSpec.camera);
         spec = nextSpec;
+        cam.zoom = spec.framing ? Math.min(1, cam.aspect) : 1;
         cam.far = Math.max(60, (spec.framing?.radius ?? 1) * 30);
         cam.updateProjectionMatrix();
         controls.minDistance = Math.max(0.03, (spec.framing?.radius ?? 1.8) * 0.1);

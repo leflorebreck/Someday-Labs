@@ -3,7 +3,7 @@
 // same stores the workspace reads — two doors, one truth), then
 // the starting points the old home page used to carry.
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { adapter, type StoredProject } from '../state/storage';
 import { decodeProjectFile, saveProject, projectToHistory } from '../state/projects';
 import { knownSpaces } from '../collab/session';
@@ -20,6 +20,7 @@ import * as I from './icons';
 
 export function Library() {
   const { navigate } = useRoute();
+  useEffect(() => { document.getElementById(location.hash.slice(1))?.scrollIntoView(); }, []);
   const [q, setQ] = useState('');
   const [tick, setTick] = useState(0);
   void tick; // re-reads storage after deletes
@@ -51,11 +52,13 @@ export function Library() {
         <div>
           <Link to="/" className="wordmark">someday<span className="wordmark-dot">.</span></Link>
           <h1 style={{ margin: '8px 0 0', fontSize: 28, fontWeight: 600 }}>Yours</h1>
+          <p>Pick up where you left off.</p>
           <p style={{ color: 'var(--fg-2)', margin: '4px 0 0', fontSize: 13 }}>Stored on this device · no cloud sync</p>
         </div>
         <div style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
           <input value={q} onChange={(e) => setQ(e.target.value)} placeholder="Search projects…" aria-label="Search projects"
             style={{ background: 'var(--surface-1)', border: '1px solid var(--hairline)', borderRadius: 'var(--r-pill)', padding: '8px 16px', color: 'var(--fg-0)', outline: 'none', width: 220 }} />
+          <button className="studio-pill primary" onClick={() => navigate('/play?new=1')}>+ New project</button>
           <Btn variant="secondary" onClick={() => fileRef.current?.click()}><I.IDownload /> Import</Btn>
           <input ref={fileRef} type="file" accept=".json,application/json" style={{ display: 'none' }} aria-label="Import an Imagine export"
             onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ''; if (f) void importFile(f); }} />
@@ -102,14 +105,13 @@ export function Library() {
               ))}
             </div>
           : <Empty title={q ? 'Nothing matches' : 'No saved worlds yet'}
-              hint={q ? 'try another name' : 'Create something, then unveil it — it lands here.'}
+              hint={q ? 'try another name' : 'Start a project. You can keep it private.'}
               action={<Btn variant="primary" onClick={() => navigate('/')}>Imagine something</Btn>} />}
       </section>
 
-      {spaces.length > 0 && (
-        <section aria-label="Shared with you">
+        <section id="shared" aria-label="Shared with you">
           <h2 className="lane-title">Shared with you</h2>
-          <p style={{ color: 'var(--fg-2)', margin: '0 0 16px', fontSize: 13 }}>Spaces this device has joined — a space is live while a peer keeps it open.</p>
+          <p style={{ color: 'var(--fg-2)', margin: '0 0 16px', fontSize: 13 }}>{spaces.length ? 'A shared space stays live while someone keeps it open.' : 'Open an invitation to join a shared project.'}</p>
           <div className="card-grid">
             {spaces.map((s) => (
               <div key={s.id} className="card" role="button" tabIndex={0} style={{ cursor: 'pointer' }}
@@ -122,9 +124,8 @@ export function Library() {
             ))}
           </div>
         </section>
-      )}
 
-      <section aria-label="Settings">
+      <section id="settings" aria-label="Settings">
         <h2 className="lane-title">Settings</h2>
         <div className="glass" style={{ maxWidth: 420, padding: 'var(--s-4)', display: 'flex', flexDirection: 'column', gap: 'var(--s-3)' }}>
           <Slider label="field of view" min={45} max={90} digits={0} value={comfort.fov}
@@ -140,7 +141,7 @@ export function Library() {
         </div>
       </section>
 
-      <section aria-label="Starting points">
+      <section id="catalog" aria-label="Starting points">
         <CatalogLanes />
       </section>
 
@@ -151,9 +152,10 @@ export function Library() {
         onSubmit={(t) => {
           const a = routeUniversal(t);
           if (a.kind === 'space') { navigate(a.to); return; }
-          const qq = a.kind === 'build' ? a.idea : t;
-          const hit = projects.find((p) => p.name.toLowerCase().includes(qq.toLowerCase()));
-          if (hit && a.kind === 'local') navigate(`/play/${hit.id}`);
+          const qq = a.kind === 'build' ? a.idea : t.replace(/^open (?:my )?/i, '');
+          const hits = projects.filter((p) => p.name.toLowerCase().includes(qq.toLowerCase()));
+          if (hits.length === 1 && a.kind === 'local') navigate(`/play/${hits[0].id}`);
+          else if (hits.length > 1 || /^open /i.test(t)) { setQ(qq); document.querySelector('.home')?.scrollTo(0, 0); }
           else navigate(`/play?idea=${encodeURIComponent(qq)}`);
         }} />
     </div>

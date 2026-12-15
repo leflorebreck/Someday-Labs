@@ -44,6 +44,8 @@ export function Center() {
   const viewRef = useRef<PlazaView | null>(null);
   const [metas, setMetas] = useState<SnapshotMeta[]>([]);
   const [loaded, setLoaded] = useState(false);
+  const [browse, setBrowse] = useState(false);
+  const [feedError, setFeedError] = useState(false);
   const [demo, setDemo] = useState(demoSeeded);
   const [seeding, setSeeding] = useState(false);
   const [near, setNear] = useState<PlazaSpot | null>(null);
@@ -64,7 +66,8 @@ export function Center() {
   // or remote, storeFor() answers honestly either way.
   useEffect(() => {
     let dead = false;
-    void storeFor().feed({ limit: 200 }).then((ms) => { if (!dead) { setMetas(ms); setLoaded(true); } });
+    void storeFor().feed({ limit: 200 }).then((ms) => { if (!dead) { setMetas(ms); setLoaded(true); } })
+      .catch(() => { if (!dead) setFeedError(true); });
     return () => { dead = true; };
   }, []);
 
@@ -123,11 +126,14 @@ export function Center() {
   // stage itself is a return to the Center, always
   useEffect(() => {
     const kd = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') void viewRef.current?.returnToCenter();
+      if (e.key === 'Escape') {
+        if (browse) setBrowse(false);
+        else void viewRef.current?.returnToCenter();
+      }
     };
     window.addEventListener('keydown', kd);
     return () => window.removeEventListener('keydown', kd);
-  }, []);
+  }, [browse]);
 
   // the dock returns on pointer intent near the bottom edge
   useEffect(() => {
@@ -175,7 +181,21 @@ export function Center() {
       <canvas ref={canvasRef} className="plaza-canvas" aria-label="The Center — a walkable plaza of creations" />
       <div className="plaza-chrome">
         <Link to="/" className="wordmark" aria-label="Someday — home">someday<span className="wordmark-dot">.</span></Link>
+        <button className="studio-pill" onClick={() => navigate('/')}>Back to Create</button>
       </div>
+      <button className="studio-pill browse" aria-expanded={browse} onClick={() => setBrowse(!browse)}>Browse creations</button>
+      {browse && <section className="studio-panel" aria-label="Browse creations">
+        <div className="studio-actions">
+          <h2>{storeFor().kind === 'local' ? 'Gather on this device' : 'Gather'}</h2>
+          <button onClick={() => setBrowse(false)}>Close</button>
+        </div>
+        {metas.map(m => <button className="studio-row" key={m.slug} onClick={() => navigate(`/c/${m.slug}`)}>
+          <span>{m.title || 'Untitled'}<small>{[m.line, m.creator && `by ${m.creator}`].filter(Boolean).join(' · ')}</small></span>
+        </button>)}
+        {loaded && !metas.length && <p>There are no creations here yet.</p>}
+      </section>}
+      {!loaded && <div className="plaza-empty" role="status">{feedError
+        ? 'Could not load creations. You can still explore the plaza.' : 'Finding creations...'}</div>}
 
       {/* the approach read — poster, name, creator, line; in on
           approach, out on leave. Never a popup. */}
@@ -186,7 +206,7 @@ export function Center() {
             <div className="plaza-label-text">
               <strong>{near.meta.title || 'untitled'}</strong>
               <span>{[near.meta.line, `by ${near.meta.creator}`].filter(Boolean).join(' · ')}</span>
-              <em>Enter ↵ to step inside</em>
+              <button onClick={() => navigate(`/c/${near.slug}`)}>Step inside</button>
             </div>
           </div>
         )}
@@ -200,7 +220,7 @@ export function Center() {
             <div className="plaza-label-text">
               <strong>{lifted.meta.title || 'untitled'}</strong>
               <span>{[lifted.meta.line, `by ${lifted.meta.creator}`].filter(Boolean).join(' · ')}</span>
-              <em>unveiled — it stands in New Today</em>
+              <button onClick={() => navigate(`/c/${lifted.slug}`)}>Visit this creation</button>
             </div>
           </div>
         )}
@@ -218,9 +238,9 @@ export function Center() {
       {/* the empty plaza gets one honest next step, not a dead end */}
       {loaded && metas.length === 0 && (
         <div className="plaza-empty" role="status">
-          <p>Nothing unveiled yet — the Center is quiet.</p>
+          <p>{storeFor().kind === 'local' ? 'No creations on this device yet.' : 'There’s nothing on this stage yet.'}</p>
           <button className="plaza-empty-btn" onClick={() => void seeAlive()} disabled={seeding}>
-            {seeding ? 'Filling the plaza…' : 'See it alive'}
+            {seeding ? 'Filling the plaza…' : 'Explore examples'}
           </button>
         </div>
       )}

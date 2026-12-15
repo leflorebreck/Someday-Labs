@@ -7,6 +7,7 @@ import { lazy, Suspense } from 'react';
 import { useRoute } from './route';
 import { Link } from './router';
 import { ToastHost } from './kit';
+import './studio.css';
 
 const Workspace = lazy(() => import('./Workspace').then((m) => ({ default: m.Workspace })));
 const Library = lazy(() => import('./Library').then((m) => ({ default: m.Library })));
@@ -23,9 +24,11 @@ function Routes() {
   switch (route.name) {
     // '/' opens straight into the canvas — the gallery retired into
     // YOURS; the intro's doorway hands its prompt to this same stage
-    case 'home': return <Suspense fallback={null}><Workspace /></Suspense>;
+    case 'home':
     case 'play':
-      return <Suspense fallback={null}><Workspace projectId={route.projectId} /></Suspense>;
+      return <Suspense fallback={<div className="studio-loading" role="status">Opening your canvas...</div>}>
+        <Workspace key={location.pathname + location.search} projectId={route.name === 'play' ? route.projectId : undefined} />
+      </Suspense>;
     case 'library':
       return <Suspense fallback={null}><Library /></Suspense>;
     case 'share':

@@ -141,7 +141,7 @@ export function Unveil({ world, initialTitle, creator, parentSlug, lineage, doc,
           {parentSlug && <p className="unveil-line-note">built on <em>/c/{parentSlug}</em> — the credit travels with it</p>}
           <div className="unveil-actions">
             <button className="btn commitment" disabled={phase === 'busy'} onClick={() => void unveil()}>
-              {phase === 'busy' ? 'Unveiling…' : 'Unveil'}
+              {phase === 'busy' ? 'Unveiling…' : storeFor().kind === 'local' ? 'Show on this device' : 'Publish to Gather'}
             </button>
             <Btn variant="ghost" onClick={onClose} aria="Not yet — keep it private">Not yet</Btn>
           </div>
@@ -157,7 +157,7 @@ export function Unveil({ world, initialTitle, creator, parentSlug, lineage, doc,
           <div className="unveil-actions">
             <button className="btn commitment" onClick={copyLink}>Copy link</button>
             <Btn variant="secondary" onClick={() => navigate(`/c/${published.snap.slug}`)} aria="Visit it">Visit</Btn>
-            <Btn variant="secondary" onClick={() => navigate('/center')} aria="See it standing at the Center">the Center</Btn>
+            <Btn variant="secondary" onClick={() => navigate('/center')} aria="See it standing at the Center">See it on stage</Btn>
             <Btn variant="ghost" onClick={onClose} aria="Done">Done</Btn>
           </div>
           {storeFor().kind === 'local' && (

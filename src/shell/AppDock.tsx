@@ -57,14 +57,14 @@ export function AppDock({ space, onSubmit, placeholder = 'What do you want to ma
     <div className={`appdock-wrap${receded ? ' receded' : ''} ${wrapClass}`} data-testid={testid}>
       <div className={`appdock ${dockClass}`} role="group" aria-label={label ?? 'Someday spaces'}>
         {before}
-        <nav className="appdock-spaces" aria-label="Spaces">
+        {space !== 'create' && <nav className="appdock-spaces" aria-label="Spaces">
           {SPACES.map((s) => (
             <button key={s.id} type="button"
               className={`appdock-space${space === s.id ? ' on' : ''}`}
               aria-current={space === s.id ? 'page' : undefined}
               onClick={() => navigate(s.to)}>{s.label}</button>
           ))}
-        </nav>
+        </nav>}
         <form className={`appdock-input ${formClass}`} onSubmit={submit}>
           <input ref={inputRef} value={text} onChange={(e) => setText(e.target.value)}
             placeholder={placeholder} aria-label={placeholder} />

@@ -100,13 +100,13 @@ export function Dock({ engine, snap, world }: { engine: ImagineEngine; snap: Sna
         )}
       </div>}
 
-      <div className="glass dock" role="group" aria-label="Playback controls">
+      <div className={`glass dock${sim ? '' : ' dock-start'}`} role="group" aria-label="Playback controls">
         <div className="dock-head">
           <span className="mode-badge">{BADGE[modelId!] ?? 'Model'}</span>
           {sim && <span className="dock-runid">run {runs.indexOf(sim) + 1} of {runs.length}{staleIds.has(sim.id) ? ' · stale' : ''}</span>}
         </div>
         {!sim ? (
-          <Btn variant="primary" onClick={release} aria={`${TRIGGER[modelId!] ?? 'Run'} it — run the simulation`}>{TRIGGER[modelId!] ?? 'Run'} it</Btn>
+          <Btn variant="primary" onClick={release}>{modelId === 'marble' ? 'Release the marble' : `${TRIGGER[modelId!] ?? 'Run'} it`}</Btn>
         ) : (
           <>
             <div className="dock-transport">

@@ -6,6 +6,7 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { ImagineEngine, type Snapshot } from '../state/engine';
+import { constructEnabled } from '../state/flags';
 import type { SpatialView } from '../space/render';
 import type { WorldView } from '../world/view';
 import type { WorldObject } from '../core/types';
@@ -13,7 +14,7 @@ import { canMove, resizeIntentFor, resizeReadout } from '../core/manipulate';
 import { CommandBus } from './bus';
 import { diffCaption, diffWorlds } from '../core/ops';
 import { encodeShare } from './share';
-import { Link } from './router';
+import { StudioShelf } from './StudioShelf';
 import { useRoute } from './route';
 import { toast } from './toast';
 import { Btn, Chip, Drawer, Slider, Scrubber } from './kit';
@@ -92,6 +93,13 @@ const MATS = [
 // whole catalog lives in YOURS now)
 const STARTERS = ['a marble run', 'a chair I can knock over', 'a floating city'];
 
+function begin(engine: ImagineEngine, prompt: string) {
+  // This exact starter already has a validated local plan. No remote interpretation needed.
+  if (constructEnabled() && /^(?:build )?(?:a )?marble run[.!]?$/i.test(prompt.trim())) {
+    engine.gesture([{ type: 'imagine', subject: 'marble run', kind: 'object' }], 'marble run', { utterance: prompt });
+  } else engine.type(prompt);
+}
+
 export function Workspace({ projectId, readOnly }: { projectId?: string; readOnly?: boolean }) {
   const { navigate } = useRoute();
   const engine = useMemo(() => new ImagineEngine(), []);
@@ -100,12 +108,22 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const [snap, setSnap] = useState<Snapshot | null>(null);
   const snapRef = useRef<Snapshot | null>(null);
   snapRef.current = snap;
-  const [title, setTitle] = useState('untitled');
+  const [customTitle, setTitle] = useState('');
+  const title = customTitle || snap?.world.subject || snap?.world.generation?.spec?.setting || 'Untitled';
+  const nameRef = useRef('');
+  nameRef.current = customTitle;
+  const [panel, setPanel] = useState<'projects' | 'tools' | null>(null);
+  const [search, setSearch] = useState('');
+  const [toolbox, setToolbox] = useState(false);
+  const initialized = useRef(false);
+  const showPanel = (next: 'projects' | 'tools' | null, query = '') => {
+    setSearch(query); setPanel(next); setTogether(false); setShareLink(null);
+  };
   const [saveState, setSaveState] = useState<'idle' | 'saving' | 'saved' | 'err'>('idle');
   const [tool, setTool] = useState<'select' | 'rotate' | 'duplicate' | 'raise' | 'lower' | 'lake' | 'region'>('select');
   const [details, setDetails] = useState(false);
   const [keys, setKeys] = useState(false);
-  const [outline, setOutline] = useState(true);
+  const [outline, setOutline] = useState(false);
   const [chrome, setChrome] = useState(true);
   const [cmdResult, setCmdResult] = useState<{ text: string; undoable: boolean } | null>(null);
   const sayResult = (text: string, undoable = false, ms = 4200) => { setCmdResult({ text, undoable }); setTimeout(() => setCmdResult(null), ms); };
@@ -141,6 +159,27 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const brushing = useRef(false);                          // a stroke is being painted
   const strokeSeq = useRef(0);
 
+  const keep = () => {
+    if (snapRef.current?.collab) {
+      toast('Leave the shared space before switching projects.', { tone: 'warn' });
+      return false;
+    }
+    if (engine.keepDraft(nameRef.current)) return true;
+    setSaveState('err');
+    toast('This draft is not saved. Download a copy before switching.', { tone: 'warn' });
+    return false;
+  };
+  const go = (path: string) => {
+    if (keep()) { showPanel(null); navigate(path); }
+  };
+  const fresh = () => {
+    if (!engine.startFresh()) return false;
+    showPanel(null); setTitle(''); setSaveState('idle'); setOutline(false); setToolbox(false);
+    setDetails(false); setCmdResult(null); setTool('select');
+    if (location.pathname !== '/' || location.search) navigate('/');
+    cmdRef.current?.focus();
+    return true;
+  };
   // engine → view. hints and typed failures are honest engine
   // feedback — surface them instead of swallowing
   useEffect(() => {
@@ -150,7 +189,12 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       if (s.failure && s.failure !== seenFail.current) { seenFail.current = s.failure; toast(s.failure.detail, { tone: 'warn' }); }
     });
     (window as unknown as { __imagine?: unknown }).__imagine = { engine, bus, view: () => viewRef.current }; // test seam
-    if (projectId) engine.resumeProject(projectId);
+    engine.beforeSwitch = keep;
+    if (initialized.current) return off;
+    initialized.current = true;
+    if (projectId) {
+      setTitle(engine.resumeProject(projectId) ?? '');
+    }
     else {
       const params = new URLSearchParams(window.location.search);
       const worldId = params.get('world');
@@ -158,15 +202,16 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       const space = params.get('space');
       const preset = worldId ? presetById(worldId) : null;
       if (preset) {
-        engine.startFresh();
+        if (!engine.startFresh()) return off;
         engine.gesture([{ type: 'world-generate', spec: preset.spec, seed: Math.floor(Math.random() * 1e9) }], `imagined ${preset.label.toLowerCase()}`);
       } else if (worldId === 'blank' || params.get('home') === '1') {
         // the home space — a fixed seed so the terrain is the same
         // quiet place every visit; portals to your saved worlds
         // materialize on top (derived, never invented content)
-        engine.startFresh();
+        if (!engine.startFresh()) return off;
         engine.gesture([{ type: 'world-generate', spec: defaultSpec('your someday home'), seed: 777021 }], 'your someday home');
-      } else if (idea) { engine.startFresh(); engine.type(idea); }
+      } else if (idea) { if (engine.startFresh()) begin(engine, idea); }
+      else if (params.get('new') === '1') { if (engine.startFresh()) navigate('/'); }
       else {
         // §6 handoff — the I2 intro journey carries its prompt in
         // session state, never the URL (docs/product/entry.md).
@@ -180,14 +225,15 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
           sessionStorage.removeItem('someday.intro.env');
         } catch { /* private mode — nothing carried */ }
         if (p) {
-          engine.startFresh();
-          engine.type(p);
+          if (!engine.startFresh()) return off;
+          begin(engine, p);
           if (env === 'dawn') engine.gesture([{ type: 'set-time', timeOfDay: 'dawn' }], 'at first light');
         }
       }
       if (space) engine.joinSpace(space); // invite link → land inside the shared idea
     }
     return off;
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- route-keyed mount, keep reads live refs
   }, [engine, bus, projectId]);
 
   // the view binds once the first snapshot arrives — snap is null
@@ -323,12 +369,18 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   // keyboard
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      const typing = /INPUT|TEXTAREA/.test((e.target as HTMLElement).tagName);
+      const target = e.target as HTMLElement;
+      const typing = target.isContentEditable || /INPUT|TEXTAREA|SELECT/.test(target.tagName);
+      if (e.key === 'Escape' && (panel || together || shareLink)) {
+        showPanel(null); cmdRef.current?.focus(); return;
+      }
       if (!typing) ambience.ensure();
       if (e.key === '/' && !typing) { e.preventDefault(); cmdRef.current?.focus(); }
-      if ((e.metaKey || e.ctrlKey) && e.key === 'k') { e.preventDefault(); cmdRef.current?.focus(); }
+      if ((e.metaKey || e.ctrlKey) && e.key === 'k') { e.preventDefault(); setChrome(true); showPanel('tools'); return; }
       if (typing) return;
-      if (e.key === 'Tab') { e.preventDefault(); setChrome((c) => !c); }
+      if (e.key === ' ' && target.closest('button,a,[role=button]')) return;
+      if (e.key === 'Escape' && !chrome) { setChrome(true); return; }
+      if (e.key === 'p' && e.altKey) { e.preventDefault(); setChrome((c) => !c); return; }
       if ((e.metaKey || e.ctrlKey) && !e.shiftKey && e.key === 'z') { e.preventDefault(); engine.undo(); }
       if ((e.metaKey || e.ctrlKey) && e.shiftKey && e.key.toLowerCase() === 'z') { e.preventDefault(); engine.redo(); }
       // Drive mode owns WASD/arrows — only Esc (stop+record) and Tab reach the shell
@@ -358,7 +410,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
     window.addEventListener('keydown', onKey);
     return () => window.removeEventListener('keydown', onKey);
   // eslint-disable-next-line react-hooks/exhaustive-deps -- leaveWorld is a stable render-scope closure; the effect rebinds on snap anyway
-  }, [engine, bus, snap]);
+  }, [engine, bus, snap, panel, together, shareLink, chrome]);
 
   const world = snap?.world ?? null;
   // "a world" = the generation is the visible content — a built room
@@ -697,20 +749,20 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   // a real preset world through the same gesture the ?world= param uses
   const surprise = () => {
     const p = WORLD_PRESETS[Math.floor(Math.random() * WORLD_PRESETS.length)];
-    engine.startFresh();
+    if (!engine.startFresh()) return;
     engine.gesture([{ type: 'world-generate', spec: p.spec, seed: Math.floor(Math.random() * 1e9) }], `imagined ${p.label.toLowerCase()}`);
   };
 
   const save = () => {
-    setSaveState('saving');
-    engine.saveCurrent(title || undefined);
-    setTimeout(() => {
-      setSaveState('saved');
-      toast('Saved — stored on this device');
-      setTimeout(() => setSaveState('idle'), 3000);
-      const w = worldRef.current;
-      if (w && (w.subject || w.objects.length || w.generation)) setUnveil(true);
-    }, 400);
+    if (!snap?.hasWorld) { toast('Make something before sharing it.'); return; }
+    if (!engine.keepDraft(title)) {
+      if (snap.collab) toast('Leave the shared space before publishing a private copy.');
+      else { setSaveState('err'); toast('Could not save this version. Download a copy first.', { tone: 'warn' }); }
+      return;
+    }
+    setSaveState('saved');
+    setShareLink(null);
+    setUnveil(true);
   };
 
   // the arc around the creation — the live view's own camera does
@@ -838,7 +890,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   const movable = selObj ? canMove(world!, selObj.id) : false;
 
   return (
-    <div className="workspace" data-testid="workspace">
+    <div className={`workspace studio${snap && !snap.hasWorld && !snap.world.space?.shell && !snap.world.idea && !snap.world.business && !snap.world.grounding ? ' is-blank' : ''}`} data-testid="workspace">
       <div className="viewport" ref={stageRef}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
         onPointerLeave={() => { viewRef.current?.cancelDrag(); dragRef.current = null; }}
@@ -874,17 +926,16 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
             <button onClick={dismissOnboard}>got it</button>
           </div>
         )}
-        {snap && !snap.hasWorld && !snap.materializing && (
+        {snap && !snap.hasWorld && !world?.idea && !world?.business && !world?.grounding && !world?.space?.shell && !snap.materializing && chrome && (
           <div className="empty-stage">
             <button className="empty-invite" onClick={() => cmdRef.current?.focus()}>
-              <em>Nothing here yet.</em>
-              <span>Describe an idea below — “a marble run”, “a chair I can knock over”, “a floating city”.</span>
+              <em>What would you like to try?</em>
             </button>
             <div className="empty-starters" role="group" aria-label="Starting points">
-              <button className="chip actionable spark" onClick={surprise}>Surprise me</button>
-              {STARTERS.map((s) => (
-                <button key={s} className="chip actionable" onClick={() => { engine.startFresh(); engine.type(s); }}>{s}</button>
-              ))}
+              {constructEnabled()
+                ? <button className="studio-pill primary" onClick={() => begin(engine, STARTERS[0])}>Build a marble run</button>
+                : <button className="studio-pill primary" onClick={() => begin(engine, 'a desk lamp')}>Build a desk lamp</button>}
+              <button className="studio-pill" onClick={surprise}>Surprise me</button>
             </div>
           </div>
         )}
@@ -893,42 +944,53 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       {chrome && <>
         {/* top-left: brand + title + save state */}
         <div className="chrome chrome-tl">
-          <div className="glass title-chip">
-            <Link to="/" className="wordmark" aria-label="Someday — back home">someday<span className="wordmark-dot">.</span></Link>
-            <input value={title} onChange={(e) => setTitle(e.target.value)} aria-label="Project title"
-              onKeyDown={(e) => e.key === 'Enter' && (e.target as HTMLInputElement).blur()} />
+          <button className="wordmark" onClick={() => showPanel('projects')}>someday<span className="wordmark-dot">.</span></button>
+          <button className="studio-pill" aria-expanded={panel === 'projects'} aria-haspopup="true"
+            onClick={() => showPanel(panel === 'projects' ? null : 'projects')}>
+            <span className="project-name">{title}</span><span aria-hidden="true">⌄</span>
             <span className={`save-status ${saveState === 'err' ? 'err' : ''}`}>
-              {saveState === 'saving' ? 'Saving…' : saveState === 'saved' ? 'Saved locally' : saveState === 'err' ? "Couldn't save" : 'Stored on this device'}
+              {saveState === 'saved' ? 'Saved locally' : saveState === 'err' ? "Couldn't save" : snap?.collab ? 'Shared space' : 'On this device'}
             </span>
-          </div>
+          </button>
+          <button className="studio-pill" onClick={fresh}>+ New</button>
         </div>
+        {panel && <StudioShelf key={panel} mode={panel} title={title} rename={setTitle} query={search}
+          close={() => showPanel(null)} fresh={fresh} go={go} actions={[
+            ['Objects', () => setOutline(o => !o)],
+            ['Edit scene and show tools', () => setToolbox(o => !o)],
+            ['Details and versions', () => setDetails(true)],
+            ['Photo to twin', () => photoFileRef.current?.click()],
+            ['Surprise me', () => runCommand('surprise me')],
+            ...STARTERS.map(s => [`Build ${s}`, () => runCommand(s)] as const),
+            ['Present', () => setChrome(false)],
+            ['Keyboard shortcuts', () => setKeys(true)],
+            ['New project', fresh],
+            ['Invite a collaborator', () => setTogether(true)],
+            ['Share and export', share],
+            ['Download project', exportJson],
+            ['Go to Gather', () => go('/center')],
+            ['Open Yours', () => go('/library')],
+            ['Classic tools and captures', () => go('/legacy')],
+          ]} />}
+        <button className="studio-pill to-gather" onClick={() => go('/center')}>Go to Gather</button>
 
         {/* top-right: the loop's tools, grouped by what they do —
             history · work with it · send it out · the view */}
         <div className="chrome chrome-tr">
-          <div className="glass">
             <span className="chrome-grp" role="group" aria-label="History">
               <Btn variant="icon" tip="Undo" kbd="⌘Z" disabled={!snap?.canUndo} onClick={() => engine.undo()} aria="Undo"><I.IUndo /></Btn>
               <Btn variant="icon" tip="Redo" kbd="⇧⌘Z" disabled={!snap?.canRedo} onClick={() => engine.redo()} aria="Redo"><I.IRedo /></Btn>
             </span>
-            <span className="chrome-grp" role="group" aria-label="Work with it">
-              <Btn variant="icon" tip="Library" onClick={() => navigate('/library')} aria="Library"><I.ILibrary /></Btn>
-              <Btn variant="icon" tip="Photo → twin — drop a photo or pick one" onClick={() => photoFileRef.current?.click()} aria="Photo to twin"><I.ICamera /></Btn>
-              <Btn variant="icon" tip="Together" active={together || !!snap?.collab} onClick={() => setTogether((t) => !t)} aria="Together"><I.IPeers /></Btn>
-              <Btn variant="icon" tip="Details" active={details} onClick={() => setDetails((d) => !d)} aria="Details"><I.IDetails /></Btn>
-            </span>
-            <span className="chrome-grp" role="group" aria-label="Send it out">
-              <Btn variant="icon" tip="Share & export" active={!!shareLink} onClick={() => shareLink ? setShareLink(null) : share()} aria="Share and export"><I.IShare /></Btn>
-              <Btn variant="primary" tip="Save a draft and unveil it" onClick={save} aria="Unveil">Unveil</Btn>
-            </span>
-            <span className="chrome-grp" role="group" aria-label="The view">
-              <Btn variant="icon" tip="Present — hides the interface" kbd="Tab" onClick={() => setChrome(false)} aria="Present"><I.IFrame /></Btn>
-            </span>
-          </div>
+          <button className="studio-pill" aria-expanded={together} onClick={() => { showPanel(null); setTogether(!together); }}>
+            <I.IPeers />Invite{snap?.presence.length ? ` (${snap.presence.length})` : ''}
+          </button>
+          <button className="studio-pill" aria-label="Share and export" aria-expanded={!!shareLink}
+            onClick={() => { showPanel(null); if (!shareLink) share(); }}><I.IShare />Share</button>
           {shareLink && <div className="glass sharepop" role="dialog" aria-label="Share and export">
             <div className="sharepop-head"><strong>Share a copy</strong>
               <button className="btn icon" aria-label="Close" onClick={() => setShareLink(null)}><I.IClose /></button></div>
-            <p className="sharepop-note">Anyone with this link opens a read-only copy of <em>{title || 'this idea'}</em> — “open a copy” gives them their own editable version, “remix” forks it with credit back to you. Nothing is uploaded; the idea travels inside the link itself.</p>
+            <p className="sharepop-note">Anyone with the link can view or remix a copy. Your original stays private.</p>
+            <Btn variant="primary" onClick={save} aria="Unveil">Unveil in Gather</Btn>
             <div className="sharepop-link">
               <input readOnly value={shareLink} onFocus={(e) => e.target.select()} aria-label="Share link" />
               <Btn variant="primary" onClick={() => void navigator.clipboard?.writeText(shareLink).then(() => toast('Link copied'), () => toast('Select and copy the link above', { tone: 'warn' }))}>Copy</Btn>
@@ -949,6 +1011,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
           {together && snap && <div className="glass sharepop togetherpop" role="dialog" aria-label="Together">
             <div className="sharepop-head"><strong>Together</strong>
               <button className="btn icon" aria-label="Close" onClick={() => setTogether(false)}><I.IClose /></button></div>
+            <p className="sharepop-note">{transportKind() === 'lan' ? 'Anyone who can reach this local network link can edit.' : 'Edit together in another tab on this device. Keep this tab open.'}</p>
             <div className="peers" aria-label="Who's here">
               <div className="peer"><span className="peer-dot you" /><span>{snap.me.name}</span><small>you</small></div>
               {snap.presence.map((p) => <div key={p.peer.id} className="peer"><span className="peer-dot" />
@@ -1126,7 +1189,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         )}
 
         {/* tool rail — object tools for scenes, world brushes for generated worlds */}
-        {!be && <div className="glass tool-rail" role="toolbar" aria-label="Tools">
+        {!be && (toolbox || isWorld || selObj) && <div className="glass tool-rail" role="toolbar" aria-label="Tools">
           <Btn variant="icon" tip="Select / fly" kbd="V" active={tool === 'select'} onClick={() => setTool('select')} aria="Select tool"><I.ISelect /></Btn>
           {!isWorld && <>
             <Btn variant="icon" tip="Rotate (drag the ring)" kbd="R" active={tool === 'rotate'} onClick={() => setTool('rotate')} aria="Rotate tool"><I.IRotate /></Btn>
@@ -1188,7 +1251,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
         </div>}
 
         {/* inspector */}
-        {!be && <div className="glass inspector" role="complementary" aria-label="Inspector">
+        {!be && (selObj || toolbox) && <div className="glass inspector" role="complementary" aria-label="Inspector">
           <div className="inspector-head">
             <strong>{selected ? selected.name : 'Scene'}</strong>
             <small>{selected ? (selObj?.material ?? selected.kind) : world?.subject ?? 'nothing selected'}</small>
@@ -1294,12 +1357,22 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
           )}
           <AppDock space="create" label="Someday spaces — command"
             wrapClass="command-dock" dockClass="command-inner" formClass="command-form"
-            inputRef={cmdRef} placeholder="Tell Someday what to change…"
-            before={<I.ICommand />}
+            inputRef={cmdRef} placeholder={snap?.hasWorld ? 'What would you like to change?' : 'What would you like to make?'}
+            before={<button type="button" className="find-tools" aria-expanded={panel === 'tools'}
+              onClick={() => showPanel(panel === 'tools' ? null : 'tools')}><I.IDetails />Tools</button>}
             onSubmit={(t) => {
               const a = routeUniversal(t);
-              if (a.kind === 'space') navigate(a.to);
-              else runCommand(t);   // create is already where building happens
+              if (/^(?:new(?: project| idea| thing)?|start over|clear(?: it| this| the idea)?|reset)$/i.test(t)) { fresh(); return; }
+              if (a.kind === 'space') { if (a.to !== '/') go(a.to); }
+              else if (/^open (?:my )?/i.test(t) && !/^open (?:the )?(?:door|window|room)\b/i.test(t)) {
+                const q = t.replace(/^open (?:my )?/i, '');
+                const hits = listProjects().filter(p => p.name.toLowerCase().includes(q.toLowerCase()));
+                if (hits.length === 1) go(`/play/${hits[0].id}`);
+                else showPanel('projects', q);
+              }
+              else if (/^invite(?: a friend)?$/i.test(t)) { showPanel(null); setTogether(true); }
+              else if (!snap?.hasWorld && /^(?:build )?(?:a )?marble run[.!]?$/i.test(t)) begin(engine, t);
+              else runCommand(t);
             }}
             trailing={<>
               {snap?.micSupported && (
@@ -1401,7 +1474,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
               <button className="btn icon" aria-label="Close" onClick={() => setKeys(false)}><I.IClose /></button></div>
             <div className="keysheet-grid">
               <kbd>/ or ⌘K</kbd><span>command bar</span>
-              <kbd>Tab</kbd><span>hide the interface</span>
+              <kbd>Alt P</kbd><span>hide the interface</span>
               <kbd>⌘Z ⇧⌘Z</kbd><span>undo · redo</span>
               <kbd>Esc</kbd><span>deselect{isWorld ? ' · leave the world' : ''}</span>
               <kbd>V R D</kbd><span>select · rotate · duplicate tools</span>
@@ -1418,8 +1491,8 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
 
       {/* present mode — only this affordance survives; Tab or click returns */}
       {!chrome && (
-        <button className="present-exit" onClick={() => setChrome(true)} aria-label="Show interface (Tab)">
-          <I.IFrame /> <span>interface</span> <kbd>Tab</kbd>
+        <button className="present-exit" onClick={() => setChrome(true)} aria-label="Show interface (Alt P)">
+          <I.IFrame /> <span>interface</span> <kbd>Alt P</kbd>
         </button>
       )}
 

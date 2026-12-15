@@ -23,6 +23,11 @@ await page.addInitScript(() => { (globalThis as any).__IMAGINE_CONSTRUCT = true;
 await page.route(/\/api\/imagine\/|pollinations\.ai|googleapis\.com/, (r) => r.fulfill({ status: 503, contentType: 'application/json', body: '{"configured":false}' }));
 
 const world = async () => JSON.parse(await page.evaluate('JSON.stringify(window.__imagine.engine["working"] ?? {})') as string);
+const openObjects = async () => {
+  await page.locator('.find-tools').click();
+  await page.getByRole('button', { name: 'Objects', exact: true }).click();
+  await page.waitForSelector('.outline-row', { timeout: 20000 });
+};
 
 console.log('═══ ROUTES ═══');
 await page.goto('http://localhost:5199/');
@@ -39,7 +44,7 @@ ok('empty workspace invites a description', await page.locator('.empty-invite').
 await page.locator('.empty-invite').click();
 await page.locator('.command input').fill('a marble run');
 await page.locator('.command input').press('Enter');
-await page.waitForSelector('.outline-row', { timeout: 20000 });
+await openObjects();
 await page.waitForTimeout(1600);
 ok('the command bar created a world from blank', (await page.locator('.outline-row').count()) >= 18);
 // unrecognized input gets an honest hint, not silence
@@ -142,7 +147,7 @@ ok('build chrome returns', await page.locator('.tool-rail').isVisible());
 console.log('\n═══ WORKSPACE ═══');
 await page.goto('http://localhost:5199/play?idea=' + encodeURIComponent('a marble run'));
 await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 15000 });
-await page.waitForSelector('.outline-row', { timeout: 15000 });
+await openObjects();
 await page.waitForTimeout(3200); // three.js chunk + first frames + commit coalesce
 await page.screenshot({ path: 'docs/screens/after/workspace-1440.png' });
 
@@ -265,7 +270,7 @@ console.log('\n═══ TOWER + LAUNCHER EXPERIENCES ═══');
 // on a recorded topple, labeled for what it is
 await page.goto('http://localhost:5199/play?idea=' + encodeURIComponent('build me a block tower I can knock down'));
 await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 15000 });
-await page.waitForSelector('.outline-row', { timeout: 20000 });
+await openObjects();
 await page.waitForTimeout(1600);
 ok('tower dock mounts', await page.locator('.dockwrap').isVisible());
 ok('tower badge is honest', (await page.locator('.mode-badge').textContent())?.includes('rigid column') ?? false);
@@ -282,7 +287,7 @@ await page.waitForTimeout(300);
 // launcher — no auto-run: the Fire trigger is the shot's release
 await page.goto('http://localhost:5199/play?idea=' + encodeURIComponent('a machine that launches a ball into a basket'));
 await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 15000 });
-await page.waitForSelector('.outline-row', { timeout: 20000 });
+await openObjects();
 await page.waitForTimeout(1600);
 ok('launcher dock mounts', await page.locator('.dockwrap').isVisible());
 ok('launcher badge is honest', (await page.locator('.mode-badge').textContent())?.includes('projectile') ?? false);
@@ -297,6 +302,7 @@ ok('launcher playback drives the pose', errs.length === 0, errs[0] ?? '');
 console.log('\n═══ PERSISTENCE — versions, share, save/open ═══');
 // save → the project lands in the on-device library (Unveil saves
 // the draft first, then opens the ceremony — dismiss it to continue)
+await page.locator('button[aria-label="Share and export"]').click();
 await page.locator('button[aria-label="Unveil"]').click();
 await page.waitForTimeout(800);
 if (await page.locator('.unveil').isVisible()) {
@@ -311,7 +317,8 @@ ok('save reports a local write', await page.locator('.save-status').textContent(
 
 // versions — the details drawer lists the version graph; restoring
 // an earlier version rewinds the canonical world, not a copy
-await page.locator('button[aria-label="Details"]').click();
+await page.locator('.find-tools').click();
+await page.getByRole('button', { name: 'Details and versions' }).click();
 await page.waitForTimeout(400);
 const verRows = await page.locator('.ver-list .ver-row').count();
 ok('versions listed in details', verRows >= 2, `${verRows} rows`);
@@ -341,7 +348,7 @@ await page.waitForTimeout(1200);
 ok('share view renders the copy', await page.locator('text=/open a copy|read-only|copy/i').count() > 0);
 await page.goto('http://localhost:5199/play?idea=' + encodeURIComponent('a machine that launches a ball into a basket'));
 await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 15000 });
-await page.waitForSelector('.outline-row', { timeout: 20000 });
+await openObjects();
 await page.waitForTimeout(1200);
 
 // directions — 'another version' forks alternates; the tray offers them
@@ -364,7 +371,7 @@ ok('library renders', await page.locator('text=Your work').count() > 0);
 ok('the saved project is listed', (await page.locator('section[aria-label="Your work"] .card').count()) >= 1);
 await page.locator('section[aria-label="Your work"] .card').first().click();
 await page.waitForFunction('!!window.__imagine?.engine', undefined, { timeout: 15000 });
-await page.waitForSelector('.outline-row', { timeout: 20000 });
+await openObjects();
 await page.waitForTimeout(1000);
 const wResumed = await world();
 ok('opening resumes the saved world', wResumed.subject != null && (wResumed.objects?.length ?? 0) > 0, wResumed.subject ?? 'no subject');

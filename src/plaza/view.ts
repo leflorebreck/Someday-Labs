@@ -116,6 +116,10 @@ export class PlazaView {
     this.canvas = canvas;
     this.opts = opts;
     this.renderer = new THREE.WebGLRenderer({ canvas, antialias: true });
+    this.renderer.shadowMap.enabled = true;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    // The architecture never moves. Re-bake only on layout changes, not on every step.
+    this.renderer.shadowMap.autoUpdate = false;
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 2));
     this.camera = new THREE.PerspectiveCamera(68, 1, 0.1, 420);
     this.camera.rotation.order = 'YXZ';
@@ -131,7 +135,7 @@ export class PlazaView {
 
     // walk keys — arrows too; Space is a hop
     const kd = (e: KeyboardEvent) => {
-      if ((e.target as HTMLElement)?.tagName === 'INPUT') return;
+      if ((e.target as HTMLElement)?.closest?.('input,button,a,select,textarea')) return;
       const k = e.key.toLowerCase();
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift', ' '].includes(k)) {
         this.keys.add(k);
@@ -179,6 +183,7 @@ export class PlazaView {
     if (this.built) { this.scene.remove(this.built.group); this.built.dispose(); }
     this.built = buildPlazaScene(layout);
     this.scene.add(this.built.group);
+    this.renderer.shadowMap.needsUpdate = true;
     // a live premiere's colliders ride the rebuilt array
     if (this.premiere) this.built.colliders.push(...this.premiere.handle.colliders);
     // posters ride in asynchronously — a marker is itself before

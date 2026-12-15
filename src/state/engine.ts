@@ -1807,6 +1807,7 @@ export class ImagineEngine {
         break;
       }
       case 'clear': {
+        if (this.beforeSwitch && !this.beforeSwitch()) break;
         ++this.inputSeq;
         this.cancelRenders();
         if (this.commitTimer) clearTimeout(this.commitTimer);
@@ -1821,6 +1822,9 @@ export class ImagineEngine {
         this.frameKey = '';
         this.lastSubjectId = undefined;
         this.working = emptyWorld();
+        this.selectedId = null;
+        this.simCompare = null;
+        this.ideaReadback = null;
         this.frame = null;
         this.frameKind = null;
         this.alternates = null;
@@ -2284,6 +2288,16 @@ export class ImagineEngine {
 
   saveCurrent(name?: string) { this.runControl({ type: 'save', name }, ''); }
 
+  // Studio guard also covers spoken clear / recall, which bypass the command bar.
+  beforeSwitch?: () => boolean;
+
+  keepDraft(name?: string) {
+    if (this.session) return false;
+    this.flushCommit();
+    if (!this.history.headId) return !this.snap().hasWorld;
+    return !!Projects.saveProject(name || this.working.subject || undefined, this.history, this.working, true);
+  }
+
   /** portable project file — world + full version graph, commit flushed first. */
   exportProjectFile(name: string): string {
     this.flushCommit();
@@ -2294,10 +2308,14 @@ export class ImagineEngine {
     if (this.session) { this.flashHint('loading a project would drop the shared space — leave it first', 4200); return; }
     const p = Projects.listProjects().find((x) => x.id === id);
     if (!p) { this.flashHint('project not found'); return; }
+    if (this.beforeSwitch && !this.beforeSwitch()) return;
     this.flushCommit();
     ++this.inputSeq;
     this.cancelRenders();
     this.history = Projects.projectToHistory(p);
+    this.selectedId = null;
+    this.simCompare = null;
+    this.ideaReadback = null;
     this.working = cloneWorld(p.world);
     this.frame = p.frame?.startsWith('blob:') ? null : p.frame ?? null;
     this.frameKind = this.frame ? H.head(this.history)?.frameKind ?? 'sketch' : null;
@@ -2314,6 +2332,7 @@ export class ImagineEngine {
     H.persist(this.history);
     this.flashHint(`resumed — ${p.name}`);
     this.notify();
+    return p.name;
   }
 
   exportFrame(): string | null {
@@ -2797,7 +2816,11 @@ export class ImagineEngine {
     this.listeners.clear();
   }
 
-  startFresh() { this.runControl({ type: 'clear' }, ''); }
+  startFresh() {
+    const previous = this.history;
+    this.runControl({ type: 'clear' }, '');
+    return previous !== this.history;
+  }
 }
 
 function firstWords(t: string) {

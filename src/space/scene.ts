@@ -159,6 +159,7 @@ const COLORS: [RegExp, string][] = [
 
 const MATERIALS: [RegExp, Partial<MaterialSpec>][] = [
   [/\bsilver|chrome|steel|metal(?:lic)?\b/, { color: '#c9ccd1', metalness: 0.95, roughness: 0.22 }],
+  [/\bdark steel\b/, { color: '#515963', metalness: 0.88, roughness: 0.31 }],
   [/\bgold(?:en)?\b/, { color: '#c9a15a', metalness: 0.9, roughness: 0.32 }],
   [/\bmarble\b/, { color: '#e4e0d7', roughness: 0.34, metalness: 0, texture: 'marble' }],
   [/\b(?:dark\s+)?wood(?:en)?\b/, { color: '#4a3626', roughness: 0.75, metalness: 0, texture: 'wood' }],
@@ -176,7 +177,7 @@ const MATERIALS: [RegExp, Partial<MaterialSpec>][] = [
   [/\bleather\b/, { color: '#6b4a33', roughness: 0.65 }],
   [/\bconcrete|stone\b/, { color: '#9a978f', roughness: 0.85 }],
   [/\bneon|glowing\b/, { emissiveIntensity: 1.6 }],
-  [/\bwalnut|oak\b/, { color: '#644632', roughness: 0.48, metalness: 0, transmission: 0, opacity: 1, texture: 'grain' }],
+  [/\bwalnut|oak\b/, { color: '#644632', roughness: 0.44, metalness: 0, transmission: 0, opacity: 1, texture: 'grain', clearcoat: 0.16, clearcoatRoughness: 0.32 }],
   [/\btitanium\b/, { color: '#969994', metalness: 1, roughness: 0.4, transmission: 0, opacity: 1 }],
   [/\balumin(?:um|ium)\b/, { color: '#bbc0c2', metalness: 1, roughness: 0.32, transmission: 0, opacity: 1 }],
   [/\bceramic|porcelain\b/, { color: '#eae5da', roughness: 0.27, metalness: 0, transmission: 0, opacity: 1, clearcoat: 0.35 }],
@@ -195,7 +196,11 @@ export function colorOf(words: string[]): string | null {
 
 export function materialOf(words: string[], fallback: MaterialSpec): MaterialSpec {
   const m: MaterialSpec = { ...fallback };
-  for (const w of words) for (const [re, patch] of MATERIALS) if (re.test(w)) Object.assign(m, patch);
+  for (const w of words) for (const [re, patch] of MATERIALS) {
+    // A steel marble is a ball, not a piece of veined stone.
+    if (patch.texture === 'marble' && /\bsteel marble\b/.test(w)) continue;
+    if (re.test(w)) Object.assign(m, patch);
+  }
   const c = colorOf([...words].reverse()); if (c) m.color = c;
   const text = words.join(' ');
   if (/smoked|smoky/.test(text) && (m.transmission ?? 0) > 0) { m.color = '#888078'; m.attenuationColor = '#615548'; m.attenuationDistance = 0.12; }
@@ -950,13 +955,19 @@ export function buildScene(w: WorldState): SceneSpec {
     const hi = [0, 1, 2].map((i) => Math.max(...bounds.map((b) => b.max[i])));
     const center = lo.map((v, i) => (v + hi[i]) / 2) as [number, number, number];
     const radius = Math.max(0.05, Math.hypot(...hi.map((v, i) => (v - lo[i]) / 2)));
-    const direction = camera.position.map((v, i) => v - camera.target[i]);
+    const tableView = isMarbleAssembly(w) && !w.perspective && /^(wide|establishing|medium)$/.test(w.camera.shot ?? 'medium');
+    const direction = tableView ? [0.43, 0.43, 1] : camera.position.map((v, i) => v - camera.target[i]);
     const length = Math.hypot(...direction) || 1;
     const close = /^(close|detail)$/.test(w.camera.shot ?? '');
     const distance = radius / Math.sin(camera.fov * Math.PI / 360) * (close ? 0.6 : 1.15);
     camera.target = center;
     camera.position = center.map((v, i) => v + direction[i] / length * distance) as [number, number, number];
     const lights = lightsFor(mood, false, allWords);
+    if (ground === 'studio' && mood === 'day') {
+      lights[0] = { kind: 'key', color: '#fff0da', intensity: 3.1, position: [-3, 4, 1.4] };
+      lights[1] = { kind: 'fill', color: '#cedfff', intensity: 0.38, position: [3, 2, 2] };
+      lights[2] = { kind: 'fill', color: '#fff4dc', intensity: 0.8, position: [1, 2, -4] };
+    }
     if (lab && mood === 'day') {
       lights[0] = { kind: 'key', color: '#f1f3f5', intensity: 2.4, position: [-3, 5, 3] };
       lights[1] = { kind: 'fill', color: '#c6d4df', intensity: 0.45, position: [3, 2, 1] };

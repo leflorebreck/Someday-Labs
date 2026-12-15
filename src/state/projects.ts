@@ -63,10 +63,21 @@ export function listProjects(): SavedProject[] {
   return readAll().sort((a, b) => b.updatedAt - a.updatedAt);
 }
 
-export function saveProject(name: string | undefined, history: History, world: WorldState): SavedProject | null {
+export function saveProject(name: string | undefined, history: History, world: WorldState, checkpoint = false): SavedProject | null {
   const head = H.head(history);
   if (!head) return null;
   const all = readAll();
+  if (checkpoint) {
+    // Never replace unreadable records or drop other projects' frames to make room.
+    try {
+      const raw = JSON.parse(localStorage.getItem(KEY) ?? '[]');
+      if (!Array.isArray(raw) || raw.length !== all.length) return null;
+      const existing = all.find(p => p.headId === head.id && (!name || p.name === name)
+        && p.nodes.length === history.nodes.size && p.nodes.every(n => history.nodes.has(n.id))
+        && JSON.stringify(p.world) === JSON.stringify(world));
+      if (existing) return existing;
+    } catch { return null; }
+  }
   const first = [...history.nodes.values()].sort((a, b) => a.createdAt - b.createdAt)[0];
   const id = `p_${Date.now().toString(36)}`;
   const project: SavedProject = {
@@ -84,6 +95,13 @@ export function saveProject(name: string | undefined, history: History, world: W
     frame: head.frame,
   };
   all.push(project);
+  if (checkpoint) {
+    try {
+      const data = JSON.stringify(all);
+      localStorage.setItem(KEY, data);
+      return localStorage.getItem(KEY) === data ? project : null;
+    } catch { return null; }
+  }
   return writeAll(all) ? project : null;
 }
 

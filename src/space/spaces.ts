@@ -457,12 +457,13 @@ function spaceParts(concept: string, mats: SpaceMats, span?: number): Part[] {
       return [{ shape: 'box', size: [3.0, 0.24, 0.18], offset: [0, 0, 0], material: { ...mat, texture: 'wood', roughness: 0.7 }, castShadow: true, name: 'beam' }];
     case 'stair': {
       const steps: Part[] = [];
-      for (let s = 0; s < 9; s++)
-        steps.push({ shape: 'box', size: [1.0, 0.05, 0.3], offset: [0, 0.15 + s * 0.28, 1.25 - s * 0.28], material: { ...mat, texture: 'wood' }, castShadow: true, name: `step-${s}` });
+      const tread = 2.8 / 14, rise = 2.6 / 14;
+      for (let s = 0; s < 14; s++)
+        steps.push({ shape: 'box', size: [1, .05, tread], offset: [0, rise * (s + 1) - .025, 1.4 - (s + .5) * tread], material: { ...mat, texture: 'wood' }, castShadow: true, name: `step-${s}` });
       return [
         ...steps,
-        { shape: 'box', size: [0.05, 2.6, 2.6], offset: [-0.48, 1.3, 0], rotate: [-0.75, 0, 0], material: { ...mat, texture: 'wood' }, name: 'stringer' },
-        { shape: 'box', size: [0.05, 2.6, 2.6], offset: [0.48, 1.3, 0], rotate: [-0.75, 0, 0], material: { ...mat, texture: 'wood' }, name: 'stringer' },
+        ...[-.48, .48].map((x): Part => ({ shape: 'box', size: [.05, .23, Math.hypot(2.8, 2.6)], offset: [x, 1.27, 0],
+          rotate: [Math.atan2(2.6, 2.8), 0, 0], material: { ...mat, texture: 'wood' }, name: 'stringer' })),
       ];
     }
     case 'railing':
@@ -788,10 +789,14 @@ export function buildSpaceScene(w: WorldState, allWords: string[]): BuiltSpace |
       continue;
     }
     if (redundant(p)) continue;
+    const run = p.zone === 'stair' ? spec.shell.stairs?.find(s => s.room === p.roomId) : undefined;
+    const span = run && (run.dir[0] ? run.x1 - run.x0 : run.z1 - run.z0) - .4;
     nodes.push({
       id: p.id, name: p.concept.replace(/-/g, ' '),
       parts: furnishingParts(p.concept, mats, p.params?.span),
-      position: p.transform.position, rotationY: p.transform.yaw,
+      position: run && span ? [run.top[0] - run.dir[0] * span / 2, 0, run.top[1] - run.dir[1] * span / 2] : p.transform.position,
+      rotationY: p.transform.yaw,
+      ...(span ? { stairRun: true, depthScale: span / 2.8 } : {}),
       // a stair's `rise` stretches its risers to meet the real slab —
       // the mesh is authored for a 2.6 m climb and scales from there
       scale: (p.params?.scale as number | undefined) ?? 1, heightScale: (p.params?.rise as number) ?? 1, widthScale: 1, inferred: true,
@@ -828,6 +833,18 @@ export function buildSpaceScene(w: WorldState, allWords: string[]): BuiltSpace |
       openings: r.openings?.map((o) => ({ kind: o.kind, wall: o.wall, center: o.centerM, width: o.widthM, height: o.heightM, sill: o.sillM, glazed: o.glazed })),
     })),
   };
+  // Cut upper partitions at the same stairwell as the slab. Otherwise
+  // a corridor wall can catch a walker's head halfway up the flight.
+  for (const s of room.stairs ?? []) {
+    room.partitions = room.partitions?.flatMap(p => {
+      const alongZ = p.axis === 'x';
+      const [start, end, lo, hi] = alongZ ? [s.x0, s.x1, s.z0, s.z1] : [s.z0, s.z1, s.x0, s.x1];
+      if (p.y0 !== s.slabY || p.at <= start || p.at >= end || p.to <= lo || p.from >= hi) return [p];
+      return [[p.from, lo], [hi, p.to]].filter(([a, b]) => b - a > .01).map(([from, to]) => ({
+        ...p, from, to, openings: p.openings.filter(o => o.center - o.width / 2 >= from && o.center + o.width / 2 <= to),
+      }));
+    });
+  }
   void rng;
   return {
     room, nodes, camera: spaceCamera(w, spec), lights, ambient,

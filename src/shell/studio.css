@@ -1,5 +1,5 @@
 /* Loaded with the product shell, never the doorway. */
-.studio, .plaza, .home, .studio-loading {
+.studio, .plaza, .home, .studio-loading, .culture {
   --paper: #fffcf7;
   --ink: #242728;
   --lift: 0 2px 4px #4937230d, 0 8px 24px #49372312;
@@ -13,7 +13,7 @@
   color: var(--ink);
 }
 .studio-loading { position: absolute; inset: 0; display: grid; place-items: center; background: var(--dawn); }
-.shell :is(.studio,.home,.plaza) :focus-visible {
+.shell :is(.studio,.home,.plaza,.culture) :focus-visible {
   outline: 3px solid #285b88; outline-offset: 2px; box-shadow: 0 0 0 2px white;
 }
 .shell .studio-pill, .shell .studio .appdock, .shell .studio .chrome-grp {
@@ -93,6 +93,24 @@
 .home { background: linear-gradient(#d4e1e8,#f7eadd 220px,var(--ivory) 440px); }
 .home .card { background: var(--paper); }
 .plaza .browse { position: absolute; top: 20px; right: 24px; z-index: 5; }
+.room-doors {
+  display: flex; justify-content: center; width: max-content; max-width: 96vw;
+  background: var(--paper); border-radius: var(--r-pill); box-shadow: var(--lift);
+}
+.plaza .room-doors { position: absolute; z-index: 4; top: 20px; left: 50%; transform: translateX(-50%); }
+.plaza .room-doors.quiet:not(:hover,:focus-within) { opacity: .48; }
+.shell .room-doors a {
+  display: grid; place-items: center; min-height: var(--hit); border-radius: inherit;
+  padding: 0 clamp(9px, 2vw, 19px); color: var(--ink); text-decoration: none; font-weight: 600; font-size: 14px;
+}
+.room-doors a:hover { background: #efeae2; }
+.shell .room-doors a[aria-current] { background: var(--ink); color: white; }
+.plaza .plaza-tonight { top: 82px; }
+@media (max-width: 1000px) {
+  .plaza .room-doors { top: 80px; }
+  .plaza .plaza-demo-clear { top: 132px; }
+  .shell .plaza .plaza-tonight { top: 137px; }
+}
 .plaza .plaza-demo-clear { top: 80px; background: var(--paper); color: var(--ink); padding: 10px; border-radius: 18px; }
 .plaza .plaza-empty { background: var(--paper); box-shadow: var(--lift); padding: 18px 26px; border-radius: 24px; width: max-content; max-width: 92%; }
 .plaza .plaza-empty p { color: var(--ink); font-size: 16px; }

@@ -14,6 +14,7 @@
 import * as THREE from 'three';
 import type { ColliderSeg } from '../core/avatar';
 import { boxSegs } from '../space/walk';
+import { steps, venues } from './venues';
 import {
   STAGE, STAGE_PED, NEW_TODAY_R, COLONNADE_R, RIM_R, GATE_R,
   districtAngle, type PlazaLayout, type PlazaSpot,
@@ -214,6 +215,39 @@ export function buildPlazaScene(layout: PlazaLayout): PlazaSceneHandle {
   group.add(columns, caps, lintels);
   disposables.push(colGeom, capGeom, lintelGeom);
 
+  const doors = venues.map(v => {
+    const bay = new THREE.Group();
+    bay.position.set(v.x, 0, v.z);
+    bay.rotation.y = v.yaw;
+    group.add(bay);
+    for (const { depth, height } of steps) {
+      const tread = track(new THREE.Mesh(new THREE.BoxGeometry(4, height, depth), mat.tread));
+      tread.position.set(0, height / 2, depth / 2);
+      bay.add(tread);
+    }
+    const sign = document.createElement('canvas');
+    sign.width = 512; sign.height = 768;
+    const ctx = sign.getContext('2d')!;
+    const gradient = ctx.createLinearGradient(0, 0, 0, 768);
+    gradient.addColorStop(0, v.color); gradient.addColorStop(1, '#19191c');
+    ctx.fillStyle = gradient; ctx.fillRect(0, 0, 512, 768);
+    ctx.strokeStyle = ctx.fillStyle = '#ffebc8'; ctx.lineWidth = 3; ctx.textAlign = 'center';
+    ctx.strokeRect(18, 18, 476, 732);
+    ctx.font = '64px Georgia'; ctx.fillText(v.room, 256, 414);
+    for (let j = 0; j < 12; j++) {
+      ctx.beginPath(); ctx.ellipse(256, 235, 89, 24, j * Math.PI / 12, 0, Math.PI * 2); ctx.stroke();
+    }
+    const map = new THREE.CanvasTexture(sign);
+    map.colorSpace = THREE.SRGBColorSpace;
+    disposables.push(map);
+    const door = track(new THREE.Mesh(new THREE.BoxGeometry(3.6, 5.4, .16), new THREE.MeshBasicMaterial({ map })));
+    door.position.y = 3.34;
+    door.userData.room = v.room;
+    bay.add(door);
+    colliders.push(...SEG4(v.x, v.z, 1.8, .08, -v.yaw, 0, 6));
+    return door;
+  });
+
   // ── rim districts — terrace, pathway, gate ──
   for (const d of layout.districts) {
     const a = districtAngle(d, layout.districts);
@@ -291,7 +325,7 @@ export function buildPlazaScene(layout: PlazaLayout): PlazaSceneHandle {
     group,
     colliders,
     posterFace: (slug) => faces.get(slug) ?? null,
-    hitTargets: () => [slabs, peds, ...faces.values()],
+    hitTargets: () => [slabs, peds, ...faces.values(), ...doors],
     spotOf: (hit) => hit.instanceId !== undefined && spots[hit.instanceId] ? spots[hit.instanceId]!.slug
       : (hit.object.userData.slug as string | undefined) ?? null,
     dispose: () => {

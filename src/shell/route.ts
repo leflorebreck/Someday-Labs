@@ -3,6 +3,9 @@
 
 import { createContext, useContext } from 'react';
 
+export const rooms = ['Music', 'Film', 'Story', 'Orchestra'] as const;
+export type Room = typeof rooms[number];
+
 export type Route =
   | { name: 'home' }
   | { name: 'play'; projectId?: string }
@@ -18,7 +21,7 @@ export type Route =
   | { name: 'lookdev' }
   | { name: 'journey' }
   | { name: 'intro-legacy' }
-  | { name: 'center' };
+  | { name: 'center'; room?: Room };
 
 // /accuracy is a dev/QA route — unreachable in production builds unless
 // flagged on for a QA build (VITE_IMAGINE_ACCURACY=1 or the global).
@@ -48,6 +51,8 @@ export function matchRoute(path: string): Route {
   // /center — the one-world plaza. Reachable directly; replaces
   // nothing — every existing route keeps its behavior.
   if (path === '/center') return { name: 'center' };
+  const room = rooms.find(r => path === `/center/${r.toLowerCase()}`);
+  if (room) return { name: 'center', room };
   const play = path.match(/^\/play(?:\/([^/?#]+))?\/?$/);
   if (play) return { name: 'play', projectId: play[1] };
   const share = path.match(/^\/s\/([^/?#]+)\/?$/);

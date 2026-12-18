@@ -1,5 +1,5 @@
 {
-  "generated": "2026-12-11T05:28:58.412Z",
+  "generated": "2026-12-18T18:06:04.979Z",
   "checks": [
     {
       "label": "#16 \"A two-bedroom apartment with an open kitchen…\" → built, 5 rooms, 7 partitions",
@@ -135,6 +135,46 @@
     },
     {
       "label": "slab-edge rails collide",
+      "pass": true
+    },
+    {
+      "label": "#19 the rendered stair is a walk surface",
+      "pass": true
+    },
+    {
+      "label": "#19 walk up to landing without jumping",
+      "pass": true
+    },
+    {
+      "label": "#19 walk back to ground without jumping",
+      "pass": true
+    },
+    {
+      "label": "#19 sprint up to landing without jumping",
+      "pass": true
+    },
+    {
+      "label": "#19 sprint back to ground without jumping",
+      "pass": true
+    },
+    {
+      "label": "#23 the rendered stair is a walk surface",
+      "pass": true
+    },
+    {
+      "label": "#23 walk up to landing without jumping",
+      "pass": true
+    },
+    {
+      "label": "#23 walk back to ground without jumping",
+      "pass": true
+    },
+    {
+      "label": "#23 sprint up to landing without jumping",
+      "pass": true
+    },
+    {
+      "label": "#23 sprint back to ground without jumping",
       "pass": true
     },
     {

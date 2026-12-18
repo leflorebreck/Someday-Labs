@@ -18,8 +18,8 @@ import { POSE_LIFT } from '../motion/rocketPose';
 import { canMove } from '../core/manipulate';
 import { isRocketAssembly } from './strategy';
 import { buildScene, type SceneSpec, type Part, type MaterialSpec, type Ground } from './scene';
-import { roomWalkable, roomWalls, partitionSegs, slabEdgeSegs, openSlabEdges, floorAt, doorSpawn, centerSpawn, clampInside, aabbSegs, annexSegs, WALK_EYE } from './walk';
-import { bodyFrom, stepAvatar, type AvatarBody, type ColliderSeg } from '../core/avatar';
+import { roomWalkable, roomWalls, partitionSegs, slabEdgeSegs, openSlabEdges, stepRoom, doorSpawn, centerSpawn, clampInside, aabbSegs, annexSegs, WALK_EYE } from './walk';
+import { bodyFrom, type AvatarBody, type ColliderSeg } from '../core/avatar';
 
 type THREE = typeof import('three') & {
   RoundedBoxGeometry: typeof import('three/examples/jsm/geometries/RoundedBoxGeometry.js').RoundedBoxGeometry;
@@ -930,6 +930,7 @@ async function buildNodes(T: THREE, spec: SceneSpec, scene: InstanceType<THREE['
 export async function nodeGroup(T: THREE, n: SceneSpec['nodes'][number], spec: SceneSpec): Promise<InstanceType<THREE['Group']>> {
   const group = new T.Group();
   group.name = n.id;               // entity id lives on the node
+  group.userData.stairRun = n.stairRun;
   for (const p of n.parts) {
     if (p.shape === 'glb' && p.uri) {
       try { group.add(await loadGlb(T, p.uri, p.offset)); } catch { /* asset failed — node stays honest */ }
@@ -1840,7 +1841,7 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
       const r = spec.room;
       if (!r) return segs;
       for (const g of groups.values()) {
-        if (g.name === 'stair') continue;   // a ramp underfoot, not a box in the way
+        if (g.userData.stairRun) continue;
         const b = new T.Box3().setFromObject(g);
         if (b.isEmpty()) continue;
         const cx = (b.min.x + b.max.x) / 2, cz = (b.min.z + b.max.z) / 2;
@@ -2072,11 +2073,10 @@ export function createSpatialView(canvas: HTMLCanvasElement, world: WorldState):
         const axis = (neg: string[], pos: string[]) => (pos.some((x) => k.has(x)) ? 1 : 0) - (neg.some((x) => k.has(x)) ? 1 : 0);
         walk.wheel *= 0.86;
         const forward = axis(['s', 'arrowdown'], ['w', 'arrowup']) + Math.max(-1, Math.min(1, walk.wheel));
-        walk.body = stepAvatar(walk.body, {
+        if (spec.room) walk.body = stepRoom(spec.room, walk.body, {
           forward, strafe: axis(['a', 'arrowleft'], ['d', 'arrowright']),
           up: k.has(' ') ? 1 : 0, sprint: k.has('shift'), yaw: walk.look.yaw,
-        }, dt, (gx, gz) => spec.room ? floorAt(spec.room, gx, gz, walk!.body.position[1]) : 0,
-          { gravity: 9.81 }, -Infinity, walk.walls);
+        }, dt, walk.walls);
         cam.position.set(walk.body.position[0], walk.body.position[1] + WALK_EYE, walk.body.position[2]);
         const cp = Math.cos(walk.look.pitch);
         cam.lookAt(cam.position.x - Math.sin(walk.look.yaw) * cp,

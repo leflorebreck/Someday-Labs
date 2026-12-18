@@ -12,7 +12,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { Link } from '../shell/router';
-import { useRoute } from '../shell/route';
+import { rooms, useRoute, type Room } from '../shell/route';
+import { program, programKey, piecePath } from './program';
 import { toast } from '../shell/toast';
 import { storeFor, type SnapshotMeta } from '../share/store';
 import { posterUrlFor } from '../share/resolve';
@@ -45,6 +46,15 @@ export function Center() {
   const [metas, setMetas] = useState<SnapshotMeta[]>([]);
   const [loaded, setLoaded] = useState(false);
   const [browse, setBrowse] = useState(false);
+  const [venue, setVenue] = useState<Room | null>(null);
+  const [shows, setShows] = useState(() => program().filter(p => p.published));
+  useEffect(() => {
+    const refresh = (e: StorageEvent) => {
+      if (e.key?.startsWith(programKey)) setShows(program().filter(p => p.published));
+    };
+    window.addEventListener('storage', refresh);
+    return () => window.removeEventListener('storage', refresh);
+  }, []);
   const [feedError, setFeedError] = useState(false);
   const [demo, setDemo] = useState(demoSeeded);
   const [seeding, setSeeding] = useState(false);
@@ -101,6 +111,8 @@ export function Center() {
     const v = new PlazaView(canvas, {
       reduced: reducedMotion(),
       onNear: setNear,
+      onVenue: setVenue,
+      onRoom: room => navigate(`/center/${room.toLowerCase()}`),
       onEnter: (spot) => navigate(`/c/${spot.slug}`),
       onMove: setReceded,
       onPremiere: ({ spot, phase }) => {
@@ -151,6 +163,8 @@ export function Center() {
   });
 
   const submit = (raw: string) => {
+    const room = rooms.find(r => new RegExp(`^(?:(?:take me to|go to|open) (?:the )?)?${r}(?: room)?$`, 'i').test(raw.trim()));
+    if (room) return navigate(`/center/${room.toLowerCase()}`);
     const a = routeInput(raw, ctx());
     const v = viewRef.current;
     switch (a.kind) {
@@ -184,15 +198,21 @@ export function Center() {
         <button className="studio-pill" onClick={() => navigate('/')}>Back to Create</button>
       </div>
       <button className="studio-pill browse" aria-expanded={browse} onClick={() => setBrowse(!browse)}>Browse creations</button>
+      <nav className={`room-doors${receded ? ' quiet' : ''}`} aria-label="Culture rooms">
+        {rooms.map(room => <Link key={room} to={`/center/${room.toLowerCase()}`}>{room}</Link>)}
+      </nav>
       {browse && <section className="studio-panel" aria-label="Browse creations">
         <div className="studio-actions">
           <h2>{storeFor().kind === 'local' ? 'Gather on this device' : 'Gather'}</h2>
           <button onClick={() => setBrowse(false)}>Close</button>
         </div>
+        {shows.map(show => <button key={show.id} className="studio-row" onClick={() => navigate(piecePath(show))}>
+          <span>{show.title || 'Untitled'}<small>{show.room} · {show.credit} · On this device</small></span>
+        </button>)}
         {metas.map(m => <button className="studio-row" key={m.slug} onClick={() => navigate(`/c/${m.slug}`)}>
           <span>{m.title || 'Untitled'}<small>{[m.line, m.creator && `by ${m.creator}`].filter(Boolean).join(' · ')}</small></span>
         </button>)}
-        {loaded && !metas.length && <p>There are no creations here yet.</p>}
+        {loaded && !metas.length && !shows.length && <p>There are no creations here yet.</p>}
       </section>}
       {!loaded && <div className="plaza-empty" role="status">{feedError
         ? 'Could not load creations. You can still explore the plaza.' : 'Finding creations...'}</div>}
@@ -236,7 +256,19 @@ export function Center() {
       )}
 
       {/* the empty plaza gets one honest next step, not a dead end */}
-      {loaded && metas.length === 0 && (
+      {venue && (!shows.length || receded) && <div className="plaza-empty">
+        <button className="plaza-empty-btn" onClick={() => viewRef.current?.enterNearest()}>Enter {venue}</button>
+      </div>}
+      {shows.length > 0 && !near && !lifted && !receded && !browse && (
+        <div className="plaza-empty">
+          <small>On this device · {shows[0].room}</small>
+          <strong>{shows[0].title || 'Untitled'}</strong>
+          <span>by {shows[0].credit}</span>
+          <button className="plaza-empty-btn" onClick={() => navigate(piecePath(shows[0]))}>Take a seat</button>
+          {venue && <button className="studio-pill" onClick={() => viewRef.current?.enterNearest()}>Enter {venue}</button>}
+        </div>
+      )}
+      {loaded && !venue && !shows.length && metas.length === 0 && (
         <div className="plaza-empty" role="status">
           <p>{storeFor().kind === 'local' ? 'No creations on this device yet.' : 'There’s nothing on this stage yet.'}</p>
           <button className="plaza-empty-btn" onClick={() => void seeAlive()} disabled={seeding}>

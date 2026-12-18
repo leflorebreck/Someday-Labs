@@ -8,7 +8,7 @@
 // it never writes world state.
 // ─────────────────────────────────────────────────────────────
 
-import type { ColliderSeg } from '../core/avatar';
+import { stepAvatar, type AvatarBody, type AvatarInput, type ColliderSeg } from '../core/avatar';
 import { FURNISH, type SpaceSpec } from '../core/spaceSpec';
 import type { SceneSpec } from './scene';
 
@@ -136,6 +136,25 @@ export function floorAt(room: RoomSpec, x: number, z: number, py: number): numbe
   return best;
 }
 
+export function stepRoom(room: RoomSpec, body: AvatarBody, input: AvatarInput, dt: number, walls: ColliderSeg[]): AvatarBody {
+  const floor = (x: number, z: number) => floorAt(room, x, z, body.position[1]);
+  // A sprint on a steep run can cross the entire step-up limit in one frame.
+  if (dt > 1 / 40 && room.stairs?.length) {
+    const half = stepRoom(room, body, input, dt / 2, walls);
+    return stepRoom(room, half, input, dt / 2, walls);
+  }
+  const next = stepAvatar(body, input, dt, floor, { gravity: 9.81 }, -Infinity, walls);
+  if (body.grounded && next.velocity[1] < 0 && room.stairs?.length) {
+    const y = floor(next.position[0], next.position[2]);
+    if (body.position[1] - y <= .55) {
+      next.position[1] = y;
+      next.velocity[1] = 0;
+      next.grounded = true;
+    }
+  }
+  return next;
+}
+
 /** the shell as collider segments. Doors are walkable gaps (the
     leaf stands ajar — the opening itself is the way through);
     windows stay solid — glazed or not, you don't walk through one.
@@ -199,6 +218,7 @@ export function boxSegs(x: number, z: number, hx: number, hz: number, yaw: numbe
 export function furnitureSegs(spec: SpaceSpec): ColliderSeg[] {
   const segs: ColliderSeg[] = [];
   for (const p of spec.furnishing) {
+    if (p.zone === 'stair' && spec.shell?.stairs?.some(s => s.room === p.roomId)) continue;
     const fc = FURNISH[p.concept];
     if (!fc || fc.surface || fc.hanging || fc.onWall) continue;
     const [l, h, w] = fc.size;

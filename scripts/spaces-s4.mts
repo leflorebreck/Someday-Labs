@@ -18,7 +18,8 @@ import { applyIntents, emptyWorld, type WorldState } from '../src/core/world';
 import { buildScene } from '../src/space/scene';
 import { spaceProblems, type SpaceSpec } from '../src/core/spaceSpec';
 import { canonicalJSON } from '../src/core/hash';
-import { roomWalkable, roomWalls, partitionSegs, slabEdgeSegs, openSlabEdges, floorAt } from '../src/space/walk';
+import { bodyFrom, idleInput } from '../src/core/avatar';
+import { roomWalkable, roomWalls, partitionSegs, slabEdgeSegs, openSlabEdges, floorAt, furnitureSegs, stepRoom } from '../src/space/walk';
 
 const bench = JSON.parse(readFileSync(new URL('../eval/spaces/benchmark.json', import.meta.url), 'utf8')) as {
   prompts: { id: number; category: string; text: string }[];
@@ -161,6 +162,28 @@ ok('loft edge rails exist (openSlabEdges)', openSlabEdges(room19).length >= 1);
 ok('slab-edge rails collide', slabEdgeSegs(room19).length >= 1);
 
 const room23 = buildScene(worlds.get(23)!).room!;
+for (const id of [19, 23]) {
+  const scene = buildScene(worlds.get(id)!);
+  const room = scene.room!, stair = room.stairs![0];
+  const [dx, dz] = stair.dir;
+  const span = (dx ? stair.x1 - stair.x0 : stair.z1 - stair.z0) - .4;
+  const heading = Math.atan2(-dx, -dz);
+  const walls = [...roomWalls(room), ...partitionSegs(room), ...slabEdgeSegs(room), ...furnitureSegs(specs.get(id)!)];
+  ok(`#${id} the rendered stair is a walk surface`, scene.nodes.some(n => !!n.stairRun));
+  for (const sprint of [false, true]) {
+    let body = bodyFrom({ mode: 'walk', heading, position: [stair.top[0] - dx * span, 0, stair.top[1] - dz * span] });
+    for (const forward of [1, -1]) {
+      const target = forward === 1 ? stair.slabY : 0;
+      for (let k = 0; k < 40; k++) {
+        body = stepRoom(room, body, { ...idleInput(heading), forward, sprint }, .05, walls);
+        const beyond = (body.position[0] - stair.top[0]) * dx + (body.position[2] - stair.top[1]) * dz;
+        if (forward === 1 ? beyond >= .2 : beyond <= -span + .01) break;
+      }
+      ok(`#${id} ${sprint ? 'sprint' : 'walk'} ${forward === 1 ? 'up to landing' : 'back to ground'} without jumping`,
+        body.grounded && Math.abs(body.position[1] - target) < .02);
+    }
+  }
+}
 ok('lodge partitions become wall colliders', partitionSegs(room23).length >= spec23.shell!.partitions!.length);
 const room16 = buildScene(worlds.get(16)!).room!;
 const wallSegs16 = roomWalls(room16).length + partitionSegs(room16).length;

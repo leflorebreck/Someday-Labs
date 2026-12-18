@@ -3095,6 +3095,16 @@ function solveBuilding(draft: SpaceDraft, seed: number): SpaceSpec {
   {
     const roomRects = new Map(specRooms.map((r) => [r.id, r.rect!]));
     const walkways: { box: { x: number; z: number; hx: number; hz: number }; y0: number }[] = [];
+    // Circulation comes first: a stair connects two rooms, so an upper
+    // room's furniture must clear the hole even when its room id differs.
+    for (const s of stairRuns) {
+      const [dx, dz] = s.dir;
+      const span = (dx ? s.x1 - s.x0 : s.z1 - s.z0) - .4;
+      walkways.push({ box: stairBox(s), y0: s.slabY });
+      for (const [offset, y0] of [[.4, s.slabY], [-span - .4, 0]]) {
+        walkways.push({ box: { x: s.top[0] + dx * offset, z: s.top[1] + dz * offset, hx: .45, hz: .45 }, y0 });
+      }
+    }
     for (const d of openings.filter((o) => o.kind === 'door')) walkways.push({ box: openingCorridor(d, W, D), y0: d.sillM });
     for (const pt of partitions) {
       const y0 = levelHeights[pt.level] ?? 0;
@@ -3123,7 +3133,7 @@ function solveBuilding(draft: SpaceDraft, seed: number): SpaceSpec {
         for (const a of [0, 45, 90, 135, 180, 225, 270, 315]) {
           const nx = Math.min(Math.max(px + Math.cos((a * Math.PI) / 180) * rad, rr.x0 + fc.size[0] / 2 + 0.05), rr.x1 - fc.size[0] / 2 - 0.05);
           const nz = Math.min(Math.max(pz + Math.sin((a * Math.PI) / 180) * rad, rr.z0 + fc.size[2] / 2 + 0.05), rr.z1 - fc.size[2] / 2 - 0.05);
-          if (clears(p, nx, nz)) { rescuedAt = [nx, nz]; break outer; }
+          if (clears(p, round1(nx), round1(nz))) { rescuedAt = [round1(nx), round1(nz)]; break outer; }
         }
       if (rescuedAt) {
         p.transform.position = [round1(rescuedAt[0]), py, round1(rescuedAt[1])];

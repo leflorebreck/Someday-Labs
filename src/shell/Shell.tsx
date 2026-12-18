@@ -18,6 +18,7 @@ const EmbedView = lazy(() => import('./Embed').then((m) => ({ default: m.EmbedVi
 const LegacyApp = lazy(() => import('../App'));
 const AccuracyPage = lazy(() => import('./Accuracy').then((m) => ({ default: m.Accuracy })));
 const Center = lazy(() => import('../plaza/Center').then((m) => ({ default: m.Center })));
+const Culture = lazy(() => import('../plaza/Culture'));
 
 function Routes() {
   const { route } = useRoute();
@@ -42,6 +43,9 @@ function Routes() {
     case 'accuracy':
       return <Suspense fallback={null}><AccuracyPage /></Suspense>;
     case 'center':
+      if (route.room) return <Suspense fallback={<div role="status" className="studio-loading">Opening {route.room}...</div>}>
+        <Culture room={route.room} />
+      </Suspense>;
       return <Suspense fallback={null}><Center /></Suspense>;
     case 'design': case 'perf': return null; // owned by boot.tsx
     case 'journey': case 'intro-legacy': return null; // owned by boot.tsx

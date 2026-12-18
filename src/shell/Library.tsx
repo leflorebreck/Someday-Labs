@@ -7,6 +7,7 @@ import { useEffect, useRef, useState } from 'react';
 import { adapter, type StoredProject } from '../state/storage';
 import { decodeProjectFile, saveProject, projectToHistory } from '../state/projects';
 import { knownSpaces } from '../collab/session';
+import { program, piecePath } from '../plaza/program';
 import { Link } from './router';
 import { useRoute } from './route';
 import { toast } from './toast';
@@ -28,6 +29,7 @@ export function Library() {
   const spaces = knownSpaces().sort((a, b) => b.lastSeen - a.lastSeen);
   const projects = adapter().list().sort((a, b) => b.updatedAt - a.updatedAt);
   const filtered = projects.filter((p) => !q || p.name.toLowerCase().includes(q.toLowerCase()));
+  const pieces = program().filter(p => !p.published && p.title.toLowerCase().includes(q.toLowerCase()));
   const [comfort, setComfort] = useState(loadComfort);
   const setC = (c: typeof comfort) => { setComfort(c); saveComfort(c); };
 
@@ -65,6 +67,12 @@ export function Library() {
         </div>
       </div>
 
+      {pieces.length > 0 && <section aria-label="Culture projects">
+        <h2 className="lane-title">Culture projects</h2>
+        <div className="card-grid">{pieces.map(p => <Link className="card" key={p.id} to={piecePath(p)}>
+          <strong>{p.title || 'Untitled'}</strong><small>{p.room} · {p.credit}</small>
+        </Link>)}</div>
+      </section>}
       <section aria-label="Your work">
         <h2 className="lane-title">Your work</h2>
         {filtered.length

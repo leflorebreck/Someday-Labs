@@ -63,6 +63,7 @@ export interface Part {
 export interface SceneNode {
   id: string;                    // stable entity id — identity lives here
   name: string;
+  stairRun?: boolean;             // supported by the room floor sampler, not a solid obstacle
   parts: Part[];
   position: [number, number, number];
   rotationY: number;

@@ -14,6 +14,8 @@ import * as THREE from 'three';
 import { bodyFrom, stepAvatar, type AvatarBody, type AvatarInput } from '../core/avatar';
 import { EARTH_LAWS } from '../core/worldmodel';
 import { readLocalBlob } from '../share/store';
+import type { Room } from '../shell/route';
+import { venues, plazaFloor } from './venues';
 import { buildPlazaScene, buildPremiere, type PlazaSceneHandle, type PremiereHandle } from './scene';
 import {
   SPAWN, STAGE_PED, PLAZA_EDGE_R, REVEAL_DIST, ENTER_DIST, PREMIERE_DIST, anchorFor,
@@ -31,6 +33,8 @@ const POSE_KEY = 'someday.plaza.pose';
 export interface PlazaViewOpts {
   reduced: boolean;
   onNear?: (spot: PlazaSpot | null) => void;
+  onVenue?: (room: Room | null) => void;
+  onRoom?: (room: Room) => void;
   onEnter?: (spot: PlazaSpot) => void;
   onMove?: (moving: boolean) => void;
   /** the stage ceremony — 'reveal' when the cloth is off,
@@ -97,6 +101,7 @@ export class PlazaView {
   private built: PlazaSceneHandle | null = null;
   private layout: PlazaLayout = { spots: [], districts: [] };
   private revealed: string | null = null;
+  private venue: Room | null = null;
   private bill: PlazaSpot[] = [];
   private premiere: Premiere | null = null;
   private hourRunning = false;
@@ -348,6 +353,7 @@ export class PlazaView {
   }
 
   enterNearest(): string | null {
+    if (this.venue) { this.savePose(); this.opts.onRoom?.(this.venue); return this.venue; }
     const s = this.nearest(ENTER_DIST * 1.8);
     if (!s) return null;
     void this.enterSpot(s);
@@ -404,6 +410,11 @@ export class PlazaView {
       return;
     }
     const hit = this.ray.intersectObjects(this.built.hitTargets(), false)[0];
+    if (hit?.object.userData.room) {
+      this.savePose();
+      this.opts.onRoom?.(hit.object.userData.room);
+      return;
+    }
     const slug = hit ? this.built.spotOf(hit) : null;
     const spot = slug && this.layout.spots.find((s) => s.slug === slug);
     if (!spot) return;
@@ -443,7 +454,7 @@ export class PlazaView {
       const k = smooth(Math.min(1, g.t / g.dur));
       this.body.position[0] = g.fx + (g.tx - g.fx) * k;
       this.body.position[2] = g.fz + (g.tz - g.fz) * k;
-      this.body.position[1] = 0;
+      this.body.position[1] = plazaFloor(this.body.position[0], this.body.position[2]);
       this.body.heading = lerpAngle(g.fy, g.ty, k);
       this.pitch *= 1 - k * 0.12;
       if (g.t >= g.dur) {
@@ -455,7 +466,7 @@ export class PlazaView {
       this.moving = true;
     } else {
       const inp = this.input();
-      this.body = stepAvatar(this.body, inp, dt, () => 0, EARTH_LAWS, -Infinity, this.built?.colliders ?? []);
+      this.body = stepAvatar(this.body, inp, dt, plazaFloor, EARTH_LAWS, -Infinity, this.built?.colliders ?? []);
       // the plaza's edge is a soft bound — the light thins out
       const [x, , z] = this.body.position;
       const rr = Math.hypot(x, z);
@@ -466,6 +477,9 @@ export class PlazaView {
     if (this.moving !== wasMoving) this.opts.onMove?.(this.moving);
 
     this.stepPremiere(dt);
+    const [px, , pz] = this.body.position;
+    const venue = venues.find(v => Math.hypot(v.x - px, v.z - pz) < 3.5)?.room ?? null;
+    if (venue !== this.venue) { this.venue = venue; this.opts.onVenue?.(venue); }
 
     // the approach read — nearest marker inside the reveal ring
     const near = this.nearest(REVEAL_DIST);

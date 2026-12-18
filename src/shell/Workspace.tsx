@@ -47,6 +47,7 @@ import { ambience } from './ambience';
 import { Unveil } from '../share/unveil/Unveil';
 import { lineageFor } from '../share/publish';
 import { listProjects } from '../state/projects';
+import { productSessionStart } from '../state/events';
 import { EARTH_LAWS } from '../core/worldmodel';
 import * as I from './icons';
 
@@ -164,10 +165,13 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
       toast('Leave the shared space before switching projects.', { tone: 'warn' });
       return false;
     }
-    if (engine.keepDraft(nameRef.current)) return true;
-    setSaveState('err');
-    toast('This draft is not saved. Download a copy before switching.', { tone: 'warn' });
-    return false;
+    // switching never blocks: the draft auto-checkpoints into
+    // projects when it can, and honestly says so when it can't
+    if (!engine.keepDraft(nameRef.current) && snapRef.current?.hasWorld) {
+      setSaveState('err');
+      toast("Couldn't keep a copy — switching anyway.", { tone: 'warn' });
+    }
+    return true;
   };
   const go = (path: string) => {
     if (keep()) { showPanel(null); navigate(path); }
@@ -183,6 +187,7 @@ export function Workspace({ projectId, readOnly }: { projectId?: string; readOnl
   // engine → view. hints and typed failures are honest engine
   // feedback — surface them instead of swallowing
   useEffect(() => {
+    productSessionStart();
     const off = engine.subscribe((s) => {
       bus.track(s); worldRef.current = s.world; setSnap(s);
       if (s.hint && s.hint !== seenHint.current) { seenHint.current = s.hint; toast(s.hint); }

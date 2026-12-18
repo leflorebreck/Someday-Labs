@@ -449,8 +449,12 @@ function interpretPart(part: string, ctx: Ctx, intents: Intent[], raw?: string):
     intents.push({ type: 'save', name: n?.[1] });
     return 'saved';
   }
-  // memory retrieval — "bring back the café idea", "reopen the bottle concept"
-  const recall = match(t, /\b(?:bring back|reopen|resume|pull up|retrieve)\s+(?:the\s+|my\s+|that\s+)?(.+?)\s+(idea|concept|project|thought|design)\b/);
+  // memory retrieval — "bring back the café idea", "reopen the bottle concept",
+  // "open my marble run". 'open' joins the verbs, and the possessive
+  // "open my X" needs no trailing noun — bare "open the X" still reads
+  // as a world action further down.
+  const recall = match(t, /\b(?:bring back|reopen|open|resume|pull up|retrieve)\s+(?:the\s+|my\s+|that\s+)?(.+?)\s+(idea|concept|project|thought|design)\b/)
+    ?? match(t, /^open my\s+(.+?)\s*$/);
   if (recall) {
     intents.push({ type: 'load', name: recall[1] });
     return `bringing back ${recall[1]}`;

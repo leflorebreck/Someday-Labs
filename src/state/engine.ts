@@ -50,6 +50,7 @@ import { paintWorld } from '../generation/procedural';
 import { representationChannel, type Channel } from '../space/strategy';
 import { ImageJobQueue, type ImageJob, type JobResult } from './jobs';
 import { hybridEnabled, hybridSettleMs, sharedWorldApproved } from './flags';
+import { productFirstCreation, productEvent } from './events';
 import { appearanceHash } from '../core/hash';
 import { createPlayback } from '../motion/playback';
 import { poseFor, type Pose } from '../motion/pose';
@@ -358,6 +359,7 @@ export class ImagineEngine {
   subscribe(l: Listener): () => void { this.listeners.add(l); l(this.snap()); return () => this.listeners.delete(l); }
   private notify() {
     const s = this.snap();
+    if (s.hasWorld) productFirstCreation();
     this.listeners.forEach((l) => l(s));
     // presence says what you're looking at — keep it truthful
     const head = this.history.headId;
@@ -2373,13 +2375,14 @@ export class ImagineEngine {
   shareSpace(): string | null {
     if (!collabSupported()) return null;
     if (!sharedWorldApproved()) { this.trace('gate', 'share blocked — shared-world safeguards pending approval'); return null; }
-    if (this.session) return spaceUrl(this.session.space);
+    if (this.session) { productEvent('invite_sent', { space: this.session.space }); return spaceUrl(this.session.space); }
     const id = ensureSpace();
     this.shareWith(id);
     // an existing idea seeds the space for whoever joins — the sync
     // carries the op log too, so they land inside the same fold
     this.flushCommit();
     if (this.history.nodes.size || this.collabLog.size) this.session!.sendSync(this.syncPayload());
+    productEvent('invite_sent', { space: id });
     return spaceUrl(id);
   }
 
@@ -2717,7 +2720,7 @@ export class ImagineEngine {
       onPresence: (peers) => { this.presence = peers; this.notify(); },
       onSyncRequest: () => this.session?.sendSync(this.syncPayload()),
       onSync: (payload, from) => this.adoptSync(payload, from),
-      onJoin: (peer) => { this.presence = this.session?.peersHere ?? []; this.flashHint(`${peer.name} is here`, 2600); },
+      onJoin: (peer) => { this.presence = this.session?.peersHere ?? []; productEvent('peer_joined', { peers: this.presence.length }); this.flashHint(`${peer.name} is here`, 2600); },
       onLeave: (peer) => {
         this.presence = this.session?.peersHere ?? [];
         for (const [t, owner] of [...this.peerLocks]) if (owner.id === peer.id) this.peerLocks.delete(t);

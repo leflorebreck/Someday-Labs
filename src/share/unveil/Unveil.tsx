@@ -18,6 +18,7 @@ import { Btn } from '../../shell/kit';
 import { toast } from '../../shell/toast';
 import { useRoute } from '../../shell/route';
 import { storeFor } from '../store';
+import { productEvent } from '../../state/events';
 import { buildSnapshot, districtFor, publishTo, visitUrl, type PublishedSnapshot } from '../publish';
 
 const DISTRICTS = ['objects', 'spaces', 'worlds', 'machines', 'ideas'];
@@ -92,6 +93,7 @@ export function Unveil({ world, initialTitle, creator, parentSlug, lineage, doc,
       const url = visitUrl(snap, result, store.kind);
       setPublished({ snap, url });
       setPhase('done');
+      productEvent('publish', { store: store.kind, slug: snap.slug });
     } catch (e) {
       setPhase('card');
       toast(`Couldn't unveil — ${(e as Error).message}`, { tone: 'warn' });
@@ -102,7 +104,8 @@ export function Unveil({ world, initialTitle, creator, parentSlug, lineage, doc,
     if (!published) return;
     const full = `${location.origin}${published.url}`;
     void navigator.clipboard?.writeText(full)
-      .then(() => toast('Link copied'), () => toast('Select and copy the address', { tone: 'warn' }));
+      .then(() => { productEvent('share_copied', { slug: published.snap.slug }); toast('Link copied'); },
+        () => toast('Select and copy the address', { tone: 'warn' }));
   };
 
   return (

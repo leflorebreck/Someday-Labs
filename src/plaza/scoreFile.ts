@@ -3,7 +3,18 @@
 // file; the decoded score stays in IndexedDB on this device.
 export interface ScoreNote { t: number; dur: number; midi: number; vel: number }
 export interface ScorePart { name: string; timbre: string; notes: ScoreNote[] }
-export interface ScoreData { bpm: number; beats: number; parts: ScorePart[] }
+export interface ScoreData { bpm: number; beats: number; parts: ScorePart[]; tempos: { beat: number; bpm: number }[] }
+
+// Score-beats → seconds through the tempo map (rubato preserved).
+export function secAt(s: ScoreData, beat: number) {
+  let sec = 0, prev = 0, bpm = s.tempos[0]?.bpm ?? s.bpm;
+  for (const seg of s.tempos) {
+    if (seg.beat >= beat) break;
+    sec += (seg.beat - prev) * 60 / bpm;
+    prev = seg.beat; bpm = seg.bpm;
+  }
+  return sec + (beat - prev) * 60 / bpm;
+}
 
 // GM program → our timbre bank
 export function gmTimbre(program: number): string {
@@ -35,6 +46,7 @@ export function parseMidi(buf: ArrayBuffer): ScoreData | null {
   const tracks = v.getUint16(10), division = v.getUint16(12);
   if (division & 0x8000) return null; // SMPTE timing — rare, skip
   let bpm = 120;
+  const tempos: { beat: number; bpm: number }[] = [];
   const parts: ScorePart[] = [];
   let off = 8 + v.getUint32(4);
   for (let t = 0; t < tracks; t++) {
@@ -71,7 +83,7 @@ export function parseMidi(buf: ArrayBuffer): ScoreData | null {
       } else if (kind === 0xd0) pos++;
       else if (e === 0xff) {
         const type = v.getUint8(pos++), len = varint();
-        if (type === 0x51) bpm = Math.round(60000000 / ((v.getUint8(pos) << 16) | (v.getUint8(pos + 1) << 8) | v.getUint8(pos + 2)) * 100) / 100;
+        if (type === 0x51) tempos.push({ beat: tick / division, bpm: 60000000 / (((v.getUint8(pos) << 16) | (v.getUint8(pos + 1) << 8) | v.getUint8(pos + 2)) || 500000) });
         if (type === 0x03 && !name) name = str(pos, len).replace(/\0.*$/, '');
         pos += len;
       } else if (e === 0xf0 || e === 0xf7) { pos += varint(); }
@@ -84,7 +96,12 @@ export function parseMidi(buf: ArrayBuffer): ScoreData | null {
     for (const [ch, list] of chanNotes) if (list.length) parts.push({ name: `Part ${parts.length + 1} · ch ${ch + 1}`, timbre: gmTimbre(chanProgram.get(ch) ?? program), notes: list });
   }
   const beats = Math.max(0, ...parts.flatMap(p => p.notes.map(n => n.t + n.dur)));
-  return parts.length ? { bpm, beats, parts } : null;
+  // dedupe: format-1 files often repeat the tempo map in every track
+  const seen = new Set<string>();
+  tempos.sort((a, b) => a.beat - b.beat).forEach(t => { t.bpm = Math.round(t.bpm * 100) / 100; });
+  const map = tempos.filter(t => { const k = `${t.beat}:${t.bpm}`; if (seen.has(k)) return false; seen.add(k); return true; });
+  if (map.length) bpm = map[0].bpm;
+  return parts.length ? { bpm, beats, parts, tempos: map } : null;
 }
 
 const semitones: Record<string, number> = { C: 0, D: 2, E: 4, F: 5, G: 7, A: 9, B: 11 };
@@ -145,7 +162,9 @@ export function parseMusicXML(text: string): ScoreData | null {
     if (notes.length) parts.push({ name, timbre: instrumentTimbre(name), notes });
   }
   const beats = Math.max(0, ...parts.flatMap(p => p.notes.map(n => n.t + n.dur)));
-  return parts.length ? { bpm: bpm || 100, beats, parts } : null;
+  const out = { bpm: bpm || 100, beats, parts, tempos: [] as { beat: number; bpm: number }[] };
+  if (bpm) out.tempos = [{ beat: 0, bpm: out.bpm }];
+  return parts.length ? out : null;
 }
 
 export async function decodeScore(file: File): Promise<ScoreData | null> {

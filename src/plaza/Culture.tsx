@@ -242,14 +242,19 @@ export default function Culture({ room }: { room: Room }) {
 function Production({ room, id }: { room: Room; id: string }) {
   const [piece, setPiece] = useState(() => readPiece(id) ?? [sample, ...themes].find(t => t.id === id) ?? null);
   const [unsaved, setUnsaved] = useState(false);
-  // decoded scores live in IndexedDB — attach them at runtime
+  // decoded scores live in IndexedDB (dropped files) or under
+  // /public (bundled pieces) — attach them at runtime
   useEffect(() => {
-    if (!piece?.scoreId || piece.score) return;
+    if (piece?.score || !piece) return;
     const wanted = piece.id;
-    void readScore<ScoreData>(piece.scoreId).then(s => {
+    if (piece.scoreId) void readScore<ScoreData>(piece.scoreId).then(s => {
       if (s) setPiece(cur => cur?.id === wanted ? { ...cur, score: s } : cur);
     });
-  }, [piece?.id, piece?.scoreId, piece?.score]);
+    else if (piece.scoreFile) void fetch(piece.scoreFile).then(r => r.blob()).then(b =>
+      decodeScore(new File([b], piece.scoreFile!))).then(s => {
+        if (s) setPiece(cur => cur?.id === wanted ? { ...cur, score: s } : cur);
+      });
+  }, [piece?.id, piece?.scoreId, piece?.scoreFile, piece?.score]);
   useEffect(() => {
     const sync = (e: StorageEvent) => {
       if (!unsaved && e.key === programKey + id) setPiece(readPiece(id));

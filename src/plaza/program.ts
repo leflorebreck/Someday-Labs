@@ -23,6 +23,7 @@ export interface Piece {
   timbres?: import('./score').TimbreName[];
   sections?: string[];
   scoreId?: string;
+  scoreFile?: string;
   score?: import('./scoreFile').ScoreData;
   chapters: string[];
   choices: string[];
@@ -49,27 +50,26 @@ export const sample: Piece = {
 export const themes: Piece[] = [
   {
     id: 'yoda', title: "Yoda's Theme", credit: 'J. Williams', room: 'Orchestra',
-    updated: 0, published: false, bpm: 66, volume: 60, voices: [true, true, true],
-    timbres: ['horn', 'strings', 'bass'], sections: ['Horn', 'Strings', 'Bass'],
-    // the horn incipit: A A A G F Eb E F# G — then the second call;
-    // strings hold the pad under it, bass walks the roots
-    tracks: [
-      [4, 4, 4, 3, 6, 11, 2, 12, 3, 4, 4, 4, 3, 6, 11, 12],
-      [9, -1, -1, -1, 5, -1, -1, -1, 9, -1, -1, -1, 8, -1, -1, -1],
-      [4, -1, -1, -1, 6, -1, -1, -1, 4, -1, -1, -1, -1, -1, 11, -1],
-    ],
+    updated: 0, published: false, bpm: 80, volume: 70,
+    // the full orchestral transcription (public/scores/yoda.mid —
+    // a circulating fan transcription, decoded by our own parser):
+    // Flute Oboe Bassoon Horns Violins Celli Basses Pizz Harp
+    voices: Array(9).fill(true),
+    sections: ['Flute', 'Oboe', 'Bassoon', 'Horns', 'Violins', 'Celli', 'Basses', 'Pizzicato', 'Harp'],
+    scoreFile: '/scores/yoda.mid',
+    tracks: [Array(8).fill(-1), Array(8).fill(-1), Array(8).fill(-1)],
     chapters: [], choices: [], shots: [shot('A quiet theme for a small green master.')],
   },
   {
     id: 'amore-mio-aiutami', title: 'Amore mio aiutami', credit: 'P. Piccioni', room: 'Orchestra',
-    updated: 0, published: false, bpm: 58, volume: 65, voices: [true, true, true],
-    timbres: ['vibes', 'strings', 'bass'], sections: ['Vibraphone', 'Strings', 'Bass'],
-    // the lounge sigh: C / G Ab C Eb G / F / G Ab C Eb / Db C Bb C
-    tracks: [
-      [5, 3, 13, 5, 16, 10, 17, -1, 3, 13, 5, 16, 15, 5, 14, 5],
-      [-1, -1, -1, -1, -1, 16, -1, -1, -1, -1, -1, -1, 16, -1, -1, -1],
-      [0, -1, -1, -1, -1, -1, -1, -1, 13, -1, -1, -1, -1, -1, -1, -1],
-    ],
+    updated: 0, published: false, bpm: 117, volume: 65,
+    // a real Disklavier piano performance of the theme (the first tune
+    // of a home-recorded medley, cut at the song boundary) — human
+    // timing and dynamics preserved in the note events
+    voices: [true],
+    sections: ['Piano'],
+    scoreFile: '/scores/amore.mid',
+    tracks: [Array(8).fill(-1), Array(8).fill(-1), Array(8).fill(-1)],
     chapters: [], choices: [], shots: [shot('A melancholy film theme, long-lined and tender.')],
   },
 ];

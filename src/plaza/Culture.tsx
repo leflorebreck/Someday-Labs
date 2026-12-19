@@ -6,6 +6,8 @@ import { listProjects, type SavedProject } from '../state/projects';
 import { MusicRoom, type Edit } from './MusicRoom';
 import { canJam, usePerformance, type Performance } from './performance';
 import { piecePath, program, programKey, readPiece, sample, shot, storePiece, themes, type Piece, type Shot } from './program';
+import { readScore, saveScore } from './recording';
+import { decodeScore, type ScoreData } from './scoreFile';
 import './culture.css';
 
 const invitation = {
@@ -240,6 +242,14 @@ export default function Culture({ room }: { room: Room }) {
 function Production({ room, id }: { room: Room; id: string }) {
   const [piece, setPiece] = useState(() => readPiece(id) ?? [sample, ...themes].find(t => t.id === id) ?? null);
   const [unsaved, setUnsaved] = useState(false);
+  // decoded scores live in IndexedDB — attach them at runtime
+  useEffect(() => {
+    if (!piece?.scoreId || piece.score) return;
+    const wanted = piece.id;
+    void readScore<ScoreData>(piece.scoreId).then(s => {
+      if (s) setPiece(cur => cur?.id === wanted ? { ...cur, score: s } : cur);
+    });
+  }, [piece?.id, piece?.scoreId, piece?.score]);
   useEffect(() => {
     const sync = (e: StorageEvent) => {
       if (!unsaved && e.key === programKey + id) setPiece(readPiece(id));
@@ -344,6 +354,29 @@ function RoomView({ room, p, edit, unsaved }: { room: Room; p: Piece; edit: Edit
               {[sample, ...themes, ...program().filter(x => x.id !== sample.id && !themes.some(t => t.id === x.id))]
                 .map(x => <option key={x.id} value={x.id}>{x.title} · {x.credit}</option>)}
             </select>
+          </label>
+          <label className="studio-pill" role="button" tabIndex={0}>Drop in the score
+            <input type="file" accept=".mid,.midi,.musicxml,.xml" hidden onChange={e => {
+              const f = e.target.files?.[0];
+              e.target.value = '';
+              if (!f) return;
+              void decodeScore(f).then(async score => {
+                if (!score) return toast('Couldn’t read that score — a .mid or uncompressed .musicxml works.');
+                const id = `score-${Array.from(crypto.getRandomValues(new Uint32Array(3)), n => n.toString(36)).join('-')}`;
+                const next: Piece = {
+                  id, scoreId: `score-${id}`, title: f.name.replace(/\.\w+$/, ''), credit: 'Your score · on this device',
+                  room: 'Orchestra', updated: Date.now(), published: false,
+                  bpm: score.bpm, volume: 70, tracks: instrumentsBlank(),
+                  voices: score.parts.map(() => true),
+                  timbres: score.parts.map(x => x.timbre) as Piece['timbres'],
+                  sections: score.parts.map(x => x.name),
+                  chapters: [], choices: [], shots: [shot()],
+                };
+                await saveScore(next.scoreId!, score);
+                if (!storePiece(next)) return toast('This device couldn’t save the piece.');
+                navigate(piecePath(next));
+              }).catch(() => toast('Couldn’t read that score — a .mid or uncompressed .musicxml works.'));
+            }}/>
           </label>
         </div>}
         {live.playing && !live.audible && <button className="studio-pill" onClick={() => live.enableAudio()}>Turn on sound</button>}

@@ -22,6 +22,8 @@ export interface Piece {
   voices: boolean[];
   timbres?: import('./score').TimbreName[];
   sections?: string[];
+  scoreId?: string;
+  score?: import('./scoreFile').ScoreData;
   chapters: string[];
   choices: string[];
   shots: Shot[];
@@ -98,7 +100,10 @@ export function program() {
 
 export function storePiece(p: Piece) {
   try {
-    localStorage.setItem(programKey + p.id, JSON.stringify(p));
+    // the decoded score body lives in IndexedDB, keyed by scoreId —
+    // the localStorage record only carries the marker
+    const { score: _score, ...rest } = p;
+    localStorage.setItem(programKey + p.id, JSON.stringify(rest));
     // same-tab listeners — 'storage' only fires on OTHER documents
     window.dispatchEvent(new Event('someday:pieces'));
     return true;

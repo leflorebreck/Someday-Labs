@@ -3,7 +3,7 @@ import { sharedWorldApproved } from '../state/flags';
 import type { Room } from '../shell/route';
 import { toast } from '../shell/toast';
 import type { Piece } from './program';
-import { playStep } from './score';
+import { playStep, soundMidi, type TimbreName } from './score';
 
 interface Clock { at: number; offset: number; playing: boolean }
 const resting: Clock = { at: 0, offset: 0, playing: false };
@@ -27,6 +27,7 @@ export function usePerformance(piece: Piece, room: Room) {
   const length = film ? piece.shots.length * 4 : Infinity;
   const duration = film ? Math.min(length, elapsed) : elapsed;
   const beat = playing ? Math.floor(duration * piece.bpm / 30) % piece.tracks[0].length : -1;
+  const cursors = useRef<{ at: number; idx: number[] } | null>(null);
 
   function enableAudio() {
     try {
@@ -100,6 +101,30 @@ export function usePerformance(piece: Piece, room: Room) {
       const time = Math.max(0, c.offset + (Date.now() - c.at) / 1000);
       if (time >= length) { apply({ ...c, playing: false, offset: length }); return; }
       const p = latest.current;
+      if (p.score && audio.current?.state === 'running') {
+        // a decoded score: notes carry their own beats; the clock walks
+        // forward and fires whatever it crosses. Seek resets cursors.
+        const beats = time * p.bpm / 60;
+        const cur = cursors.current ??= { at: -1, idx: p.score.parts.map(() => 0) };
+        if (beats < cur.at) { cur.idx = p.score.parts.map(() => 0); cur.at = beats; }
+        p.score.parts.forEach((part, i) => {
+          const ns = part.notes;
+          while (cur.idx[i] < ns.length && ns[cur.idx[i]].t <= beats) {
+            const n = ns[cur.idx[i]++];
+            if (!p.voices[i]) continue;
+            const focus = focusRef.current;
+            const group = Math.floor(i * 3 / Math.max(1, p.score!.parts.length));
+            const v = focus < 0 || group === focus ? Math.min(140, focus < 0 ? p.volume : p.volume * 1.5) : p.volume * .6;
+            const pan = p.score!.parts.length > 1 ? i / (p.score!.parts.length - 1) * 1.4 - .7 : 0;
+            soundMidi(audio.current!, pan, n.midi, v * n.vel / 100, part.timbre as TimbreName, n.dur * 60 / p.bpm);
+          }
+        });
+        cur.at = beats;
+        if (beats >= p.score.beats) apply({ ...c, playing: false, offset: 0 });
+        else if (!film) setElapsed(time);
+        if (film) setElapsed(time);
+        return;
+      }
       const step = Math.floor(time * p.bpm / 30);
       if (step !== last) {
         if (audio.current?.state === 'running')

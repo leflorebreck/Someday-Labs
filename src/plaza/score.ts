@@ -39,35 +39,10 @@ const timbres: Record<TimbreName, Timbre> = {
   bass: { partials: [{ wave: 'sine', ratio: 1, gain: 1 }, { wave: 'triangle', ratio: 1, gain: .55 }, { wave: 'sine', ratio: 2, gain: .12 }], attack: .008, decay: .55 },
 };
 
-export function sound(ctx: AudioContext, track: number, n: number, volume: number, timbre: TimbreName = 'piano', mul = 1, dur = .5) {
-  if (!(n >= 0)) return;
-  const inst = timbres[timbre];
+function synth(ctx: AudioContext, pan: StereoPannerNode, inst: Timbre, hz: number, volume: number) {
   const t = ctx.currentTime;
-  const pan = ctx.createStereoPanner();
-  pan.pan.value = [-.48, .5, 0][track];
-  if (!inst.drum) {
-    // a real sample answers when its zone is decoded; synth otherwise
-    const midi = midis[n] + Math.round(12 * Math.log2(mul));
-    if (playSample(ctx, pan, timbre, midi, volume, dur)) {
-      pan.connect(ctx.destination);
-      return;
-    }
-  }
   const amp = ctx.createGain();
-  amp.connect(pan).connect(ctx.destination);
-  if (inst.drum) {
-    const g = ctx.createGain();
-    g.gain.setValueAtTime(0, t);
-    g.gain.linearRampToValueAtTime(.0015 * volume, t + .004);
-    g.gain.exponentialRampToValueAtTime(.00001, t + .18);
-    g.connect(amp);
-    const o = ctx.createOscillator();
-    o.frequency.setValueAtTime(130 + n * 50, t);
-    o.frequency.exponentialRampToValueAtTime(38, t + .14);
-    o.connect(g); o.start(t); o.stop(t + .2);
-    return;
-  }
-  const hz = pitches[n] * mul;
+  amp.connect(pan);
   const life = inst.attack + inst.decay;
   const norm = inst.partials.reduce((s, p) => s + p.gain, 0) || 1;
   const peak = .0032 * volume / Math.sqrt(norm);
@@ -102,6 +77,50 @@ export function sound(ctx: AudioContext, track: number, n: number, volume: numbe
     }
     o.start(t); o.stop(t + life + .1);
   }
+}
+
+export function sound(ctx: AudioContext, track: number, n: number, volume: number, timbre: TimbreName = 'piano', mul = 1, dur = .5) {
+  if (!(n >= 0)) return;
+  const inst = timbres[timbre];
+  const t = ctx.currentTime;
+  const pan = ctx.createStereoPanner();
+  pan.pan.value = [-.48, .5, 0][track];
+  if (!inst.drum) {
+    // a real sample answers when its zone is decoded; synth otherwise
+    const midi = midis[n] + Math.round(12 * Math.log2(mul));
+    if (playSample(ctx, pan, timbre, midi, volume, dur)) {
+      pan.connect(ctx.destination);
+      return;
+    }
+  }
+  const amp = ctx.createGain();
+  amp.connect(pan).connect(ctx.destination);
+  if (inst.drum) {
+    const g = ctx.createGain();
+    g.gain.setValueAtTime(0, t);
+    g.gain.linearRampToValueAtTime(.0015 * volume, t + .004);
+    g.gain.exponentialRampToValueAtTime(.00001, t + .18);
+    g.connect(amp);
+    const o = ctx.createOscillator();
+    o.frequency.setValueAtTime(130 + n * 50, t);
+    o.frequency.exponentialRampToValueAtTime(38, t + .14);
+    o.connect(g); o.start(t); o.stop(t + .2);
+    return;
+  }
+  const hz = pitches[n] * mul;
+  synth(ctx, pan, inst, hz, volume);
+}
+
+// Score playback — arbitrary midi at an arbitrary pan, for decoded
+// scores whose parts don't sit on the three music-room tracks.
+export function soundMidi(ctx: AudioContext, panX: number, midi: number, volume: number, timbre: TimbreName = 'piano', dur = .5) {
+  const pan = ctx.createStereoPanner();
+  pan.pan.value = panX;
+  if (playSample(ctx, pan, timbre, midi, volume, dur)) {
+    pan.connect(ctx.destination);
+    return;
+  }
+  synth(ctx, pan, timbres[timbre], 440 * Math.pow(2, (midi - 69) / 12), volume);
 }
 
 const octaves = [[1, .5, 1], [.5, 1, .25]];

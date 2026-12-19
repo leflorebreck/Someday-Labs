@@ -79,33 +79,55 @@ function Conduct({ edit, live, names2 }: { edit: Edit; live: Performance; names2
 }
 
 // The visitor's own copy of the real recording — kept in IndexedDB on
-// this device, never uploaded, never part of the piece. Playing it
-// pauses the synthesized arrangement.
+// this device, never uploaded, never part of the piece. The conductor
+// gestures steer it: tempo rides the playback rate, height rides the
+// volume, and the hand position tilts low/high EQ (a mixed file can't
+// be split into stems — the label says so).
 function YourRecording({ p, live }: { p: Piece; live: Performance }) {
   const [file, setFile] = useState<{ name: string; url: string } | null>(null);
   const [playing, setPlaying] = useState(false);
   const audio = useRef<HTMLAudioElement | null>(null);
+  const chain = useRef<{ gain: GainNode; low: BiquadFilterNode; high: BiquadFilterNode } | null>(null);
+  const native = useRef(p.bpm);
   useEffect(() => { void readRecording(p.id).then(setFile); }, [p.id]);
   useEffect(() => () => { audio.current?.pause(); if (file) URL.revokeObjectURL(file.url); }, []);
+  // conducting gestures land on the record while it plays
+  useEffect(() => {
+    const el = audio.current, c = chain.current;
+    if (!el || !c || !playing) return;
+    el.playbackRate = Math.max(.6, Math.min(1.5, p.bpm / native.current));
+    c.gain.gain.value = p.volume / 100 * 1.1;
+    c.low.gain.value = live.focus === 2 ? 8 : live.focus === 1 ? -4 : 0;
+    c.high.gain.value = live.focus === 0 ? 8 : live.focus === 1 ? -4 : 0;
+  }, [p.bpm, p.volume, live.focus, playing]);
   function toggle() {
     if (!file) return;
     if (!audio.current) {
       audio.current = new Audio(file.url);
       audio.current.onended = () => setPlaying(false);
+      const ctx = live.enableAudio();
+      if (ctx) {
+        const src = ctx.createMediaElementSource(audio.current);
+        const low = ctx.createBiquadFilter(); low.type = 'lowshelf'; low.frequency.value = 250;
+        const high = ctx.createBiquadFilter(); high.type = 'highshelf'; high.frequency.value = 3200;
+        const gain = ctx.createGain();
+        src.connect(low).connect(high).connect(gain).connect(ctx.destination);
+        chain.current = { gain, low, high };
+      }
     }
     if (playing) audio.current.pause();
     else { live.cue(false); void audio.current.play(); }
     setPlaying(!playing);
   }
   return <div className="room-controls">
-    {file && <button className="studio-pill primary" onClick={toggle}>{playing ? 'Stop the record' : `Play the record`}</button>}
+    {file && <button className="studio-pill primary" onClick={toggle}>{playing ? 'Stop the record' : 'Play the record'}</button>}
     <label className="studio-pill" role="button" tabIndex={0}>
       {file ? `Your copy · ${file.name}` : 'Drop in the real recording'}
       <input type="file" accept="audio/*" hidden onChange={e => {
         const f = e.target.files?.[0];
         if (!f) return;
         void saveRecording(p.id, f).then(() => {
-          audio.current?.pause(); setPlaying(false);
+          audio.current?.pause(); audio.current = null; chain.current = null; setPlaying(false);
           if (file) URL.revokeObjectURL(file.url);
           void readRecording(p.id).then(setFile);
         }).catch(() => toast('Couldn’t keep the file on this device.'));
@@ -113,11 +135,11 @@ function YourRecording({ p, live }: { p: Piece; live: Performance }) {
       }}/>
     </label>
     {file && <button className="studio-pill" aria-label="Remove your copy" onClick={() => {
-      audio.current?.pause(); audio.current = null; setPlaying(false);
+      audio.current?.pause(); audio.current = null; chain.current = null; setPlaying(false);
       URL.revokeObjectURL(file.url); setFile(null);
       void dropRecording(p.id);
     }}>Remove</button>}
-    <span>A file you own. It stays on this device — nothing is uploaded or shared.</span>
+    <span>Your file, on this device only. While it plays, the conductor moves it — tempo, volume, and a low/high tilt. A mixed track can't be split into sections, so the hand leans the whole band.</span>
   </div>;
 }
 

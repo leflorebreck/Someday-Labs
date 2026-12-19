@@ -3,6 +3,7 @@ import { toast } from '../shell/toast';
 import type { Piece } from './program';
 import type { Performance } from './performance';
 import { instruments, keyOrder, names, pitch, sections, sound, type TimbreName } from './score';
+import { dropRecording, readRecording, saveRecording } from './recording';
 
 export type Edit = (patch: Partial<Piece>) => void;
 
@@ -74,6 +75,49 @@ function Conduct({ edit, live, names2 }: { edit: Edit; live: Performance; names2
     </button>
     {enabled && <span>Move more for tempo, high or low for volume, and rest your hand over a section to bring it forward. Video stays here.</span>}
     {enabled && live.focus >= 0 && <span>{names2[live.focus]} lead</span>}
+  </div>;
+}
+
+// The visitor's own copy of the real recording — kept in IndexedDB on
+// this device, never uploaded, never part of the piece. Playing it
+// pauses the synthesized arrangement.
+function YourRecording({ p, live }: { p: Piece; live: Performance }) {
+  const [file, setFile] = useState<{ name: string; url: string } | null>(null);
+  const [playing, setPlaying] = useState(false);
+  const audio = useRef<HTMLAudioElement | null>(null);
+  useEffect(() => { void readRecording(p.id).then(setFile); }, [p.id]);
+  useEffect(() => () => { audio.current?.pause(); if (file) URL.revokeObjectURL(file.url); }, []);
+  function toggle() {
+    if (!file) return;
+    if (!audio.current) {
+      audio.current = new Audio(file.url);
+      audio.current.onended = () => setPlaying(false);
+    }
+    if (playing) audio.current.pause();
+    else { live.cue(false); void audio.current.play(); }
+    setPlaying(!playing);
+  }
+  return <div className="room-controls">
+    {file && <button className="studio-pill primary" onClick={toggle}>{playing ? 'Stop the record' : `Play the record`}</button>}
+    <label className="studio-pill" role="button" tabIndex={0}>
+      {file ? `Your copy · ${file.name}` : 'Drop in the real recording'}
+      <input type="file" accept="audio/*" hidden onChange={e => {
+        const f = e.target.files?.[0];
+        if (!f) return;
+        void saveRecording(p.id, f).then(() => {
+          audio.current?.pause(); setPlaying(false);
+          if (file) URL.revokeObjectURL(file.url);
+          void readRecording(p.id).then(setFile);
+        }).catch(() => toast('Couldn’t keep the file on this device.'));
+        e.target.value = '';
+      }}/>
+    </label>
+    {file && <button className="studio-pill" aria-label="Remove your copy" onClick={() => {
+      audio.current?.pause(); audio.current = null; setPlaying(false);
+      URL.revokeObjectURL(file.url); setFile(null);
+      void dropRecording(p.id);
+    }}>Remove</button>}
+    <span>A file you own. It stays on this device — nothing is uploaded or shared.</span>
   </div>;
 }
 
@@ -238,6 +282,7 @@ export function MusicRoom({ p, edit, live, orchestra }: { p: Piece; edit: Edit; 
         </div>
         <p>Tap a beat to change it, or record eight keys. Humming estimates the nearest notes on this device.</p>
       </details>}
+      {orchestra && <YourRecording p={p} live={live}/>}
       {orchestra && <p>Drag across the hall for tempo, up for volume. Select a section to mute it.</p>}
       <details className="edit-group" open={orchestra}>
       <summary>Arrange · {p.bpm} bpm</summary>

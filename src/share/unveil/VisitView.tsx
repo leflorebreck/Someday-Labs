@@ -26,8 +26,15 @@ import { recordLineage } from '../publish';
 type Phase = 'loading' | 'ready' | 'closed' | 'missing';
 type VisitKind = 'world' | 'room' | 'still';
 
-export function VisitView({ slug }: { slug: string }) {
+export function VisitView({ slug, embedded, onExit }: {
+  slug: string;
+  /** mounted over the plaza inside GatherHost — same world, no
+      page chrome; onExit steps back out to the pedestal */
+  embedded?: boolean;
+  onExit?: () => void;
+}) {
   const { navigate } = useRoute();
+  const leave = onExit ?? (() => navigate('/center'));
   const [phase, setPhase] = useState<Phase>('loading');
   const [result, setResult] = useState<VisitResult | null>(null);
   const [kind, setKind] = useState<VisitKind | null>(null);
@@ -128,11 +135,11 @@ export function VisitView({ slug }: { slug: string }) {
   useEffect(() => {
     const kd = (e: KeyboardEvent) => {
       if (e.key !== 'Escape' || (kind === 'room' && phase !== 'closed')) return;
-      navigate('/');
+      if (onExit) onExit(); else navigate('/');
     };
     window.addEventListener('keydown', kd);
     return () => window.removeEventListener('keydown', kd);
-  }, [kind, phase, navigate]);
+  }, [kind, phase, navigate, onExit]);
 
   const copyLink = () => {
     const payload = result?.payload;
@@ -178,7 +185,7 @@ export function VisitView({ slug }: { slug: string }) {
       {kind === 'still' && still && <img className="visit-still" src={still} alt={meta?.title ?? 'a published creation'} />}
       {kind === 'still' && !still && <div className="visit-still empty" />}
 
-      {phase !== 'missing' && (
+      {phase !== 'missing' && !embedded && (
         <div className="visit-chrome tl">
           <Link to="/" className="wordmark" aria-label="Someday — home">someday<span className="wordmark-dot">.</span></Link>
         </div>
@@ -186,10 +193,10 @@ export function VisitView({ slug }: { slug: string }) {
       {phase === 'loading' && <p className="visit-loading">finding it…</p>}
       {phase === 'missing' && (
         <div className="visit-missing">
-          <Link to="/" className="wordmark" aria-label="Someday — home">someday<span className="wordmark-dot">.</span></Link>
+          {!embedded && <Link to="/" className="wordmark" aria-label="Someday — home">someday<span className="wordmark-dot">.</span></Link>}
           <h1>Nothing lives at this address</h1>
           <p>The link may be truncated, or the creation was taken down.</p>
-          <Btn variant="primary" onClick={() => navigate('/')}>Back to Someday</Btn>
+          <Btn variant="primary" onClick={onExit ?? (() => navigate('/'))}>Back to {embedded ? 'the plaza' : 'Someday'}</Btn>
         </div>
       )}
 
@@ -204,7 +211,7 @@ export function VisitView({ slug }: { slug: string }) {
             <Btn variant="primary" onClick={buildOn} aria="Build on this — a private draft, credit kept">Build on this</Btn>
             <Btn variant="secondary" onClick={copyLink} aria="Copy link">Copy link</Btn>
             <Btn variant="ghost" onClick={() => setReportOpen((o) => !o)} aria="Report">Report</Btn>
-            <Btn variant="ghost" onClick={() => navigate('/center')} aria="Leave — back out to the Center">Leave</Btn>
+            <Btn variant="ghost" onClick={leave} aria="Leave — back out to the Center">Leave</Btn>
           </div>
           {reportOpen && (
             <div className="visit-report" role="group" aria-label="Report this creation">

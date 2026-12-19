@@ -9,7 +9,7 @@ const errors: string[] = [];
 context.on('page', page => page.on('pageerror', e => errors.push(e.message)));
 context.setDefaultTimeout(12000);
 const page = await context.newPage();
-const click = (name: string) => page.getByText(name, { exact: true }).first().click();
+const click = (name: string) => page.locator(`:text-is("${name}"):visible`).first().click();
 try {
   await page.goto(`${base}/center`);
   await page.waitForFunction('!!window.__plaza');
@@ -22,6 +22,12 @@ try {
   }
   await page.keyboard.press('Enter');
   await page.waitForURL('**/center/orchestra');
+  // walked in — the room is 3D; the tools open at the podium
+  await page.waitForFunction(`window.__plaza.space?.() === 'venue:Orchestra'`);
+  assert.equal(await page.locator('.culture').count(), 0, 'no 2D page after walk-in');
+  await page.evaluate('window.__plaza.teleport(0, -1.6)');   // the podium
+  await page.keyboard.press('Enter');
+  await page.locator('.culture-sheet .room-orchestra').waitFor();
   await click('Music');
   await click('Record piano');
   await click('Record notes');

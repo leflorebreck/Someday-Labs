@@ -16,6 +16,7 @@ import { EARTH_LAWS } from '../core/worldmodel';
 import { readLocalBlob } from '../share/store';
 import type { Room } from '../shell/route';
 import { venues, plazaFloor } from './venues';
+import type { InteriorSpace } from './interiors';
 import { buildPlazaScene, buildPremiere, type PlazaSceneHandle, type PremiereHandle } from './scene';
 import {
   SPAWN, STAGE_PED, PLAZA_EDGE_R, REVEAL_DIST, ENTER_DIST, PREMIERE_DIST, anchorFor,
@@ -35,6 +36,10 @@ export interface PlazaViewOpts {
   onNear?: (spot: PlazaSpot | null) => void;
   onVenue?: (room: Room | null) => void;
   onRoom?: (room: Room) => void;
+  /** the walker reached a tool object inside a venue */
+  onTool?: (space: string) => void;
+  /** the walker left an interior through its door */
+  onExit?: () => void;
   onEnter?: (spot: PlazaSpot) => void;
   onMove?: (moving: boolean) => void;
   /** the stage ceremony — 'reveal' when the cloth is off,
@@ -102,6 +107,9 @@ export class PlazaView {
   private layout: PlazaLayout = { spots: [], districts: [] };
   private revealed: string | null = null;
   private venue: Room | null = null;
+  private space: InteriorSpace | null = null;
+  private plazaPose: { x: number; z: number; yaw: number } | null = null;
+  private paused = false;
   private bill: PlazaSpot[] = [];
   private premiere: Premiere | null = null;
   private hourRunning = false;
@@ -140,6 +148,7 @@ export class PlazaView {
 
     // walk keys — arrows too; Space is a hop
     const kd = (e: KeyboardEvent) => {
+      if (this.paused) return;   // a layer owns the screen
       if ((e.target as HTMLElement)?.closest?.('input,button,a,select,textarea')) return;
       const k = e.key.toLowerCase();
       if (['w', 'a', 's', 'd', 'arrowup', 'arrowdown', 'arrowleft', 'arrowright', 'shift', ' '].includes(k)) {
@@ -339,6 +348,16 @@ export class PlazaView {
   /** the quiet gesture back — glide to the dais edge */
   returnToCenter() { return this.glideTo({ x: 0, z: 8.5, yaw: 0 }); }
 
+  /** stepping out of a cold /c/ link lands at its pedestal */
+  glideToSpot(slug: string): Promise<boolean> {
+    const spot = this.layout.spots.find(s => s.slug === slug);
+    if (!spot) return Promise.resolve(false);
+    const r = Math.hypot(spot.x, spot.z) || 1;
+    const sx = spot.x * (1 - STAND_OFF / r), sz = spot.z * (1 - STAND_OFF / r);
+    const yaw = Math.atan2(-(spot.x - sx), -(spot.z - sz));
+    return this.glideTo({ x: sx, z: sz, yaw }).then(() => true);
+  }
+
   /** walk into a creation: glide to its threshold, then hand off —
     the caller navigates to /c/{slug}. The pose is saved so coming
     back lands on the same spot. */
@@ -353,12 +372,68 @@ export class PlazaView {
   }
 
   enterNearest(): string | null {
+    if (this.space) {
+      const [x, , z] = this.body.position;
+      if (Math.hypot(x - this.space.exitAt.x, z - this.space.exitAt.z) < 1.6) { this.opts.onExit?.(); return this.space.name; }
+      const tool = this.space.hitTargets.find(t => t.userData.tool && Math.hypot(t.position.x - x, t.position.z - z) < 2.8);
+      if (tool) { this.opts.onTool?.(this.space.name); return this.space.name; }
+      return null;
+    }
     if (this.venue) { this.savePose(); this.opts.onRoom?.(this.venue); return this.venue; }
     const s = this.nearest(ENTER_DIST * 1.8);
     if (!s) return null;
     void this.enterSpot(s);
     return s.slug;
   }
+
+  // ── spaces — interiors share this renderer+camera; the swap
+  //    happens at the doorway, mid-glide, never a page change ──
+  /** glide through the door, then the interior owns the capsule */
+  async enterVenue(space: InteriorSpace, door: { x: number; z: number; yaw: number }) {
+    this.savePose();
+    this.plazaPose = { x: door.x, z: door.z, yaw: door.yaw };
+    // through the doorway — one more step of glide, then the swap
+    await this.glideTo({ x: door.x - Math.sin(door.yaw) * 0.7, z: door.z - Math.cos(door.yaw) * 0.7, yaw: door.yaw });
+    this.glide?.resolve(); this.glide = null;   // a second intent landed mid-doorstep
+    this.space = space;
+    this.body.position = [space.spawn.x, 0, space.spawn.z];
+    this.body.velocity = [0, 0, 0];
+    this.body.heading = space.spawn.yaw;
+    this.pitch = 0;
+    this.revealed = null; this.venue = null;
+  }
+
+  /** a cold deep link or a nav hop — appear inside, no glide */
+  enterVenueInstant(space: InteriorSpace) {
+    this.glide?.resolve(); this.glide = null;
+    this.plazaPose = { x: SPAWN.x, z: SPAWN.z, yaw: SPAWN.yaw };
+    this.space = space;
+    this.body.position = [space.spawn.x, 0, space.spawn.z];
+    this.body.velocity = [0, 0, 0];
+    this.body.heading = space.spawn.yaw;
+    this.pitch = 0;
+    this.revealed = null; this.venue = null;
+  }
+
+  /** back through the door — the plaza resumes exactly where it was */
+  exitSpace() {
+    if (!this.space) return;
+    this.space = null;
+    const p = this.plazaPose;
+    if (p) {
+      this.body.position = [p.x, 0, p.z];
+      this.body.velocity = [0, 0, 0];
+      this.body.heading = p.yaw;
+      this.pitch = 0;
+    }
+    this.savePose();
+  }
+
+  inSpace() { return this.space; }
+
+  /** the visit layer covers the canvas — the world keeps its pose
+      and the GPU idles until the walker comes back out */
+  setPaused(p: boolean) { this.paused = p; }
 
   teleport(x: number, z: number, yaw = this.body.heading) {
     this.glide?.resolve(); this.glide = null;
@@ -403,6 +478,12 @@ export class PlazaView {
     const r = this.canvas.getBoundingClientRect();
     this.ray.setFromCamera(new THREE.Vector2(
       ((e.clientX - r.left) / r.width) * 2 - 1, -((e.clientY - r.top) / r.height) * 2 + 1), this.camera);
+    if (this.space) {
+      const hit = this.ray.intersectObjects(this.space.hitTargets, false)[0];
+      if (hit?.object.userData.exit) this.opts.onExit?.();
+      else if (hit?.object.userData.tool) this.opts.onTool?.(this.space.name);
+      return;
+    }
     // a click on the waiting cloth is an invitation to lift it
     if (this.premiere?.phase === 'queued'
       && this.ray.intersectObject(this.premiere.handle.group, true).length) {
@@ -443,9 +524,14 @@ export class PlazaView {
   private loop = () => {
     if (this.disposed) return;
     this.raf = requestAnimationFrame(this.loop);
+    if (this.paused) { this.last = performance.now(); return; }
     const now = performance.now();
     const dt = Math.min(0.05, (now - this.last) / 1000);
     this.last = now;
+
+    const space = this.space;
+    const floor: (x: number, z: number, py?: number) => number = space ? space.floor : plazaFloor;
+    const walls = space ? space.colliders : (this.built?.colliders ?? []);
 
     const wasMoving = this.moving;
     if (this.glide) {
@@ -454,7 +540,7 @@ export class PlazaView {
       const k = smooth(Math.min(1, g.t / g.dur));
       this.body.position[0] = g.fx + (g.tx - g.fx) * k;
       this.body.position[2] = g.fz + (g.tz - g.fz) * k;
-      this.body.position[1] = plazaFloor(this.body.position[0], this.body.position[2]);
+      this.body.position[1] = floor(this.body.position[0], this.body.position[2], this.body.position[1]);
       this.body.heading = lerpAngle(g.fy, g.ty, k);
       this.pitch *= 1 - k * 0.12;
       if (g.t >= g.dur) {
@@ -466,30 +552,41 @@ export class PlazaView {
       this.moving = true;
     } else {
       const inp = this.input();
-      this.body = stepAvatar(this.body, inp, dt, plazaFloor, EARTH_LAWS, -Infinity, this.built?.colliders ?? []);
-      // the plaza's edge is a soft bound — the light thins out
+      this.body = stepAvatar(this.body, inp, dt,
+        (gx, gz) => floor(gx, gz, this.body.position[1]), EARTH_LAWS, -Infinity, walls);
       const [x, , z] = this.body.position;
-      const rr = Math.hypot(x, z);
-      if (rr > PLAZA_EDGE_R) { this.body.position[0] = x * PLAZA_EDGE_R / rr; this.body.position[2] = z * PLAZA_EDGE_R / rr; }
+      if (space) {
+        // interior bounds — the door gap is the only way out
+        this.body.position[0] = Math.max(-space.bounds.hx, Math.min(space.bounds.hx, x));
+        this.body.position[2] = Math.max(-space.bounds.hz, Math.min(space.bounds.hz + 0.9, z));
+        // walking out through the doorway exits on its own
+        if (z > space.exitAt.z + 0.75 && Math.abs(x - space.exitAt.x) < 1.1) this.opts.onExit?.();
+      } else {
+        // the plaza's edge is a soft bound — the light thins out
+        const rr = Math.hypot(x, z);
+        if (rr > PLAZA_EDGE_R) { this.body.position[0] = x * PLAZA_EDGE_R / rr; this.body.position[2] = z * PLAZA_EDGE_R / rr; }
+      }
       this.moving = Math.abs(inp.forward) + Math.abs(inp.strafe) > 0.01;
       if (this.moving) { this.poseT += dt; if (this.poseT > 1.5) { this.poseT = 0; this.savePose(); } }
     }
     if (this.moving !== wasMoving) this.opts.onMove?.(this.moving);
 
-    this.stepPremiere(dt);
-    const [px, , pz] = this.body.position;
-    const venue = venues.find(v => Math.hypot(v.x - px, v.z - pz) < 3.5)?.room ?? null;
-    if (venue !== this.venue) { this.venue = venue; this.opts.onVenue?.(venue); }
+    if (!space) {
+      this.stepPremiere(dt);
+      const [px, , pz] = this.body.position;
+      const venue = venues.find(v => Math.hypot(v.x - px, v.z - pz) < 3.5)?.room ?? null;
+      if (venue !== this.venue) { this.venue = venue; this.opts.onVenue?.(venue); }
 
-    // the approach read — nearest marker inside the reveal ring
-    const near = this.nearest(REVEAL_DIST);
-    const slug = near?.slug ?? null;
-    if (slug !== this.revealed) { this.revealed = slug; this.opts.onNear?.(near); }
+      // the approach read — nearest marker inside the reveal ring
+      const near = this.nearest(REVEAL_DIST);
+      const slug = near?.slug ?? null;
+      if (slug !== this.revealed) { this.revealed = slug; this.opts.onNear?.(near); }
+    }
 
     this.camera.position.set(this.body.position[0], this.body.position[1] + EYE, this.body.position[2]);
     this.camera.rotation.y = this.body.heading;
     this.camera.rotation.x = this.pitch;
-    this.renderer.render(this.scene, this.camera);
+    this.renderer.render(space?.scene ?? this.scene, this.camera);
 
     this.frames++;
     if (now - this.fpsT >= 1000) { this.fps = this.frames * 1000 / (now - this.fpsT); this.frames = 0; this.fpsT = now; }
@@ -520,6 +617,16 @@ export class PlazaView {
       stats: () => this.stats(),
       reduced: () => this.opts.reduced,
       savePose: () => this.savePose(),
+      space: () => this.space?.name ?? 'plaza',
+      exitSpace: () => this.opts.onExit?.(),
+      // GPU/heap accounting — the ×20 enter/exit check reads these
+      mem: () => ({
+        geometries: this.renderer.info.memory.geometries,
+        textures: this.renderer.info.memory.textures,
+        calls: this.renderer.info.render.calls,
+        programs: this.renderer.info.programs?.length ?? 0,
+      }),
+      canvas: () => this.canvas,
     };
   }
 
@@ -532,6 +639,8 @@ export class PlazaView {
     if (this.premiere) { this.scene.remove(this.premiere.handle.group); this.premiere.handle.dispose(); this.premiere = null; }
     this.built?.dispose();
     this.renderer.dispose();
+    // no forceContextLoss: the canvas context is shared across
+    // StrictMode remounts — killing it breaks the next PlazaView
     if ((window as unknown as { __plaza?: unknown }).__plaza) {
       try { delete (window as unknown as { __plaza?: unknown }).__plaza; } catch { /* read-only */ }
     }

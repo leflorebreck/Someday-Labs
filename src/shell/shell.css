@@ -959,3 +959,46 @@
   .plaza-label { bottom: 96px; left: var(--s-4); }
   .plaza-keys { display: none; }
 }
+
+/* ── gather host — one canvas across /center, /center/*, /c/* ── */
+.gather-host { position: fixed; inset: 0; }
+.gather-host .plaza { position: absolute; inset: 0; }
+
+/* the visit layer — a creation's own first-person view covers the
+   paused plaza; stepping out reveals the same camera you left on */
+.visit-layer { position: absolute; inset: 0; z-index: 4; background: #101418; animation: visitIn .45s var(--ease, ease) both; }
+.visit-layer .visit { position: absolute; inset: 0; }
+.visit-veil { position: absolute; inset: 0; display: grid; place-items: center; background: #101418; color: #e8e4dc; font: 400 14px/1 var(--font-ui, system-ui); }
+@keyframes visitIn { from { opacity: 0 } to { opacity: 1 } }
+
+/* the dismissible tools sheet — detailed edits live here; the
+   interior itself stays the room */
+.culture-sheet {
+  position: absolute; z-index: 5; left: 50%; bottom: 4.5vh; transform: translateX(-50%);
+  width: min(680px, 92vw); max-height: 74vh; overflow: auto;
+  background: var(--pz-glass-2, rgba(255,255,255,.78));
+  backdrop-filter: blur(18px) saturate(1.2); -webkit-backdrop-filter: blur(18px) saturate(1.2);
+  border: 1px solid var(--pz-hair, rgba(11,11,13,.12)); border-radius: 18px;
+  box-shadow: 0 18px 60px rgba(30,26,20,.22);
+  animation: sheetIn .35s var(--ease, ease) both;
+}
+@keyframes sheetIn { from { opacity: 0; transform: translateX(-50%) translateY(14px) } to { opacity: 1; transform: translateX(-50%) translateY(0) } }
+.culture-sheet .culture { position: static; min-height: 0; padding-bottom: 20px; }
+.sheet-close {
+  position: sticky; top: 10px; margin-left: auto; display: block; margin-right: 10px;
+  width: 30px; height: 30px; border-radius: 50%; border: 1px solid var(--pz-hair, rgba(11,11,13,.14));
+  background: rgba(255,255,255,.85); color: var(--pz-ink, #23201b); font-size: 17px; line-height: 1;
+  cursor: pointer; z-index: 2;
+}
+@media (max-width: 640px) {
+  .culture-sheet { bottom: 0; width: 100vw; max-height: 82vh; border-radius: 18px 18px 0 0; }
+}
+.gather-hint {
+  position: absolute; left: 50%; bottom: var(--s-5, 20px); transform: translateX(-50%); z-index: 3;
+  margin: 0; font: 400 var(--t-11, 11px)/1 var(--font-ui, system-ui); color: var(--pz-ink-dim, rgba(11,11,13,.55));
+  letter-spacing: .04em; pointer-events: none; text-shadow: 0 1px 8px rgba(255,255,255,.5);
+}
+
+/* while inside a venue, the room itself is the navigation — the
+   plaza's duplicate doors hide so landmarks stay unique */
+.gather-host.in-space .plaza > .room-doors { display: none; }

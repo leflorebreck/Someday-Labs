@@ -18,12 +18,15 @@ export function usePerformance(piece: Piece, room: Room) {
   const [audible, setAudible] = useState(false);
   const [others, setOthers] = useState(0);
   const [claps, setClaps] = useState(0);
+  const [focus, _setFocus] = useState(-1);
+  const focusRef = useRef(-1);
+  const setFocus = (i: number) => { focusRef.current = i; _setFocus(i); };
   const latest = useRef(piece);
   useEffect(() => { latest.current = piece; }, [piece]);
   const film = room === 'Film';
   const length = film ? piece.shots.length * 4 : Infinity;
   const duration = film ? Math.min(length, elapsed) : elapsed;
-  const beat = playing ? Math.floor(duration * piece.bpm / 30) % 8 : -1;
+  const beat = playing ? Math.floor(duration * piece.bpm / 30) % piece.tracks[0].length : -1;
 
   function enableAudio() {
     try {
@@ -99,7 +102,8 @@ export function usePerformance(piece: Piece, room: Room) {
       const p = latest.current;
       const step = Math.floor(time * p.bpm / 30);
       if (step !== last) {
-        if (audio.current?.state === 'running') playStep(audio.current, p, step % 8, room !== 'Music');
+        if (audio.current?.state === 'running')
+          playStep(audio.current, p, step % p.tracks[0].length, room !== 'Music', focusRef.current);
         last = step;
         if (!film) setElapsed(time);
       }
@@ -108,7 +112,7 @@ export function usePerformance(piece: Piece, room: Room) {
     const timer = setInterval(tick, 32);
     return () => clearInterval(timer);
   }, [playing, length, room, film]);
-  return { enableAudio, cue, playing, duration, length, beat, audible, others, claps, applaud };
+  return { enableAudio, cue, playing, duration, length, beat, audible, others, claps, applaud, focus, setFocus };
 }
 
 export type Performance = ReturnType<typeof usePerformance>;

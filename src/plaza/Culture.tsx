@@ -5,7 +5,7 @@ import { toast } from '../shell/toast';
 import { listProjects, type SavedProject } from '../state/projects';
 import { MusicRoom, type Edit } from './MusicRoom';
 import { canJam, usePerformance, type Performance } from './performance';
-import { piecePath, programKey, readPiece, sample, shot, storePiece, type Piece, type Shot } from './program';
+import { piecePath, program, programKey, readPiece, sample, shot, storePiece, themes, type Piece, type Shot } from './program';
 import './culture.css';
 
 const invitation = {
@@ -238,7 +238,7 @@ export default function Culture({ room }: { room: Room }) {
 }
 
 function Production({ room, id }: { room: Room; id: string }) {
-  const [piece, setPiece] = useState(() => readPiece(id) ?? (id === sample.id ? sample : null));
+  const [piece, setPiece] = useState(() => readPiece(id) ?? [sample, ...themes].find(t => t.id === id) ?? null);
   const [unsaved, setUnsaved] = useState(false);
   useEffect(() => {
     const sync = (e: StorageEvent) => {
@@ -251,7 +251,7 @@ function Production({ room, id }: { room: Room; id: string }) {
   const edit: Edit = patch => {
     if (piece.published) return;
     const next = { ...(!unsaved && readPiece(id) || piece), room, updated: Date.now(), ...patch };
-    if (piece === sample) { next.credit = patch.credit ?? 'You'; next.parent = 'Last Light by Someday'; }
+    if (piece === sample || themes.includes(piece)) { next.credit = patch.credit ?? 'You'; next.parent = `${piece.title} by ${piece.credit}`; }
     setUnsaved(!storePiece(next));
     setPiece(next);
   };
@@ -329,7 +329,7 @@ function RoomView({ room, p, edit, unsaved }: { room: Room; p: Piece; edit: Edit
         </div>
       </> : <p>Live seats aren’t enabled in this build.</p>}
     </aside>}
-    <section key={room}>
+    <section key={room} aria-label={`${room} — ${p.title || 'Untitled'}`}>
       <small>{room} room · {file ? 'Private preview' : p.published ? `On stage here · ${p.credit}` : unsaved ? 'Not saved — storage unavailable' : p === sample ? 'Someday original' : 'Saved on this device'}</small>
       <h1 ref={heading} tabIndex={-1}>{file?.name ?? (p.title || 'Untitled')}</h1>
       {file ? <>
@@ -337,6 +337,15 @@ function RoomView({ room, p, edit, unsaved }: { room: Room; p: Piece; edit: Edit
         <button className="studio-pill" onClick={() => setFile(null)}>Return to {p.title || 'Untitled'}</button>
       </> : <>
         <p>{p.published ? 'A performance on this device.' : invitation[room]}</p>
+        {room === 'Orchestra' && !file && <div className="room-controls">
+          <label className="orchestrate-picker">Orchestrate
+            <select aria-label="Choose the piece to orchestrate" value={p.id}
+              onChange={e => navigate(`/center/orchestra?piece=${encodeURIComponent(e.target.value)}`)}>
+              {[sample, ...themes, ...program().filter(x => x.id !== sample.id && !themes.some(t => t.id === x.id))]
+                .map(x => <option key={x.id} value={x.id}>{x.title} · {x.credit}</option>)}
+            </select>
+          </label>
+        </div>}
         {live.playing && !live.audible && <button className="studio-pill" onClick={() => live.enableAudio()}>Turn on sound</button>}
         {room === 'Film' ? <Film p={p} live={live} edit={edit}/> : room === 'Story' ? <Story p={p} edit={edit}/> :
           <MusicRoom p={p} live={live} edit={edit} orchestra={room === 'Orchestra'}/>}

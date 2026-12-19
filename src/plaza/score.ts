@@ -1,7 +1,12 @@
 import type { Piece } from './program';
 
-export const pitches = [261.63, 293.66, 329.63, 392, 440, 523.25];
-export const names = ['C', 'D', 'E', 'G', 'A', 'High C'];
+// Stored note indices must never reorder — pieces persist them.
+// 0-5 are the original pentatonic; 6-10 extend the range so real
+// themes (a tenth span, leading tones) can be hummed in.
+export const pitches = [261.63, 293.66, 329.63, 392, 440, 523.25, 349.23, 493.88, 587.33, 659.25, 783.99];
+export const names = ['C', 'D', 'E', 'G', 'A', 'High C', 'F', 'B', 'High D', 'High E', 'High G'];
+// keyboard left→right, by pitch height
+export const keyOrder = [0, 1, 2, 6, 3, 4, 7, 5, 8, 9, 10];
 export const instruments = ['Piano', 'Guitar', 'Drums'];
 export const sections = ['Strings', 'Winds', 'Bass'];
 
@@ -25,11 +30,14 @@ export function sound(ctx: AudioContext, track: number, n: number, volume: numbe
   tone.start(t); tone.stop(t + length);
 }
 
-export function playStep(ctx: AudioContext, p: Piece, step: number, orchestra: boolean) {
+export function playStep(ctx: AudioContext, p: Piece, step: number, orchestra: boolean, focus = -1) {
   p.tracks.forEach((track, i) => {
     if (orchestra && !p.voices[i]) return;
     const note = orchestra && track.every(n => n < 0) ? p.tracks[0][i === 2 ? step - step % 4 : step] : track[step];
-    sound(ctx, i, note, p.volume, orchestra);
+    // the conductor's spotlight: the section under the hand comes
+    // forward, the others sit back (a gesture, not a score edit)
+    const v = focus < 0 || i === focus ? Math.min(140, focus < 0 ? p.volume : p.volume * 1.5) : p.volume * .6;
+    sound(ctx, i, note, v, orchestra);
   });
 }
 

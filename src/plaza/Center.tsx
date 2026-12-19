@@ -27,6 +27,19 @@ import { PlazaDock } from './dock';
 const reducedMotion = () =>
   typeof matchMedia !== 'undefined' && matchMedia('(prefers-reduced-motion: reduce)').matches;
 
+// GatherHost owns the canvas across the whole /center + /c/*
+// family; without it, Center behaves exactly as it always did —
+// doors navigate away and the page unmounts.
+export interface GatherCtl {
+  /** the live view — the host drives space swaps on it */
+  onView?: (v: PlazaView | null) => void;
+  onRoom?: (room: Room) => void;
+  onEnter?: (spot: PlazaSpot) => void;
+  onTool?: () => void;
+  onExit?: () => void;
+  inside?: () => boolean;
+}
+
 // the unveilings this device has already watched lift — a
 // premiere is a first time, once
 const PREMIERED_KEY = 'someday.plaza.premiered';
@@ -39,8 +52,12 @@ const writePremiered = (s: Set<string>) => {
   catch { /* private mode */ }
 };
 
-export function Center() {
+export function Center({ ctl }: { ctl?: GatherCtl }) {
   const { navigate } = useRoute();
+  // navigate/ctl change identity on every route render — the view
+  // must NOT depend on them or the canvas remounts per navigation
+  const navRef = useRef(navigate); navRef.current = navigate;
+  const ctlRef = useRef(ctl); ctlRef.current = ctl;
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const viewRef = useRef<PlazaView | null>(null);
   const [metas, setMetas] = useState<SnapshotMeta[]>([]);
@@ -49,11 +66,13 @@ export function Center() {
   const [venue, setVenue] = useState<Room | null>(null);
   const [shows, setShows] = useState(() => program().filter(p => p.published));
   useEffect(() => {
-    const refresh = (e: StorageEvent) => {
-      if (e.key?.startsWith(programKey)) setShows(program().filter(p => p.published));
+    const refresh = (e: Event) => {
+      if (e.type === 'someday:pieces' || (e as StorageEvent).key?.startsWith(programKey))
+        setShows(program().filter(p => p.published));
     };
     window.addEventListener('storage', refresh);
-    return () => window.removeEventListener('storage', refresh);
+    window.addEventListener('someday:pieces', refresh);
+    return () => { window.removeEventListener('storage', refresh); window.removeEventListener('someday:pieces', refresh); };
   }, []);
   const [feedError, setFeedError] = useState(false);
   const [demo, setDemo] = useState(demoSeeded);
@@ -112,8 +131,10 @@ export function Center() {
       reduced: reducedMotion(),
       onNear: setNear,
       onVenue: setVenue,
-      onRoom: room => navigate(`/center/${room.toLowerCase()}`),
-      onEnter: (spot) => navigate(`/c/${spot.slug}`),
+      onRoom: room => { const c = ctlRef.current; if (c?.onRoom) c.onRoom(room); else navRef.current(`/center/${room.toLowerCase()}`); },
+      onEnter: (spot) => { const c = ctlRef.current; if (c?.onEnter) c.onEnter(spot); else navRef.current(`/c/${spot.slug}`); },
+      onTool: () => ctlRef.current?.onTool?.(),
+      onExit: () => ctlRef.current?.onExit?.(),
       onMove: setReceded,
       onPremiere: ({ spot, phase }) => {
         if (phase === 'reveal') setLifted(spot);
@@ -128,8 +149,11 @@ export function Center() {
       },
     });
     viewRef.current = v;
-    return () => { viewRef.current = null; v.dispose(); };
-  }, [navigate]);
+    ctlRef.current?.onView?.(v);
+    return () => { viewRef.current = null; ctlRef.current?.onView?.(null); v.dispose(); };
+    // one view for the canvas's life — navigation must not rebuild it
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   useEffect(() => { viewRef.current?.setLayout(layout); }, [layout]);
   useEffect(() => { viewRef.current?.setPremiereQueue(bill); }, [bill]);
@@ -140,6 +164,7 @@ export function Center() {
     const kd = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         if (browse) setBrowse(false);
+        else if (ctlRef.current?.inside?.()) { /* the host owns the interior's exit */ }
         else void viewRef.current?.returnToCenter();
       }
     };
@@ -177,9 +202,15 @@ export function Center() {
         else toast('That district is still empty');
         return;
       }
-      case 'open':
-        navigate(a.door.type === 'space' ? `/play/${a.door.id}` : `/c/${a.door.slug}`);
+      case 'open': {
+        const door = a.door;
+        if (door.type === 'snapshot' && ctl) {
+          const spot = layout.spots.find(s => s.slug === door.slug);
+          if (spot && v) { void v.enterSpot(spot); return; }
+        }
+        navigate(door.type === 'space' ? `/play/${door.id}` : `/c/${door.slug}`);
         return;
+      }
       case 'none':
         toast(a.message);
     }

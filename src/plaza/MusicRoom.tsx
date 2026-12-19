@@ -2,15 +2,17 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from '../shell/toast';
 import type { Piece } from './program';
 import type { Performance } from './performance';
-import { instruments, names, pitch, sections, sound } from './score';
+import { instruments, keyOrder, names, pitch, sections, sound } from './score';
 
 export type Edit = (patch: Partial<Piece>) => void;
 
-// Motion centroid, not a pose model. Only tempo and volume leave this component.
-function Conduct({ edit }: { edit: Edit }) {
+// Motion centroid, not a pose model. Only tempo, volume and the
+// section spotlight leave this component.
+function Conduct({ edit, live }: { edit: Edit; live: Performance }) {
   const [enabled, setEnabled] = useState(false);
   const update = useRef(edit);
-  useEffect(() => { update.current = edit; }, [edit]);
+  const focus = useRef(live.setFocus);
+  useEffect(() => { update.current = edit; focus.current = live.setFocus; }, [edit, live]);
   useEffect(() => {
     if (!enabled) return;
     const video = document.createElement('video');
@@ -34,10 +36,16 @@ function Conduct({ edit }: { edit: Edit }) {
         x += i % 64; y += Math.floor(i / 64); count++;
       }
       previous = frame;
-      if (count > 15 && count < 900) update.current({
-        bpm: 180 - Math.round(135 * x / count / 63),
-        volume: 100 - Math.round(100 * y / count / 47),
-      });
+      if (count > 15 && count < 900) {
+        // how much you move = tempo; where your hand is = the leading
+        // section; how high = volume
+        update.current({
+          bpm: Math.min(180, 45 + Math.round(count * .25)),
+          volume: 100 - Math.round(100 * y / count / 47),
+        });
+        const zone = x / count / 63;
+        focus.current(zone < .36 ? 0 : zone > .64 ? 2 : 1);
+      } else focus.current(-1);
     };
     const start = async () => {
       try {
@@ -56,6 +64,7 @@ function Conduct({ edit }: { edit: Edit }) {
     document.addEventListener('visibilitychange', hide);
     return () => {
       closed = true; stop(); video.srcObject = null; clearInterval(timer);
+      focus.current(-1);
       document.removeEventListener('visibilitychange', hide);
     };
   }, [enabled]);
@@ -63,7 +72,8 @@ function Conduct({ edit }: { edit: Edit }) {
     <button className="studio-pill" aria-pressed={enabled} onClick={() => setEnabled(!enabled)}>
       {enabled ? 'Stop camera' : 'Conduct with camera'}
     </button>
-    {enabled && <span>Wave left or right for tempo, up or down for volume. All motion counts. Video stays here.</span>}
+    {enabled && <span>Move more for tempo, high or low for volume, and rest your hand over a section to bring it forward. Video stays here.</span>}
+    {enabled && live.focus >= 0 && <span>{sections[live.focus]} lead</span>}
   </div>;
 }
 
@@ -113,16 +123,22 @@ export function MusicRoom({ p, edit, live, orchestra }: { p: Piece; edit: Edit; 
   const cancel = useRef<(() => void) | null>(null);
   useEffect(() => () => cancel.current?.(), []);
   function replace(notes: number[]) {
-    edit({ tracks: p.tracks.map((t, i) => i === track ? notes : t) });
+    // phrases are 8 or 16 beats — pad short captures to fit the bar
+    if (notes.length > 8 && notes.length < 16) notes = [...notes, ...Array(16 - notes.length).fill(-1)];
+    if (notes.length < 8) notes = [...notes, ...Array(8 - notes.length).fill(-1)];
+    // all tracks share a length — pad the others when the phrase grows
+    edit({ tracks: p.tracks.map((t, i) => i === track ? notes
+      : t.length >= notes.length ? t : [...t, ...Array(notes.length - t.length).fill(-1)]) });
   }
   function key(n: number, index?: number) {
     const ctx = live.enableAudio();
     if (ctx && n !== -1) sound(ctx, track, n, p.volume);
     if (p.published || index === undefined && !recording) return;
+    const len = p.tracks[track].length;
     replace(p.tracks[track].map((note, i) => i === (index ?? cursor) ? n : note));
     if (index === undefined) {
-      setCursor((cursor + 1) % 8);
-      if (cursor === 7) setRecording(false);
+      setCursor((cursor + 1) % len);
+      if (cursor === len - 1) setRecording(false);
     }
   }
 
@@ -145,13 +161,17 @@ export function MusicRoom({ p, edit, live, orchestra }: { p: Piece; edit: Edit; 
       ctx.createMediaStreamSource(stream).connect(analyser);
       const samples = new Float32Array(analyser.fftSize);
       const notes: number[] = [];
-      timer = window.setInterval(() => {
-        analyser.getFloatTimeDomainData(samples);
-        notes.push(pitch(samples, ctx.sampleRate));
-        if (notes.length < 8) return;
+      // stopping early keeps the phrase heard so far
+      cancel.current = () => {
         close(); setListening(false);
         if (notes.some(n => n >= 0)) replace(notes);
         else toast('No clear notes heard. Try humming closer to the microphone.');
+      };
+      timer = window.setInterval(() => {
+        analyser.getFloatTimeDomainData(samples);
+        notes.push(pitch(samples, ctx.sampleRate));
+        if (notes.length < 16) return;
+        cancel.current?.();
       }, 30000 / p.bpm);
     } catch {
       close(); setListening(false);
@@ -209,18 +229,18 @@ export function MusicRoom({ p, edit, live, orchestra }: { p: Piece; edit: Edit; 
       {!orchestra && <details className="edit-group">
         <summary>Record {instruments[track].toLowerCase()}</summary>
         <div className="room-controls">
-          {names.map((name, i) => <button className="studio-pill" disabled={listening} key={name} onClick={() => key(i)}>{name}</button>)}
+          {keyOrder.map(i => <button className="studio-pill" disabled={listening} key={names[i]} onClick={() => key(i)}>{names[i]}</button>)}
           <button className="studio-pill" disabled={listening} aria-pressed={recording} onClick={() => { setRecording(!recording); setCursor(0); }}>{recording ? `Stop recording (${cursor}/8)` : 'Record notes'}</button>
           {track !== 2 && <button className="studio-pill" disabled={recording} onClick={() => {
             if (listening) { cancel.current?.(); setListening(false); } else void hum();
-          }}>{listening ? 'Stop humming' : 'Hum 8 beats'}</button>}
+          }}>{listening ? 'Stop humming' : 'Hum a phrase'}</button>}
         </div>
         <p>Tap a beat to change it, or record eight keys. Humming estimates the nearest notes on this device.</p>
       </details>}
       {orchestra && <p>Drag across the hall for tempo, up for volume. Select a section to mute it.</p>}
       <details className="edit-group" open={orchestra}>
       <summary>Arrange · {p.bpm} bpm</summary>
-      {orchestra && <Conduct edit={edit}/>}
+      {orchestra && <Conduct edit={edit} live={live}/>}
       <div className="room-controls">
         <label>Tempo · {p.bpm} bpm<input type="range" min={45} max={180} value={p.bpm} onChange={e => edit({ bpm: e.target.valueAsNumber })}/></label>
         <label>Volume · {p.volume}%<input type="range" min={0} max={100} value={p.volume} onChange={e => edit({ volume: e.target.valueAsNumber })}/></label>

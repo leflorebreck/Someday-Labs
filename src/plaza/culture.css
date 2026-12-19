@@ -88,3 +88,7 @@
 @media (max-width: 380px) {
   .culture header .studio-pill { font-size: 12px; padding: 0 5px; }
 }
+
+/* orchestrate picker — choose the score the hall performs */
+.orchestrate-picker { display: inline-flex; align-items: center; gap: .5em; font: inherit; }
+.orchestrate-picker select { font: inherit; max-width: 16em; }

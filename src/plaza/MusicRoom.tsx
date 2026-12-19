@@ -2,13 +2,13 @@ import { useEffect, useRef, useState } from 'react';
 import { toast } from '../shell/toast';
 import type { Piece } from './program';
 import type { Performance } from './performance';
-import { instruments, keyOrder, names, pitch, sections, sound } from './score';
+import { instruments, keyOrder, names, pitch, sections, sound, type TimbreName } from './score';
 
 export type Edit = (patch: Partial<Piece>) => void;
 
 // Motion centroid, not a pose model. Only tempo, volume and the
 // section spotlight leave this component.
-function Conduct({ edit, live }: { edit: Edit; live: Performance }) {
+function Conduct({ edit, live, names2 }: { edit: Edit; live: Performance; names2: string[] }) {
   const [enabled, setEnabled] = useState(false);
   const update = useRef(edit);
   const focus = useRef(live.setFocus);
@@ -73,7 +73,7 @@ function Conduct({ edit, live }: { edit: Edit; live: Performance }) {
       {enabled ? 'Stop camera' : 'Conduct with camera'}
     </button>
     {enabled && <span>Move more for tempo, high or low for volume, and rest your hand over a section to bring it forward. Video stays here.</span>}
-    {enabled && live.focus >= 0 && <span>{sections[live.focus]} lead</span>}
+    {enabled && live.focus >= 0 && <span>{names2[live.focus]} lead</span>}
   </div>;
 }
 
@@ -115,6 +115,7 @@ function Hall({ orchestra, beat }: { orchestra: boolean; beat: number }) {
 }
 
 export function MusicRoom({ p, edit, live, orchestra }: { p: Piece; edit: Edit; live: Performance; orchestra: boolean }) {
+  const cast = orchestra ? (p.sections ?? sections) : instruments;
   const [track, setTrack] = useState(0);
   const [recording, setRecording] = useState(false);
   const [cursor, setCursor] = useState(0);
@@ -132,7 +133,7 @@ export function MusicRoom({ p, edit, live, orchestra }: { p: Piece; edit: Edit; 
   }
   function key(n: number, index?: number) {
     const ctx = live.enableAudio();
-    if (ctx && n !== -1) sound(ctx, track, n, p.volume);
+    if (ctx && n !== -1) sound(ctx, track, n, p.volume, instruments[track].toLowerCase() as TimbreName, [1, .5, 1][track]);
     if (p.published || index === undefined && !recording) return;
     const len = p.tracks[track].length;
     replace(p.tracks[track].map((note, i) => i === (index ?? cursor) ? n : note));
@@ -182,7 +183,7 @@ export function MusicRoom({ p, edit, live, orchestra }: { p: Piece; edit: Edit; 
   function interpret() {
     const text = command.toLowerCase();
     const tempo = text.match(/(\d+)\s*bpm/);
-    const part = sections.findIndex(s => text.includes(s.toLowerCase()));
+    const part = cast.findIndex(s => text.includes(s.toLowerCase()));
     const instrument = instruments.findIndex(s => text.includes(s.toLowerCase()));
     const patch: Partial<Piece> = {};
     if (tempo) patch.bpm = Math.max(45, Math.min(180, Number(tempo[1])));
@@ -213,7 +214,7 @@ export function MusicRoom({ p, edit, live, orchestra }: { p: Piece; edit: Edit; 
     </div>
     <div className="room-controls">
       <button className="studio-pill primary" onClick={() => live.cue(!live.playing)}>{live.playing ? 'Stop' : orchestra ? 'Play score' : 'Play loop'}</button>
-      {(orchestra ? sections : instruments).map((name, i) => <button className="studio-pill" key={name}
+      {cast.map((name, i) => <button className="studio-pill" key={name}
         disabled={listening || orchestra && p.published} aria-pressed={orchestra ? p.voices[i] : track === i}
         onClick={() => {
           if (orchestra) edit({ voices: p.voices.map((v, j) => i === j ? !v : v) });
@@ -240,7 +241,7 @@ export function MusicRoom({ p, edit, live, orchestra }: { p: Piece; edit: Edit; 
       {orchestra && <p>Drag across the hall for tempo, up for volume. Select a section to mute it.</p>}
       <details className="edit-group" open={orchestra}>
       <summary>Arrange · {p.bpm} bpm</summary>
-      {orchestra && <Conduct edit={edit} live={live}/>}
+      {orchestra && <Conduct edit={edit} live={live} names2={cast}/>}
       <div className="room-controls">
         <label>Tempo · {p.bpm} bpm<input type="range" min={45} max={180} value={p.bpm} onChange={e => edit({ bpm: e.target.valueAsNumber })}/></label>
         <label>Volume · {p.volume}%<input type="range" min={0} max={100} value={p.volume} onChange={e => edit({ volume: e.target.valueAsNumber })}/></label>

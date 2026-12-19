@@ -20,6 +20,8 @@ export interface Piece {
   volume: number;
   tracks: number[][];
   voices: boolean[];
+  timbres?: import('./score').TimbreName[];
+  sections?: string[];
   chapters: string[];
   choices: string[];
   shots: Shot[];
@@ -39,30 +41,32 @@ export const sample: Piece = {
   shots: ['The sun slips toward the water.', 'The lighthouse sends a beam across the bay.', 'A single sail reaches the sheltered cove.'].map(shot),
 };
 
-// House themes — short incipit sketches, diatonic approximations of
-// the famous openings (our palette has no chromatics; the real
-// scores are chromatic/Lydian). Melodies copyright their composers;
-// these teach the orchestra, not reproduce the scores.
+// House themes — the actual opening melodies, transcribed onto our
+// chromatic palette (indices into score.ts `pitches`; -1 = rest).
+// Melodies © their composers; only the opening phrases are carried.
 export const themes: Piece[] = [
   {
-    id: 'theme-yoda', title: "Yoda's Theme (sketch)", credit: 'J. Williams · sketch', room: 'Orchestra',
+    id: 'yoda', title: "Yoda's Theme", credit: 'J. Williams', room: 'Orchestra',
     updated: 0, published: false, bpm: 66, volume: 60, voices: [true, true, true],
-    // the pastoral rising arc — E→B fifths with the Lydian lift
+    timbres: ['horn', 'strings', 'bass'], sections: ['Horn', 'Strings', 'Bass'],
+    // the horn incipit: A A A G F Eb E F# G — then the second call;
+    // strings hold the pad under it, bass walks the roots
     tracks: [
-      [2, 3, 7, 5, 8, 5, 7, 4, 3, 4, 7, 5, 8, 9, 8, 7],
-      [-1, -1, 5, -1, -1, -1, 5, -1, -1, -1, 5, -1, -1, -1, 9, -1],
-      [0, -1, -1, -1, 4, -1, -1, -1, 0, -1, -1, -1, 2, -1, -1, -1],
+      [4, 4, 4, 3, 6, 11, 2, 12, 3, 4, 4, 4, 3, 6, 11, 12],
+      [9, -1, -1, -1, 5, -1, -1, -1, 9, -1, -1, -1, 8, -1, -1, -1],
+      [4, -1, -1, -1, 6, -1, -1, -1, 4, -1, -1, -1, -1, -1, 11, -1],
     ],
     chapters: [], choices: [], shots: [shot('A quiet theme for a small green master.')],
   },
   {
-    id: 'theme-amore', title: 'Amore mio aiutami (sketch)', credit: 'P. Piccioni · sketch', room: 'Orchestra',
-    updated: 0, published: false, bpm: 60, volume: 65, voices: [true, true, true],
-    // Piccioni's chromatic descent, flattened to the diatonic palette
+    id: 'amore-mio-aiutami', title: 'Amore mio aiutami', credit: 'P. Piccioni', room: 'Orchestra',
+    updated: 0, published: false, bpm: 58, volume: 65, voices: [true, true, true],
+    timbres: ['vibes', 'strings', 'bass'], sections: ['Vibraphone', 'Strings', 'Bass'],
+    // the lounge sigh: C / G Ab C Eb G / F / G Ab C Eb / Db C Bb C
     tracks: [
-      [1, 2, 7, 0, 3, 4, 2, 6, 0, 1, 4, 7, 6, 3, 1, 2],
-      [-1, -1, 0, -1, -1, -1, 0, -1, -1, -1, 0, -1, -1, -1, 0, -1],
-      [0, -1, -1, -1, 3, -1, -1, -1, 0, -1, -1, -1, 3, -1, -1, -1],
+      [5, 3, 13, 5, 16, 10, 17, -1, 3, 13, 5, 16, 15, 5, 14, 5],
+      [-1, -1, -1, -1, -1, 16, -1, -1, -1, -1, -1, -1, 16, -1, -1, -1],
+      [0, -1, -1, -1, -1, -1, -1, -1, 13, -1, -1, -1, -1, -1, -1, -1],
     ],
     chapters: [], choices: [], shots: [shot('A melancholy film theme, long-lined and tender.')],
   },

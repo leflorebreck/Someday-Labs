@@ -1,4 +1,5 @@
 import type { Piece } from './program';
+import { play as playSample, prime as primeSamples } from './sampler';
 
 // Stored note indices must never reorder — pieces persist them.
 // 0-5 are the original pentatonic; 6-10 extend the range so real
@@ -10,6 +11,8 @@ export const names = ['C', 'D', 'E', 'G', 'A', 'High C', 'F', 'B', 'High D', 'Hi
   'E♭', 'F♯', 'A♭', 'B♭', 'High D♭', 'High E♭', 'High F'];
 // keyboard left→right, by pitch height — full chromatic C4→G5
 export const keyOrder = [0, 1, 11, 2, 6, 12, 3, 13, 4, 14, 7, 5, 15, 8, 16, 9, 17, 10];
+// midi note per index, aligned with `pitches`
+export const midis = [60, 62, 64, 67, 69, 72, 65, 71, 74, 76, 79, 63, 66, 68, 70, 73, 75, 77];
 export const instruments = ['Piano', 'Guitar', 'Drums'];
 export const sections = ['Strings', 'Winds', 'Bass'];
 
@@ -36,12 +39,20 @@ const timbres: Record<TimbreName, Timbre> = {
   bass: { partials: [{ wave: 'sine', ratio: 1, gain: 1 }, { wave: 'triangle', ratio: 1, gain: .55 }, { wave: 'sine', ratio: 2, gain: .12 }], attack: .008, decay: .55 },
 };
 
-export function sound(ctx: AudioContext, track: number, n: number, volume: number, timbre: TimbreName = 'piano', mul = 1) {
+export function sound(ctx: AudioContext, track: number, n: number, volume: number, timbre: TimbreName = 'piano', mul = 1, dur = .5) {
   if (!(n >= 0)) return;
   const inst = timbres[timbre];
   const t = ctx.currentTime;
   const pan = ctx.createStereoPanner();
   pan.pan.value = [-.48, .5, 0][track];
+  if (!inst.drum) {
+    // a real sample answers when its zone is decoded; synth otherwise
+    const midi = midis[n] + Math.round(12 * Math.log2(mul));
+    if (playSample(ctx, pan, timbre, midi, volume, dur)) {
+      pan.connect(ctx.destination);
+      return;
+    }
+  }
   const amp = ctx.createGain();
   amp.connect(pan).connect(ctx.destination);
   if (inst.drum) {
@@ -93,17 +104,23 @@ export function sound(ctx: AudioContext, track: number, n: number, volume: numbe
   }
 }
 
+const octaves = [[1, .5, 1], [.5, 1, .25]];
+
 export function playStep(ctx: AudioContext, p: Piece, step: number, orchestra: boolean, focus = -1) {
   const cast: TimbreName[] = orchestra
     ? (p.timbres ?? ['strings', 'winds', 'bass'])
     : [instruments[0], instruments[1], instruments[2]].map(s => s.toLowerCase() as TimbreName);
+  const dur = 30 / p.bpm + .2;
+  const mul = octaves[+orchestra];
+  // get the samples moving before they're needed
+  primeSamples(ctx, cast, p.tracks.flatMap((t, i) => t.filter(n => n >= 0).map(n => midis[n] + Math.round(12 * Math.log2(mul[i])))));
   p.tracks.forEach((track, i) => {
     if (orchestra && !p.voices[i]) return;
     const note = orchestra && track.every(n => n < 0) ? p.tracks[0][i === 2 ? step - step % 4 : step] : track[step];
     // the conductor's spotlight: the section under the hand comes
     // forward, the others sit back (a gesture, not a score edit)
     const v = focus < 0 || i === focus ? Math.min(140, focus < 0 ? p.volume : p.volume * 1.5) : p.volume * .6;
-    sound(ctx, i, note, v, cast[i], orchestra ? [.5, 1, .25][i] : [1, .5, 1][i]);
+    sound(ctx, i, note, v, cast[i], mul[i], dur);
   });
 }
 
